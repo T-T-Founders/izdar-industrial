@@ -17,7 +17,7 @@ Success:
       "user": {"id":"uuid","tenant_id":"uuid","email":"user@example.invalid","role":"engineer"}
     }
 
-Authentication failures return 401. Sessions expire after 2 hours. No self-registration endpoint. GET /api/v1/auth/me returns the user object. POST /api/v1/auth/logout invalidates *all* sessions for the user. Avoid browser persistence of bearer tokens.
+Authentication failures return 401; **after five failed password attempts for the same normalized email within 15 minutes**, the endpoint returns HTTP 429 with a Retry-After header until the window expires. Known and unknown accounts receive the same response, though this is **not** IP/distributed abuse protection. Missing `IZDAR_LOGIN_HMAC_SECRET` (minimum 32 characters) returns HTTP 503 for login and must be configured locally before launching the frontend. Successful login resets that identifier's counter. Sessions expire after 2 hours. No self-registration endpoint. GET /api/v1/auth/me returns the user object. POST /api/v1/auth/logout invalidates *all* sessions for the user. Avoid browser persistence of bearer tokens.
 
 ## Facilities
 
@@ -56,6 +56,13 @@ Invalid *data rows* are preserved as quality="error" and do not contribute to to
 
 GET /api/v1/imports?limit=20&offset=0 returns {items:[...],total,limit,offset}, items contain id, tenant_id, facility_id, created_at, dataset and summary only. GET /api/v1/imports/{id} returns the full report, with tenant-scoped 404 for foreign identifiers.
 
+## Stored import integrity (new additive endpoints in v0.3.1)
+
+- `GET /api/v1/imports/{id}/integrity` requires a bearer token. Returns `{import_id,status,checks,method,disclaimer}`. Status is `verified` or `mismatch`. Checks compare the original bytes' SHA-256 and fresh validation of source records against persisted summary/totals/timeline/measurements/findings. A different tenant sees HTTP 404.
+- `GET /api/v1/imports/{id}/evidence` requires a bearer token and produces `{manifest,manifest_sha256,signed:false}` if consistency checks pass. Returns HTTP 409 if they fail and logs `evidence.exported` for successful exports. The deterministic JSON manifest includes source digest/size, import context, findings and check outcomes, **not the raw CSV bytes**. The `manifest_sha256` is for reproducibility, not third-party signature verification.
+
+This design does **not** prove a privileged DB administrator could not modify source records, digest and checks together. These features are for development quality assurance only.
+
 ## Audit
 
 GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit,offset}. Each event contains id, actor_user_id, action, subject_type, subject_id, metadata and happened_at. Logins and import creation are recorded. Audit has no cryptographic immutability guarantee.
@@ -63,11 +70,11 @@ GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit
 ## Recommended frontend architecture
 
 - Store access token in React memory; attaching it through Authorization headers on protected API calls.
-- On 401, clear session and return to login; on 403 show access denied; on 409 explain duplicate import; on 422 show validation error.
+- On 401, clear session and return to login; on 403 show access denied; on 409 explain duplicate import; on 422 show validation error; on login 429 display the Retry-After wait time and avoid repeated retries.
 - Keep v0.2 demo view accessible through mock data without automatic calls to the disabled endpoint.
 - Handle loading, empty, success, invalid file, duplicate file, session expiry and API offline states.
 - Avoid ever suggesting a quality warning is a legal emissions threshold.
 
 ## Deployment security caveats
 
-Current code lacks anti-bruteforce controls, CSRF-resistant browser session strategy, external secrets management, backup/retention governance, proven per-site RBAC within a tenant and independent security review. This preview is unsuitable for public or customer deployment.
+Current code lacks IP/distributed brute-force defenses, CSRF-resistant browser session strategy, external secrets management, backup/retention governance, proven per-site RBAC within a tenant and independent security review. This preview is unsuitable for public or customer deployment.

@@ -4,6 +4,8 @@ An experimental industrial data-integrity platform for plant CSV quality review,
 
 ## Development status
 
+**v0.3.1 Security & Reliability** adds identifier-level login throttling, tenant-scoped stored-import integrity verification and a deterministic **unsigned** Evidence Manifest. The contract of the existing frontend/API endpoints is unchanged. Frontend work is owned by a separate developer in Issue #9.
+
 - **v0.3 backend (this repository):** PostgreSQL-ready import history, Argon2id login, 2-hour hashed opaque bearer sessions, tenant-scoped facilities/imports, roles (admin/engineer/auditor), row-level validation, basic activity audit.
 - **v0.3 frontend:** in development separately under GitHub Issue #9. The current Next.js page is still the v0.2 demo, and does not yet log in or open persistent history.
 - **Production-readiness:** not achieved. Do not expose the API publicly or process real customer data.
@@ -17,6 +19,7 @@ Start PostgreSQL with your own strong local database password:
     export IZDAR_DB_PASSWORD='your-chosen-local-password'
     docker compose up -d postgres
     export IZDAR_DATABASE_URL='postgresql+psycopg://izdar:your-chosen-local-password@localhost:5432/izdar'
+    export IZDAR_LOGIN_HMAC_SECRET="$(python -c 'import secrets;print(secrets.token_urlsafe(48))')"
 
 Set up Python from the repository root:
 
@@ -26,7 +29,7 @@ Set up Python from the repository root:
     export PYTHONPATH=services/api
     alembic -c services/api/alembic.ini upgrade head
 
-PowerShell equivalent uses .venv\Scripts\Activate.ps1 and environment variables such as $env:IZDAR_DATABASE_URL="postgresql+psycopg://izdar:...@localhost:5432/izdar". Use secrets only in your local environment, never in committed files.
+On Windows PowerShell: activate .venv\Scripts\Activate.ps1, set $env:IZDAR_DATABASE_URL and generate a persistent secret with `$env:IZDAR_LOGIN_HMAC_SECRET = python -c "import secrets; print(secrets.token_urlsafe(48))"`. Keep the secret in a local operator-managed secret store, not in Git. Losing/rotating the HMAC secret invalidates the association with existing attempt counters. Restart the API after changing it.
 
 Bootstrap **one initial tenant, admin and facility** using the CLI (there is no open registration route):
 
@@ -63,6 +66,8 @@ All endpoints except /health and the explicitly enabled demo validator require A
 | POST | /api/v1/imports | admin / engineer; multipart file + facility_id |
 | GET | /api/v1/imports | Any authenticated user, paginated, tenant scoped |
 | GET | /api/v1/imports/{id} | Any authenticated user, tenant scoped |
+| GET | /api/v1/imports/{id}/integrity | Any authenticated user, tenant scoped |
+| GET | /api/v1/imports/{id}/evidence | Any authenticated user; unsigned manifest, only when consistency verified |
 | GET | /api/v1/audit | admin / auditor, tenant scoped |
 | POST | /api/v1/validate | Local synthetic demo only, default disabled |
 
@@ -72,12 +77,12 @@ CSV schema is unchanged from v0.2: observation_id,facility_id,source_id,observed
 
     PYTHONPATH=services/api pytest -q services/api/tests
 
-GitHub Actions runs Python tests, PostgreSQL migration smoke test, and web typecheck/build. The backend test fixtures use disposable SQLite to verify tenant isolation and role checks; the CI migration smoke test uses a temporary PostgreSQL service.
+GitHub Actions runs Python tests, PostgreSQL migration smoke test, and web typecheck/build. The backend test fixtures use disposable SQLite to verify tenant isolation, roles, throttling and stored-data tamper detection; the CI migration smoke test uses temporary PostgreSQL. Prune obsolete failed-attempt records periodically with `PYTHONPATH=services/api python -m app.prune_login_attempts` in an authorized operator environment. The automatic retention period for failed-attempt records is not yet configured; the CLI deletes records older than one day.
 
 ## Known limitations and scope
 
 - Session bearer tokens are returned to the client, and must be held **in memory** by the current frontend; do not persist them in localStorage.
-- No login throttling, MFA, password reset, full encryption-at-rest controls, hardened reverse proxy, retention policies or regulatory validation.
+- Login throttling covers an account identifier only (5 failed attempts per 15 minutes), not IPs or distributed credential-spraying; it can be abused to temporarily deny an account's login. Still missing: MFA, password reset, reverse proxy limits, full encryption-at-rest controls, retention policies and regulatory validation.
 - Raw CSV files (at most 2 MiB) are stored as bytes in the development DB; production should use customer-approved encrypted object storage.
 - The audit log is application-level, not cryptographically tamper-proof or independently attested.
 - One user belongs to one tenant; cross-tenant memberships and access administration UI are not yet supported.
