@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install API test dependencies
+        run: pip install -r services/api/requirements-dev.txt
+      - name: Run API unit tests
+        env:
+          PYTHONPATH: services/api
+        run: pytest -q services/api/tests
+
+  web-types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install UI dependencies
+        working-directory: apps/web
+        run: npm install --no-audit --no-fund
+      - name: Verify TypeScript
+        working-directory: apps/web
+        run: npm run typecheck

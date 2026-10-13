@@ -1,0 +1,6 @@
+observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status
+obs-001,DEMO-PLANT-1,SENSOR-A,2026-10-01T08:00:00Z,CO2,120.5,kg,raw
+obs-002,DEMO-PLANT-1,SENSOR-A,2026-10-01T09:00:00Z,CO2,124.1,kg,raw
+obs-003,DEMO-PLANT-1,SENSOR-B,2026-10-01T08:00:00Z,SO2,3.7,kg,reviewed
+obs-004,DEMO-PLANT-1,SENSOR-B,2026-10-01T09:00:00Z,SO2,-2.0,kg,raw
+obs-005,DEMO-PLANT-2,IMPORT-1,2026-10-01T08:00:00Z,NOX,9.3,kg,raw
