@@ -1,67 +1,86 @@
 # IZDAR Industrial
 
-Industrial data integrity, traceability and environmental compliance intelligence.
+An experimental industrial data-integrity platform for plant CSV quality review, traceable imports and environmental reporting preparation. **Not** a certified emissions, MRV, CBAM, ETS or government filing solution.
 
-**Current stage:** 0.2.0-alpha, interactive CSV quality validation demo. This is experimental software: **NOT a certified monitoring, MRV, ETS, CBAM or environmental reporting solution**.
+## Development status
 
-## What works
+- **v0.3 backend (this repository):** PostgreSQL-ready import history, Argon2id login, 2-hour hashed opaque bearer sessions, tenant-scoped facilities/imports, roles (admin/engineer/auditor), row-level validation, basic activity audit.
+- **v0.3 frontend:** in development separately under GitHub Issue #9. The current Next.js page is still the v0.2 demo, and does not yet log in or open persistent history.
+- **Production-readiness:** not achieved. Do not expose the API publicly or process real customer data.
 
-- Upload CSV to FastAPI through a browser (POST /api/v1/validate).
-- Validate exact schema, UTF-8 encoding, UTC timestamps, IDs, duplicate records, decimal mass values, source status and unit codes.
-- Accept demo kg/g/t units, normalize valid readings to kilograms and aggregate *each indicator separately*.
-- Classify invalid records versus warnings, flag potential outliers by a simple relative-median heuristic, show row-level issues.
-- Dynamic CO2/SO2/NOX chart, accepted/invalid counts, records with search/filters/pagination.
-- Download a synthetic CSV sample; revalidate it using the API.
-- Return SHA-256 hash of upload bytes; data is not intentionally persisted.
+## Run the v0.3 backend locally
 
-## Running locally
+Requirements: Python 3.11+, Docker Desktop/Compose, Node 20+ for existing web UI.
 
-Prerequisites: Python 3.11+, Node.js 20+, npm.
+Start PostgreSQL with your own strong local database password:
 
-Terminal 1 (from repository root):
+    export IZDAR_DB_PASSWORD='your-chosen-local-password'
+    docker compose up -d postgres
+    export IZDAR_DATABASE_URL='postgresql+psycopg://izdar:your-chosen-local-password@localhost:5432/izdar'
+
+Set up Python from the repository root:
 
     python -m venv .venv
     source .venv/bin/activate
     pip install -r services/api/requirements-dev.txt
-    PYTHONPATH=services/api uvicorn app.main:app --reload
+    export PYTHONPATH=services/api
+    alembic -c services/api/alembic.ini upgrade head
 
-For Windows PowerShell, activate .venv/Scripts/Activate.ps1 and set $env:PYTHONPATH="services/api" before uvicorn.
+PowerShell equivalent uses .venv\Scripts\Activate.ps1 and environment variables such as $env:IZDAR_DATABASE_URL="postgresql+psycopg://izdar:...@localhost:5432/izdar". Use secrets only in your local environment, never in committed files.
 
-Terminal 2:
+Bootstrap **one initial tenant, admin and facility** using the CLI (there is no open registration route):
+
+    export IZDAR_BOOTSTRAP_TENANT_SLUG='example-plant'
+    export IZDAR_BOOTSTRAP_TENANT_NAME='Example Plant (demo)'
+    export IZDAR_BOOTSTRAP_FACILITY_CODE='DEMO_PLANT'
+    export IZDAR_BOOTSTRAP_ADMIN_EMAIL='admin@example.invalid'
+    export IZDAR_BOOTSTRAP_ADMIN_PASSWORD='choose-a-strong-unique-password'
+    python -m app.bootstrap
+    uvicorn app.main:app --reload
+
+Bootstrap intentionally refuses to overwrite an existing tenant. No example password is a credential and no users are created automatically during app startup.
+
+API documentation: http://localhost:8000/docs
+
+Start the existing v0.2 frontend from another terminal:
 
     cd apps/web
     npm install
     npm run dev
 
-Visit http://localhost:3000. The UI opens with **synthetic preview data**; press the demo verification button to actually run API checks, or import another nonsensitive CSV. The API documentation is at http://localhost:8000/docs. Override the development backend URL with NEXT_PUBLIC_API_BASE_URL when needed.
+The old "validate synthetic sample" button uses the deliberately unauthenticated legacy endpoint, which is **disabled by default** in v0.3. For a private/local synthetic demo only, start the API with IZDAR_ENABLE_PUBLIC_DEMO=1. Never enable that flag on a public deployment.
 
-Run tests:
+## API contract for parallel frontend work
+
+All endpoints except /health and the explicitly enabled demo validator require Authorization: Bearer <access_token>. See docs/V03_BACKEND.md for request/response details.
+
+| Method | Endpoint | Access |
+| --- | --- | --- |
+| POST | /api/v1/auth/login | Public login; returns bearer token, expiry and user |
+| GET | /api/v1/auth/me | Authenticated user |
+| POST | /api/v1/auth/logout | Authenticated user; revokes their sessions |
+| GET | /api/v1/facilities | Any authenticated user (same tenant only) |
+| POST | /api/v1/imports | admin / engineer; multipart file + facility_id |
+| GET | /api/v1/imports | Any authenticated user, paginated, tenant scoped |
+| GET | /api/v1/imports/{id} | Any authenticated user, tenant scoped |
+| GET | /api/v1/audit | admin / auditor, tenant scoped |
+| POST | /api/v1/validate | Local synthetic demo only, default disabled |
+
+CSV schema is unchanged from v0.2: observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status. The facility_id multipart field is a database UUID; all CSV facility_id cells must equal the chosen facility's **code**. Maximum 2 MiB and 5000 CSV rows. A duplicate exact file (same SHA-256, same tenant + facility) is refused with HTTP 409.
+
+## Test and CI
 
     PYTHONPATH=services/api pytest -q services/api/tests
-    cd apps/web && npm run typecheck && npm run build
 
-## CSV format
+GitHub Actions runs Python tests, PostgreSQL migration smoke test, and web typecheck/build. The backend test fixtures use disposable SQLite to verify tenant isolation and role checks; the CI migration smoke test uses a temporary PostgreSQL service.
 
-Required column names (column order can vary):
+## Known limitations and scope
 
-    observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status
+- Session bearer tokens are returned to the client, and must be held **in memory** by the current frontend; do not persist them in localStorage.
+- No login throttling, MFA, password reset, full encryption-at-rest controls, hardened reverse proxy, retention policies or regulatory validation.
+- Raw CSV files (at most 2 MiB) are stored as bytes in the development DB; production should use customer-approved encrypted object storage.
+- The audit log is application-level, not cryptographically tamper-proof or independently attested.
+- One user belongs to one tenant; cross-tenant memberships and access administration UI are not yet supported.
+- The software must be security reviewed before any public or real industrial deployment.
 
-Identifiers: 1–64 letters, digits, underscores or hyphens. Time: ISO-8601 UTC, for example 2026-10-01T08:00:00Z. Demo indicators: CO2, SO2, NOX. Units: kg, g, t; converted to kg, **not** to official CO2e or regulatory units. Status: raw, reviewed, rejected. Rejected records are excluded from aggregates. Limit: **2 MiB and 5,000 data rows** per file.
-
-Invalid rows are returned with their original row number and excluded from the aggregation. Invalid whole-file format returns HTTP 422. No government calculation models are implemented. Outlier detection uses a simplistic 4x median rule; it must not be used as an emission limit.
-
-## Project structure
-
-- apps/web — Next.js web dashboard and downloadable synthetic CSV.
-- services/api — FastAPI CSV checker, row-level validation and tests.
-- data/synthetic — fabricated dataset.
-- docs — product, architecture, data contract, security and roadmap.
-- .github/workflows/ci.yml — backend tests plus UI typecheck/build.
-
-## Security limitations
-
-**Never deploy this starter to public infrastructure or submit real customer data.** It currently has **no authentication, tenancy, permission model, durable audit record, operational rate limiting, malware scanning or retention governance**. The API processes uploads in memory, but HTTP/multipart frameworks may buffer request bodies temporarily.
-
-Before any live plant proof of concept, implement access control, site isolation, approved data residency, contracts, backups, structured logging, expert methodology verification and security assessment.
-
-License: no open-source license is granted; all rights reserved by the respective rights holders.
+No open-source license is granted. All rights reserved by the respective rights holders.

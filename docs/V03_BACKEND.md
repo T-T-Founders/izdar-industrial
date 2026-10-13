@@ -1,0 +1,73 @@
+# IZDAR v0.3 backend/API contract
+
+**Status:** development preview, not production hardened and not regulatory certified.
+
+## Authentication
+
+POST /api/v1/auth/login Content-Type: application/json
+
+    {"email":"user@example.invalid","password":"...your-local-password..."}
+
+Success:
+
+    {
+      "access_token": "<opaque token>",
+      "token_type": "bearer",
+      "expires_at": "2026-10-14T12:00:00+00:00",
+      "user": {"id":"uuid","tenant_id":"uuid","email":"user@example.invalid","role":"engineer"}
+    }
+
+Authentication failures return 401. Sessions expire after 2 hours. No self-registration endpoint. GET /api/v1/auth/me returns the user object. POST /api/v1/auth/logout invalidates *all* sessions for the user. Avoid browser persistence of bearer tokens.
+
+## Facilities
+
+GET /api/v1/facilities with bearer token returns:
+
+    [{"id":"uuid","tenant_id":"uuid","code":"DEMO_PLANT","name":"Example plant"}]
+
+The visible facilities are always restricted to the authenticated tenant.
+
+## Persistent import
+
+POST /api/v1/imports Content-Type: multipart/form-data, bearer token
+
+- file: CSV binary, at most 2 MiB
+- facility_id: selected database facility UUID (not the CSV text code)
+
+The CSV's facility_id column is the facility *code* (e.g. DEMO_PLANT), and every row must match the chosen facility. Different facility code returns 422. Unknown/other tenant facility UUID returns 404. Auditor role cannot import (403).
+
+Success: HTTP 201 and:
+
+    {
+      "id": "uuid",
+      "tenant_id": "uuid",
+      "facility_id": "uuid",
+      "created_at": "ISO timestamp",
+      "dataset": {"filename":"test.csv","sha256":"64 hex","schema":"demo-observations-v0.1","mode":"stored"},
+      "summary": {"rows":1,"accepted_rows":1,"invalid_rows":0,"errors":0,"warnings":0,"facilities":1},
+      "totals": [{"indicator":"CO2","total_kg":1.0,"count":1}],
+      "timeline": [{"date":"2026-10-01","indicator":"CO2","total_kg":1.0}],
+      "issues": [],
+      "records": [{"row":2,"observation_id":"o1","facility_id":"DEMO_PLANT","source_id":"sensor","observed_at_utc":"2026-10-01T10:00:00Z","indicator":"CO2","value":"1","unit":"kg","status":"raw","value_kg":1.0,"quality":"valid"}],
+      "disclaimer": "..."
+    }
+
+Invalid *data rows* are preserved as quality="error" and do not contribute to totals. Invalid complete file/schema returns 422. Re-upload of an exact same file to the same facility returns 409.
+
+GET /api/v1/imports?limit=20&offset=0 returns {items:[...],total,limit,offset}, items contain id, tenant_id, facility_id, created_at, dataset and summary only. GET /api/v1/imports/{id} returns the full report, with tenant-scoped 404 for foreign identifiers.
+
+## Audit
+
+GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit,offset}. Each event contains id, actor_user_id, action, subject_type, subject_id, metadata and happened_at. Logins and import creation are recorded. Audit has no cryptographic immutability guarantee.
+
+## Recommended frontend architecture
+
+- Store access token in React memory; attaching it through Authorization headers on protected API calls.
+- On 401, clear session and return to login; on 403 show access denied; on 409 explain duplicate import; on 422 show validation error.
+- Keep v0.2 demo view accessible through mock data without automatic calls to the disabled endpoint.
+- Handle loading, empty, success, invalid file, duplicate file, session expiry and API offline states.
+- Avoid ever suggesting a quality warning is a legal emissions threshold.
+
+## Deployment security caveats
+
+Current code lacks anti-bruteforce controls, CSRF-resistant browser session strategy, external secrets management, backup/retention governance, proven per-site RBAC within a tenant and independent security review. This preview is unsuitable for public or customer deployment.
