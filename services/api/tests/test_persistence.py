@@ -230,3 +230,127 @@ def test_modified_raw_csv_blocks_evidence_export(workspace):
     assert checks["status"] == "mismatch"
     assert checks["checks"]["original_sha256"] is False
     assert client.get(f"/api/v1/imports/{import_id}/evidence", headers=header).status_code == 409
+
+
+
+def test_history_empty_facility_and_tenant_acl(workspace):
+    client, _, facility_a, facility_b = workspace
+    assert client.get(f"/api/v1/facilities/{facility_a}/analytics").status_code == 401
+    a = auth(client, "admin-a@test.invalid")
+    b = auth(client, "admin-b@test.invalid")
+    history = client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=a)
+    assert history.status_code == 200
+    payload = history.json()
+    assert payload["snapshots"] == []
+    assert payload["indicator_codes"] == []
+    assert payload["total_imports"] == 0
+    assert payload["limit"] == 12
+    assert client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=b).status_code == 404
+    assert client.get(f"/api/v1/facilities/{facility_b}/analytics", headers=a).status_code == 404
+    assert client.get(f"/api/v1/facilities/{facility_a}/analytics?limit=25", headers=a).status_code == 422
+    assert client.get(f"/api/v1/facilities/{facility_a}/analytics?limit=0", headers=a).status_code == 422
+
+
+def test_history_is_bounded_sorted_and_reports_quality_without_double_counting(workspace):
+    client, _, facility_a, _ = workspace
+    header = auth(client, "engineer-a@test.invalid")
+    created = []
+    for value in ("1", "2", "-3", "4"):
+        response = upload(client, header, facility_a, value=value)
+        assert response.status_code == 201, response.text
+        created.append(response.json()["id"])
+    response = client.get(f"/api/v1/facilities/{facility_a}/analytics?limit=2", headers=header)
+    assert response.status_code == 200, response.text
+    history = response.json()
+    assert history["total_imports"] == 4
+    assert history["returned_imports"] == 2
+    assert history["indicator_codes"] == ["CO2"]
+    assert history["order"] == "created_at_ascending"
+    assert [point["import_id"] for point in history["snapshots"]] == created[2:]
+    assert [point["quality"]["accepted_percent"] for point in history["snapshots"]] == [0.0, 100.0]
+    assert history["snapshots"][0]["indicators"] == []
+    assert history["snapshots"][1]["indicators"] == [{"indicator": "CO2", "total_kg": 4.0}]
+    assert "NOT a nonoverlapping" in history["disclaimer"]
+
+
+def test_compare_imports_detects_deltas_without_claiming_emission_trends(workspace):
+    client, _, facility_a, _ = workspace
+    user = auth(client, "auditor-a@test.invalid")
+    engineer = auth(client, "engineer-a@test.invalid")
+    base = upload(client, engineer, facility_a, value="2").json()["id"]
+    compared = upload(client, engineer, facility_a, value="5").json()["id"]
+    url = f"/api/v1/imports/{base}/compare?against={compared}"
+    result = client.get(url, headers=user)
+    assert result.status_code == 200, result.text
+    data = result.json()
+    assert data["base"]["import_id"] == base
+    assert data["against"]["import_id"] == compared
+    assert data["indicator_deltas"] == [{
+        "indicator": "CO2", "base_total_kg": 2.0, "against_total_kg": 5.0,
+        "delta_kg": 3.0, "delta_percent": 150.0,
+    }]
+    assert data["comparison_basis"] == "imported_file_snapshot"
+    assert data["quality_delta"]["accepted_rows"] == 0
+    assert client.get(f"/api/v1/imports/{base}/compare", headers=user).status_code == 422
+    assert client.get(f"/api/v1/imports/{base}/compare?against={base}", headers=user).status_code == 422
+    assert client.get(f"/api/v1/imports/{base}/compare?against=not-a-real-id", headers=user).status_code == 404
+
+
+def test_compare_blocks_foreign_tenant_and_cross_facility(workspace):
+    client, factory, facility_a, facility_b = workspace
+    a = auth(client, "admin-a@test.invalid")
+    b = auth(client, "admin-b@test.invalid")
+    first = upload(client, a, facility_a, value="1").json()["id"]
+    foreign = upload(client, b, facility_b, facility_code="PLANTB", value="9").json()["id"]
+    assert client.get(f"/api/v1/imports/{first}/compare?against={foreign}", headers=a).status_code == 404
+    assert client.get(f"/api/v1/imports/{first}/compare?against={foreign}", headers=b).status_code == 404
+    with factory() as db:
+        tenant_id = db.scalar(select(Facility.tenant_id).where(Facility.id == facility_a))
+        second_site = Facility(tenant_id=tenant_id, code="PLANTC", name="Plant C")
+        db.add(second_site)
+        db.commit()
+        second_id = second_site.id
+    second = upload(client, a, second_id, facility_code="PLANTC", value="4")
+    assert second.status_code == 201, second.text
+    assert client.get(
+        f"/api/v1/imports/{first}/compare?against={second.json()['id']}",
+        headers=a,
+    ).status_code == 422
+    history = client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=a).json()
+    assert history["total_imports"] == 1
+
+
+def test_missing_indicator_is_null_not_zero(workspace):
+    client, _, facility_a, _ = workspace
+    header = auth(client, "admin-a@test.invalid")
+    first = upload(client, header, facility_a, value="0")
+    assert first.status_code == 201
+    csv = (
+        HEADER + "so2,PLANTA,sensor,2026-10-02T12:00:00Z,SO2,10,kg,raw\n"
+    ).encode()
+    second = client.post("/api/v1/imports", headers=header,
+                         data={"facility_id": facility_a},
+                         files={"file": ("second.csv", csv, "text/csv")})
+    assert second.status_code == 201, second.text
+    difference = client.get(
+        f"/api/v1/imports/{first.json()['id']}/compare?against={second.json()['id']}",
+        headers=header,
+    ).json()
+    assert difference["indicator_deltas"] == [
+        {"indicator": "CO2", "base_total_kg": 0.0, "against_total_kg": None,
+         "delta_kg": None, "delta_percent": None},
+        {"indicator": "SO2", "base_total_kg": None, "against_total_kg": 10.0,
+         "delta_kg": None, "delta_percent": None},
+    ]
+
+
+def test_analytics_reads_do_not_write_audit_events(workspace):
+    client, _, facility_a, _ = workspace
+    header = auth(client, "admin-a@test.invalid")
+    first = upload(client, header, facility_a, value="1").json()["id"]
+    second = upload(client, header, facility_a, value="3").json()["id"]
+    before = client.get("/api/v1/audit", headers=header).json()["items"]
+    assert client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=header).status_code == 200
+    assert client.get(f"/api/v1/imports/{first}/compare?against={second}", headers=header).status_code == 200
+    after = client.get("/api/v1/audit", headers=header).json()["items"]
+    assert after == before

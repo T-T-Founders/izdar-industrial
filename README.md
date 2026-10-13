@@ -4,6 +4,8 @@ An experimental industrial data-integrity platform for plant CSV quality review,
 
 ## Development status
 
+**v0.3.2 Historical Analytics:** backend-only, read-only snapshots and comparison of CSV imports from the same tenant/facility. Adds APIs for historical quality trends; existing JSON response contracts remain unchanged. No frontend modifications. Read docs/V032_ANALYTICS.md before integrating.
+
 **v0.3.1 Security & Reliability** adds identifier-level login throttling, tenant-scoped stored-import integrity verification and a deterministic **unsigned** Evidence Manifest. The contract of the existing frontend/API endpoints is unchanged. Frontend work is owned by a separate developer in Issue #9.
 
 - **v0.3 backend (this repository):** PostgreSQL-ready import history, Argon2id login, 2-hour hashed opaque bearer sessions, tenant-scoped facilities/imports, roles (admin/engineer/auditor), row-level validation, basic activity audit.
@@ -69,9 +71,13 @@ All endpoints except /health and the explicitly enabled demo validator require A
 | GET | /api/v1/imports/{id}/integrity | Any authenticated user, tenant scoped |
 | GET | /api/v1/imports/{id}/evidence | Any authenticated user; unsigned manifest, only when consistency verified |
 | GET | /api/v1/audit | admin / auditor, tenant scoped |
+| GET | /api/v1/facilities/{facility_id}/analytics | Any authenticated user, tenant-scoped CSV import snapshots |
+| GET | /api/v1/imports/{id}/compare?against={other_id} | Any authenticated user, compares two imports from the same facility |
 | POST | /api/v1/validate | Local synthetic demo only, default disabled |
 
 CSV schema is unchanged from v0.2: observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status. The facility_id multipart field is a database UUID; all CSV facility_id cells must equal the chosen facility's **code**. Maximum 2 MiB and 5000 CSV rows. A duplicate exact file (same SHA-256, same tenant + facility) is refused with HTTP 409.
+
+**Important:** historical analytics compare uploaded file snapshots, NOT actual plant emissions over nonoverlapping periods. Time stamps in snapshots are import timestamps. Never sum snapshots across uploads: data may overlap, vary in scope and include different counts. Missing indicators are represented as nulls in comparisons rather than silently assuming zero. The new API endpoints are optional and do not need to be used by the parallel frontend developer.
 
 ## Test and CI
 

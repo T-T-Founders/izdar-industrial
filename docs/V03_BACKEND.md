@@ -63,6 +63,13 @@ GET /api/v1/imports?limit=20&offset=0 returns {items:[...],total,limit,offset}, 
 
 This design does **not** prove a privileged DB administrator could not modify source records, digest and checks together. These features are for development quality assurance only.
 
+## Historical Analytics (v0.3.2: optional read-only API)
+
+- `GET /api/v1/facilities/{facility_id}/analytics?limit=12` returns the most recent 1–24 imported-file snapshots **in ascending upload-time order**. The authenticated user's tenant must own the facility or the server returns 404. Results include `total_imports`, `returned_imports`, `indicator_codes`, `snapshots`, `disclaimer`. Snapshots contain `import_id`, `created_at`, `source` (filename/hash), `quality` (rows, accepted/invalid rows, issue counts, accepted_percent), and `indicators` (individual indicator kg totals). If there are no files, snapshots is an empty array, not an error. Invalid pagination range returns 422.
+- `GET /api/v1/imports/{id}/compare?against={other_id}` returns `facility_id`, `base`, `against`, `quality_delta`, `indicator_deltas`, `comparison_basis`, `disclaimer`. Both imports MUST belong to the authenticated tenant AND the same facility; inaccessible IDs return 404, different site or identical import IDs return 422. `quality_delta` compares row/error counts. Each indicator delta has base_total_kg, against_total_kg, delta_kg, delta_percent. Missing indicator and a zero baseline yield `null` as appropriate; never interpret missing coverage as zero emissions.
+
+**Caution:** The API compares complete uploaded CSV datasets, not certified industrial reporting periods. Upload timestamps are NOT observation dates; CSV data ranges may overlap. A rise in total_kg can mean more rows, a longer time window or changed data coverage rather than an increase in emissions. All routes are read-only. See docs/V032_ANALYTICS.md.
+
 ## Audit
 
 GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit,offset}. Each event contains id, actor_user_id, action, subject_type, subject_id, metadata and happened_at. Logins and import creation are recorded. Audit has no cryptographic immutability guarantee.

@@ -17,13 +17,14 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .login_guard import clear_login_failures, enforce_login_limit, register_login_failure
 from .integrity import build_evidence_manifest, check_integrity
+from .history import compare_imports, facility_history
 from .models import AuditEvent, Facility, ImportBatch, Measurement, SessionToken, User, ValidationFinding
 from .security import auth_user, new_session, permitted_roles, token_digest, verify_password
 from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes
 
 app = FastAPI(
     title="IZDAR Industrial API",
-    version="0.3.1-alpha",
+    version="0.3.2-alpha",
     description="Restricted development API for CSV quality validation, authorization and import history",
 )
 origins = [
@@ -301,3 +302,38 @@ def export_import_evidence(
     })
     db.commit()
     return artifact
+
+
+
+@app.get("/api/v1/facilities/{facility_id}/analytics", tags=["analytics"])
+def get_facility_analytics(
+    facility_id: str,
+    limit: int = Query(default=12, ge=1, le=24),
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Read-only history of bounded per-file snapshots for the user's tenant."""
+    facility = db.scalar(select(Facility).where(
+        Facility.id == facility_id,
+        Facility.tenant_id == user.tenant_id,
+    ))
+    if facility is None:
+        raise HTTPException(status_code=404, detail="Facility not found")
+    return facility_history(db, user.tenant_id, facility.id, limit)
+
+
+@app.get("/api/v1/imports/{import_id}/compare", tags=["analytics"])
+def get_import_comparison(
+    import_id: str,
+    against: str = Query(min_length=1, max_length=64),
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Compare two file snapshots belonging to one authenticated tenant/site."""
+    base = _owned_import(db, user, import_id)
+    other = _owned_import(db, user, against)
+    if base.id == other.id:
+        raise HTTPException(status_code=422, detail="Choose two distinct import IDs")
+    if base.facility_id != other.facility_id:
+        raise HTTPException(status_code=422, detail="Imports must belong to the same facility")
+    return compare_imports(base, other)
