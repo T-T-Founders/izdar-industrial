@@ -1,26 +1,26 @@
-# Synthetic observation import draft — NOT a regulatory template
+# Draft CSV contract — v0.2 development implementation
 
-Version: draft-0.1. This format is intended to test ETL and quality checks. It is not a Kazakhstan regulatory form, CBAM declaration, or emissions accounting methodology.
+This is a testing data schema, **not** a Kazakhstan governmental emissions form and **not** an EU CBAM declaration.
 
-## CSV columns
+POST /api/v1/validate accepts multipart CSV in the field named file, returns dataset (filename, sha256, schema, mode), summary, totals, timeline, records, issues, disclaimer.
 
-| Column | Type | Description |
+## Columns
+
+| Name | Type | Constraints |
 | --- | --- | --- |
-| observation_id | string | Unique within an import source |
-| facility_id | string | Synthetic facility identifier |
-| source_id | string | Originating device/file-system identifier |
-| observed_at_utc | RFC 3339 string | Measurement time with Z offset |
-| indicator | string | e.g. CO2, SO2 or NOX; semantic mapping required |
-| value | decimal | Raw observed value; negative values must be handled as exceptions |
-| unit | string | Explicit source unit (e.g. kg); never assume a unit |
-| status | string | raw, reviewed, rejected (demo vocabulary) |
+| observation_id | identifier | 1–64 characters, letters/digits/underscore/hyphen, unique per source_id |
+| facility_id | identifier | Same ID syntax |
+| source_id | identifier | Same ID syntax |
+| observed_at_utc | timestamp | UTC ISO-8601, offset zero |
+| indicator | enum | CO2, SO2, NOX (demo only) |
+| value | decimal | finite nonnegative, demo sanity limit 1e12 in source units |
+| unit | enum | kg, g, t |
+| status | enum | raw, reviewed, rejected |
 
-## Import requirements (planned, not yet implemented)
-- Reject missing required columns, unsupported encodings, invalid dates or values.
-- Return per-row errors rather than silently dropping observations.
-- Preserve the original file bytes with digest and metadata; never replace raw data on edit.
-- Detect duplicates by (source_id, observation_id), scoped by tenant.
-- Version mappings and preserve original units and timestamps.
-- No derived CO2e or CBAM calculations without an approved, versioned methodology.
+Exactly the eight column names are required. UTF-8 and UTF-8 BOM are accepted. No duplicate headers, unknown columns, paths in filenames or null bytes. Maximum 2 MiB and 5,000 CSV records per upload.
 
-The file in data/synthetic/ contains fabricated examples only.
+The API returns error and warning events with row, field, code, severity and message. Invalid records are omitted from per-indicator totals. Rejected status creates a warning but also excludes the record. Values in kg are for basic trend presentation only, not legal emissions calculations.
+
+Potential outliers are flagged if a value is greater than four times the median of at least five accepted readings for the *same* indicator. A warning is not a legal alarm.
+
+Known limits: no Excel, real source mappings, persisted evidence chain, tenant/site isolation, auth, anti-abuse rate limiting or reviewed emission factors. CSV row numbers count logical records, not physical lines if quoted multiline cells occur.

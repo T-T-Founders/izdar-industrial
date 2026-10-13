@@ -1,36 +1,22 @@
-# Architecture and implementation status
+# Architecture — experimental v0.2
 
-## Current repository
-- Next.js dashboard: static, synthetic/empty-state UI only.
-- FastAPI: health endpoint only.
-- GitHub Actions: Python tests and web TypeScript check.
-- No persistence, data ingest, authentication, calculation engine, or integrations are implemented.
+## Implemented
 
-## Target MVP architecture (planned)
+Next.js (client-side dashboard) displays synthetic preview data by default, can download a demo CSV, and posts files to FastAPI. UI supports tab navigation, indicator charts, issue review, search/filter and paginated measurement rows.
 
-CSV/Excel exports -> read-only ingest service -> schema/unit/time validation -> canonical records -> reviewer workflow -> evidence export
+FastAPI POST /api/v1/validate parses a bounded CSV (2 MiB, 5,000 records), validates columns, source IDs, UTC time, mass units, numbers and duplicates. It returns issues, accepted counts, per-indicator kg totals, daily readings and upload SHA-256. No file or state is intentionally persisted. Only demo localhost origins are permitted via CORS configuration.
 
-Supporting components:
-- PostgreSQL: tenants, facilities, schema mappings, checks, calculation versions, review decisions, audit metadata.
-- Object storage: original inputs and generated evidence, with SHA-256 digests.
-- Background worker: import validation and export jobs.
-- API authentication and RBAC: scoped to tenant/site roles.
-- Event audit: append-only events, attribution, timestamps and correlation IDs.
+## Not implemented
 
-## Boundaries
-- Do not connect to control networks or change process values.
-- Separate import storage and metadata from user-facing exports.
-- Every measurement has facility ID, source ID, measured time, pollutant/indicator code, value and explicit unit.
-- Store timestamps in UTC and preserve original source timezone where provided.
-- Derive quantities only through versioned rules accompanied by references and reviewers.
+Authentication, authorization, secure tenancy, storage, reproducible audit logs, external system integrations, industrial process control, signed evidence exports and domain-certified emissions calculations.
 
-## Delivery milestones
-1. Static dashboard plus API starter.
-2. Secure CSV upload in a restricted development environment with size/content validation.
-3. Idempotent import, provenance and schema checks.
-4. Persistent storage, tenancy and permission model.
-5. Reviewer workflow and reproducible evidence export.
-6. Domain-validated calculations only after independent methodology review.
+## Planned production components
 
-## Unresolved design decisions
-Hosting/on-prem requirements, plant network segmentation, permissible data retention, signing/hashing strategy, legal entities for data processing, audit log tamper resistance, and approved reporting standards all require pilot discussions.
+- Customer identity and authorization (tenant, plant, facility, user role).
+- Immutable source object storage and hash-referenced ingest metadata.
+- PostgreSQL for versioned mappings, validation rules, human reviewer decisions and signed audit metadata.
+- Async background jobs for imports and evidence generation.
+- Explicit environmental calculation methodologies with independent professional verification.
+- Customer-selected deployment and security controls.
+
+**Critical:** CORS does not protect the API from non-browser requests. Never expose this development service to the public internet or upload confidential plant data.

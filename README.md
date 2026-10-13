@@ -2,53 +2,66 @@
 
 Industrial data integrity, traceability and environmental compliance intelligence.
 
-**Status:** pre-MVP / v0.1.0-alpha. This repository is a private, experimental codebase. It is **not** a certified monitoring, emissions accounting, CBAM, or regulatory reporting system.
+**Current stage:** 0.2.0-alpha, interactive CSV quality validation demo. This is experimental software: **NOT a certified monitoring, MRV, ETS, CBAM or environmental reporting solution**.
 
-## Product hypothesis
+## What works
 
-Industrial operators frequently aggregate heterogeneous readings, spreadsheets, laboratory data and supporting documents. IZDAR aims to make those data easier to validate, trace, review and export as audit-ready evidence. Product-market fit and Kazakhstan-specific legal requirements must be verified with industrial customers and independent specialists.
+- Upload CSV to FastAPI through a browser (POST /api/v1/validate).
+- Validate exact schema, UTF-8 encoding, UTC timestamps, IDs, duplicate records, decimal mass values, source status and unit codes.
+- Accept demo kg/g/t units, normalize valid readings to kilograms and aggregate *each indicator separately*.
+- Classify invalid records versus warnings, flag potential outliers by a simple relative-median heuristic, show row-level issues.
+- Dynamic CO2/SO2/NOX chart, accepted/invalid counts, records with search/filters/pagination.
+- Download a synthetic CSV sample; revalidate it using the API.
+- Return SHA-256 hash of upload bytes; data is not intentionally persisted.
 
-**Initial user:** environmental reporting / industrial data assurance team at a metals producer.  
-**Initial workflow:** import a historical CSV export, validate its provenance and schema, flag suspicious or incomplete records, preserve revisions, and assemble review evidence.  
-**Not in scope for v0.1:** equipment control, predictive maintenance, an official CBAM filing service, sensor hardware, or automatic regulatory certification.
+## Running locally
 
-## Repository
+Prerequisites: Python 3.11+, Node.js 20+, npm.
 
-- apps/web — Next.js dashboard prototype (no real plant data).
-- services/api — FastAPI starter with a health endpoint.
-- data/synthetic — clearly labeled fictional observations for UI and testing.
-- docs/PRODUCT.md — target user, assumptions, success metrics.
-- docs/ARCHITECTURE.md — proposed technical structure and trust boundaries.
-- docs/DATA_CONTRACT.md — proposed first import format.
-- docs/SECURITY.md — security requirements and known limitations.
-- docs/ROADMAP.md — milestones and go/no-go criteria.
-- AGENTS.md — instructions for coding agents.
-
-## Local development
-
-API (Python 3.11+):
+Terminal 1 (from repository root):
 
     python -m venv .venv
     source .venv/bin/activate
     pip install -r services/api/requirements-dev.txt
     PYTHONPATH=services/api uvicorn app.main:app --reload
-    PYTHONPATH=services/api pytest -q services/api/tests
 
-The API health response is available at http://localhost:8000/health.
+For Windows PowerShell, activate .venv/Scripts/Activate.ps1 and set $env:PYTHONPATH="services/api" before uvicorn.
 
-Web UI (Node.js 20+):
+Terminal 2:
 
     cd apps/web
     npm install
     npm run dev
 
-The web UI is available at http://localhost:3000. It is currently a static empty-state prototype and is not connected to the API. CI checks Python tests and TypeScript types. A lockfile will be committed once dependencies have been resolved and tested.
+Visit http://localhost:3000. The UI opens with **synthetic preview data**; press the demo verification button to actually run API checks, or import another nonsensitive CSV. The API documentation is at http://localhost:8000/docs. Override the development backend URL with NEXT_PUBLIC_API_BASE_URL when needed.
 
-## Ground rules
+Run tests:
 
-1. Never commit customer industrial data, credentials, contracts, or unlicensed datasets.
-2. Do not claim calculations are regulatory-compliant before expert validation against an identified methodology and applicable law.
-3. Use synthetic fixtures for all demos until a data processing agreement and customer approval are in place.
-4. Build in short-lived branches and merge only after review and passing checks.
+    PYTHONPATH=services/api pytest -q services/api/tests
+    cd apps/web && npm run typecheck && npm run build
 
-**License:** no open-source license is granted. All rights reserved by the respective rights holders. Do not distribute or reuse this code without permission.
+## CSV format
+
+Required column names (column order can vary):
+
+    observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status
+
+Identifiers: 1–64 letters, digits, underscores or hyphens. Time: ISO-8601 UTC, for example 2026-10-01T08:00:00Z. Demo indicators: CO2, SO2, NOX. Units: kg, g, t; converted to kg, **not** to official CO2e or regulatory units. Status: raw, reviewed, rejected. Rejected records are excluded from aggregates. Limit: **2 MiB and 5,000 data rows** per file.
+
+Invalid rows are returned with their original row number and excluded from the aggregation. Invalid whole-file format returns HTTP 422. No government calculation models are implemented. Outlier detection uses a simplistic 4x median rule; it must not be used as an emission limit.
+
+## Project structure
+
+- apps/web — Next.js web dashboard and downloadable synthetic CSV.
+- services/api — FastAPI CSV checker, row-level validation and tests.
+- data/synthetic — fabricated dataset.
+- docs — product, architecture, data contract, security and roadmap.
+- .github/workflows/ci.yml — backend tests plus UI typecheck/build.
+
+## Security limitations
+
+**Never deploy this starter to public infrastructure or submit real customer data.** It currently has **no authentication, tenancy, permission model, durable audit record, operational rate limiting, malware scanning or retention governance**. The API processes uploads in memory, but HTTP/multipart frameworks may buffer request bodies temporarily.
+
+Before any live plant proof of concept, implement access control, site isolation, approved data residency, contracts, backups, structured logging, expert methodology verification and security assessment.
+
+License: no open-source license is granted; all rights reserved by the respective rights holders.
