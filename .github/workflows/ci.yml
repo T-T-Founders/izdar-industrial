@@ -16,23 +16,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install API test dependencies
+      - name: Install dependencies
         run: pip install -r services/api/requirements-dev.txt
-      - name: Run API unit tests
+      - name: Test API
         env:
           PYTHONPATH: services/api
         run: pytest -q services/api/tests
 
-  web-types:
+  web-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Install UI dependencies
+      - name: Install dependencies
         working-directory: apps/web
         run: npm install --no-audit --no-fund
-      - name: Verify TypeScript
+      - name: Typecheck
         working-directory: apps/web
         run: npm run typecheck
+      - name: Build
+        working-directory: apps/web
+        run: npm run build
