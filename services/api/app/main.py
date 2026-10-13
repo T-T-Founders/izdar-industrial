@@ -1,17 +1,94 @@
-"""IZDAR demo-only API. Deliberately has no persistent storage or authentication."""
+"""IZDAR v0.3: tenant-scoped import history with explicit local demo mode.
+
+No production use or certified regulatory claims. Deploy only after security review.
+"""
 
 from __future__ import annotations
 
 import os
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-from .validation import MAX_BYTES, CSVValidationError, validate_csv_bytes
+from .database import get_db
+from .models import AuditEvent, Facility, ImportBatch, Measurement, SessionToken, User, ValidationFinding
+from .security import auth_user, new_session, permitted_roles, token_digest, verify_password
+from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes
 
-app = FastAPI(title="IZDAR Industrial API", version="0.2.0-alpha", description="Ephemeral data quality demo; not for production industrial data")
-origins = [x.strip() for x in os.getenv("IZDAR_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",") if x.strip()]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app = FastAPI(
+    title="IZDAR Industrial API",
+    version="0.3.0-alpha",
+    description="Restricted development API for CSV quality validation, authorization and import history",
+)
+origins = [
+    origin.strip()
+    for origin in os.getenv("IZDAR_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+    if origin.strip()
+]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["Content-Type", "Authorization"])
+
+
+class LoginInput(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+    password: str = Field(min_length=1, max_length=256)
+
+
+def user_payload(user: User) -> dict:
+    return {"id": user.id, "tenant_id": user.tenant_id, "email": user.email, "role": user.role}
+
+
+def store_audit(db: Session, user: User, action: str, subject_type: str, subject_id: str, data: dict | None = None) -> None:
+    db.add(AuditEvent(
+        tenant_id=user.tenant_id,
+        actor_user_id=user.id,
+        action=action,
+        subject_type=subject_type,
+        subject_id=subject_id,
+        metadata_json=data or {},
+    ))
+
+
+def batch_overview(batch: ImportBatch) -> dict:
+    return {
+        "id": batch.id,
+        "tenant_id": batch.tenant_id,
+        "facility_id": batch.facility_id,
+        "created_at": batch.created_at.isoformat(),
+        "dataset": {"filename": batch.filename, "sha256": batch.sha256, "schema": "demo-observations-v0.1", "mode": "stored"},
+        "summary": batch.summary,
+    }
+
+
+def batch_detail(db: Session, batch: ImportBatch) -> dict:
+    measurements = db.scalars(select(Measurement).where(
+        Measurement.tenant_id == batch.tenant_id,
+        Measurement.import_id == batch.id,
+    ).order_by(Measurement.row_number)).all()
+    findings = db.scalars(select(ValidationFinding).where(
+        ValidationFinding.tenant_id == batch.tenant_id,
+        ValidationFinding.import_id == batch.id,
+    ).order_by(ValidationFinding.row_number, ValidationFinding.code)).all()
+    return {
+        **batch_overview(batch),
+        "totals": batch.totals,
+        "timeline": batch.timeline,
+        "issues": [{
+            "row": item.row_number, "field": item.field, "code": item.code,
+            "severity": item.severity, "message": item.message,
+        } for item in findings],
+        "records": [{
+            "row": item.row_number, "observation_id": item.observation_id,
+            "facility_id": item.facility_code, "source_id": item.source_id,
+            "observed_at_utc": item.observed_at_utc, "indicator": item.indicator,
+            "value": item.raw_value, "unit": item.unit, "status": item.source_status,
+            "value_kg": item.value_kg, "quality": item.quality,
+        } for item in measurements],
+        "disclaimer": "Development-quality checks only. No verified regulatory methodology or certified emissions calculation.",
+    }
 
 
 @app.get("/health", tags=["system"])
@@ -20,14 +97,159 @@ def health() -> dict[str, str]:
 
 
 @app.post("/api/v1/validate", tags=["demo"])
-async def validate_upload(file: UploadFile = File(...)) -> dict:
-    """Read and check an uploaded CSV in memory; never persist the file."""
+async def validate_ephemeral(file: UploadFile = File(...)) -> dict:
+    """Unauthenticated endpoint is explicitly opt-in and only for synthetic local demos."""
+    if os.getenv("IZDAR_ENABLE_PUBLIC_DEMO") != "1":
+        raise HTTPException(status_code=404, detail="Demo validator is disabled")
     if not file.filename:
         raise HTTPException(status_code=400, detail="CSV filename is required")
     try:
-        content = await file.read(MAX_BYTES + 1)
-        return validate_csv_bytes(content, file.filename)
+        return validate_csv_bytes(await file.read(MAX_BYTES + 1), file.filename)
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
         await file.close()
+
+
+@app.post("/api/v1/auth/login", tags=["auth"])
+def login(request: LoginInput, db: Session = Depends(get_db)) -> dict:
+    email = request.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if not verify_password(user.password_hash if user else None, request.password) or not user or not user.active:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    raw_token, expiration = new_session(db, user)
+    store_audit(db, user, "auth.login", "user", user.id)
+    db.commit()
+    return {"access_token": raw_token, "token_type": "bearer", "expires_at": expiration.isoformat(), "user": user_payload(user)}
+
+
+@app.get("/api/v1/auth/me", tags=["auth"])
+def whoami(user: User = Depends(auth_user)) -> dict:
+    return user_payload(user)
+
+
+@app.post("/api/v1/auth/logout", tags=["auth"])
+def logout(user: User = Depends(auth_user), db: Session = Depends(get_db)) -> dict:
+    # Revoke all of this user's sessions. More granular current-session revoke is future work.
+    tokens = db.scalars(select(SessionToken).where(
+        SessionToken.user_id == user.id, SessionToken.tenant_id == user.tenant_id,
+    )).all()
+    for item in tokens:
+        db.delete(item)
+    store_audit(db, user, "auth.logout", "user", user.id)
+    db.commit()
+    return {"success": True}
+
+
+@app.get("/api/v1/facilities", tags=["workspace"])
+def facilities(user: User = Depends(auth_user), db: Session = Depends(get_db)) -> list[dict]:
+    items = db.scalars(select(Facility).where(Facility.tenant_id == user.tenant_id).order_by(Facility.code)).all()
+    return [{"id": item.id, "tenant_id": item.tenant_id, "code": item.code, "name": item.name} for item in items]
+
+
+@app.post("/api/v1/imports", status_code=201, tags=["imports"])
+async def create_import(
+    facility_id: str = Form(...),
+    file: UploadFile = File(...),
+    user: User = Depends(permitted_roles("admin", "engineer")),
+    db: Session = Depends(get_db),
+) -> dict:
+    facility = db.scalar(select(Facility).where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id))
+    if facility is None:
+        raise HTTPException(status_code=404, detail="Facility not found")
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="CSV filename is required")
+    try:
+        raw = await file.read(MAX_BYTES + 1)
+        report = validate_csv_bytes(raw, file.filename)
+    except CSVValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finally:
+        await file.close()
+    if any(record["facility_id"] != facility.code for record in report["records"]):
+        raise HTTPException(status_code=422, detail="All CSV rows must match the selected facility code")
+    existing = db.scalar(select(ImportBatch.id).where(
+        ImportBatch.tenant_id == user.tenant_id,
+        ImportBatch.facility_id == facility.id,
+        ImportBatch.sha256 == report["dataset"]["sha256"],
+    ))
+    if existing:
+        raise HTTPException(status_code=409, detail="This exact file was already imported for the facility")
+    batch = ImportBatch(
+        tenant_id=user.tenant_id,
+        facility_id=facility.id,
+        created_by=user.id,
+        filename=file.filename,
+        sha256=report["dataset"]["sha256"],
+        original_bytes=raw,
+        summary=report["summary"],
+        totals=report["totals"],
+        timeline=report["timeline"],
+    )
+    db.add(batch)
+    db.flush()
+    for row in report["records"]:
+        db.add(Measurement(
+            tenant_id=user.tenant_id, import_id=batch.id,
+            row_number=row["row"], observation_id=row["observation_id"],
+            facility_code=row["facility_id"], source_id=row["source_id"],
+            observed_at_utc=row["observed_at_utc"], indicator=row["indicator"],
+            raw_value=row["value"], unit=row["unit"], source_status=row["status"],
+            value_kg=row["value_kg"], quality=row["quality"],
+        ))
+    for finding in report["issues"]:
+        db.add(ValidationFinding(
+            tenant_id=user.tenant_id, import_id=batch.id, row_number=finding["row"],
+            field=finding["field"], code=finding["code"],
+            severity=finding["severity"], message=finding["message"],
+        ))
+    store_audit(db, user, "import.created", "import_batch", batch.id, {
+        "sha256": batch.sha256, "facility_id": facility.id,
+        "rows": report["summary"]["rows"], "invalid_rows": report["summary"]["invalid_rows"],
+    })
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Import already exists or violates storage constraints") from exc
+    return batch_detail(db, batch)
+
+
+@app.get("/api/v1/imports", tags=["imports"])
+def list_imports(
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    base = select(ImportBatch).where(ImportBatch.tenant_id == user.tenant_id)
+    total = db.scalar(select(func.count(ImportBatch.id)).where(ImportBatch.tenant_id == user.tenant_id))
+    items = db.scalars(base.order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc()).limit(limit).offset(offset)).all()
+    return {"items": [batch_overview(item) for item in items], "total": total or 0, "limit": limit, "offset": offset}
+
+
+@app.get("/api/v1/imports/{import_id}", tags=["imports"])
+def get_import(import_id: str, user: User = Depends(auth_user), db: Session = Depends(get_db)) -> dict:
+    batch = db.scalar(select(ImportBatch).where(
+        ImportBatch.id == import_id, ImportBatch.tenant_id == user.tenant_id,
+    ))
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Import not found")
+    return batch_detail(db, batch)
+
+
+@app.get("/api/v1/audit", tags=["audit"])
+def list_audit(
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(permitted_roles("admin", "auditor")),
+    db: Session = Depends(get_db),
+) -> dict:
+    events = db.scalars(select(AuditEvent).where(
+        AuditEvent.tenant_id == user.tenant_id,
+    ).order_by(AuditEvent.happened_at.desc(), AuditEvent.id.desc()).limit(limit).offset(offset)).all()
+    return {"items": [{
+        "id": event.id, "actor_user_id": event.actor_user_id, "action": event.action,
+        "subject_type": event.subject_type, "subject_id": event.subject_id,
+        "metadata": event.metadata_json, "happened_at": event.happened_at.isoformat(),
+    } for event in events], "limit": limit, "offset": offset}

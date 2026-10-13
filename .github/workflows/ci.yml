@@ -11,6 +11,22 @@ permissions:
 jobs:
   api-tests:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: izdar
+          POSTGRES_PASSWORD: ci_ephemeral_only
+          POSTGRES_DB: izdar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U izdar -d izdar"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      IZDAR_DATABASE_URL: postgresql+psycopg://izdar:ci_ephemeral_only@localhost:5432/izdar
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -18,7 +34,9 @@ jobs:
           python-version: '3.11'
       - name: Install dependencies
         run: pip install -r services/api/requirements-dev.txt
-      - name: Test API
+      - name: Verify PostgreSQL schema migration
+        run: alembic -c services/api/alembic.ini upgrade head
+      - name: Test API and tenant isolation
         env:
           PYTHONPATH: services/api
         run: pytest -q services/api/tests

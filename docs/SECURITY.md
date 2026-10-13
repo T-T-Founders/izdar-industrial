@@ -1,19 +1,11 @@
-# Security policy and threat assumptions
+# Security and confidentiality — v0.3 development
 
-**Present limitations:** this repository starts with a public-health-style endpoint and a static dashboard. It does not yet authenticate, authorize, ingest, store, or protect industrial data. Never deploy the starter as a production data platform.
+This repository is restricted research software, **not approved for production use or customer data**.
 
-## Requirements before a customer pilot
-- Implement tenant/site RBAC and authentication appropriate to the customer's identity system.
-- Keep industrial data within explicitly approved jurisdiction and environment; offer on-premises deployment when required.
-- Encrypt transport and data at rest; keep secret keys in a managed secrets solution, never in Git.
-- Validate file size, type, encoding and content; quarantine hostile inputs; prevent CSV formula injection on export.
-- Record origin, cryptographic digest, import actor, decision history and calculation version for every artifact.
-- Enforce tenant isolation and test horizontal/vertical authorization.
-- Define retention, backup, restore, incident response and secure deletion.
-- Require an independent security review before connecting to plant systems.
+Implemented safeguards: Argon2id password hashes; random bearer session tokens with only SHA-256 digests persisted; 2-hour expiry; role checks for imports and audit; tenant-filtered facility/import/event queries; CSV limits and schema checks; explicit CLI-only bootstrap; legacy public demo endpoint disabled by default.
 
-## Reporting issues
-Do not publish exploit details or confidential data in public issues. Coordinate privately with the repository owner.
+Remaining risks: no login rate limiting/account lockout, MFA, external IdP, independent audit protection, encrypted object storage, formal data retention/deletion, backup validation, password reset, per-site permissions inside a single tenant, full upload abuse defenses or independent pen test. SQLite fixtures are used for app tests; CI separately tests PostgreSQL migrations.
 
-## Regulatory caution
-Kazakhstan environmental obligations, ETS/MRV methods, and EU CBAM product coverage must be validated per legal entity, installation, product category and reporting period. This codebase makes no automatic compliance claims.
+Operational requirements before a real pilot: strict TLS, least-privilege DB credentials, encrypted volumes, approved data-processing location and contract, monitoring, backup/restore drills, tenant leakage testing, security review and qualified environmental methodology approval. Do not connect to industrial control networks or store real operational measurements before these gates.
+
+Never commit credentials, production databases or actual customer datasets.
