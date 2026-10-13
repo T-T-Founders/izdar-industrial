@@ -1,0 +1,132 @@
+// Типы API-контракта IZDAR v0.3 (Issue #9, docs/V03_BACKEND.md).
+// Поля соответствуют JSON-ответам FastAPI; менять только вместе с backend.
+
+export type Role = "admin" | "engineer" | "auditor";
+export type Quality = "valid" | "warning" | "error";
+export type Severity = "error" | "warning";
+
+export interface User {
+  id: string;
+  tenant_id: string;
+  email: string;
+  role: Role;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: "bearer";
+  expires_at: string;
+  user: User;
+}
+
+export interface Facility {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+}
+
+export interface Dataset {
+  filename: string;
+  sha256: string;
+  schema: string;
+  mode: "stored" | "ephemeral" | string;
+}
+
+export interface Summary {
+  rows: number;
+  accepted_rows: number;
+  invalid_rows: number;
+  errors: number;
+  warnings: number;
+  facilities: number;
+}
+
+export interface IndicatorTotal {
+  indicator: string;
+  total_kg: number;
+  count: number;
+}
+
+export interface TimelinePoint {
+  date: string;
+  indicator: string;
+  total_kg: number;
+}
+
+export interface Issue {
+  row: number;
+  field: string;
+  code: string;
+  severity: Severity;
+  message: string;
+}
+
+export interface MeasurementRecord {
+  row: number;
+  observation_id: string;
+  facility_id: string;
+  source_id: string;
+  observed_at_utc: string;
+  indicator: string;
+  value: string;
+  unit: string;
+  status: string;
+  value_kg: number | null;
+  quality: Quality;
+}
+
+/** Элемент списка GET /api/v1/imports */
+export interface ImportListItem {
+  id: string;
+  tenant_id: string;
+  facility_id: string;
+  created_at: string;
+  dataset: Dataset;
+  summary: Summary;
+}
+
+/** Полный отчёт GET /api/v1/imports/{id} и ответ POST /api/v1/imports */
+export interface ImportReport extends ImportListItem {
+  totals: IndicatorTotal[];
+  timeline: TimelinePoint[];
+  issues: Issue[];
+  records: MeasurementRecord[];
+  disclaimer: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AuditEvent {
+  id: string;
+  actor_user_id: string | null;
+  action: string;
+  subject_type: string | null;
+  subject_id: string | null;
+  metadata: Record<string, unknown>;
+  happened_at: string;
+}
+
+export interface AuditPage {
+  items: AuditEvent[];
+  limit: number;
+  offset: number;
+}
+
+/** Единый интерфейс источника данных: live API или mock. */
+export interface DataSource {
+  readonly mode: "live" | "mock";
+  login(email: string, password: string): Promise<LoginResponse>;
+  me(token: string): Promise<User>;
+  logout(token: string): Promise<void>;
+  facilities(token: string): Promise<Facility[]>;
+  createImport(token: string, facilityId: string, file: File, onProgress?: (fraction: number) => void): Promise<ImportReport>;
+  listImports(token: string, limit: number, offset: number): Promise<Page<ImportListItem>>;
+  getImport(token: string, id: string): Promise<ImportReport>;
+  audit(token: string, limit: number, offset: number): Promise<AuditPage>;
+}
