@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.database import get_db
 from app.main import app
-from app.models import Base, Facility, ImportBatch, Tenant, User
+from app.models import Base, Facility, ImportBatch, LoginAttempt, Measurement, Tenant, User
 from app.security import hash_password
 
 PASSWORD = "SampleOnlyPassword_12345"
@@ -15,7 +15,8 @@ HEADER = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,u
 
 
 @pytest.fixture
-def workspace(tmp_path):
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("IZDAR_LOGIN_HMAC_SECRET", "local-tests-only-secret-000000000000000000")
     db_engine = create_engine("sqlite+pysqlite:///" + str(tmp_path / "db.sqlite"))
     Base.metadata.create_all(db_engine)
     session_factory = sessionmaker(db_engine, expire_on_commit=False)
@@ -126,3 +127,106 @@ def test_demo_endpoint_off_without_explicit_opt_in(workspace, monkeypatch):
     client, _, _, _ = workspace
     result = client.post("/api/v1/validate", files={"file": ("test.csv", b"test", "text/csv")})
     assert result.status_code == 404
+
+
+
+def test_login_throttle_and_account_isolation(workspace):
+    client, factory, _, _ = workspace
+    target = {"email": "admin-a@test.invalid", "password": "incorrect"}
+    for attempt in range(5):
+        bad = client.post("/api/v1/auth/login", json=target)
+        assert bad.status_code == 401, (attempt, bad.text)
+    blocked = client.post("/api/v1/auth/login", json=target)
+    assert blocked.status_code == 429
+    assert int(blocked.headers["Retry-After"]) > 0
+    # Even the correct password cannot circumvent an active identifier limit.
+    assert client.post("/api/v1/auth/login", json={
+        "email": target["email"], "password": PASSWORD,
+    }).status_code == 429
+    assert client.post("/api/v1/auth/login", json={
+        "email": "admin-b@test.invalid", "password": PASSWORD,
+    }).status_code == 200
+    with factory() as db:
+        attempts = db.scalars(select(LoginAttempt)).all()
+        assert len(attempts) == 5
+        assert all("@" not in attempt.subject_hash and len(attempt.subject_hash) == 64 for attempt in attempts)
+
+
+def test_successful_login_resets_failed_attempt_count(workspace):
+    client, factory, _, _ = workspace
+    params = {"email": "admin-a@test.invalid", "password": "wrong"}
+    for _ in range(3):
+        assert client.post("/api/v1/auth/login", json=params).status_code == 401
+    auth(client, params["email"])
+    with factory() as db:
+        assert db.scalars(select(LoginAttempt)).all() == []
+    for _ in range(5):
+        assert client.post("/api/v1/auth/login", json=params).status_code == 401
+    assert client.post("/api/v1/auth/login", json=params).status_code == 429
+
+
+def test_missing_auth_throttle_secret_fails_closed(workspace, monkeypatch):
+    client, _, _, _ = workspace
+    monkeypatch.delenv("IZDAR_LOGIN_HMAC_SECRET", raising=False)
+    response = client.post("/api/v1/auth/login", json={
+        "email": "admin-a@test.invalid", "password": PASSWORD,
+    })
+    assert response.status_code == 503
+
+
+def test_integrity_and_reproducible_evidence_pack(workspace):
+    client, factory, facility_a, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    other = auth(client, "admin-b@test.invalid")
+    report = upload(client, admin, facility_a)
+    assert report.status_code == 201
+    batch_id = report.json()["id"]
+    integrity_url = f"/api/v1/imports/{batch_id}/integrity"
+    evidence_url = f"/api/v1/imports/{batch_id}/evidence"
+    integrity = client.get(integrity_url, headers=admin)
+    assert integrity.status_code == 200
+    assert integrity.json()["status"] == "verified"
+    assert all(integrity.json()["checks"].values())
+    result = client.get(evidence_url, headers=admin)
+    assert result.status_code == 200
+    first_manifest = result.json()
+    assert first_manifest["signed"] is False
+    assert len(first_manifest["manifest_sha256"]) == 64
+    assert first_manifest["manifest"]["source"]["sha256"] == report.json()["dataset"]["sha256"]
+    assert client.get(evidence_url, headers=admin).json()["manifest_sha256"] == first_manifest["manifest_sha256"]
+    assert client.get(integrity_url, headers=other).status_code == 404
+    assert client.get(evidence_url, headers=other).status_code == 404
+    audit = client.get("/api/v1/audit", headers=admin).json()["items"]
+    assert any(event["action"] == "evidence.exported" for event in audit)
+
+
+def test_modified_measurement_blocks_evidence_export(workspace):
+    client, factory, facility_a, _ = workspace
+    header = auth(client, "admin-a@test.invalid")
+    upload_response = upload(client, header, facility_a)
+    import_id = upload_response.json()["id"]
+    with factory() as db:
+        measurement = db.scalar(select(Measurement).where(Measurement.import_id == import_id))
+        measurement.raw_value = "999"
+        db.commit()
+    integrity = client.get(f"/api/v1/imports/{import_id}/integrity", headers=header)
+    assert integrity.status_code == 200
+    assert integrity.json()["status"] == "mismatch"
+    assert integrity.json()["checks"]["measurements"] is False
+    evidence = client.get(f"/api/v1/imports/{import_id}/evidence", headers=header)
+    assert evidence.status_code == 409
+
+
+def test_modified_raw_csv_blocks_evidence_export(workspace):
+    client, factory, facility_a, _ = workspace
+    header = auth(client, "admin-a@test.invalid")
+    upload_response = upload(client, header, facility_a)
+    import_id = upload_response.json()["id"]
+    with factory() as db:
+        batch = db.scalar(select(ImportBatch).where(ImportBatch.id == import_id))
+        batch.original_bytes = b"tampered"
+        db.commit()
+    checks = client.get(f"/api/v1/imports/{import_id}/integrity", headers=header).json()
+    assert checks["status"] == "mismatch"
+    assert checks["checks"]["original_sha256"] is False
+    assert client.get(f"/api/v1/imports/{import_id}/evidence", headers=header).status_code == 409

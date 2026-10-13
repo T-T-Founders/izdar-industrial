@@ -15,13 +15,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db
+from .login_guard import clear_login_failures, enforce_login_limit, register_login_failure
+from .integrity import build_evidence_manifest, check_integrity
 from .models import AuditEvent, Facility, ImportBatch, Measurement, SessionToken, User, ValidationFinding
 from .security import auth_user, new_session, permitted_roles, token_digest, verify_password
 from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes
 
 app = FastAPI(
     title="IZDAR Industrial API",
-    version="0.3.0-alpha",
+    version="0.3.1-alpha",
     description="Restricted development API for CSV quality validation, authorization and import history",
 )
 origins = [
@@ -114,9 +116,12 @@ async def validate_ephemeral(file: UploadFile = File(...)) -> dict:
 @app.post("/api/v1/auth/login", tags=["auth"])
 def login(request: LoginInput, db: Session = Depends(get_db)) -> dict:
     email = request.email.strip().lower()
+    subject = enforce_login_limit(db, email)
     user = db.scalar(select(User).where(User.email == email))
     if not verify_password(user.password_hash if user else None, request.password) or not user or not user.active:
+        register_login_failure(db, subject)
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    clear_login_failures(db, subject)
     raw_token, expiration = new_session(db, user)
     store_audit(db, user, "auth.login", "user", user.id)
     db.commit()
@@ -253,3 +258,46 @@ def list_audit(
         "subject_type": event.subject_type, "subject_id": event.subject_id,
         "metadata": event.metadata_json, "happened_at": event.happened_at.isoformat(),
     } for event in events], "limit": limit, "offset": offset}
+
+
+
+def _owned_import(db: Session, user: User, import_id: str) -> ImportBatch:
+    batch = db.scalar(select(ImportBatch).where(
+        ImportBatch.id == import_id,
+        ImportBatch.tenant_id == user.tenant_id,
+    ))
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Import not found")
+    return batch
+
+
+@app.get("/api/v1/imports/{import_id}/integrity", tags=["imports"])
+def get_import_integrity(
+    import_id: str,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Recalculate persisted import consistency; strictly tenant-scoped."""
+    batch = _owned_import(db, user, import_id)
+    detail = batch_detail(db, batch)
+    return check_integrity(batch, detail)
+
+
+@app.get("/api/v1/imports/{import_id}/evidence", tags=["imports"])
+def export_import_evidence(
+    import_id: str,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Unsigned deterministic evidence manifest; never returns original CSV bytes."""
+    batch = _owned_import(db, user, import_id)
+    detail = batch_detail(db, batch)
+    checked = check_integrity(batch, detail)
+    if checked["status"] != "verified":
+        raise HTTPException(status_code=409, detail="Import integrity check failed; evidence export blocked")
+    artifact = build_evidence_manifest(batch, detail, checked)
+    store_audit(db, user, "evidence.exported", "import_batch", batch.id, {
+        "manifest_sha256": artifact["manifest_sha256"],
+    })
+    db.commit()
+    return artifact
