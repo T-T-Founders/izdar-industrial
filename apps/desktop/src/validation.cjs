@@ -83,6 +83,17 @@ function profileLimits(profile) {
 }
 
 function validateCsv(bytes,filename,facilityCode,limitProfile=null) {
+  if(typeof filename==="string" && filename.toLowerCase().endsWith(".xlsx")){
+    if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>LIMIT_BYTES||! /^[^/\\]+\.xlsx$/i.test(filename)||filename.length>255)
+      throw new CSVInputError("Требуется XLSX размером до 2 МиБ без пути в имени");
+    try {
+      const csv=require("./xlsx.cjs").xlsxCsv(bytes,CONTRACT);
+      const report=validateCsv(csv,"canonical.csv",facilityCode,limitProfile);
+      report.dataset.filename=filename;
+      report.dataset.sha256=createHash("sha256").update(bytes).digest("hex");
+      return report;
+    } catch(error){throw new CSVInputError(error.message);}
+  }
   if (!Buffer.isBuffer(bytes) || bytes.length===0) throw new CSVInputError("Пустой CSV-файл");
   if (bytes.length>LIMIT_BYTES) throw new CSVInputError("Размер файла превышает 2 МиБ");
   if (bytes.includes(0)) throw new CSVInputError("Бинарные данные или NUL не поддерживаются");
@@ -185,4 +196,4 @@ function validateCsv(bytes,filename,facilityCode,limitProfile=null) {
     disclaimer:"Локальная проверка качества CSV. Не является сертифицированным расчётом выбросов или экологической отчётностью.",
   };
 }
-module.exports={validateCsv,validateLimitProfile:profileLimits,CSVInputError,LIMIT_BYTES,LIMIT_ROWS,FIELDS,INDICATORS:[...INDICATORS]};
+module.exports={validateCsv,validateLimitProfile:profileLimits,CSVInputError,LIMIT_BYTES,LIMIT_ROWS,FIELDS,INDICATORS:[...INDICATORS],CONTRACT};

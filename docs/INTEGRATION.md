@@ -31,3 +31,32 @@ All endpoints except login, health and optional local synthetic validator requir
 ## Limitations
 
 This repo is an engineering prototype, not approved for confidential customer datasets. The frontend-to-live-backend browser flow is not yet covered by an automated full-stack E2E suite; frontend contract tests verify request paths and bearer headers, while backend tests verify authorization and SQL behavior. PostgreSQL migration smoke tests are run in CI, but professional security assessment, production secrets management, malware scanning and industrial calculation validation are still required.
+
+## XLSX, ПЭК and telemetry integration
+
+- `POST /api/v1/imports` accepts multipart CSV **or XLSX**. Web/desktop file pickers allow both. The existing eight-field schema, row-quality report and role/tenant checks remain in place; the report's source hash is the uploaded workbook hash.
+- `POST /api/v1/imports/telemetry` accepts bounded JSON from an explicitly configured upstream sender. It imports observations; it sends no commands or writes back to АСМ/1С. Authenticate with the existing bearer session and an admin/engineer role. `facility_id` must be owned by the user's tenant; foreign/unknown facilities return 404, auditors receive 403.
+- Idempotency key scope is `(tenant_id, facility_id, source_system, external_batch_id)`. First acceptance returns **201**. Repeating identical canonical JSON returns **200**, the same import ID and its **current remediated report**, with no second import/audit creation. Reusing the key with another package returns **409**. Without a key, an exact duplicate returns 409. Facility row locking and a database unique constraint protect concurrent PostgreSQL ingestion. This feature does not create per-user site grants inside a tenant; that remains a separate authorization feature.
+- `GET /api/v1/imports/{id}/export?format=xlsx|csv` returns a binary attachment to an authenticated user, including auditors. Export verifies integrity afresh and records `pek.exported`. Cross-tenant IDs return 404; inconsistency returns 409. Web downloads use bearer-authenticated fetch, not a public link. Desktop saves through a trusted, guarded IPC method and OS save dialog; no arbitrary path/write primitive reaches the renderer.
+- Apply Alembic through `20261014_0005` before launching the API. Desktop automatically backs up schema v3 and upgrades to v4, adding nullable canonical-input fields while preserving its immutable ledger triggers and earlier imports. Desktop remains offline and is not synchronized with the API.
+- `DataSource.createTelemetry` and `DataSource.exportPek` are available to web clients. Mock telemetry supports synthetic ingestion/idempotency/corrections; mock **verified export remains unavailable (503)** because the mock cannot verify immutable source history.
+
+Synthetic telemetry example (replace the outer UUID with a locally bootstrapped synthetic facility):
+
+```json
+{
+  "facility_id": "<synthetic-facility-database-uuid>",
+  "source_system": "ASM",
+  "external_batch_id": "synthetic-2026-10-01-001",
+  "observations": [{
+    "observation_id": "reading-001",
+    "source_id": "sensor-01",
+    "observed_at_utc": "2026-10-01T10:00:00Z",
+    "indicator": "SO2",
+    "value": "<0.001",
+    "unit": "kg"
+  }]
+}
+```
+
+Additional QA: import `data/synthetic/xlsx-fixture.xlsx` into synthetic facility `PLANTA`; its first sheet is empty and its second has Russian titles/headers, shared/inline strings and Excel dates. Correct canonical row 3 from `<0.001` to `2,5`. The corrected summary must total **4.25 kg**, with the decision in the audit sheet and unchanged source SHA-256. Change the live profile and verify export still uses its import-time snapshot. Repeat a telemetry key with the same/different body, then verify 200/409 and tenant/role restrictions. Corrupted source, canonical input or chain must block corrections and export.

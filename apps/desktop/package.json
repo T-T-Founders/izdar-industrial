@@ -14,9 +14,9 @@
     "build:mac": "electron-builder --mac dmg zip --universal --publish never"
   },
   "dependencies": {
+    "csv-parse": "^7.0.3",
     "electron-updater": "6.8.10",
-    "sql.js": "^1.13.0",
-    "csv-parse": "^6.1.0"
+    "sql.js": "^1.13.0"
   },
   "devDependencies": {
     "electron": "44.7.1",
@@ -100,5 +100,8 @@
         "to": "data-contract.json"
       }
     ]
+  },
+  "overrides": {
+    "global-agent": "4.1.3"
   }
 }

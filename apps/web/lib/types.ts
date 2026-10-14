@@ -31,6 +31,11 @@ export interface Dataset {
   sha256: string;
   schema: string;
   mode: "stored" | "ephemeral" | string;
+  source_format?: "csv" | "xlsx" | "telemetry";
+  canonical_sha256?: string | null;
+  conversion_version?: string | null;
+  source_system?: string | null;
+  external_batch_id?: string | null;
 }
 
 export interface Summary {
@@ -112,6 +117,8 @@ export interface RemediationRequest {
 }
 
 export interface ImportReport extends ImportListItem {
+  validation_ruleset?: string | null;
+  limit_profile_snapshot?: { facility_id: string; limits: { indicator: string; source_id?: string | null; max_kg_per_observation: number }[] } | null;
   remediations?: RemediationEvent[];
   remediation_head?: string;
   totals: IndicatorTotal[];
@@ -153,6 +160,8 @@ export interface DataSource {
   logout(token: string): Promise<void>;
   facilities(token: string): Promise<Facility[]>;
   createImport(token: string, facilityId: string, file: File, onProgress?: (fraction: number) => void): Promise<ImportReport>;
+  createTelemetry(token: string, input: TelemetryRequest): Promise<ImportReport>;
+  exportPek(token: string, id: string, format: "xlsx" | "csv"): Promise<Blob>;
   listImports(token: string, limit: number, offset: number, facilityId?: string): Promise<Page<ImportListItem>>;
   getImport(token: string, id: string): Promise<ImportReport>;
   remediateImport(token: string, id: string, input: RemediationRequest): Promise<ImportReport>;
@@ -161,6 +170,17 @@ export interface DataSource {
   facilityAnalytics(token: string, facilityId: string, limit: number): Promise<FacilityHistory>;
   compareImports(token: string, baseId: string, againstId: string): Promise<ImportComparison>;
   audit(token: string, limit: number, offset: number): Promise<AuditPage>;
+}
+
+export interface TelemetryRequest {
+  facility_id: string;
+  source_system: string;
+  external_batch_id?: string;
+  observations: {
+    observation_id: string; source_id: string; observed_at_utc: string;
+    indicator: string; value: string | number; unit: string;
+    facility_id?: string; status?: string;
+  }[];
 }
 
 /** Additive API contracts for integrity, evidence and CSV snapshot analytics. */

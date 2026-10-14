@@ -23,5 +23,8 @@
     "@types/react-dom": "^19.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.8.0"
+  },
+  "overrides": {
+    "postcss": "8.5.30"
   }
 }

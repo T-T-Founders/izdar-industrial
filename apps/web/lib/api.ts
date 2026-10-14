@@ -63,6 +63,16 @@ export const liveApi: DataSource = {
     form.append("file", file);
     return uploadWithProgress("/api/v1/imports", token, form, onProgress);
   },
+  createTelemetry: (token, input) => request<ImportReport>("/api/v1/imports/telemetry", {
+    method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify(input),
+  }),
+  async exportPek(token, id, format) {
+    let response: Response;
+    try { response = await fetch(API_BASE + `/api/v1/imports/${encodeURIComponent(id)}/export?format=${format}`, { headers: authHeaders(token) }); }
+    catch { throw new ApiError(0, "network"); }
+    if (!response.ok) throw await parseError(response);
+    return response.blob();
+  },
   listImports: (token, limit, offset, facilityId) =>
     request<Page<ImportListItem>>(
       `/api/v1/imports?limit=${limit}&offset=${offset}${facilityId ? `&facility_id=${encodeURIComponent(facilityId)}` : ""}`,

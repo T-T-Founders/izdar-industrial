@@ -2,6 +2,7 @@
 // This mock-mode parser is deliberately not a regulatory emissions engine.
 import contract from "../../../data/data-contract.json";
 import type { ImportReport, Issue, MeasurementRecord, Severity } from "./types";
+import { xlsxCsv } from "./xlsx";
 
 export const MAX_BYTES = contract.max_bytes;
 export const MAX_ROWS = contract.max_rows;
@@ -99,6 +100,15 @@ function profiles(profile?: LimitProfile): Map<string, number> {
 export async function validateCsvBytes(
   data: Uint8Array, filename: string, limitProfile?: LimitProfile
 ): Promise<Omit<ImportReport, "id" | "tenant_id" | "facility_id" | "created_at">> {
+  if (filename.toLowerCase().endsWith(".xlsx")) {
+    if (filename.includes("/") || filename.includes("\\") || !data.length || data.length > MAX_BYTES) throw new CsvValidationError("XLSX requires a bare filename and 1 byte–2 MiB input");
+    try {
+      const report = await validateCsvBytes(await xlsxCsv(data), "canonical.csv", limitProfile);
+      report.dataset.filename = filename;
+      report.dataset.sha256 = await sha256Hex(data);
+      return report;
+    } catch (error) { throw new CsvValidationError(error instanceof Error ? error.message : "Invalid XLSX"); }
+  }
   if (!filename.toLowerCase().endsWith(".csv") || filename.includes("/") || filename.includes("\\")) throw new CsvValidationError("Only .csv filenames without paths are accepted");
   if (!data.length) throw new CsvValidationError("The CSV file is empty");
   if (data.length > MAX_BYTES) throw new CsvValidationError("CSV exceeds the 2 MiB demo upload limit");

@@ -8,7 +8,7 @@ import type { ImportReport, Issue, Quality, Severity, RemediationRequest } from 
 export type ReportTab = "overview" | "issues" | "records";
 const PAGE_SIZE = 10;
 
-export function ReportView({ report, initialTab = "overview", initialRow, facilityCode, canRemediate = false, onRemediate }: { report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string; canRemediate?: boolean; onRemediate?: (data: RemediationRequest) => Promise<void> }) {
+export function ReportView({ report, initialTab = "overview", initialRow, facilityCode, canRemediate = false, onRemediate, onExport }: { report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string; canRemediate?: boolean; onRemediate?: (data: RemediationRequest) => Promise<void>; onExport?: (format: "xlsx" | "csv") => Promise<void> }) {
   const [tab, setTab] = useState<ReportTab>(initialTab);
   const [focusRow, setFocusRow] = useState<number | null>(initialRow ?? null);
   // Фильтры журнала ошибок
@@ -27,6 +27,15 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState("");
+  async function download(format: "xlsx" | "csv") {
+    if (!onExport) return;
+    setExportBusy(true); setExportError("");
+    try { await onExport(format); }
+    catch (error) { setExportError(error instanceof Error ? error.message : "Экспорт не удался"); }
+    finally { setExportBusy(false); }
+  }
 
   function beginEdit(row: number, value: string) {
     setEditRow(row); setEditValue(value); setReason(""); setSaveError(""); setTab("records");
@@ -87,6 +96,13 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
 
   return (
     <>
+      {onExport && <section className="panel" style={{ marginBottom: 16 }}>
+        <div className="section-head"><div><h3>Сводная ведомость качества данных ПЭК</h3><p>Актуальные записи и правки; целостность проверяется при выгрузке.</p></div>
+          <div className="header-actions"><button className="btn" disabled={exportBusy || saving} onClick={() => void download("xlsx")}>ПЭК XLSX</button><button className="btn" disabled={exportBusy || saving} onClick={() => void download("csv")}>ПЭК CSV</button></div>
+        </div>
+        <p className="note">Производственная сводная ведомость контроля качества данных ПЭК (сформировано в IZDAR Industrial). Не государственный бланк, без ЭЦП.</p>
+        {exportError && <div role="alert" className="banner error">{exportError}</div>}
+      </section>}
       <nav className="tabs" aria-label="Разделы отчёта">
         {([["overview", "Сводка"], ["issues", `Ошибки · ${report.issues.length}`], ["records", `Измерения · ${report.records.length}`]] as [ReportTab, string][]).map(([key, label]) => (
           <a key={key} href={`#${key}`} className={tab === key ? "active" : ""} aria-current={tab === key ? "page" : undefined} onClick={e => { e.preventDefault(); setTab(key); }}>{label}</a>
@@ -192,7 +208,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
           {editRow !== null && canRemediate && (
             <form className="panel" aria-label="Исправить измерение" onSubmit={e => { e.preventDefault(); void submitEdit("replace"); }} style={{marginTop:16}}>
               <h3>Исправление строки {editRow}</h3>
-              <p className="note">Первичный CSV не изменяется. Исправление сохраняется в журнале с проверяемым хешем цепочки.</p>
+              <p className="note">Первичный файл не изменяется. Исправление сохраняется в журнале с проверяемым хешем цепочки.</p>
               <label htmlFor="remediation-value">Исправленное значение</label>
               <input id="remediation-value" className="search-box" required maxLength={128} value={editValue} onChange={e => setEditValue(e.target.value)} />
               <label htmlFor="remediation-reason">Причина исправления (обязательно)</label>

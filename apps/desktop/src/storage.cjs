@@ -9,12 +9,13 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const initSqlJs = require("sql.js");
-const { validateCsv, validateLimitProfile } = require("./validation.cjs");
+const { validateCsv, validateLimitProfile, CONTRACT } = require("./validation.cjs");
 const { validateCsv: validateLegacyCsv } = require("./validation-legacy.cjs");
 const { GENESIS, newEvent, replay, verifyChain } = require("./remediation.cjs");
 const os = require("node:os");
 
-const SCHEMA_VERSION = 3;
+const { xlsxCsv } = require("./xlsx.cjs");
+const SCHEMA_VERSION = 4;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
@@ -126,6 +127,19 @@ class LocalStore {
       } catch (error) { db.run("ROLLBACK"); throw error; }
       await store._persist();
     }
+    if (version < 4) {
+      if (version === 3) await store._dailyBackup(true);
+      db.run("BEGIN TRANSACTION");
+      try {
+        db.run("ALTER TABLE imports ADD COLUMN canonical_csv BLOB");
+        db.run("ALTER TABLE imports ADD COLUMN canonical_sha256 TEXT");
+        db.run("ALTER TABLE imports ADD COLUMN source_format TEXT");
+        db.run("ALTER TABLE imports ADD COLUMN conversion_version TEXT");
+        db.run("PRAGMA user_version = 4");
+        db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); throw error; }
+      await store._persist();
+    }
     db.run("PRAGMA foreign_keys = ON;");
     return store;
   }
@@ -222,22 +236,23 @@ class LocalStore {
     if (!facility) throw new Error("Площадка не найдена");
     const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
     const report = validateCsv(originalBytes, filename, facility.code, profile);
+    const canonical = filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
+    const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     const match = selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256]);
-    if (match) throw new Error("Этот CSV уже сохранён для выбранной площадки");
+    if (match) throw new Error("Этот файл уже сохранён для выбранной площадки");
     return this._mutate(() => {
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256])) {
-        throw new Error("Этот CSV уже сохранён для выбранной площадки");
+        throw new Error("Этот файл уже сохранён для выбранной площадки");
       }
       const entry = { id: randomUUID(), facility_id: facilityId, created_at: now(), ...report };
       this.db.run(
-        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [entry.id, facilityId, filename, report.dataset.sha256, originalBytes,
           JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
           JSON.stringify(report.totals), JSON.stringify(report.timeline), entry.created_at,
-          profile ? JSON.stringify(profile) : null, "unified-2026-10-14"]
+          profile ? JSON.stringify(profile) : null, "unified-2026-10-14", canonical, canonicalHash, canonical ? "xlsx" : null, canonical ? "openxml-v1" : null]
       );
-      return { id: entry.id, facility_id: facilityId, created_at: entry.created_at,
-        dataset: report.dataset, summary: report.summary, totals: report.totals, issues: report.issues, records: report.records, timeline: report.timeline, disclaimer: report.disclaimer };
+      return this.getImport(entry.id);
     });
   }
   imports(facilityId = null) {
@@ -263,38 +278,52 @@ class LocalStore {
     if (!row) throw new Error("Импорт не найден");
     return {
       id: row.id, facility_id: row.facility_id, created_at: row.created_at,
-      dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local" },
+      dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local", canonical_sha256: row.canonical_sha256, source_format: row.source_format || "csv" },
+      validation_ruleset: row.validation_ruleset, limit_profile_snapshot: row.limit_profile_json ? JSON.parse(row.limit_profile_json) : null,
       summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
       issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
       timeline: JSON.parse(row.timeline_json),
       remediations: this.remediationHistory(id), remediation_head: row.remediation_head || GENESIS,
-      disclaimer: "Локальная проверка CSV; не является сертифицированным экологическим отчётом.",
+      disclaimer: "Локальная проверка таблиц; не является сертифицированным экологическим отчётом.",
     };
   }
   verifyImport(id) {
-    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv, limit_profile_json, validation_ruleset, remediation_head FROM imports WHERE id=?", [id]);
+    const original = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
     if (!original) throw new Error("Импорт не найден");
     const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
     const bytes = Buffer.from(original.original_csv);
     const hash = createHash("sha256").update(bytes).digest("hex");
     const events=this.remediationHistory(id);
     const checksChain=verifyChain(events,original.remediation_head,original.sha256);
-    let recalculated;
-    if (events.length) {
-      recalculated = replay(bytes,original.filename,facility.code,
-        original.limit_profile_json?JSON.parse(original.limit_profile_json):null,
-        original.validation_ruleset,events);
-    } else if (original.validation_ruleset === null) {
-      recalculated = validateLegacyCsv(bytes, original.filename, facility.code);
-    } else if (original.validation_ruleset === "unified-2026-10-14") {
-      recalculated = validateCsv(bytes, original.filename, facility.code,
-        original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null);
-    } else {
-      throw new Error("Неизвестная версия правил проверки. Обновите приложение.");
+    let canonicalValid = original.source_format === null && original.canonical_csv === null && original.canonical_sha256 === null && original.conversion_version === null;
+    if (original.source_format === "xlsx" && original.conversion_version === "openxml-v1" && original.canonical_csv) {
+      try {
+        const converted = xlsxCsv(bytes, CONTRACT);
+        canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
+          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
+      } catch { canonicalValid = false; }
     }
+    const replayBytes = original.source_format === "xlsx" && original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes;
+    const replayFilename = original.source_format === "xlsx" ? "canonical.csv" : original.filename;
+    let recalculated;
+    try {
+      if (events.length) {
+        recalculated = replay(replayBytes,replayFilename,facility.code,
+          original.limit_profile_json?JSON.parse(original.limit_profile_json):null,
+          original.validation_ruleset,events);
+      } else if (original.validation_ruleset === null) {
+        recalculated = validateLegacyCsv(replayBytes, replayFilename, facility.code);
+      } else if (original.validation_ruleset === "unified-2026-10-14") {
+        recalculated = validateCsv(replayBytes, replayFilename, facility.code,
+          original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null);
+      } else {
+        throw new Error("Неизвестная версия правил проверки. Обновите приложение.");
+      }
+    } catch { recalculated = {}; }
     const saved = this.getImport(id);
     const checks = {
       file_sha256: hash === original.sha256,
+      canonical_source: canonicalValid,
       remediation_chain: checksChain,
       summary: JSON.stringify(recalculated.summary) === JSON.stringify(saved.summary),
       records: JSON.stringify(recalculated.records) === JSON.stringify(saved.records),
@@ -323,7 +352,7 @@ class LocalStore {
       const event=newEvent(importId,rowNumber,record.value,proposed,reason,
         os.userInfo().username,now(),action,current.remediations,row.sha256);
       const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);
-      const report=replay(Buffer.from(row.original_csv),row.filename,facility.code,
+      const report=replay(Buffer.from(row.canonical_csv || row.original_csv),row.source_format ? "canonical.csv" : row.filename,facility.code,
         row.limit_profile_json?JSON.parse(row.limit_profile_json):null,
         row.validation_ruleset,[...current.remediations,event]);
       if(action==="replace" && report.issues.some(x=>x.row===rowNumber&&
@@ -336,6 +365,10 @@ class LocalStore {
          JSON.stringify(report.issues),JSON.stringify(report.totals),JSON.stringify(report.timeline),importId]);
       return this.getImport(importId);
     });
+  }
+  exportPek(id,format) {
+    if(this.verifyImport(id).status!=="verified")throw Error("Целостность нарушена: экспорт ПЭК заблокирован");
+    return Buffer.from(require("./pek-export.cjs").exportPek(this.getImport(id),CONTRACT,format));
   }
   async prepareUpdateBackup(version) {
     // Mandatory durable snapshot BEFORE applying a downloaded app update.

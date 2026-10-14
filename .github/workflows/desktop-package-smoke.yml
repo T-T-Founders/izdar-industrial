@@ -27,7 +27,7 @@ jobs:
           node-version: '22'
       - name: Install desktop dependencies
         working-directory: apps/desktop
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Run offline persistence tests
         working-directory: apps/desktop
         run: npm test

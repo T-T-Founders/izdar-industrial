@@ -128,6 +128,17 @@ def _profiles(profile: dict | None) -> tuple[str | None, dict[tuple[str, str | N
 
 
 def validate_csv_bytes(data: bytes, filename: str = "upload.csv", limit_profile: dict | None = None) -> dict[str, Any]:
+    if isinstance(filename, str) and filename.lower().endswith(".xlsx"):
+        if "/" in filename or "\\" in filename or not data or len(data) > MAX_BYTES:
+            raise CSVValidationError("XLSX requires a bare filename and 1 byte–2 MiB input")
+        from .ingestion import xlsx_csv
+        try:
+            canonical = xlsx_csv(data)
+        except ValueError as exc:
+            raise CSVValidationError(str(exc)) from exc
+        report = validate_csv_bytes(canonical, "canonical.csv", limit_profile)
+        report["dataset"].update(filename=filename, sha256=hashlib.sha256(data).hexdigest())
+        return report
     if not isinstance(filename, str) or not filename.lower().endswith(".csv") or "/" in filename or "\\" in filename:
         raise CSVValidationError("Only .csv filenames without paths are accepted")
     if not data:

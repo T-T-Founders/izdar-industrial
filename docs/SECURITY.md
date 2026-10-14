@@ -34,3 +34,9 @@ Never commit credentials, production databases or actual customer datasets.
 ### Database write-once controls
 
 Alembic migration `20261014_0004` installs PostgreSQL `BEFORE UPDATE OR DELETE` guards on **both** `row_remediations` and `audit_events`. Application roles must not own or disable these triggers; the CI migration test checks their presence. SQLite offline remediation events are likewise protected against update/delete through local triggers. Append-only rows remain vulnerable to privileged database replacement or trigger disabling, so verification is explicitly tamper-evident rather than independently signed nonrepudiation.
+
+### New bounded formats and inert exports
+
+XLSX ingestion rejects formulas/cached formulas, macros, external relationships, encrypted/ZIP64 archives, DTD/entity declarations, unsafe ZIP paths and excessive expansion/XML/coordinates. Telemetry is bearer-authenticated, role/tenant-scoped, bounded before parsing, and rejects duplicate keys, nonfinite JSON and unknown observation fields. Neither adapter contacts an upstream system. Canonical-source re-derivation is included in integrity checks before remediation or export. Inert XLSX strings and escaped CSV prefixes prevent uploaded text from becoming export formulas. Neither format supplies malware scanning or independently signed evidence.
+
+Dependency review also fixes pre-existing advisories: `csv-parse` upgrades to 7.0.3; the desktop build tree pins `global-agent` 4.1.3 to remove vulnerable `sprintf-js`/roarr; the web tree pins compatible PostCSS 8.5.30 without upgrading Next.js across a major version. Lockfiles and full `npm audit` make these resolutions reviewable. The pinned versions should be revisited during future dependency maintenance.

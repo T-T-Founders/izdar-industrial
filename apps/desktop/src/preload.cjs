@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   remediateRow: (id,row,action,value,reason) => invoke("remediateRow",id,row,action,value,reason),
   auditTrail: facilityId => invoke("auditTrail",facilityId),
   importCsv: facilityId => invoke("importCsv", facilityId),
+  exportPek: (id,format) => invoke("exportPek", id,format),
   backup: () => invoke("backup"),
   template: facilityId => invoke("template", facilityId),
 }));

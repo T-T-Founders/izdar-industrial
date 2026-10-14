@@ -50,11 +50,11 @@ export default function NewImportPage() {
   function reset() { setStep(1); setFile(null); setFileError(""); setReport(null); setUploadError(null); setProgress(0); }
 
   if (user?.role === "auditor") {
-    return <Shell title="Импорт CSV" crumb={["КАБИНЕТ", "ИМПОРТ"]}><section className="panel"><EmptyState title="Нет доступа" text="Роль аудитора не может загружать файлы." /></section></Shell>;
+    return <Shell title="Импорт CSV / XLSX" crumb={["КАБИНЕТ", "ИМПОРТ"]}><section className="panel"><EmptyState title="Нет доступа" text="Роль аудитора не может загружать файлы." /></section></Shell>;
   }
 
   return (
-    <Shell title="Импорт CSV" crumb={["КАБИНЕТ", "ИМПОРТ"]} actions={<a href="/demo-observations.csv" download className="btn">Пример CSV</a>}>
+    <Shell title="Импорт CSV / XLSX" crumb={["КАБИНЕТ", "ИМПОРТ"]} actions={<a href="/demo-observations.csv" download className="btn">Пример CSV</a>}>
       <ol className="steps" aria-label="Шаги">
         {STEPS.map((label, i) => { const n = (i + 1) as Step; return <div key={label} className={n === step ? "active" : n < step ? "done" : ""} aria-current={n === step ? "step" : undefined}><i>{n < step ? "✓" : n}</i><span>{label}</span></div>; })}
       </ol>
@@ -80,20 +80,20 @@ export default function NewImportPage() {
 
       {step === 2 && facility && (
         <section className="panel">
-          <div className="section-head"><div><div className="overline">ШАГ 2 · {facility.code}</div><h3>Файл</h3><p>CSV UTF-8, до 2 МиБ, до 5000 строк. Схема demo-observations-v0.1: observation_id, facility_id, source_id, observed_at_utc, indicator, value, unit, status.</p></div></div>
+          <div className="section-head"><div><div className="overline">ШАГ 2 · {facility.code}</div><h3>Файл</h3><p>CSV UTF-8/Windows-1251 или XLSX, до 2 МиБ, до 5000 строк. Схема demo-observations-v0.1: observation_id, facility_id, source_id, observed_at_utc, indicator, value, unit, status.</p></div></div>
           {uploadError && <ErrorBanner message={uploadError.message} onClose={() => setUploadError(null)} />}
           {fileError && <ErrorBanner message={fileError} onClose={() => setFileError("")} />}
-          <div className={"dropzone" + (over ? " over" : "")} role="button" tabIndex={0} aria-label="Выбрать CSV-файл"
+          <div className={"dropzone" + (over ? " over" : "")} role="button" tabIndex={0} aria-label="Выбрать CSV или XLSX"
             onClick={() => picker.current?.click()} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); picker.current?.click(); } }}
             onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={onDrop}>
-            <strong>Перетащите CSV сюда</strong>
+            <strong>Перетащите CSV или XLSX сюда</strong>
             <small>или выберите файл на диске</small>
             <span className="btn small">Выбрать файл</span>
-            <input ref={picker} type="file" accept=".csv,text/csv" className="hidden-input" onChange={e => pick(e.target.files?.[0])} />
+            <input ref={picker} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden-input" onChange={e => pick(e.target.files?.[0])} />
           </div>
           {file && (
             <div className="file-card">
-              <div className="file-icon" aria-hidden="true">CSV</div>
+              <div className="file-icon" aria-hidden="true">{file.name.toLowerCase().endsWith(".xlsx") ? "XLSX" : "CSV"}</div>
               <div><b title={file.name}>{file.name}</b><small>{bytes(file.size)}</small></div>
               <button className="link-button" onClick={() => setFile(null)}>Убрать</button>
             </div>

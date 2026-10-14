@@ -67,7 +67,10 @@ class SessionToken(Base):
 
 class ImportBatch(Base):
     __tablename__ = "import_batches"
-    __table_args__ = (UniqueConstraint("tenant_id", "facility_id", "sha256", name="uq_import_file_digest"),)
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "facility_id", "sha256", name="uq_import_file_digest"),
+        UniqueConstraint("tenant_id", "facility_id", "source_system", "external_batch_id", name="uq_telemetry_external_batch"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), index=True, nullable=False)
@@ -76,6 +79,12 @@ class ImportBatch(Base):
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     original_bytes: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    canonical_csv: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    canonical_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_format: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    conversion_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_system: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    external_batch_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     summary: Mapped[dict] = mapped_column(JSON, nullable=False)
     totals: Mapped[list] = mapped_column(JSON, nullable=False)
     timeline: Mapped[list] = mapped_column(JSON, nullable=False)
