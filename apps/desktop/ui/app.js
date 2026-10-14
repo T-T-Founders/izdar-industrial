@@ -1,31 +1,22 @@
 "use strict";
 /** No network or browser storage is needed. Every mutation is routed to local IPC. */
 const api = window.izdar;
+const { t, tn, formatNumber: fmt, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
-  flashRow: null, seal: null,
+  flashRow: null, seal: null, preferences: { language: "ru", theme: "system" },
 };
 let renderedView = null;
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
-const fmt = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(value || 0));
-const date = value => { try { return new Date(value).toLocaleString("ru-RU"); } catch { return String(value || ""); } };
-// Russian plural forms: plural(1, "файл", "файла", "файлов") -> "файл".
-function plural(count, one, few, many) {
-  const n = Math.abs(Math.trunc(Number(count) || 0)), tens = n % 100, units = n % 10;
-  if (tens >= 11 && tens <= 14) return many;
-  return units === 1 ? one : units >= 2 && units <= 4 ? few : many;
-}
-const counted = (count, one, few, many) => fmt(count) + " " + plural(count, one, few, many);
-const QUALITY = { valid: "норма", warning: "предупреждение", error: "ошибка" };
 // Electron prefixes rejected IPC calls with "Error invoking remote method '…': Error: ".
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text || fallback;
+  return text ? serverText(text) : fallback;
 }
 
 let noticeTimer = 0;
@@ -39,6 +30,20 @@ function notify(message, error = false) {
   if (!error) noticeTimer = window.setTimeout(() => el.classList.add("hidden"), 6500);
 }
 
+function applyPreferences() {
+  window.I18N.setLanguage(state.preferences.language);
+  window.I18N.applyStatic();
+  for (const button of document.querySelectorAll("[data-lang]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.lang === state.preferences.language));
+  }
+}
+async function savePreferences(change) {
+  state.preferences = { ...state.preferences, ...change };
+  applyPreferences();
+  if (state.status) { renderMeta(); selectControls(); render(true); }
+  try { state.preferences = await api.setPreferences(state.preferences); } catch { /* keep the in-memory choice */ }
+}
+
 async function reload() {
   const [organizations, facilities, status, indicators] = await Promise.all([api.organizations(), api.facilities(), api.status(), api.indicators()]);
   state.organizations = organizations; state.facilities = facilities; state.status = status; state.indicators = indicators;
@@ -48,23 +53,27 @@ async function reload() {
   state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
   state.audit = state.facilityId ? await api.auditTrail(state.facilityId) : [];
   state.limits = state.facilityId ? (await api.facilityLimits(state.facilityId)).limits : [];
-  $("#build-meta").textContent = "v" + status.version + " · офлайн";
-  $("#data-location").textContent = status.dataFile || "";
+  renderMeta();
   selectControls();
   render();
+}
+
+function renderMeta() {
+  $("#build-meta").textContent = "v" + state.status.version + " · " + t("ui.offline");
+  $("#data-location").textContent = state.status.dataFile || "";
 }
 
 function selectControls() {
   const org = $("#org-picker");
   org.innerHTML = state.organizations.length ?
     state.organizations.map(o => '<option value="' + html(o.id) + '">' + html(o.name) + "</option>").join("") :
-    '<option value="">Нет предприятий</option>';
+    '<option value="">' + html(t("scope.noOrganizations")) + "</option>";
   org.value = state.orgId;
   const sites = state.facilities.filter(f => f.organization_id === state.orgId);
   const site = $("#facility-picker");
   site.innerHTML = sites.length ?
     sites.map(f => '<option value="' + html(f.id) + '">' + html(f.code) + " · " + html(f.name) + "</option>").join("") :
-    '<option value="">Нет площадок</option>';
+    '<option value="">' + html(t("scope.noFacilities")) + "</option>";
   site.value = state.facilityId;
   $("#import-button").disabled = !state.facilityId;
   $("#template-button").disabled = !state.facilityId;
@@ -74,23 +83,19 @@ function setPage(view) {
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
 }
-const TITLES = {
-  overview: "Обзор", organizations: "Предприятия и площадки", audit: "Журнал исправлений",
-  imports: "Импорты", details: "Отчёт импорта",
-};
-function render() {
+function render(animate = false) {
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
     const active = node.dataset.nav === state.view || (state.view === "details" && node.dataset.nav === "imports");
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
   }
-  $("#page-title").textContent = TITLES[state.view];
+  $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
   const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView };
   content.innerHTML = views[state.view]();
-  // Animate only a change of view, not every data refresh.
+  // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
-  if (viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
+  if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
   renderedView = viewKey;
   // CSP style-src 'self' blocks inline style attributes; CSSOM assignment is allowed.
   for (const bar of document.querySelectorAll(".trend-bar[data-pct]")) bar.style.height = bar.dataset.pct + "%";
@@ -99,10 +104,12 @@ function render() {
 function empty(message, action = "") {
   return '<div class="empty"><strong>' + html(message) + "</strong>" + action + "</div>";
 }
-const importAction = () => state.facilityId ? '<button type="button" class="btn primary" data-action="import">Импорт CSV / XLSX</button>' : "";
+const importAction = () => state.facilityId ? '<button type="button" class="btn primary" data-action="import">' + html(t("action.import")) + "</button>" : "";
+const th = (key, cls = "") => "<th" + (cls ? ' class="' + cls + '"' : "") + ">" + html(t(key)) + "</th>";
 
 function reportTable(imports) {
-  return '<div class="table-wrap"><table><thead><tr><th>Файл</th><th>Загружен</th><th class="num">Строк</th><th class="num">Принято</th><th class="num">Ошибки</th><th class="num">Предупр.</th></tr></thead><tbody>' +
+  return '<div class="table-wrap"><table><thead><tr>' + th("col.file") + th("col.uploaded") + th("col.rows", "num") + th("col.accepted", "num") +
+    th("col.errors", "num") + th("col.warnings", "num") + "</tr></thead><tbody>" +
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
     '</button><small class="mono">' + html(r.dataset.sha256.slice(0, 16)) + "…</small></td><td>" + html(date(r.created_at)) +
     '</td><td class="num">' + fmt(r.summary.rows) + '</td><td class="num">' + fmt(r.summary.accepted_rows) +
@@ -116,67 +123,70 @@ function overviewView() {
   const total = imports.reduce((n, r) => n + r.summary.rows, 0);
   const accepted = imports.reduce((n, r) => n + r.summary.accepted_rows, 0);
   const issues = imports.reduce((n, r) => n + r.summary.errors + r.summary.warnings, 0);
-  const stats = [["Импортов", imports.length], ["Строк во всех файлах", total], ["Принято строк", accepted], ["Замечаний", issues]];
+  const stats = [["stat.imports", imports.length], ["stat.rows", total], ["stat.accepted", accepted], ["stat.issues", issues]];
   const trend = [...imports].reverse().slice(-12);
   return '<dl class="stats">' + stats.map(([label, value]) =>
-      '<div class="stat"><dt>' + html(label) + "</dt><dd>" + fmt(value) + "</dd></div>").join("") + "</dl>" +
-    '<section class="two-column"><div class="panel"><div class="panel-head"><h2>Последние импорты</h2>' +
-    (imports.length > 5 ? '<button type="button" class="link" data-nav="imports">Все ' + fmt(imports.length) + "</button>" : "") + "</div>" +
-    (imports.length ? reportTable(imports.slice(0, 5)) : empty(state.facilityId ? "Импортов пока нет" : "Добавьте предприятие и площадку",
-      state.facilityId ? importAction() : '<button type="button" class="btn primary" data-nav="organizations">Добавить</button>')) +
-    '</div><div class="panel"><h2>Доля принятых строк по файлам</h2>' +
+      '<div class="stat"><dt>' + html(t(label)) + "</dt><dd>" + fmt(value) + "</dd></div>").join("") + "</dl>" +
+    '<section class="two-column"><div class="panel"><div class="panel-head"><h2>' + html(t("overview.recent")) + "</h2>" +
+    (imports.length > 5 ? '<button type="button" class="link" data-nav="imports">' + html(t("overview.all", { n: fmt(imports.length) })) + "</button>" : "") + "</div>" +
+    (imports.length ? reportTable(imports.slice(0, 5)) : empty(t(state.facilityId ? "overview.noImports" : "overview.setup"),
+      state.facilityId ? importAction() : '<button type="button" class="btn primary" data-nav="organizations">' + html(t("action.add")) + "</button>")) +
+    '</div><div class="panel"><h2>' + html(t("overview.share")) + "</h2>" +
     (trend.length ? '<div class="trend">' + trend.map(r => {
       const pct = r.summary.rows ? Math.round(r.summary.accepted_rows / r.summary.rows * 100) : 0;
       return '<div class="trend-item" title="' + html(r.dataset.filename) + " · " + pct + '%"><div class="trend-track"><div class="trend-bar" data-pct="' + pct +
         '"></div></div><span>' + pct + "%</span></div>";
-    }).join("") + "</div>" : empty("Нет данных")) + "</div></section>";
+    }).join("") + "</div>" : empty(t("overview.noData"))) + "</div></section>";
 }
 
 function organizationsView() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId);
   const orgName = state.organizations.find(o => o.id === state.orgId)?.name;
-  return '<div class="panel"><h2>Новое предприятие</h2>' +
+  const label = (key, control, hint = "") => '<label class="input-field">' + html(t(key)) + control + hint + "</label>";
+  return '<div class="panel"><h2>' + html(t("org.new")) + "</h2>" +
     '<form id="org-form" class="inline-form">' +
-    '<label class="input-field">Название<input class="form-input" id="org-name" maxlength="160" required /></label>' +
-    '<button class="btn primary" type="submit">Добавить предприятие</button></form></div>' +
-    '<div class="panel"><div class="panel-head"><h2>Площадки' + (orgName ? " · " + html(orgName) : "") + "</h2>" +
+    label("org.name", '<input class="form-input" id="org-name" maxlength="160" required />') +
+    '<button class="btn primary" type="submit">' + html(t("org.add")) + "</button></form></div>" +
+    '<div class="panel"><div class="panel-head"><h2>' + html(t("org.facilities")) + (orgName ? " · " + html(orgName) : "") + "</h2>" +
     (sites.length ? '<span class="count">' + fmt(sites.length) + "</span>" : "") + "</div>" +
     (state.orgId ? '<form id="facility-form" class="inline-form">' +
-    '<label class="input-field">Код<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" /><small>Как в столбце facility_id</small></label>' +
-    '<label class="input-field">Название<input class="form-input" id="facility-name" required maxlength="160" /><small>&nbsp;</small></label>' +
-    '<button type="submit" class="btn primary">Добавить площадку</button></form>' +
-    (sites.length ? '<div class="table-wrap"><table><thead><tr><th>Код</th><th>Площадка</th><th>Создана</th></tr></thead><tbody>' +
+    label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />',
+      "<small>" + html(t("org.codeHint")) + "</small>") +
+    label("org.name", '<input class="form-input" id="facility-name" required maxlength="160" />', "<small>&nbsp;</small>") +
+    '<button type="submit" class="btn primary">' + html(t("org.addFacility")) + "</button></form>" +
+    (sites.length ? '<div class="table-wrap"><table><thead><tr>' + th("org.code") + th("org.facility") + th("org.created") + "</tr></thead><tbody>" +
       sites.map(site => '<tr><td class="mono">' + html(site.code) + "</td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") +
       "</tbody></table></div>" : "") :
-    empty("Сначала добавьте предприятие")) + "</div>" +
-    (state.facilityId ? '<div class="panel"><h2>Пороги площадки</h2>' +
-    '<p class="panel-note">Внутренняя проверка массы одной записи, не норматив ПДВ/НДВ.</p>' +
+    empty(t("org.first"))) + "</div>" +
+    (state.facilityId ? '<div class="panel"><h2>' + html(t("limits.title")) + "</h2>" +
+    '<p class="panel-note">' + html(t("limits.note")) + "</p>" +
     '<form id="limit-form" class="inline-form">' +
-    '<label class="input-field">Вещество<select class="form-input" id="limit-indicator">' +
-    state.indicators.map(x => '<option value="' + html(x) + '">' + html(x) + "</option>").join("") +
-    '</select></label><label class="input-field">Источник<input class="form-input mono" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="Все источники" /></label>' +
-    '<label class="input-field">Кг на запись<input class="form-input" id="limit-value" inputmode="decimal" required /></label>' +
-    '<button class="btn primary" type="submit">Сохранить порог</button></form>' +
-    (state.limits.length ? '<div class="table-wrap"><table><thead><tr><th>Вещество</th><th>Источник</th><th class="num">Порог, кг</th><th></th></tr></thead><tbody>' +
-      state.limits.map((l, i) => "<tr><td>" + html(l.indicator) + '</td><td class="mono">' + html(l.source_id || "Все") + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
-      '</td><td class="num"><button type="button" class="link" data-limit-remove="' + i + '">Удалить</button></td></tr>').join("") +
+    label("limits.indicator", '<select class="form-input" id="limit-indicator">' +
+      state.indicators.map(x => '<option value="' + html(x) + '">' + html(x) + "</option>").join("") + "</select>") +
+    label("limits.source", '<input class="form-input mono" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="' + html(t("limits.allSources")) + '" />') +
+    label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
+    '<button class="btn primary" type="submit">' + html(t("limits.save")) + "</button></form>" +
+    (state.limits.length ? '<div class="table-wrap"><table><thead><tr>' + th("limits.indicator") + th("limits.source") + th("limits.threshold", "num") + "<th></th></tr></thead><tbody>" +
+      state.limits.map((l, i) => "<tr><td>" + html(l.indicator) + '</td><td class="mono">' + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
+      '</td><td class="num"><button type="button" class="link" data-limit-remove="' + i + '">' + html(t("limits.remove")) + "</button></td></tr>").join("") +
       "</tbody></table></div>" : "") +
     "</div>" : "");
 }
 
 function importsView() {
-  return '<div class="panel"><div class="panel-head"><h2>Сохранённые файлы</h2><span class="count">' +
-    counted(state.imports.length, "файл", "файла", "файлов") + "</span></div>" +
-    (state.imports.length ? reportTable(state.imports) : empty("Импортов пока нет", importAction())) + "</div>";
+  return '<div class="panel"><div class="panel-head"><h2>' + html(t("imports.saved")) + '</h2><span class="count">' +
+    html(tn("plural.files", state.imports.length, fmt)) + "</span></div>" +
+    (state.imports.length ? reportTable(state.imports) : empty(t("overview.noImports"), importAction())) + "</div>";
 }
 
 function auditView() {
-  return '<section class="panel"><p class="panel-note">Цепочка SHA-256 обнаруживает изменения записей, но не является электронной подписью.</p>' +
-    (state.audit.length ? '<div class="table-wrap"><table><thead><tr><th>Время</th><th>Пользователь</th><th>Импорт</th><th class="num">Строка</th><th>Было → стало</th><th>Причина</th><th>Хеш</th></tr></thead><tbody>' +
+  return '<section class="panel"><p class="panel-note">' + html(t("audit.note")) + "</p>" +
+    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("audit.import") + th("audit.row", "num") +
+      th("audit.change") + th("audit.reason") + th("audit.hash") + "</tr></thead><tbody>" +
       state.audit.map(e => "<tr><td>" + html(date(e.timestamp)) + "</td><td>" + html(e.actor) + '</td><td class="mono">' + html(e.import_id.slice(0, 8)) +
       '</td><td class="num">' + fmt(e.row_number) + "</td><td>" + html(e.old_value) + " → " + html(e.new_value) + "</td><td>" + html(e.reason) +
       '</td><td class="mono" title="' + html(e.hash) + '">' + html(e.hash.slice(0, 12)) + "…</td></tr>").join("") + "</tbody></table></div>" :
-      empty("Исправлений пока нет")) + "</section>";
+      empty(t("audit.empty"))) + "</section>";
 }
 
 function seal(digest) {
@@ -187,42 +197,46 @@ function seal(digest) {
 
 function detailsView() {
   const r = state.detail;
-  if (!r) return empty("Импорт недоступен", '<button type="button" class="btn secondary" data-nav="imports">К импортам</button>');
+  if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
   const recs = r.records || [], limit = 75, maxPage = Math.max(0, Math.ceil(recs.length / limit) - 1);
   if (state.recordPage > maxPage) state.recordPage = maxPage;
   const paged = recs.slice(state.recordPage * limit, (state.recordPage + 1) * limit);
   const fixed = new Set((r.remediations || []).map(e => e.row_number));
-  return '<div><button class="link" data-nav="imports" type="button">← Импорты</button></div>' +
+  const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
+  return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" +
     '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) +
     ' · <span class="mono">' + html(r.id) + "</span></span></div>" +
-    '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">Проверить целостность</button>' +
-    '<button type="button" class="btn secondary" data-pek="xlsx">ПЭК XLSX</button><button type="button" class="btn secondary" data-pek="csv">ПЭК CSV</button></div></div>' +
+    '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
+    '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
+    html(t("details.pekCsv")) + "</button></div></div>" +
     seal(r.dataset.sha256) +
-    '<dl class="facts"><div><dt>Принято</dt><dd>' + fmt(r.summary.accepted_rows) + " из " + fmt(r.summary.rows) + "</dd></div>" +
-    "<div><dt>Ошибки</dt><dd>" + fmt(r.summary.errors) + "</dd></div><div><dt>Предупреждения</dt><dd>" + fmt(r.summary.warnings) + "</dd></div></dl></div>" +
-    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>Исправить строку ' + fmt(state.fixRow) + '</h2><p class="panel-note">Исходный файл не изменяется.</p>' +
-      '<form id="remediation-form" class="inline-form"><label class="input-field">Действие<select class="form-input" id="fix-action"><option value="replace">Заменить значение</option>' +
-      (hasOutlier(r, state.fixRow) ? '<option value="confirm">Подтвердить аномалию</option>' : "") + "</select></label>" +
-      '<label class="input-field">Новое значение<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" /></label>' +
-      '<label class="input-field">Причина<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="Сверено с журналом ПЭК" /></label>' +
-      '<button class="btn primary" type="submit">Сохранить исправление</button><button class="btn ghost" type="button" data-action="cancel-fix">Отмена</button></form></div>' : "") +
-    '<div class="panel"><div class="panel-head"><h2>Замечания</h2><span class="count">' + fmt(r.issues.length) + "</span></div>" +
+    '<dl class="facts">' + fact("details.accepted", t("details.acceptedOf", { a: fmt(r.summary.accepted_rows), b: fmt(r.summary.rows) })) +
+    fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
+    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(state.fixRow) })) + '</h2><p class="panel-note">' + html(t("fix.note")) + "</p>" +
+      '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
+      (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
+      '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" /></label>' +
+      '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
+      '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : "") +
+    '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count">' + fmt(r.issues.length) + "</span></div>" +
     (r.issues.length ? '<div class="issues">' + r.issues.slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">Строка ' + fmt(item.row) + "</span><span>" + html(item.message) +
+      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(item.row) })) + "</span><span>" + html(issueText(item.code, item.message)) +
         '<span class="issue-code mono">' + html(item.code) + '</span></span><span class="badge ' + sev + '">' + html(item.field) + "</span></div>";
-    }).join("") + "</div>" : empty("Замечаний нет")) +
-    (r.issues.length > 150 ? '<p class="panel-note">Показаны первые 150 из ' + fmt(r.issues.length) + "</p>" : "") +
-    '</div><div class="panel"><div class="panel-head"><h2>Измерения</h2><span class="count">' + fmt(recs.length) + "</span>" +
-    (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="Назад"' + (state.recordPage === 0 ? " disabled" : "") +
+    }).join("") + "</div>" : empty(t("issues.none"))) +
+    (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
+    '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count">' + fmt(recs.length) + "</span>" +
+    (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="' + html(t("records.prev")) + '"' + (state.recordPage === 0 ? " disabled" : "") +
     ">←</button><span>" + (state.recordPage + 1) + " / " + (maxPage + 1) +
-    '</span><button class="btn small" data-record="next" type="button" aria-label="Вперёд"' + (state.recordPage === maxPage ? " disabled" : "") + ">→</button></div>" : "") +
-    '</div><div class="table-wrap"><table><thead><tr><th class="num">Строка</th><th>ID измерения</th><th>Источник</th><th>Время UTC</th><th>Показатель</th><th class="num">Значение</th><th>Качество</th><th></th></tr></thead><tbody>' +
+    '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">→</button></div>" : "") +
+    '</div><div class="table-wrap"><table><thead><tr>' + th("records.row", "num") + th("records.id") + th("records.source") + th("records.time") +
+    th("records.indicator") + th("records.value", "num") + th("records.quality") + "<th></th></tr></thead><tbody>" +
     paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(rec.row) + '</td><td class="mono">' + html(rec.observation_id) +
     '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono">' + html(rec.observed_at_utc) + "</td><td>" +
     html(rec.indicator) + '</td><td class="num">' + html(rec.value) + " " + html(rec.unit) +
-    '</td><td><span class="badge ' + html(rec.quality) + '">' + html(QUALITY[rec.quality] || rec.quality) + "</span>" + (fixed.has(rec.row) ? ' <span class="badge plain">исправлено</span>' : "") +
-    '</td><td class="num"><button class="link" data-fix="' + rec.row + '" type="button">Исправить</button></td></tr>').join("") + "</tbody></table></div></div>";
+    '</td><td><span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>" +
+    (fixed.has(rec.row) ? ' <span class="badge plain">' + html(t("fix.fixed")) + "</span>" : "") +
+    '</td><td class="num"><button class="link" data-fix="' + rec.row + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
 }
 
 function hasOutlier(report, row) {
@@ -249,28 +263,28 @@ async function openDetails(id) {
   try {
     state.detail = await api.importDetails(id);
     state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null; render();
-  } catch (error) { notify(errorText(error, "Не удалось открыть файл"), true); }
+  } catch (error) { notify(errorText(error, t("msg.openFailed")), true); }
 }
 
-async function run(action, success, form = null) {
+async function run(action, successKey, form = null) {
   if (form) clearFormError(form);
   try {
     const result = await action();
     if (result) {
       await reload();
-      if (success) notify(success);
+      if (successKey) notify(t(successKey));
     }
     return result;
   } catch (error) {
-    const message = errorText(error, "Ошибка при работе с локальными данными");
+    const message = errorText(error, t("msg.localError"));
     if (form?.isConnected) formError(form, message); else notify(message, true);
     return null;
   }
 }
 
 async function importFile() {
-  if (!state.facilityId) { notify("Сначала добавьте площадку", true); return; }
-  const loaded = await run(() => api.importCsv(state.facilityId), "Файл импортирован");
+  if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
+  const loaded = await run(() => api.importCsv(state.facilityId), "msg.imported");
   if (loaded) await openDetails(loaded.id);
 }
 
@@ -282,11 +296,13 @@ async function verifyIntegrity() {
     const ok = checked.status === "verified";
     state.seal = ok ? "verified" : "mismatch";
     $("#seal")?.classList.add(state.seal);
-    notify(ok ? "Файл и результаты совпадают с сохранёнными" : "Обнаружено расхождение. Восстановите базу из резервной копии.", !ok);
-  } catch (error) { notify(errorText(error, "Не удалось проверить файл"), true); }
+    notify(t(ok ? "msg.verified" : "msg.mismatch"), !ok);
+  } catch (error) { notify(errorText(error, t("msg.verifyFailed")), true); }
 }
 
 document.addEventListener("click", async event => {
+  const lang = event.target.closest("[data-lang]");
+  if (lang) { await savePreferences({ language: lang.dataset.lang }); return; }
   const nav = event.target.closest("[data-nav]");
   if (nav) { setPage(nav.dataset.nav); return; }
   const open = event.target.closest("[data-open]");
@@ -297,7 +313,7 @@ document.addEventListener("click", async event => {
   if (removed && state.facilityId) {
     const next = [...state.limits];
     next.splice(Number(removed.dataset.limitRemove), 1);
-    await run(() => api.setFacilityLimits(state.facilityId, next), "Порог удалён");
+    await run(() => api.setFacilityLimits(state.facilityId, next), "msg.limitRemoved");
     return;
   }
   const fix = event.target.closest("[data-fix]");
@@ -311,16 +327,16 @@ document.addEventListener("click", async event => {
   if (action === "cancel-fix") { state.fixRow = null; render(); return; }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
-    await run(() => api.backup(), "Резервная копия сохранена");
+    await run(() => api.backup(), "msg.backupSaved");
     return;
   }
   if (event.target.closest("#template-button")) {
-    await run(() => api.template(state.facilityId), "Образец CSV сохранён");
+    await run(() => api.template(state.facilityId), "msg.templateSaved");
     return;
   }
   const pek = event.target.closest("[data-pek]");
   if (pek && state.detail) {
-    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "Ведомость ПЭК сохранена (без ЭЦП)");
+    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "msg.pekSaved");
     return;
   }
   if (event.target.closest("#verify-button")) await verifyIntegrity();
@@ -332,16 +348,16 @@ document.addEventListener("submit", async event => {
     clearFormError(form);
     const reason = $("#fix-reason").value.trim();
     const action = $("#fix-action").value;
-    if (action === "replace" && !$("#fix-value").value.trim()) { formError(form, "Укажите новое значение", $("#fix-value")); return; }
-    if (!reason) { formError(form, "Укажите причину исправления", $("#fix-reason")); return; }
+    if (action === "replace" && !$("#fix-value").value.trim()) { formError(form, t("msg.valueRequired"), $("#fix-value")); return; }
+    if (!reason) { formError(form, t("msg.reasonRequired"), $("#fix-reason")); return; }
     try {
       const row = state.fixRow;
       const updated = await api.remediateRow(state.detail.id, row, action, action === "confirm" ? "" : $("#fix-value").value, reason);
       state.detail = updated; state.fixRow = null; state.flashRow = row;
       await reload(); state.view = "details"; state.detail = updated; render();
       state.flashRow = null;
-      notify("Исправление сохранено в журнале");
-    } catch (error) { formError(form, errorText(error, "Не удалось сохранить исправление")); }
+      notify(t("msg.fixSaved"));
+    } catch (error) { formError(form, errorText(error, t("msg.fixFailed"))); }
   } else if (event.target.id === "limit-form") {
     event.preventDefault();
     if (!state.facilityId) return;
@@ -349,18 +365,18 @@ document.addEventListener("submit", async event => {
     const source = $("#limit-source").value.trim();
     const value = Number($("#limit-value").value.trim().replace(",", "."));
     clearFormError(event.target);
-    if (!Number.isFinite(value) || value <= 0) { formError(event.target, "Введите положительное число, например 10 или 0,5", $("#limit-value")); return; }
+    if (!Number.isFinite(value) || value <= 0) { formError(event.target, t("msg.positiveNumber"), $("#limit-value")); return; }
     const next = state.limits.filter(x => !(x.indicator === indicator && (x.source_id || "") === source));
     next.push({ indicator, ...(source ? { source_id: source } : {}), max_kg_per_observation: value });
-    await run(() => api.setFacilityLimits(state.facilityId, next), "Порог сохранён", event.target);
+    await run(() => api.setFacilityLimits(state.facilityId, next), "msg.limitSaved", event.target);
   } else if (event.target.id === "org-form") {
     event.preventDefault();
     const name = $("#org-name").value;
-    const added = await run(() => api.createOrganization(name), "Предприятие добавлено", event.target);
+    const added = await run(() => api.createOrganization(name), "msg.orgAdded", event.target);
     if (added) { state.orgId = added.id; state.facilityId = ""; await reload(); }
   } else if (event.target.id === "facility-form") {
     event.preventDefault();
-    const added = await run(() => api.createFacility(state.orgId, $("#facility-code").value, $("#facility-name").value), "Площадка добавлена", event.target);
+    const added = await run(() => api.createFacility(state.orgId, $("#facility-code").value, $("#facility-name").value), "msg.facilityAdded", event.target);
     if (added) { state.facilityId = added.id; await reload(); }
   }
 });
@@ -378,4 +394,13 @@ $("#facility-picker").addEventListener("change", async event => {
   state.facilityId = event.target.value; await reload();
 });
 
-reload().catch(error => notify("Не удалось загрузить локальную базу: " + errorText(error, "неизвестная ошибка"), true));
+async function start() {
+  try { state.preferences = await api.getPreferences(); } catch { /* defaults */ }
+  applyPreferences();
+  document.documentElement.classList.remove("booting");
+  await reload();
+}
+start().catch(error => {
+  document.documentElement.classList.remove("booting");
+  notify(t("msg.loadFailed", { e: errorText(error, t("msg.unknown")) }), true);
+});

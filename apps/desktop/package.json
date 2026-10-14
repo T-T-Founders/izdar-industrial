@@ -8,7 +8,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.cjs && node --check src/preload.cjs && node --check src/security.cjs && node --check src/storage.cjs && node --check src/validation.cjs && node --check src/updater.cjs && node --check scripts/configure.cjs && node --check ui/app.js",
+    "check": "node --check src/main.cjs && node --check src/preload.cjs && node --check src/security.cjs && node --check src/storage.cjs && node --check src/validation.cjs && node --check src/updater.cjs && node --check src/preferences.cjs && node --check scripts/configure.cjs && node --check ui/i18n.js && node --check ui/app.js",
     "test": "node --test test/*.test.cjs",
     "build:win": "electron-builder --win nsis --x64 --publish never",
     "build:mac": "electron-builder --mac dmg zip --universal --publish never"

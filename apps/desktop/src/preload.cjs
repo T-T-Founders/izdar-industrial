@@ -20,4 +20,6 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   exportPek: (id,format) => invoke("exportPek", id,format),
   backup: () => invoke("backup"),
   template: facilityId => invoke("template", facilityId),
+  getPreferences: () => invoke("getPreferences"),
+  setPreferences: preferences => invoke("setPreferences", preferences),
 }));

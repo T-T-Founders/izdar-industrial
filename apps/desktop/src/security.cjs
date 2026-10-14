@@ -2,9 +2,9 @@
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-/** The renderer is restricted to three bundled UI files and its preload. */
+/** The renderer is restricted to four bundled UI files and its preload. */
 const RENDERER_PARTITION = "izdar-offline-ui";
-const UI_FILES = Object.freeze(["index.html", "styles.css", "app.js"]);
+const UI_FILES = Object.freeze(["index.html", "styles.css", "i18n.js", "app.js"]);
 
 function isLocalPage(urlString, expectedPath) {
   try {

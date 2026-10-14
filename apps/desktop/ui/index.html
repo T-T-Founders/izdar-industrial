@@ -1,43 +1,47 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="booting">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; media-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
   <title>IZDAR Industrial</title>
   <link rel="stylesheet" href="./styles.css">
+  <script defer src="./i18n.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
 <div class="layout">
   <aside class="sidebar">
     <div class="brand"><span class="monogram" aria-hidden="true">IZ</span><strong>IZDAR</strong></div>
-    <nav class="nav" aria-label="Разделы">
-      <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" aria-hidden="true">▦</span>Обзор</button>
-      <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" aria-hidden="true">▤</span>Импорты</button>
-      <button type="button" class="nav-item" data-nav="audit"><span class="nav-icon" aria-hidden="true">≡</span>Журнал исправлений</button>
-      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" aria-hidden="true">▥</span>Предприятия</button>
+    <nav class="nav" data-i18n-aria="nav.label">
+      <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" aria-hidden="true">▦</span><span data-i18n="nav.overview"></span></button>
+      <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" aria-hidden="true">▤</span><span data-i18n="nav.imports"></span></button>
+      <button type="button" class="nav-item" data-nav="audit"><span class="nav-icon" aria-hidden="true">≡</span><span data-i18n="nav.audit"></span></button>
+      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" aria-hidden="true">▥</span><span data-i18n="nav.organizations"></span></button>
     </nav>
     <div class="sidebar-foot">
-      <button id="backup-button" type="button" class="btn ghost block">Резервная копия</button>
+      <div class="segmented" role="group" data-i18n-aria="ui.language">
+        <button type="button" data-lang="ru">RU</button><button type="button" data-lang="kk">KK</button><button type="button" data-lang="en">EN</button>
+      </div>
+      <button id="backup-button" type="button" class="btn ghost block" data-i18n="ui.backup"></button>
       <div class="build-meta" id="build-meta"></div>
     </div>
   </aside>
   <main class="main">
     <header class="page-head">
-      <h1 id="page-title">Обзор</h1>
+      <h1 id="page-title"></h1>
       <div class="scope">
-        <label class="scope-field"><span>Предприятие</span><select id="org-picker"></select></label>
-        <label class="scope-field"><span>Площадка</span><select id="facility-picker"></select></label>
+        <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
+        <label class="scope-field"><span data-i18n="scope.facility"></span><select id="facility-picker"></select></label>
       </div>
       <div class="page-actions">
-        <button class="btn secondary" type="button" id="template-button">Образец CSV</button>
-        <button class="btn primary" type="button" id="import-button">Импорт CSV / XLSX</button>
+        <button class="btn secondary" type="button" id="template-button" data-i18n="action.template"></button>
+        <button class="btn primary" type="button" id="import-button" data-i18n="action.import"></button>
       </div>
     </header>
     <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
     <div id="content"></div>
-    <footer class="footer"><span>Не предназначено для сертифицированной экологической отчётности</span><span class="mono" id="data-location"></span></footer>
+    <footer class="footer"><span data-i18n="footer.disclaimer"></span><span class="mono" id="data-location"></span></footer>
   </main>
 </div>
 </body>
