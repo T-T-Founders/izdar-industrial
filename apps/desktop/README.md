@@ -22,18 +22,12 @@ npm start
 
 Create a company and site (example code DEMO_PLANT), export the sample CSV, load it, close IZDAR, open IZDAR, check file history and integrity, then export a SQLite backup. Everything works without a network connection.
 
-## Windows/macOS signed installer releases
+## Windows/macOS downloads and releases
 
-Source remains PRIVATE. For token-free automatic updates, create a separate PUBLIC binary-only repository named kandykbayevtagir-wq/izdar-desktop-releases. Nothing containing enterprise data or source secrets should be committed or published there.
+Permanent downloads: [IZDAR Industrial Releases](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases). Distribution uses this existing public repository; the former `izdar-desktop-releases` target returned 404. Both workflows use their own GitHub token, so a separate publishing PAT is unnecessary.
 
-GitHub Actions workflow desktop-release.yml is manual and gates release on exact version/tag match, distribution repo PUBLIC status, Windows signing secrets WIN_CSC_LINK + WIN_CSC_KEY_PASSWORD, Apple signing secrets MAC_CSC_LINK + MAC_CSC_KEY_PASSWORD, APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD + APPLE_TEAM_ID, and IZDAR_RELEASES_TOKEN granting contents write to the binary repo. Configure GitHub environment desktop-release with required approval.
+**Desktop Preview Release** can be dispatched on main with a version-matched `vX.Y.Z-preview.N` tag. It builds Windows Setup.exe and universal macOS DMG/ZIP, tests desktop/security and runs npm audit, then publishes an unsigned prerelease with SHA256SUMS.txt and source/build provenance. Preview installers keep automatic updates disabled and do not update the stable feed. Downloads remain available after Actions artifacts expire.
 
-After code review, tag main with v0.5.0 and dispatch the release workflow with that tag. It builds Windows signed NSIS .exe and macOS universal signed/notarized .dmg and .zip plus GitHub update manifests, then STAGES a DRAFT public-repository Release. Test on clean Windows 11 and both Intel/Apple Silicon Mac hardware before publishing the draft. Once published, installed apps check for updates every six hours, download changes and ask to restart. Enterprise data stays on disk and a dedicated backup is made before installation.
+**IZDAR Desktop Signed Release** retains Windows signing/Apple notarization requirements, the `desktop-release` environment and exact version/tag/main match. It stages only a draft after checking signatures and both updater manifests. Credentials and manual installation/update QA are required before publishing a signed stable version. No credentials are bundled in the app or committed to source.
 
-No signed public installers have been published: the PUBLIC release repository and code-signing/notarization credentials must first be provided. HTTPS for a hosted dashboard is unnecessary; only signed binary distribution uses GitHub HTTPS.
-
-## Current security limitations
-
-Local SQLite and backup files are currently unencrypted at application level. Use Windows BitLocker or macOS FileVault and protected OS user accounts. No per-employee logins, MFA, remote multi-machine sync, regulatory certification or independent penetration test yet. Do not process sensitive real plant data before these safeguards and retention rules are approved.
-
-No desktop package-lock.json has been committed yet; production releases require reviewed dependency locks and complete update/restore E2E testing. GitHub updater metadata uses artifact hashes but is not separately cryptographically signed; publisher account security and platform code signatures are critical.
+Both workflows use `npm ci` and the committed lockfile. See [docs/DESKTOP_RELEASES.md](../../docs/DESKTOP_RELEASES.md) for the instructions, signatures, provenance, limitations and local-data retention.

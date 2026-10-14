@@ -1,0 +1,123 @@
+name: Desktop Preview Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'New preview tag, e.g. v0.5.0-preview.1 (package version must match)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-publish-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require main, a new preview tag and public distribution
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = main
+          node -e 'const v=require("./apps/desktop/package.json").version;const t=process.env.RELEASE_TAG;if(!new RegExp("^v"+v.replace(/\./g,"\\.")+"-preview\\.[1-9][0-9]*$").test(t))process.exit(1)'
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; assets will not be replaced' >&2
+            exit 1
+          fi
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies and audit
+        working-directory: apps/desktop
+        run: npm ci --no-audit --no-fund
+      - name: Dependency audit and desktop tests
+        working-directory: apps/desktop
+        run: |
+          npm audit --audit-level=low
+          npm test
+      - name: Disable automatic updates in unsigned preview
+        working-directory: apps/desktop
+        run: |
+          node scripts/configure.cjs
+          node -e 'const c=require("./build/runtime-config.json");if(c.updatesEnabled||c.storageMode!=="local-only")process.exit(1)'
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Build universal macOS installers
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: npx electron-builder --mac dmg zip --universal --publish never -c.mac.identity=null -c.mac.notarize=false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-${{ matrix.os }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+
+  publish:
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: preview-*
+          path: release-dist
+          merge-multiple: true
+      - name: Verify complete assets and generate provenance/checksums
+        run: node apps/desktop/scripts/release-manifest.cjs release-dist "$RELEASE_TAG" "$GITHUB_SHA" preview
+      - name: Publish complete preview without expiring downloads
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF_NOTES
+          IZDAR Industrial Desktop $RELEASE_TAG — preview без цифровой подписи.
+
+          Windows: скачайте файл `*-Windows-x64-Setup.exe`.
+          macOS Intel / Apple Silicon: скачайте `*-macOS-universal.dmg` или ZIP.
+
+          Автоматические обновления отключены. ОС может показывать предупреждение о неизвестном издателе. Эти файлы не имеют Authenticode / Apple notarization; SHA-256 не заменяет подпись.
+
+          Исходный код: https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA
+          Сборка: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          Контрольные суммы: SHA256SUMS.txt. Происхождение и размеры: release-manifest.json.
+          Данные приложения хранятся локально. Это экспериментальная версия, без сертифицированной методики экологической отчётности.
+          EOF_NOTES
+          gh release create "$RELEASE_TAG" release-dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "IZDAR Industrial Desktop $RELEASE_TAG (unsigned preview)" --notes-file release-notes.md --prerelease --draft
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
