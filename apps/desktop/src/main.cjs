@@ -1,72 +1,107 @@
 "use strict";
-
-const fs = require("node:fs");
+const fs = require("node:fs/promises");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, session } = require("electron");
-const { isSameOrigin, validateRuntimeConfig } = require("./security.cjs");
+const { pathToFileURL } = require("node:url");
+const { app, BrowserWindow, dialog, ipcMain } = require("electron");
+const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
+const { validateConfig } = require("./security.cjs");
+const { LIMIT_BYTES, FIELDS } = require("./validation.cjs");
 
-let windowRef = null;
+let mainWindow = null;
+let localStore = null;
 
-function readConfig() {
-  const file = app.isPackaged
-    ? path.join(process.resourcesPath, "runtime-config.json")
-    : path.join(__dirname, "..", "build", "runtime-config.json");
-  const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-  return validateRuntimeConfig(raw, { allowLocal: !app.isPackaged });
+function isTrustedSender(event) {
+  return !!mainWindow && !mainWindow.isDestroyed() &&
+    event.sender === mainWindow.webContents &&
+    event.senderFrame === mainWindow.webContents.mainFrame &&
+    event.sender.getURL() === pathToFileURL(path.join(__dirname, "..", "ui", "index.html")).href;
+}
+function guarded(handler) {
+  return async (event, ...args) => {
+    if (!isTrustedSender(event)) throw new Error("Недоверенный источник вызова");
+    return handler(...args);
+  };
+}
+function runtimeConfig() {
+  if (!app.isPackaged) return { storageMode: "local-only", updatesEnabled: false };
+  // Packaged builds must explicitly enable updates; no private token bundled.
+  const file = path.join(process.resourcesPath, "runtime-config.json");
+  const cfg = require("node:fs").readFileSync(file, "utf8");
+  return validateConfig(JSON.parse(cfg));
+}
+
+function bindDesktopApi() {
+  ipcMain.handle("izdar:status", guarded(async () => ({
+    ...localStore.getLocation(),
+    version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,
+  })));
+  ipcMain.handle("izdar:organizations", guarded(() => localStore.organizations()));
+  ipcMain.handle("izdar:createOrganization", guarded(name => localStore.addOrganization(name)));
+  ipcMain.handle("izdar:facilities", guarded(organizationId => localStore.facilities(organizationId || null)));
+  ipcMain.handle("izdar:createFacility", guarded((organizationId, code, name) => localStore.addFacility(organizationId, code, name)));
+  ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
+  ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
+  ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
+  ipcMain.handle("izdar:importCsv", guarded(async facilityId => {
+    const selected = await dialog.showOpenDialog(mainWindow, {
+      title: "Загрузить CSV в локальную базу IZDAR",
+      properties: ["openFile"],
+      filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
+    });
+    if (selected.canceled || !selected.filePaths[0]) return null;
+    const file = selected.filePaths[0];
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || stat.size > LIMIT_BYTES) throw new Error("Файл должен быть CSV размером до 2 МиБ");
+    return localStore.importCsv(facilityId, path.basename(file), await fs.readFile(file));
+  }));
+  ipcMain.handle("izdar:backup", guarded(async () => {
+    const choice = await dialog.showSaveDialog(mainWindow, {
+      title: "Резервная копия локальных данных IZDAR",
+      defaultPath: path.join(app.getPath("documents"), "IZDAR-backup-" + new Date().toISOString().slice(0,10) + ".sqlite"),
+      filters: [{ name: "SQLite database", extensions: ["sqlite"] }],
+      properties: ["showOverwriteConfirmation", "createDirectory"],
+    });
+    if (choice.canceled || !choice.filePath) return null;
+    return localStore.backupTo(choice.filePath);
+  }));
+  ipcMain.handle("izdar:template", guarded(async facilityId => {
+    const site = localStore.facilities().find(item => item.id === facilityId);
+    if (!site) throw new Error("Площадка для шаблона не найдена");
+    const selection = await dialog.showSaveDialog(mainWindow, {
+      title: "Образец CSV для IZDAR",
+      defaultPath: path.join(app.getPath("downloads"), "izdar-template.csv"),
+      filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
+    });
+    if (selection.canceled || !selection.filePath) return null;
+    const template = FIELDS.join(",") + "\n" +
+      "reading-001," + site.code + ",sensor-01,2026-10-01T10:00:00Z,CO2,125.5,kg,raw\n";
+    await fs.writeFile(selection.filePath, template, { flag: "w" });
+    return { success: true };
+  }));
 }
 
 async function createWindow(config) {
-  const origin = new URL(config.webUrl).origin;
-  // No Node integration, native bridge, preload, file access, or permissions for remote content.
   const win = new BrowserWindow({
-    width: 1360, height: 860, minWidth: 880, minHeight: 620,
     title: "IZDAR Industrial",
-    backgroundColor: "#f4f7fc",
-    autoHideMenuBar: true,
+    width: 1400, height: 890, minWidth: 980, minHeight: 690,
+    backgroundColor: "#f3f6fc", autoHideMenuBar: true, show: false,
     webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: true,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
-      webviewTag: false,
-      nativeWindowOpen: false,
-      spellcheck: false,
+      preload: path.join(__dirname, "preload.cjs"),
+      nodeIntegration: false, contextIsolation: true, sandbox: true,
+      webSecurity: true, allowRunningInsecureContent: false,
+      webviewTag: false, spellcheck: false,
     },
   });
-
+  mainWindow = win;
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("will-navigate", (event, target) => {
-    if (!isSameOrigin(target, origin)) event.preventDefault();
-  });
-  win.webContents.on("will-redirect", (event, target) => {
-    if (!isSameOrigin(target, origin)) event.preventDefault();
-  });
-
-  // Fail closed on browser permissions for a data quality client.
+  win.webContents.on("will-navigate", event => event.preventDefault());
+  win.webContents.on("will-redirect", event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
-
-  try {
-    await win.loadURL(config.webUrl);
-  } catch (err) {
-    if (!win.isDestroyed()) {
-      // Do not accidentally substitute an unsigned or untrusted fallback origin.
-      dialog.showMessageBox(win, {
-        type: "warning",
-        title: "IZDAR недоступен",
-        message: "Не удалось подключиться к защищённому серверу IZDAR.",
-        detail: "Проверьте соединение и адрес сервера. Данные предприятия не хранятся в установщике.",
-        buttons: ["Повторить", "Закрыть"],
-        defaultId: 0,
-      }).then(result => {
-        if (result.response === 0 && !win.isDestroyed()) {
-          win.loadURL(config.webUrl).catch(() => {});
-        } else if (!win.isDestroyed()) win.close();
-      }).catch(() => {});
-    }
-  }
+  await win.loadFile(path.join(__dirname, "..", "ui", "index.html"));
+  win.show();
+  if (app.isPackaged && config.updatesEnabled) scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
   return win;
 }
 
@@ -74,29 +109,31 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!windowRef) return;
-    if (windowRef.isMinimized()) windowRef.restore();
-    windowRef.focus();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
   });
-
   app.whenReady().then(async () => {
     let config;
-    try { config = readConfig(); }
-    catch (err) {
-      dialog.showErrorBox("IZDAR: конфигурация", "Безопасный адрес приложения не настроен: " + String(err.message || err));
+    try {
+      app.setName("IZDAR Industrial");
+      config = runtimeConfig();
+      localStore = await LocalStore.open(app.getPath("userData"));
+    } catch (error) {
+      dialog.showErrorBox("IZDAR: данные", String(error?.message || error) +
+        "\nФайлы на диске не удалены. Проверьте резервные копии.");
       app.quit();
       return;
     }
-    windowRef = await createWindow(config);
-    if (app.isPackaged && config.updatesEnabled) scheduleUpdates(windowRef);
+    bindDesktopApi();
+    await createWindow(config);
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow(config).then(win => { windowRef = win; }).catch(() => {});
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(config).catch(() => {});
     });
-  }).catch(err => {
-    dialog.showErrorBox("Ошибка IZDAR", String(err.message || err));
+  }).catch(error => {
+    dialog.showErrorBox("Ошибка запуска IZDAR", String(error?.message || error));
     app.quit();
   });
-  app.on("window-all-closed", () => {
-    if (process.platform !== "darwin") app.quit();
-  });
+  app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }

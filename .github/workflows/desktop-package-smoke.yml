@@ -1,0 +1,65 @@
+name: Desktop Package Smoke (unsigned QA only)
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - '.github/workflows/desktop-package-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unsigned-qa-installers:
+    name: Unsigned QA build / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install desktop dependencies
+        working-directory: apps/desktop
+        run: npm install --no-audit --no-fund
+      - name: Run offline persistence tests
+        working-directory: apps/desktop
+        run: npm test
+      - name: Generate local-only runtime settings
+        working-directory: apps/desktop
+        run: node scripts/configure.cjs
+      - name: Build unsigned Windows test installer
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Build unsigned macOS test installers
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: npx electron-builder --mac dmg zip --universal --publish never -c.mac.identity=null -c.mac.notarize=false
+      - name: Check packaged installers exist
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" = "Windows" ]]; then
+            test -n "$(find release -maxdepth 1 -name '*-Setup.exe' -print -quit)"
+          else
+            test -n "$(find release -maxdepth 1 -name '*.dmg' -print -quit)"
+            test -n "$(find release -maxdepth 1 -name '*.zip' -print -quit)"
+          fi
+      - name: Upload unsigned QA artifacts (NOT a public release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: UNSIGNED-QA-ONLY-${{ matrix.os }}
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+          if-no-files-found: error
+          retention-days: 3

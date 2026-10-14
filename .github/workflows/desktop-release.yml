@@ -22,7 +22,6 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ secrets.IZDAR_RELEASES_TOKEN }}
-      IZDAR_DESKTOP_WEB_URL: ${{ vars.IZDAR_DESKTOP_WEB_URL }}
       WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
       WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
       MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
@@ -37,7 +36,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Validate source tag, configured domain and signing requirements
+      - name: Validate source tag, distribution repository and signing requirements
         shell: bash
         run: |
           set -euo pipefail
@@ -47,7 +46,7 @@ jobs:
           test "$RELEASE_TAG" = "$expected"
           git fetch origin --tags
           test "$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")" = "$GITHUB_SHA"
-          for key in GH_TOKEN IZDAR_DESKTOP_WEB_URL WIN_CSC_LINK WIN_CSC_KEY_PASSWORD MAC_CSC_LINK MAC_CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+          for key in GH_TOKEN WIN_CSC_LINK WIN_CSC_KEY_PASSWORD MAC_CSC_LINK MAC_CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             if [[ -z "${!key:-}" ]]; then echo "Missing required release secret/variable: $key" >&2; exit 1; fi
           done
           IZDAR_DESKTOP_RELEASE=1 node apps/desktop/scripts/configure.cjs
@@ -74,10 +73,9 @@ jobs:
       - name: Install desktop dependencies
         working-directory: apps/desktop
         run: npm install --no-audit --no-fund
-      - name: Prepare customer HTTPS runtime configuration
+      - name: Prepare standalone local-only runtime configuration
         working-directory: apps/desktop
         env:
-          IZDAR_DESKTOP_WEB_URL: ${{ vars.IZDAR_DESKTOP_WEB_URL }}
           IZDAR_DESKTOP_RELEASE: '1'
         run: node scripts/configure.cjs
       - name: Verify desktop security unit tests
@@ -160,7 +158,7 @@ jobs:
           test -s release-dist/latest.yml
           test -s release-dist/latest-mac.yml
           sha256sum release-dist/* > release-dist/SHA256SUMS.txt
-      - name: Create approval-gated draft GitHub Release (no automatic exposure)
+      - name: Stage signed local-first installers as a draft GitHub Release
         shell: bash
         run: |
           set -euo pipefail

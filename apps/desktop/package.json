@@ -1,20 +1,22 @@
 {
   "name": "@izdar/desktop",
-  "version": "0.4.0",
-  "description": "IZDAR Industrial desktop client",
+  "version": "0.5.0",
+  "description": "IZDAR Industrial — offline local-first workstation",
   "private": true,
   "main": "src/main.cjs",
   "author": "IZDAR Industrial",
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "check": "node --check src/main.cjs && node --check src/security.cjs && node --check src/updater.cjs && node --check scripts/configure.cjs",
+    "check": "node --check src/main.cjs && node --check src/preload.cjs && node --check src/security.cjs && node --check src/storage.cjs && node --check src/validation.cjs && node --check src/updater.cjs && node --check scripts/configure.cjs && node --check ui/app.js",
     "test": "node --test test/*.test.cjs",
     "build:win": "electron-builder --win nsis --x64 --publish never",
     "build:mac": "electron-builder --mac dmg zip --universal --publish never"
   },
   "dependencies": {
-    "electron-updater": "6.8.10"
+    "electron-updater": "6.8.10",
+    "sql.js": "^1.13.0",
+    "csv-parse": "^6.1.0"
   },
   "devDependencies": {
     "electron": "44.7.1",
@@ -25,20 +27,17 @@
     "productName": "IZDAR Industrial",
     "copyright": "Copyright © IZDAR Industrial. All rights reserved.",
     "asar": true,
+    "asarUnpack": [
+      "**/*.wasm"
+    ],
     "directories": {
       "output": "release",
       "buildResources": "build"
     },
     "files": [
       "src/**/*",
-      "package.json",
-      "!**/*.test.cjs"
-    ],
-    "extraResources": [
-      {
-        "from": "build/runtime-config.json",
-        "to": "runtime-config.json"
-      }
+      "ui/**/*",
+      "package.json"
     ],
     "publish": [
       {
@@ -90,6 +89,12 @@
     "dmg": {
       "sign": false
     },
-    "generateUpdatesFilesForAllChannels": false
+    "generateUpdatesFilesForAllChannels": false,
+    "extraResources": [
+      {
+        "from": "build/runtime-config.json",
+        "to": "runtime-config.json"
+      }
+    ]
   }
 }

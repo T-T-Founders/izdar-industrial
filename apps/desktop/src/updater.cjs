@@ -1,46 +1,48 @@
 "use strict";
-
 /**
- * Downloads signed Windows and signed/notarized macOS update bundles from the
- * electron-builder GitHub feed. Only public binary-releases repository is used.
- * Production build CI must supply signing secrets; desktop never has GH_TOKEN.
+ * Online traffic is restricted to GitHub Releases update checks and downloads;
+ * the local SQLite file, CSV input and plant data are NEVER uploaded.
  */
 const { dialog } = require("electron");
 const { autoUpdater } = require("electron-updater");
-
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK = 30 * 1000;
-
-function scheduleUpdates(windowRef) {
+function scheduleUpdates(windowRef, beforeInstall) {
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  // Never install on quit until a durable pre-update backup has been saved.
+  autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
-
-  autoUpdater.on("error", err => {
-    // Never print tokens, downloaded paths or customer data.
-    console.warn("IZDAR auto-update failed: " + String(err && err.message || "unknown error"));
+  autoUpdater.on("error", () => {
+    console.warn("IZDAR: update service temporarily unavailable");
   });
-  autoUpdater.on("update-downloaded", info => {
+  autoUpdater.on("update-downloaded", async info => {
     if (!windowRef || windowRef.isDestroyed()) return;
-    dialog.showMessageBox(windowRef, {
-      type: "info",
-      title: "Обновление IZDAR готово",
-      message: "IZDAR " + info.version + " загружен и готов к установке.",
-      detail: "Для установки нужен перезапуск приложения. Если вы продолжаете работу с файлами, выберите «Позже». Обновление будет установлено при следующем закрытии приложения.",
-      buttons: ["Перезапустить и обновить", "Позже"],
-      defaultId: 1,
-      cancelId: 1,
-      noLink: true,
-    }).then(result => {
-      if (result.response === 0) autoUpdater.quitAndInstall(false, true);
-    }).catch(() => {});
+    try {
+      await beforeInstall(info.version);
+      autoUpdater.autoInstallOnAppQuit = true;
+    } catch {
+      // No backup: no installation. The installed version remains in place.
+      await dialog.showMessageBox(windowRef, {
+        type: "warning", title: "Обновление отложено",
+        message: "Не удалось создать локальную резервную копию данных. Обновление не будет установлено.",
+        buttons: ["Понятно"],
+      });
+      return;
+    }
+    try {
+      const response = await dialog.showMessageBox(windowRef, {
+        type: "info",
+        title: "Доступно обновление IZDAR",
+        message: "IZDAR " + info.version + " загружен.",
+        detail: "Все импортированные CSV и предприятия останутся в локальной базе. Резервная копия перед обновлением создана. Можно перезапустить сейчас или позже.",
+        buttons: ["Перезапустить и установить", "Позже"],
+        defaultId: 1, cancelId: 1, noLink: true,
+      });
+      if (response.response === 0) autoUpdater.quitAndInstall(false, true);
+    } catch { /* The updater remains staged for application exit. */ }
   });
-
-  const check = () => {
-    autoUpdater.checkForUpdates().catch(() => {});
-  };
+  const check = () => { autoUpdater.checkForUpdates().catch(() => {}); };
   setTimeout(check, FIRST_CHECK);
   setInterval(check, SIX_HOURS);
 }
-
 module.exports = { scheduleUpdates };
