@@ -45,7 +45,7 @@ function parseValue(raw, row) {
   if (CONTRACT.value.offline_tokens.includes(token)) return { value:null, issues:[issue(row,"value","facility_offline","Facility offline or under maintenance; review required")] };
   if (!NUMBER.test(token)) return { value:null, issues:[issue(row,"value","invalid_number","Value must be a finite decimal number")] };
   const n = Number(token.replace(",","."));
-  if (!Number.isFinite(n)) return { value:null, issues:[issue(row,"value","invalid_number","Value must be a finite decimal number")] };
+  if (!Number.isFinite(n)) return { value:n, issues:[issue(row,"value",n<0?"negative_value":"demo_range","Mass exceeds the demo validation range; confirm units")] };
   if (n<CONTRACT.value.min) return { value:n, issues:[issue(row,"value","negative_value","Negative mass is not accepted")] };
   if (n>CONTRACT.value.max) return { value:n, issues:[issue(row,"value","demo_range","Mass exceeds the demo validation range; confirm units")] };
   return { value:n, issues:[] };
