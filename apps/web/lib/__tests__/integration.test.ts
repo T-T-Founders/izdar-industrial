@@ -61,3 +61,30 @@ test("live client uses additive backend paths and bearer auth", async () => {
   ]);
   assert.ok(observed.every(r => r.authorization === "Bearer test-token"));
 });
+
+
+test("live remediation uses the authenticated POST endpoint and mandatory reason payload", async () => {
+  const original = globalThis.fetch;
+  let destination = "", method = "", authorization: string | null = null;
+  let payload: unknown = null;
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    destination = String(input);
+    method = init?.method || "GET";
+    authorization = new Headers(init?.headers).get("Authorization");
+    payload = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ id:"example", summary:{accepted_rows:1} }),{status:200,
+      headers:{"Content-Type":"application/json"}});
+  };
+  try {
+    const result = await liveApi.remediateImport("sensitive-session","sample",{
+      row_number:2,action:"replace",new_value:"0.05",reason:"Laboratory log corrected"
+    });
+    assert.equal(result.id,"example");
+  } finally { globalThis.fetch=original; }
+  assert.ok(destination.endsWith("/api/v1/imports/sample/remediations"));
+  assert.equal(method,"POST");
+  assert.equal(authorization,"Bearer sensitive-session");
+  assert.deepEqual(payload,{
+    row_number:2,action:"replace",new_value:"0.05",reason:"Laboratory log corrected"
+  });
+});
