@@ -1,0 +1,153 @@
+// Mock-источник данных для разработки и скриншотов (NEXT_PUBLIC_API_MODE=mock).
+// Все данные синтетические. Вход: любой корректный email и пароль ≥ 8 символов;
+// роль выбирается по префиксу email: admin@… → admin, audit@… → auditor, иначе engineer.
+// Состояние живёт в памяти вкладки и сбрасывается при перезагрузке.
+
+import { ApiError } from "./errors";
+import type { AuditEvent, AuditPage, DataSource, Facility, ImportListItem, ImportReport, LoginResponse, Page, Role, User } from "./types";
+import { CsvValidationError, validateCsvBytes } from "./validate-csv";
+
+const TENANT_ID = "00000000-0000-4000-8000-00000000a001";
+const LATENCY_MS = 450;
+
+export const mockFacilities: Facility[] = [
+  { id: "00000000-0000-4000-8000-0000000000f1", tenant_id: TENANT_ID, code: "KZ-DEMO-A", name: "Площадка A (синтетическая)" },
+  { id: "00000000-0000-4000-8000-0000000000f2", tenant_id: TENANT_ID, code: "KZ-DEMO-B", name: "Площадка B (синтетическая)" }
+];
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const uuid = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+
+/** Детерминированный генератор CSV: без случайности, чтобы скриншоты были воспроизводимы. */
+function buildCsv(facilityCode: string, days: number, startDay: number, seed: number, defects: ("negative" | "rejected" | "duplicate" | "timestamp" | "outlier" | "unit" | "columns")[]): string {
+  const lines = ["observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status"];
+  const base: Record<string, [number, string]> = { CO2: [120 + seed, "CEMS-01"], SO2: [12 + seed / 10, "CEMS-02"], NOX: [38 + seed / 5, "LAB-04"] };
+  let n = 0;
+  for (let d = 0; d < days; d++) {
+    const day = String(startDay + d).padStart(2, "0");
+    for (const ind of ["CO2", "SO2", "NOX"]) {
+      n++;
+      const [start, source] = base[ind];
+      const value = Math.round((start + d * (ind === "CO2" ? 1.7 : 0.4) + ((seed * 7 + d * 3) % 5) * 0.3) * 10) / 10;
+      const status = ind === "SO2" && d < 2 ? "reviewed" : "raw";
+      lines.push(`${ind}-${String(d + 1).padStart(2, "0")},${facilityCode},${source},2026-09-${day}T08:00:00Z,${ind},${value},kg,${status}`);
+    }
+  }
+  const tail = String(startDay + days).padStart(2, "0");
+  for (const defect of defects) {
+    if (defect === "negative") lines.push(`SO2-NEG,${facilityCode},CEMS-02,2026-09-${tail}T08:00:00Z,SO2,-5,kg,raw`);
+    if (defect === "rejected") lines.push(`CO2-REJ,${facilityCode},CEMS-01,2026-09-${tail}T09:00:00Z,CO2,128.4,kg,rejected`);
+    if (defect === "duplicate") lines.push(`CO2-01,${facilityCode},CEMS-01,2026-09-${tail}T10:00:00Z,CO2,129.1,kg,raw`);
+    if (defect === "timestamp") lines.push(`SO2-TZ,${facilityCode},CEMS-02,2026-09-${tail}T10:00:00+03:00,SO2,15.8,kg,raw`);
+    if (defect === "outlier") lines.push(`CO2-OUT,${facilityCode},CEMS-01,2026-09-${tail}T11:00:00Z,CO2,790,kg,raw`);
+    if (defect === "unit") lines.push(`NOX-UNIT,${facilityCode},LAB-04,2026-09-${tail}T11:00:00Z,NOX,41.2,lb,raw`);
+    if (defect === "columns") lines.push(`NOX-COL,${facilityCode},LAB-04,2026-09-${tail}T12:00:00Z,NOX,41.2,kg`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+interface Seed { facility: Facility; filename: string; createdAt: string; csv: string }
+
+const seeds: Seed[] = [
+  { facility: mockFacilities[0], filename: "site-a_2026-09_w1.csv", createdAt: "2026-09-08T06:12:00Z", csv: buildCsv("KZ-DEMO-A", 7, 1, 0, []) },
+  { facility: mockFacilities[0], filename: "site-a_2026-09_w2.csv", createdAt: "2026-09-15T06:40:00Z", csv: buildCsv("KZ-DEMO-A", 7, 8, 1, ["rejected"]) },
+  { facility: mockFacilities[1], filename: "site-b_2026-09_w2.csv", createdAt: "2026-09-15T07:05:00Z", csv: buildCsv("KZ-DEMO-B", 7, 8, 3, ["unit", "columns"]) },
+  { facility: mockFacilities[0], filename: "site-a_2026-09_w3.csv", createdAt: "2026-09-22T05:58:00Z", csv: buildCsv("KZ-DEMO-A", 7, 15, 2, ["negative", "duplicate", "timestamp", "outlier", "rejected"]) },
+  { facility: mockFacilities[1], filename: "site-b_2026-09_w3.csv", createdAt: "2026-09-22T06:20:00Z", csv: buildCsv("KZ-DEMO-B", 7, 15, 4, []) },
+  { facility: mockFacilities[0], filename: "site-a_2026-09_w4.csv", createdAt: "2026-09-29T06:03:00Z", csv: buildCsv("KZ-DEMO-A", 7, 22, 1, ["rejected", "outlier"]) }
+];
+
+let reports: ImportReport[] | null = null;
+const auditLog: AuditEvent[] = [];
+const sessions = new Map<string, User>();
+let counter = 0x100;
+
+function recordAudit(actor: string | null, action: string, subjectType: string | null, subjectId: string | null, metadata: Record<string, unknown> = {}) {
+  auditLog.unshift({ id: uuid(++counter), actor_user_id: actor, action, subject_type: subjectType, subject_id: subjectId, metadata, happened_at: new Date().toISOString() });
+}
+
+async function ensureReports(): Promise<ImportReport[]> {
+  if (reports) return reports;
+  const built: ImportReport[] = [];
+  for (const [i, seed] of seeds.entries()) {
+    const body = await validateCsvBytes(new TextEncoder().encode(seed.csv), seed.filename);
+    built.push({ id: uuid(0x10 + i), tenant_id: TENANT_ID, facility_id: seed.facility.id, created_at: seed.createdAt, ...body, dataset: { ...body.dataset, mode: "stored" } });
+  }
+  reports = built;
+  return built;
+}
+
+function roleFor(email: string): Role {
+  const local = email.toLowerCase().split("@")[0];
+  if (local.startsWith("admin")) return "admin";
+  if (local.startsWith("audit")) return "auditor";
+  return "engineer";
+}
+
+function userFor(token: string): User {
+  const user = sessions.get(token);
+  if (!user) throw new ApiError(401, "Not authenticated");
+  return user;
+}
+
+const toListItem = (r: ImportReport): ImportListItem => ({ id: r.id, tenant_id: r.tenant_id, facility_id: r.facility_id, created_at: r.created_at, dataset: r.dataset, summary: r.summary });
+
+export const mockApi: DataSource = {
+  mode: "mock",
+  async login(email, password): Promise<LoginResponse> {
+    await sleep(LATENCY_MS);
+    const normalized = email.trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalized) || password.length < 8) throw new ApiError(401, "Invalid credentials");
+    const user: User = { id: uuid(0x900 + roleFor(normalized).length), tenant_id: TENANT_ID, email: normalized, role: roleFor(normalized) };
+    const token = "mock-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    sessions.set(token, user);
+    recordAudit(user.id, "auth.login", "user", user.id);
+    return { access_token: token, token_type: "bearer", expires_at: new Date(Date.now() + 2 * 3600 * 1000).toISOString(), user };
+  },
+  async me(token) { await sleep(120); return userFor(token); },
+  async logout(token) {
+    await sleep(120);
+    const user = sessions.get(token);
+    if (user) { recordAudit(user.id, "auth.logout", "user", user.id); sessions.delete(token); }
+  },
+  async facilities(token) { await sleep(LATENCY_MS); userFor(token); return mockFacilities; },
+  async createImport(token, facilityId, file, onProgress) {
+    const user = userFor(token);
+    if (user.role === "auditor") throw new ApiError(403, "Auditor role cannot import");
+    const facility = mockFacilities.find(f => f.id === facilityId);
+    if (!facility) throw new ApiError(404, "Facility not found");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    for (let step = 1; step <= 4; step++) { await sleep(180); onProgress?.(step / 4); }
+    let body;
+    try { body = await validateCsvBytes(bytes, file.name); }
+    catch (e) { throw new ApiError(422, e instanceof CsvValidationError ? e.message : "Invalid CSV"); }
+    const foreign = body.records.find(r => r.facility_id !== facility.code);
+    if (foreign) throw new ApiError(422, `CSV facility_id "${foreign.facility_id}" (row ${foreign.row}) does not match facility ${facility.code}`);
+    const all = await ensureReports();
+    if (all.some(r => r.facility_id === facilityId && r.dataset.sha256 === body.dataset.sha256)) throw new ApiError(409, "Duplicate import for this facility");
+    await sleep(LATENCY_MS);
+    const report: ImportReport = { id: uuid(++counter), tenant_id: TENANT_ID, facility_id: facilityId, created_at: new Date().toISOString(), ...body, dataset: { ...body.dataset, mode: "stored" } };
+    all.push(report);
+    recordAudit(user.id, "import.created", "import", report.id, { filename: file.name, rows: report.summary.rows });
+    return report;
+  },
+  async listImports(token, limit, offset): Promise<Page<ImportListItem>> {
+    await sleep(LATENCY_MS);
+    userFor(token);
+    const all = (await ensureReports()).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return { items: all.slice(offset, offset + limit).map(toListItem), total: all.length, limit, offset };
+  },
+  async getImport(token, id) {
+    await sleep(LATENCY_MS);
+    userFor(token);
+    const report = (await ensureReports()).find(r => r.id === id);
+    if (!report) throw new ApiError(404, "Import not found");
+    return report;
+  },
+  async audit(token, limit, offset): Promise<AuditPage> {
+    await sleep(LATENCY_MS);
+    const user = userFor(token);
+    if (user.role === "engineer") throw new ApiError(403, "Audit log requires admin or auditor role");
+    return { items: auditLog.slice(offset, offset + limit), limit, offset };
+  }
+};
