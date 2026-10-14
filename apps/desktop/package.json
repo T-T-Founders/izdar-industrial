@@ -94,6 +94,10 @@
       {
         "from": "build/runtime-config.json",
         "to": "runtime-config.json"
+      },
+      {
+        "from": "../../data/data-contract.json",
+        "to": "data-contract.json"
       }
     ]
   }
