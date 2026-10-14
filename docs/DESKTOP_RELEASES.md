@@ -1,13 +1,24 @@
-# IZDAR desktop distribution — local-first
+# IZDAR Desktop downloads and release infrastructure
 
-Private source repository (izdar-industrial) -> approval-gated GitHub Actions -> Windows signed NSIS .exe plus latest.yml / macOS signed and notarized universal .dmg/.zip plus latest-mac.yml -> PUBLIC binary-only izdar-desktop-releases repository -> Electron auto-updater on Windows/Mac.
+Public downloads: **https://github.com/kandykbayevtagir-wq/izdar-industrial/releases**.
+The old `izdar-desktop-releases` repository did not exist. Creating a separate repository is unavailable to the current GitHub integration (403), so distribution now uses the existing public source repository. Electron's publishing target and both release workflows point here. No cross-repository PAT is required: only the publishing job receives `contents: write` on its own `GITHUB_TOKEN`.
 
-Each installed app loads its bundled local UI, not a remote website. Data flows only between the renderer and a restricted Electron IPC bridge, then to the OS userData / izdar-data.sqlite file. The app saves every company, site, original CSV, validation issue and report inside local SQLite using atomic writes.
+## Preview releases
 
-GitHub does NOT receive any enterprise data. Internet access is needed only for update checks and installer downloads. There is no remote HTTPS dashboard requirement, no production FastAPI or PostgreSQL dependency in this desktop edition.
+Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v0.5.0-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then publishes a GitHub **prerelease**. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
 
-Backups: daily snapshots before modifications, versioned pre-update snapshots before applying an updater, and manual user-selected SQLite exports. Unknown future database schema fails closed and never overwrites data.
+Each release includes three installers, `SHA256SUMS.txt`, and `release-manifest.json` with source commit, build URL, version, filenames, sizes and SHA-256. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Public users do not need a GitHub account to download them.
 
-Signed release checklist: create PUBLIC binary release repo, supply limited publishing token and professional Windows/Apple signing credentials to GitHub Actions secrets, review the tag matching package version, dispatch desktop-release.yml, verify signing and updater manifests, test clean installations and local data survival, then manually publish the draft. No release can be claimed public until these requirements are met.
+Preview files have **no Windows Authenticode signature / Apple notarization**. Checksums prove consistency with the published manifest, not publisher identity. Windows/macOS may warn or block opening an unknown publisher. Do not describe these as signed production releases or certified environmental software. `/releases/latest` intentionally does not select prereleases; use the Releases list or exact preview tag.
 
-Limitations: data at rest is not encrypted by IZDAR. Enforce OS encryption and restrictive user access; add per-user security and independent review before deploying to enterprises. Updater metadata is not independently signed; protect GitHub, certificates, tags, and draft approval permissions. No automatic multi-device synchronization.
+## Signed stable releases
+
+**IZDAR Desktop Signed Release** remains gated by the `desktop-release` environment and exact version/tag/main-commit match. Configure Windows signing (`WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`) and Apple signing/notarization (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) in that environment, with required reviewers as appropriate. The available GitHub integration cannot read/manage signing secrets; no secret values are stored in source or installers.
+
+Create a source tag `vX.Y.Z` at the chosen main commit with the same desktop package version. Dispatch `desktop-release.yml` on main. It verifies actual Windows/macOS signatures, requires both update manifests, adds provenance/checksums and stages a **draft** in this repository. Test clean installations, data survival and update handling before publishing a stable draft. Signed installers enable automatic updates; local backups are made before restart/install. Preview publication does not bypass these guards.
+
+## Local data and trust boundary
+
+Installed apps load their bundled UI and store enterprises, facilities, original tables, reports and corrections in the local SQLite userData directory. Releases contain application binaries and build metadata only. Daily/manual/pre-update backups and future-schema refusal protect local persistence.
+
+The database/backups are not encrypted by IZDAR; use OS encryption and user ACLs. Updater metadata is not separately signed; protect the GitHub account and signing credentials. No multi-device synchronization or regulator-certified calculation is introduced.

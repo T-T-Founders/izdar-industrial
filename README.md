@@ -73,7 +73,7 @@ Daily backups are created before the first write, users can export a full SQLite
 
 Developer run: cd apps/desktop && npm install && npm test && npm start. See apps/desktop/README.md and docs/DESKTOP_RELEASES.md.
 
-Binary distribution: signed Windows x64 .exe and notarized universal macOS .dmg + .zip are planned from GitHub Actions. Updates are retrieved from public GitHub Releases via HTTPS; user data is never uploaded. The PUBLIC binary-only repository and Apple/Windows signing credentials are not configured yet, so NO installers have been published.
+Download Windows/macOS installers from **[GitHub Releases](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases)**. The preview channel publishes unsigned Windows x64 Setup.exe and universal Intel/Apple Silicon macOS DMG/ZIP with checksums and exact source/build provenance; preview installers have automatic updates disabled. Signed/notarized releases remain a separate credential-gated workflow. See [release instructions](docs/DESKTOP_RELEASES.md). User data is never uploaded.
 
 Security caveat: the desktop SQLite database and backups are not encrypted by the app. Enable FileVault/BitLocker and restrict OS account access. The alpha lacks per-employee RBAC, cross-device sync, independent penetration testing and regulator-certified calculations. Do not use live confidential plant data before a controlled security review.
 
