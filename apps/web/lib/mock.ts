@@ -176,7 +176,7 @@ export const mockApi: DataSource = {
     if (request.action === "confirm" && !report.issues.some(i => i.row === row.row && i.code === "relative_outlier")) {
       throw new ApiError(422, "Only statistical anomalies can be confirmed");
     }
-    if (request.action === "replace" && (next === old || !/^(?:\\d+(?:[.,]\\d*)?|[.,]\\d+)(?:[eE][+-]?\\d+)?$/.test(next) ||
+    if (request.action === "replace" && (next === old || !/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$/.test(next) ||
       !Number.isFinite(Number(next.replace(",", "."))) || Number(next.replace(",", ".")) > 1e12)) {
       throw new ApiError(422, "A changed finite numeric value is required");
     }
