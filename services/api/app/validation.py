@@ -68,7 +68,7 @@ def _decode(data: bytes) -> str:
 
 
 def _utc(value: str) -> str | None:
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)", value):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|\+00:00)", value):
         return None
     try:
         dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
