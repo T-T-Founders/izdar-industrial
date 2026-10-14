@@ -119,30 +119,7 @@ export interface ImportReport extends ImportListItem {
   issues: Issue[];
   records: MeasurementRecord[];
   disclaimer: string;
-  remediations?: RemediationEvent[];
-  remediation_head?: string;
-}
 
-export interface RemediationRequest {
-  row_number: number;
-  action: "replace" | "confirm";
-  new_value?: string;
-  reason: string;
-}
-export interface RemediationEvent {
-  sequence: number;
-  import_id: string;
-  row_number: number;
-  field: "value";
-  old_value: string;
-  new_value: string;
-  reason: string;
-  actor: string;
-  timestamp: string;
-  kind: "replace" | "confirm";
-  hash: string;
-  previous_hash: string;
-  source_sha256: string;
 }
 
 export interface Page<T> {
