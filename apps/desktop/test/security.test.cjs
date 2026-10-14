@@ -68,3 +68,8 @@ test("local UI sets a restrictive CSP without inline scripts or network access",
   }
   assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https?:/);
 });
+
+test("electron-builder packages the canonical CSV contract as an offline resource", () => {
+  const pkg = require("../package.json");
+  assert.ok(pkg.build.extraResources.some(x => x.from === "../../data/data-contract.json" && x.to === "data-contract.json"));
+});
