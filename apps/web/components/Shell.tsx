@@ -12,6 +12,7 @@ const NAV = [
   { href: "/workspace", label: "Обзор", glyph: "▦" },
   { href: "/imports/new", label: "Импорт CSV", glyph: "↑" },
   { href: "/imports", label: "История", glyph: "▤" },
+  { href: "/analytics", label: "Аналитика", glyph: "⌁" },
   { href: "/audit", label: "Аудит", glyph: "≡", roles: ["admin", "auditor"] }
 ];
 
@@ -69,7 +70,7 @@ export function Shell({ title, crumb, actions, children }: { title: string; crum
           <button className="menu-button" aria-label={menu ? "Закрыть меню" : "Открыть меню"} aria-expanded={menu} onClick={() => setMenu(m => !m)}>{menu ? "×" : "≡"}</button>
           <div className="crumb">{crumb.map((c, i) => <span key={i}>{i > 0 && <i>/</i>}{i === crumb.length - 1 ? <b>{c}</b> : c}</span>)}</div>
           <div className="topbar-right">
-            <span className="env"><span className="env-dot" />{API_MODE === "mock" ? "MOCK" : "LIVE"} · V0.3 ALPHA</span>
+            <span className="env"><span className="env-dot" />{API_MODE === "mock" ? "MOCK" : "LIVE"} · V0.4 ALPHA</span>
             <div className="avatar" aria-hidden="true">{initials}</div>
           </div>
         </header>

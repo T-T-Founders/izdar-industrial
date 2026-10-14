@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HistoryTable } from "@/components/HistoryTable";
 import { Shell } from "@/components/Shell";
 import { EmptyState, ErrorBanner, RowsSkeleton } from "@/components/ui";
@@ -17,10 +17,11 @@ export default function ImportsPage() {
   const [offset, setOffset] = useState(0);
   const facilityId = facility?.id || null;
 
-  const list = useRequest(() => withToken(t => dataSource.listImports(t, PAGE, offset)), [offset]);
+  const list = useRequest(() => withToken(t => dataSource.listImports(t, PAGE, offset, scope === "facility" ? facilityId || undefined : undefined)), [offset, scope, facilityId]);
   const codeOf = (id: string) => facilities.find(f => f.id === id)?.code || id.slice(0, 8);
-  const items = list.status === "ready" ? list.data.items.filter(i => scope === "all" || i.facility_id === facilityId) : [];
+  const items = list.status === "ready" ? list.data.items : [];
   const total = list.status === "ready" ? list.data.total : 0;
+  useEffect(() => { setOffset(0); }, [scope, facilityId]);
 
   return (
     <Shell title="История загрузок" crumb={["КАБИНЕТ", "ИСТОРИЯ"]} actions={user?.role !== "auditor" ? <Link href="/imports/new" className="btn primary">↑ Импорт CSV</Link> : null}>
