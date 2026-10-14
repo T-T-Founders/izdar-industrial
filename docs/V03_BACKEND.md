@@ -85,3 +85,18 @@ GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit
 ## Deployment security caveats
 
 Current code lacks IP/distributed brute-force defenses, CSRF-resistant browser session strategy, external secrets management, backup/retention governance, proven per-site RBAC within a tenant and independent security review. This preview is unsuitable for public or customer deployment.
+
+
+## Additive remediation contract (stages 5–6)
+
+`POST /api/v1/imports/{import_id}/remediations` requires an authenticated `admin` or `engineer` and an existing import in the same tenant. JSON body:
+
+```json
+{"row_number": 2, "action": "replace", "new_value": "0.05", "reason": "Сверено с журналом ПЭК"}
+```
+
+`action="confirm"` is allowed only for a current `relative_outlier` warning; it keeps the original value and requires the same nonempty `reason`. Only the `value` field is mutable; all other columns, timestamps, source IDs, CSV bytes and file digest remain untouched. No correction may be saved without a reason (HTTP 422), without the correct role (403), across tenants (404), or when replay/integrity checks fail (409). A correction produces a refreshed import detail response, with `remediations` and `remediation_head` added without removing legacy response fields.
+
+Each event stores `sequence`, `import_id`, `row_number`, `field`, `old_value`, `new_value`, `reason`, `actor`, `timestamp`, `kind`, `source_sha256`, `previous_hash` and `hash`. The original import hash and historic validator ruleset are replay anchors. The `import.row_remediated` action in the tenant-scoped audit log records a human-readable decision. The `row_remediations` table has a DB-level append-only trigger in PostgreSQL; do not grant application roles schema/trigger administration privileges. Evidence pack export still requires a verified integrity result and is unsigned.
+
+Alembic revision `20261014_0004` adds nullable chain-head metadata and the event ledger, preserving all earlier import rows. The Windows desktop uses local SQLite schema v3 for the same semantics, entirely offline. Anomalies and configured kg-per-observation screens remain quality indicators, not regulatory approval or PDV/NDV calculations.
