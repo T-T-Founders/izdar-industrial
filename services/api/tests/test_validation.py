@@ -131,3 +131,12 @@ def test_source_specific_mad_with_order_of_magnitude_error():
     rows.append("b,f,b,2026-10-01T00:00:00Z,SO2,500,kg,raw")
     report = validate_csv_bytes(encode(*rows))
     assert [i["row"] for i in report["issues"] if i["code"] == "relative_outlier"] == [6]
+
+def test_legacy_validator_retains_pre_upgrade_duplicate_semantics():
+    from app.validation_legacy import validate_csv_bytes as legacy_validate
+    data = encode("a,f,s,2026-10-01T08:00:00Z,CO2,1,kg,raw",
+                  "b,f,s,2026-10-01T08:00:00Z,CO2,1,kg,raw")
+    assert legacy_validate(data)["summary"]["accepted_rows"] == 2
+    report = validate_csv_bytes(data)
+    assert report["summary"]["accepted_rows"] == 1
+    assert any(x["code"] == "duplicate_measurement" for x in report["issues"])
