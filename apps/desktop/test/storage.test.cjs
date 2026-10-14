@@ -199,6 +199,9 @@ test("tampered remediation ledger is rejected and cannot accept new corrections"
     await store.remediateRow(imp.id,2,"replace","1","Верифицировано");
     const entry = store.remediationHistory(imp.id)[0];
     entry.reason = "Несанкционированная подмена";
+    assert.throws(() => store.db.run("UPDATE row_remediations SET payload_json=? WHERE import_id=?", [JSON.stringify(entry),imp.id]), /append-only/);
+    // Simulate a privileged attacker who explicitly removes application DB triggers.
+    store.db.run("DROP TRIGGER row_remediations_no_update");
     store.db.run("UPDATE row_remediations SET payload_json=? WHERE import_id=?", [JSON.stringify(entry),imp.id]);
     assert.equal(store.verifyImport(imp.id).status,"mismatch");
     await assert.rejects(store.remediateRow(imp.id,2,"replace","2","Перепроверка"), /целостност/i);
