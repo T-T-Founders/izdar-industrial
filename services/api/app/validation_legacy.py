@@ -1,8 +1,7 @@
-"""Frozen v0.1 validator: historical import integrity only; NEVER use for new uploads."""
-
 """Read-only validation of bounded industrial CSV data; not regulatory assurance."""
 
 from __future__ import annotations
+# Frozen v0.1 evaluator: historical import integrity only; NEVER use for new uploads.
 
 import csv
 import hashlib
