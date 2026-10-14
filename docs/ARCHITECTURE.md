@@ -20,3 +20,16 @@ Authentication, authorization, secure tenancy, storage, reproducible audit logs,
 - Customer-selected deployment and security controls.
 
 **Critical:** CORS does not protect the API from non-browser requests. Never expose this development service to the public internet or upload confidential plant data.
+
+
+## Stage 2–4 additive architecture (2026-10-14)
+
+This document's v0.2 paragraph above describes the historical **ephemeral** prototype. The repository now includes a tenant-scoped FastAPI persistence layer, a standalone offline Electron + sql.js SQLite workstation, and the Next.js web interface. Read `docs/V03_BACKEND.md`, `docs/V032_ANALYTICS.md`, and `docs/SECURITY.md` for current API and security boundaries.
+
+The canonical CSV policy is `data/data-contract.json`, read directly by `services/api/app/validation.py`, `apps/web/lib/validate-csv.ts` and `apps/desktop/src/validation.cjs`. The Windows/macOS Electron builder copies that file to a bundled offline resource; the web build syncs `data/synthetic/observations.csv` into its public read-only demo copy. CI validates fixture parity.
+
+Pipeline: bounded and decoded CSV (UTF-8/BOM or header-verified CP1251) → aliased header normalization → typed row validation and laboratory classification → duplicate-key exclusion → optional facility screening → source-specific median/MAD warnings → retained raw measurements and per-file aggregates. Fatal file/schema errors return 422; recoverable invalid rows are stored with `quality="error"` rather than discarded.
+
+The API persists per-facility operator screening profiles in nullable `Facility.limit_profile_json`, scoped by tenant with admin/engineer mutations and audit entries. The v0.3 database schema advances through `20261014_0003_facility_limits`. The offline workstation uses local SQLite schema v2 and exposes UI controls for the same facility/source/indicator concept. **Neither store is automatically synchronized with the other.** Each imported file saves its active profile snapshot; history/integrity revalidation must use the snapshot, not live settings. Legacy imports may have no profile.
+
+These screening thresholds are in **kg per record**, not g/s or tonnes/year and are not governmental PDV/NDV limits. The system does not evaluate real-world permit compliance, certify emissions, operate industrial equipment, or prove immutable audit provenance. Real deployments require qualified environmental review, authentication and storage threat modeling, strong backups and manual release QA.
