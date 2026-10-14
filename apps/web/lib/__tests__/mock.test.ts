@@ -94,3 +94,28 @@ test("mock remediation enforces a reason, refreshes totals and records the actor
     x.metadata.reason==="Сверено с журналом ПЭК" &&
     x.metadata.old_value==="-5" && x.metadata.new_value==="5"));
 });
+
+test("mock row remediation requires reason, updates summary and creates audit event", async () => {
+  const user=await mockApi.login("admin-remediation@example.invalid","password123");
+  const token=user.access_token;
+  const csv=csvFile("remediation-test.csv", HEADER+
+    "\nx1,KZ-DEMO-A,CEMS-01,2026-10-01T08:00:00Z,SO2,-5,kg,raw\n");
+  const imported=await mockApi.createImport(token,mockFacilities[0].id,csv);
+  assert.equal(imported.summary.invalid_rows,1);
+  const id=imported.id, request={row_number:2,action:"replace" as const,new_value:"5",reason:""};
+  await assert.rejects(mockApi.remediateImport(token,id,request),(e:unknown)=>e instanceof ApiError&&e.status===422);
+  const oldSha=imported.dataset.sha256;
+  const changed=await mockApi.remediateImport(token,id,{...request,reason:"Протокол лаборатории"});
+  assert.equal(changed.dataset.sha256,oldSha);
+  assert.equal(changed.summary.invalid_rows,0);
+  assert.equal(changed.summary.accepted_rows,1);
+  assert.equal(changed.records[0].value,"5");
+  assert.equal(changed.remediations?.[0].old_value,"-5");
+  assert.equal(changed.remediations?.[0].reason,"Протокол лаборатории");
+  const events=await mockApi.audit(token,50,0);
+  assert.ok(events.items.some(e=>e.action==="import.row_remediated"&&e.metadata.reason==="Протокол лаборатории"));
+  const auditor=await mockApi.login("audit-observer@example.invalid","password123");
+  await assert.rejects(mockApi.remediateImport(auditor.access_token,id,
+    {row_number:2,action:"replace",new_value:"4",reason:"Нет доступа"}),
+    (e:unknown)=>e instanceof ApiError&&e.status===403);
+});
