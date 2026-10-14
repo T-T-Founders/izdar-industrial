@@ -45,6 +45,8 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
   ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
   ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
+  ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => localStore.remediateRow(id,row,action,value,reason)));
+  ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
   ipcMain.handle("izdar:importCsv", guarded(async facilityId => {
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "Загрузить CSV в локальную базу IZDAR",
