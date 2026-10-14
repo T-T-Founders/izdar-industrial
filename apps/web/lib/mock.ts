@@ -176,9 +176,11 @@ export const mockApi: DataSource = {
     if (request.action === "confirm" && !report.issues.some(i => i.row === row.row && i.code === "relative_outlier")) {
       throw new ApiError(422, "Only statistical anomalies can be confirmed");
     }
-    if (request.action === "replace" && (next === old || !/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$/.test(next) ||
-      !Number.isFinite(Number(next.replace(",", "."))) || Number(next.replace(",", ".")) > 1e12)) {
-      throw new ApiError(422, "A changed finite numeric value is required");
+    if (request.action === "replace") {
+      const numeric = Number(next.replace(",", "."));
+      if (next === old || !next || !Number.isFinite(numeric) || numeric < 0 || numeric > 1e12) {
+        throw new ApiError(422, "A changed finite numeric value is required");
+      }
     }
     if (request.action !== "replace" && request.action !== "confirm") throw new ApiError(422, "Invalid action");
     const remediations = report.remediations || [];
