@@ -80,6 +80,7 @@ class ImportBatch(Base):
     totals: Mapped[list] = mapped_column(JSON, nullable=False)
     timeline: Mapped[list] = mapped_column(JSON, nullable=False)
     limit_profile_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    validation_ruleset: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
