@@ -1,6 +1,7 @@
 "use strict";
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { app, BrowserWindow, dialog, ipcMain } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
@@ -13,7 +14,8 @@ let localStore = null;
 function isTrustedSender(event) {
   return !!mainWindow && !mainWindow.isDestroyed() &&
     event.sender === mainWindow.webContents &&
-    event.sender.getURL() === "file://" + path.join(__dirname, "..", "ui", "index.html").replace(/\\/g, "/");
+    event.senderFrame === mainWindow.webContents.mainFrame &&
+    event.sender.getURL() === pathToFileURL(path.join(__dirname, "..", "ui", "index.html")).href;
 }
 function guarded(handler) {
   return async (event, ...args) => {
@@ -29,7 +31,7 @@ function runtimeConfig() {
   return validateConfig(JSON.parse(cfg));
 }
 
-function bindDesktopApi(win) {
+function bindDesktopApi() {
   ipcMain.handle("izdar:status", guarded(async () => ({
     ...localStore.getLocation(),
     version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,
@@ -42,7 +44,7 @@ function bindDesktopApi(win) {
   ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
   ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
   ipcMain.handle("izdar:importCsv", guarded(async facilityId => {
-    const selected = await dialog.showOpenDialog(win, {
+    const selected = await dialog.showOpenDialog(mainWindow, {
       title: "Загрузить CSV в локальную базу IZDAR",
       properties: ["openFile"],
       filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
@@ -54,7 +56,7 @@ function bindDesktopApi(win) {
     return localStore.importCsv(facilityId, path.basename(file), await fs.readFile(file));
   }));
   ipcMain.handle("izdar:backup", guarded(async () => {
-    const choice = await dialog.showSaveDialog(win, {
+    const choice = await dialog.showSaveDialog(mainWindow, {
       title: "Резервная копия локальных данных IZDAR",
       defaultPath: path.join(app.getPath("documents"), "IZDAR-backup-" + new Date().toISOString().slice(0,10) + ".sqlite"),
       filters: [{ name: "SQLite database", extensions: ["sqlite"] }],
@@ -63,15 +65,17 @@ function bindDesktopApi(win) {
     if (choice.canceled || !choice.filePath) return null;
     return localStore.backupTo(choice.filePath);
   }));
-  ipcMain.handle("izdar:template", guarded(async () => {
-    const selection = await dialog.showSaveDialog(win, {
+  ipcMain.handle("izdar:template", guarded(async facilityId => {
+    const site = localStore.facilities().find(item => item.id === facilityId);
+    if (!site) throw new Error("Площадка для шаблона не найдена");
+    const selection = await dialog.showSaveDialog(mainWindow, {
       title: "Образец CSV для IZDAR",
       defaultPath: path.join(app.getPath("downloads"), "izdar-template.csv"),
       filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
     });
     if (selection.canceled || !selection.filePath) return null;
     const template = FIELDS.join(",") + "\n" +
-      "reading-001,DEMO_PLANT,sensor-01,2026-10-01T10:00:00Z,CO2,125.5,kg,raw\n";
+      "reading-001," + site.code + ",sensor-01,2026-10-01T10:00:00Z,CO2,125.5,kg,raw\n";
     await fs.writeFile(selection.filePath, template, { flag: "w" });
     return { success: true };
   }));
@@ -97,7 +101,7 @@ async function createWindow(config) {
   win.webContents.session.setPermissionCheckHandler(() => false);
   await win.loadFile(path.join(__dirname, "..", "ui", "index.html"));
   win.show();
-  if (app.isPackaged && config.updatesEnabled) scheduleUpdates(win);
+  if (app.isPackaged && config.updatesEnabled) scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
   return win;
 }
 

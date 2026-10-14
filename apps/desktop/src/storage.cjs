@@ -233,6 +233,21 @@ class LocalStore {
     return { id, checks, status: Object.values(checks).every(Boolean) ? "verified" : "mismatch",
       disclaimer: "Самопроверка локальных данных, не независимая цифровая подпись." };
   }
+  async prepareUpdateBackup(version) {
+    // Mandatory durable snapshot BEFORE applying a downloaded app update.
+    await this.flush();
+    if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version)) {
+      throw new Error("Неверная версия обновления");
+    }
+    await fsp.mkdir(this.backups, { recursive: true, mode: 0o700 });
+    const filename = "pre-update-" + new Date().toISOString().replace(/[:.]/g, "-") +
+      "-" + version + "-" + randomUUID() + ".sqlite";
+    const dest = path.join(this.backups, filename);
+    await atomicWrite(dest, await fsp.readFile(this.path));
+    const old = (await fsp.readdir(this.backups)).filter(n => n.startsWith("pre-update-") && n.endsWith(".sqlite")).sort();
+    for (const name of old.slice(0, -5)) await fsp.rm(path.join(this.backups, name));
+    return { destination: dest, persisted: true };
+  }
   async backupTo(destination) {
     await this.flush();
     if (path.resolve(destination) === this.path) throw new Error("Нельзя перезаписать рабочую базу");

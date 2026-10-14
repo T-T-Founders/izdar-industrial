@@ -69,20 +69,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Electron desktop security and release-config tests
+      - name: Install local-workstation test dependencies (without downloading Electron)
+        working-directory: apps/desktop
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm install --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Offline storage, persistence and CSV security tests
         working-directory: apps/desktop
         run: node --test test/*.test.cjs
-      - name: Syntax-check desktop entrypoints
+      - name: Syntax-check all local desktop entrypoints
         working-directory: apps/desktop
         run: |
           node --check src/main.cjs
+          node --check src/preload.cjs
           node --check src/security.cjs
+          node --check src/storage.cjs
+          node --check src/validation.cjs
           node --check src/updater.cjs
+          node --check ui/app.js
           node --check scripts/configure.cjs
-      - name: Development runtime config smoke test (no secrets)
+      - name: Offline build-time configuration smoke test
         working-directory: apps/desktop
-        env:
-          IZDAR_DESKTOP_WEB_URL: http://127.0.0.1:3000
         run: |
           node scripts/configure.cjs
-          node -e "const c=require('./build/runtime-config.json');if(c.updatesEnabled||c.webUrl!=='http://127.0.0.1:3000')process.exit(1)"
+          node -e "const c=require('./build/runtime-config.json');if(c.storageMode!=='local-only'||c.updatesEnabled)process.exit(1)"
+          IZDAR_DESKTOP_RELEASE=1 node scripts/configure.cjs
+          node -e "const c=require('./build/runtime-config.json');if(c.storageMode!=='local-only'||!c.updatesEnabled)process.exit(1)"

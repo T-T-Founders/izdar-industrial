@@ -2,7 +2,7 @@
 
 Industrial data quality, source traceability and review tooling for environmental reporting workflows.
 
-**Version:** 0.4.0-alpha — unified Next.js and FastAPI developer preview.
+**Versions:** Desktop v0.5.0-alpha (offline, local-first); Web/API v0.4.0-alpha (separate, server-based development preview).
 
 This is experimental software, NOT a certified MRV, CBAM, ETS, emissions accounting or governmental reporting system. It is not approved for production deployments or confidential industrial datasets.
 
@@ -63,13 +63,23 @@ For a synthetic-only browser demo without the API, explicitly select MOCK mode:
 
 On Windows use $env:NEXT_PUBLIC_API_MODE="mock" then npm run dev. Mock login accepts a valid email and any eight-character password. This is NOT real authentication and mock data is not durable.
 
-## Desktop installers and automatic GitHub Releases updates
+## Offline Windows/macOS workstation — v0.5 alpha
 
-A separate Electron desktop shell has been added under apps/desktop. It provides a Windows x64 NSIS installer (.exe), a universal macOS DMG + ZIP, and a background GitHub Releases updater. Signed installers are staged through the manual, approval-gated GitHub Actions workflow in .github/workflows/desktop-release.yml. The app loads the hosted Next.js IZDAR workspace over HTTPS; FastAPI and PostgreSQL are deployed independently, never included in the installer.
+The desktop application is now a STANDALONE offline workstation, not a remote web wrapper. It runs a bundled UI and stores company and site records, original CSV bytes, row validation findings and import history in an SQLite file under the operating system's userData directory, outside the installation. No domain, HTTPS backend, Python, Postgres or Docker is required to use the desktop application.
 
-**Important:** no signed or publicly downloadable installer is available yet. Publication requires a real hosted HTTPS UI, Windows and Apple Developer signing/notarization credentials, and a separate PUBLIC binary-only distribution repository. The source repository remains private, and the client must never contain GitHub tokens.
+Data file: Electron app.getPath('userData') / izdar-data.sqlite. Typical Windows: %APPDATA%/IZDAR Industrial/izdar-data.sqlite. Typical macOS: ~/Library/Application Support/IZDAR Industrial/izdar-data.sqlite. The exact location is shown inside the application.
 
-See apps/desktop/README.md and docs/DESKTOP_RELEASES.md for the exact release setup and safe promotion sequence.
+Daily backups are created before the first write, users can export a full SQLite backup manually, and an additional mandatory pre-update backup is created BEFORE applying an auto-downloaded update. Schema migrations must preserve historical imports; unknown newer schemas are rejected without writing. Data remains on the computer when the signed app binary is updated.
+
+Developer run: cd apps/desktop && npm install && npm test && npm start. See apps/desktop/README.md and docs/DESKTOP_RELEASES.md.
+
+Binary distribution: signed Windows x64 .exe and notarized universal macOS .dmg + .zip are planned from GitHub Actions. Updates are retrieved from public GitHub Releases via HTTPS; user data is never uploaded. The PUBLIC binary-only repository and Apple/Windows signing credentials are not configured yet, so NO installers have been published.
+
+Security caveat: the desktop SQLite database and backups are not encrypted by the app. Enable FileVault/BitLocker and restrict OS account access. The alpha lacks per-employee RBAC, cross-device sync, independent penetration testing and regulator-certified calculations. Do not use live confidential plant data before a controlled security review.
+
+## Existing server-based edition (separate)
+
+Next.js, FastAPI and PostgreSQL remain in this repo for optional web development. They are not used by the offline desktop. These databases do not automatically synchronize.
 
 ## Testing
 
@@ -80,12 +90,12 @@ See apps/desktop/README.md and docs/DESKTOP_RELEASES.md for the exact release se
     npm run typecheck
     npm run build
 
-GitHub CI checks the PostgreSQL migration, Python tests, frontend TypeScript, frontend API-contract tests, Next.js build, and desktop security configuration tests. A true cross-process browser/PostgreSQL end-to-end test remains a separate quality gate.
+GitHub CI checks the PostgreSQL migration, Python tests, frontend TypeScript, frontend API-contract tests, Next.js build, and offline desktop CSV/persistence/restart tests. A true cross-process browser/PostgreSQL end-to-end test remains a separate quality gate.
 
 ## Repository layout
 
 - apps/web — Next.js frontend, typed API adapter, synthetic mock and client tests.
-- apps/desktop — Electron Windows/macOS desktop wrapper, update checks, native installer configuration and release security tests.
+- apps/desktop — standalone offline Electron UI, local SQLite, CSV validator, backups and signed installer pipeline.
 - services/api — FastAPI, SQLAlchemy, Alembic and backend tests.
 - compose.yaml — loopback-only development PostgreSQL instance.
 - docs/INTEGRATION.md — release integration notes and QA.
