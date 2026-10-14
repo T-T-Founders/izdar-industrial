@@ -20,7 +20,7 @@ from .integrity import build_evidence_manifest, check_integrity
 from .history import compare_imports, facility_history
 from .models import AuditEvent, Facility, ImportBatch, Measurement, SessionToken, User, ValidationFinding
 from .security import auth_user, new_session, permitted_roles, token_digest, verify_password
-from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes
+from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes, _profiles
 
 app = FastAPI(
     title="IZDAR Industrial API",
@@ -32,7 +32,7 @@ origins = [
     for origin in os.getenv("IZDAR_CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
     if origin.strip()
 ]
-app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["Content-Type", "Authorization"])
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "PUT"], allow_headers=["Content-Type", "Authorization"])
 
 
 class LoginInput(BaseModel):
@@ -153,6 +153,61 @@ def facilities(user: User = Depends(auth_user), db: Session = Depends(get_db)) -
     return [{"id": item.id, "tenant_id": item.tenant_id, "code": item.code, "name": item.name} for item in items]
 
 
+
+class FacilityLimitEntry(BaseModel):
+    indicator: str = Field(min_length=1, max_length=32)
+    source_id: str | None = Field(default=None, max_length=64)
+    max_kg_per_observation: float = Field(gt=0)
+
+
+class FacilityLimitUpdate(BaseModel):
+    limits: list[FacilityLimitEntry] = Field(default_factory=list, max_length=100)
+
+
+@app.get("/api/v1/facilities/{facility_id}/limits", tags=["workspace"])
+def get_facility_limits(
+    facility_id: str,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    facility = db.scalar(select(Facility).where(
+        Facility.id == facility_id, Facility.tenant_id == user.tenant_id,
+    ))
+    if facility is None:
+        raise HTTPException(status_code=404, detail="Facility not found")
+    return {"facility_id": facility.id, "facility_code": facility.code,
+            "unit": "kg_per_observation",
+            "limits": (facility.limit_profile_json or {}).get("limits", [])}
+
+
+@app.put("/api/v1/facilities/{facility_id}/limits", tags=["workspace"])
+def update_facility_limits(
+    facility_id: str,
+    update: FacilityLimitUpdate,
+    user: User = Depends(permitted_roles("admin", "engineer")),
+    db: Session = Depends(get_db),
+) -> dict:
+    facility = db.scalar(select(Facility).where(
+        Facility.id == facility_id, Facility.tenant_id == user.tenant_id,
+    ))
+    if facility is None:
+        raise HTTPException(status_code=404, detail="Facility not found")
+    profile = {"facility_id": facility.code, "limits": [x.model_dump(exclude_none=True) for x in update.limits]}
+    try:
+        _profiles(profile)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    previous = facility.limit_profile_json
+    facility.limit_profile_json = profile
+    store_audit(db, user, "facility.limits_updated", "facility", facility.id, {
+        "previous": previous, "current": profile, "unit": "kg_per_observation",
+        "not_regulatory": True,
+    })
+    db.commit()
+    return {"facility_id": facility.id, "facility_code": facility.code,
+            "unit": "kg_per_observation", "limits": profile["limits"]}
+
+
 @app.post("/api/v1/imports", status_code=201, tags=["imports"])
 async def create_import(
     facility_id: str = Form(...),
@@ -167,7 +222,7 @@ async def create_import(
         raise HTTPException(status_code=400, detail="CSV filename is required")
     try:
         raw = await file.read(MAX_BYTES + 1)
-        report = validate_csv_bytes(raw, file.filename)
+        report = validate_csv_bytes(raw, file.filename, facility.limit_profile_json)
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -191,6 +246,8 @@ async def create_import(
         summary=report["summary"],
         totals=report["totals"],
         timeline=report["timeline"],
+        limit_profile_json=facility.limit_profile_json,
+        validation_ruleset="unified-2026-10-14",
     )
     db.add(batch)
     db.flush()

@@ -9,9 +9,10 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 const initSqlJs = require("sql.js");
-const { validateCsv } = require("./validation.cjs");
+const { validateCsv, validateLimitProfile } = require("./validation.cjs");
+const { validateCsv: validateLegacyCsv } = require("./validation-legacy.cjs");
 
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
@@ -83,7 +84,7 @@ class LocalStore {
       db.close();
       throw new Error("Данные созданы более новой версией IZDAR. Установите актуальное обновление.");
     }
-    if (version < SCHEMA_VERSION) {
+    if (version < 1) {
       if (bytes) await store._dailyBackup(true);
       db.run("BEGIN TRANSACTION;");
       try {
@@ -93,6 +94,18 @@ class LocalStore {
         db.run("CREATE TABLE IF NOT EXISTS imports (id TEXT PRIMARY KEY, facility_id TEXT NOT NULL REFERENCES facilities(id), filename TEXT NOT NULL, sha256 TEXT NOT NULL, original_csv BLOB NOT NULL, summary_json TEXT NOT NULL, records_json TEXT NOT NULL, issues_json TEXT NOT NULL, totals_json TEXT NOT NULL, timeline_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(facility_id, sha256))");
         db.run("CREATE INDEX IF NOT EXISTS ix_imports_facility_created ON imports(facility_id, created_at DESC)");
         db.run("PRAGMA user_version = 1");
+        db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); throw error; }
+      await store._persist();
+    }
+    if (version < 2) {
+      if (version === 1) await store._dailyBackup(true);
+      db.run("BEGIN TRANSACTION;");
+      try {
+        db.run("ALTER TABLE facilities ADD COLUMN limit_profile_json TEXT;");
+        db.run("ALTER TABLE imports ADD COLUMN limit_profile_json TEXT;");
+        db.run("ALTER TABLE imports ADD COLUMN validation_ruleset TEXT;");
+        db.run("PRAGMA user_version = 2;");
         db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); throw error; }
       await store._persist();
@@ -171,10 +184,28 @@ class LocalStore {
       return site;
     });
   }
-  async importCsv(facilityId, filename, originalBytes) {
+  facilityLimits(facilityId) {
+    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json FROM facilities WHERE id=?", [facilityId]);
+    if (!facility) throw new Error("Площадка не найдена");
+    const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
+    return { facility_id: facility.id, facility_code: facility.code, unit: "kg_per_observation", limits: profile?.limits || [] };
+  }
+  async setFacilityLimits(facilityId, limits) {
     const facility = selectOne(this.db, "SELECT id, code FROM facilities WHERE id=?", [facilityId]);
     if (!facility) throw new Error("Площадка не найдена");
-    const report = validateCsv(originalBytes, filename, facility.code);
+    if (!Array.isArray(limits) || limits.length > 100) throw new Error("Неверный список лимитов");
+    const profile = { facility_id: facility.code, limits };
+    validateLimitProfile(profile);
+    return this._mutate(() => {
+      this.db.run("UPDATE facilities SET limit_profile_json=? WHERE id=?", [JSON.stringify(profile), facilityId]);
+      return this.facilityLimits(facilityId);
+    });
+  }
+  async importCsv(facilityId, filename, originalBytes) {
+    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json FROM facilities WHERE id=?", [facilityId]);
+    if (!facility) throw new Error("Площадка не найдена");
+    const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
+    const report = validateCsv(originalBytes, filename, facility.code, profile);
     const match = selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256]);
     if (match) throw new Error("Этот CSV уже сохранён для выбранной площадки");
     return this._mutate(() => {
@@ -183,10 +214,11 @@ class LocalStore {
       }
       const entry = { id: randomUUID(), facility_id: facilityId, created_at: now(), ...report };
       this.db.run(
-        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [entry.id, facilityId, filename, report.dataset.sha256, originalBytes,
           JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
-          JSON.stringify(report.totals), JSON.stringify(report.timeline), entry.created_at]
+          JSON.stringify(report.totals), JSON.stringify(report.timeline), entry.created_at,
+          profile ? JSON.stringify(profile) : null, "unified-2026-10-14"]
       );
       return { id: entry.id, facility_id: facilityId, created_at: entry.created_at,
         dataset: report.dataset, summary: report.summary, totals: report.totals, issues: report.issues, records: report.records, timeline: report.timeline, disclaimer: report.disclaimer };
@@ -216,12 +248,20 @@ class LocalStore {
     };
   }
   verifyImport(id) {
-    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv FROM imports WHERE id=?", [id]);
+    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv, limit_profile_json, validation_ruleset FROM imports WHERE id=?", [id]);
     if (!original) throw new Error("Импорт не найден");
     const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
     const bytes = Buffer.from(original.original_csv);
     const hash = createHash("sha256").update(bytes).digest("hex");
-    const recalculated = validateCsv(bytes, original.filename, facility.code);
+    let recalculated;
+    if (original.validation_ruleset === null) {
+      recalculated = validateLegacyCsv(bytes, original.filename, facility.code);
+    } else if (original.validation_ruleset === "unified-2026-10-14") {
+      recalculated = validateCsv(bytes, original.filename, facility.code,
+        original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null);
+    } else {
+      throw new Error("Неизвестная версия правил проверки. Обновите приложение.");
+    }
     const saved = this.getImport(id);
     const checks = {
       file_sha256: hash === original.sha256,

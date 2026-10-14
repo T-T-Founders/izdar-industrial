@@ -386,3 +386,81 @@ def test_import_history_server_side_facility_filter(workspace):
     assert client.get(f"/api/v1/imports?facility_id={facility_a}", headers=admin_b).status_code == 404
     assert client.get("/api/v1/imports?facility_id=invalid", headers=admin_a).status_code == 404
     assert client.get("/api/v1/imports?facility_id=", headers=admin_a).status_code == 422
+
+
+def test_facility_limit_profile_acl_and_historical_snapshot(workspace):
+    client, factory, facility_a, facility_b = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    other = auth(client, "admin-b@test.invalid")
+    auditor = auth(client, "auditor-a@test.invalid")
+    url = f"/api/v1/facilities/{facility_a}/limits"
+    assert client.get(url, headers=admin).json()["limits"] == []
+    assert client.get(url, headers=other).status_code == 404
+    assert client.put(url, headers=other, json={"limits": []}).status_code == 404
+    assert client.put(url, headers=auditor, json={"limits": []}).status_code == 403
+    assert client.put(url, headers=admin, json={"limits": [
+        {"indicator": "CO2", "max_kg_per_observation": -1},
+    ]}).status_code == 422
+    assert client.put(url, headers=admin, json={"limits": [
+        {"indicator": "NOX", "max_kg_per_observation": 20},
+        {"indicator": "NOX", "max_kg_per_observation": 30},
+    ]}).status_code == 422
+    changed = client.put(url, headers=admin, json={"limits": [
+        {"indicator": "CO2", "max_kg_per_observation": 10},
+    ]})
+    assert changed.status_code == 200, changed.text
+    assert client.get(url, headers=admin).json()["limits"][0]["max_kg_per_observation"] == 10
+    created = upload(client, admin, facility_a, value="11")
+    assert created.status_code == 201, created.text
+    report = created.json()
+    assert [x["code"] for x in report["issues"]] == ["limit_exceeded"]
+    assert report["summary"]["accepted_rows"] == 1
+    batch_id = report["id"]
+    assert client.get(f"/api/v1/imports/{batch_id}/integrity", headers=admin).json()["status"] == "verified"
+    # Later changes must not retroactively alter the old report or its digest.
+    assert client.put(url, headers=admin, json={"limits": [
+        {"indicator": "CO2", "max_kg_per_observation": 100},
+    ]}).status_code == 200
+    assert client.get(f"/api/v1/imports/{batch_id}/integrity", headers=admin).json()["status"] == "verified"
+    stored = client.get(f"/api/v1/imports/{batch_id}", headers=admin).json()
+    assert [x["code"] for x in stored["issues"]] == ["limit_exceeded"]
+    with factory() as db:
+        batch = db.scalar(select(ImportBatch).where(ImportBatch.id == batch_id))
+        assert batch.limit_profile_json["limits"][0]["max_kg_per_observation"] == 10
+    audit = client.get("/api/v1/audit", headers=admin).json()["items"]
+    assert sum(x["action"] == "facility.limits_updated" for x in audit) == 2
+
+
+def test_pre_upgrade_import_revalidation_uses_original_ruleset(workspace):
+    from app.validation_legacy import validate_csv_bytes as legacy_validate
+    from app.models import ValidationFinding
+    client, factory, facility_a, _ = workspace
+    header = auth(client, "admin-a@test.invalid")
+    raw = (HEADER +
+        "a,PLANTA,S1,2026-10-01T08:00:00Z,CO2,1,kg,raw\n" +
+        "b,PLANTA,S1,2026-10-01T08:00:00Z,CO2,2,kg,raw\n").encode()
+    response = client.post("/api/v1/imports", headers=header, data={"facility_id": facility_a},
+        files={"file": ("historical.csv", raw, "text/csv")})
+    assert response.status_code == 201, response.text
+    batch_id = response.json()["id"]
+    legacy = legacy_validate(raw, "historical.csv")
+    assert legacy["summary"]["accepted_rows"] == 2
+    with factory() as db:
+        batch = db.get(ImportBatch, batch_id)
+        batch.validation_ruleset = None
+        batch.limit_profile_json = None
+        batch.summary = legacy["summary"]
+        batch.totals = legacy["totals"]
+        batch.timeline = legacy["timeline"]
+        for finding in db.scalars(select(ValidationFinding).where(
+            ValidationFinding.import_id == batch_id,
+        )).all():
+            db.delete(finding)
+        for row in db.scalars(select(Measurement).where(Measurement.import_id == batch_id)).all():
+            original = next(x for x in legacy["records"] if x["row"] == row.row_number)
+            row.quality = original["quality"]
+            row.value_kg = original["value_kg"]
+        db.commit()
+    result = client.get(f"/api/v1/imports/{batch_id}/integrity", headers=header)
+    assert result.status_code == 200
+    assert result.json()["status"] == "verified"
