@@ -247,6 +247,7 @@ async def create_import(
         totals=report["totals"],
         timeline=report["timeline"],
         limit_profile_json=facility.limit_profile_json,
+        validation_ruleset="unified-2026-10-14",
     )
     db.add(batch)
     db.flush()
