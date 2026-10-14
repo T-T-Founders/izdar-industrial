@@ -50,10 +50,13 @@ jobs:
           node-version: '20'
       - name: Install dependencies
         working-directory: apps/web
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Typecheck
         working-directory: apps/web
         run: npm run typecheck
+      - name: Frontend tests
+        working-directory: apps/web
+        run: npm test
       - name: Build
         working-directory: apps/web
         run: npm run build

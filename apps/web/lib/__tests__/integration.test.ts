@@ -1,0 +1,63 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { liveApi } from "../api";
+import { mockApi, mockFacilities } from "../mock";
+
+test("mock facility history and comparison remain site-scoped", async () => {
+  const login = await mockApi.login("engineer@test.invalid", "long-enough-password");
+  const token = login.access_token;
+  const site = mockFacilities[0].id;
+  const other = mockFacilities[1].id;
+  const total = await mockApi.listImports(token, 20, 0);
+  const scoped = await mockApi.listImports(token, 2, 0, site);
+  assert.ok(total.total > scoped.total);
+  assert.equal(scoped.items.length, 2);
+  assert.ok(scoped.items.every(row => row.facility_id === site));
+  const next = await mockApi.listImports(token, 2, 2, site);
+  assert.equal(next.total, scoped.total);
+  assert.ok(next.items.every(row => row.facility_id === site));
+  const snapshots = await mockApi.facilityAnalytics(token, site, 24);
+  assert.equal(snapshots.total_imports, scoped.total);
+  assert.ok(snapshots.snapshots.length >= 2);
+  const ids = snapshots.snapshots.map(s => s.import_id);
+  const result = await mockApi.compareImports(token, ids[0], ids[1]);
+  assert.equal(result.facility_id, site);
+  assert.equal(result.comparison_basis, "imported_file_snapshot");
+  const foreign = await mockApi.listImports(token, 2, 0, other);
+  await assert.rejects(
+    mockApi.compareImports(token, ids[0], foreign.items[0].id),
+    (error: unknown) => typeof error === "object" && error !== null && "status" in error && error.status === 422,
+  );
+  await assert.rejects(
+    mockApi.getIntegrity(token, ids[0]),
+    (error: unknown) => typeof error === "object" && error !== null && "status" in error && error.status === 503,
+  );
+});
+
+test("live client uses additive backend paths and bearer auth", async () => {
+  const observed: { path: string; authorization: string | null }[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const destination = new URL(String(input));
+    observed.push({ path: destination.pathname + destination.search, authorization: new Headers(init?.headers).get("Authorization") });
+    return new Response(JSON.stringify({ items: [], total: 0, limit: 20, offset: 0 }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    await liveApi.listImports("test-token", 20, 0, "facility-a");
+    await liveApi.facilityAnalytics("test-token", "facility-a", 12);
+    await liveApi.getIntegrity("test-token", "import-a");
+    await liveApi.getEvidence("test-token", "import-a");
+    await liveApi.compareImports("test-token", "import-a", "import-b");
+  } finally {
+    globalThis.fetch = original;
+  }
+  assert.deepEqual(observed.map(r => r.path), [
+    "/api/v1/imports?limit=20&offset=0&facility_id=facility-a",
+    "/api/v1/facilities/facility-a/analytics?limit=12",
+    "/api/v1/imports/import-a/integrity",
+    "/api/v1/imports/import-a/evidence",
+    "/api/v1/imports/import-a/compare?against=import-b",
+  ]);
+  assert.ok(observed.every(r => r.authorization === "Bearer test-token"));
+});
