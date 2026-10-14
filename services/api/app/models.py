@@ -51,6 +51,7 @@ class Facility(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), index=True, nullable=False)
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
+    limit_profile_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class SessionToken(Base):
@@ -78,6 +79,7 @@ class ImportBatch(Base):
     summary: Mapped[dict] = mapped_column(JSON, nullable=False)
     totals: Mapped[list] = mapped_column(JSON, nullable=False)
     timeline: Mapped[list] = mapped_column(JSON, nullable=False)
+    limit_profile_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
