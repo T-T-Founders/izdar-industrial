@@ -77,7 +77,7 @@ function interpretValue(raw: string, row: number): { n: number | null; findings:
   if (contract.value.offline_tokens.includes(token)) return { n: null, findings: [issue(row,"value","facility_offline","Facility offline or under maintenance; review required")] };
   if (!NUMBER.test(token)) return { n: null, findings: [issue(row,"value","invalid_number","Value must be a finite decimal number")] };
   const n = Number(token.replace(",", "."));
-  if (!Number.isFinite(n)) return { n: null, findings: [issue(row,"value","invalid_number","Value must be a finite decimal number")] };
+  if (!Number.isFinite(n)) return { n, findings: [issue(row,"value",n < 0 ? "negative_value" : "demo_range","Mass exceeds the demo validation range; confirm units")] };
   if (n < contract.value.min) return { n, findings: [issue(row,"value","negative_value","Negative mass is not accepted")] };
   if (n > contract.value.max) return { n, findings: [issue(row,"value","demo_range","Mass exceeds the demo validation range; confirm units")] };
   return { n, findings: [] };
