@@ -1,3 +1,8 @@
+import { ru, type Key } from "./locales/ru";
+
+type Translate = (key: Key, vars?: Record<string, string | number>) => string;
+const ruTranslate: Translate = (key, vars) => vars ? ru[key].replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m)) : ru[key];
+
 export type ApiErrorKind =
   | "network"
   | "unauthorized"
@@ -34,21 +39,21 @@ export function kindOf(status: number): ApiErrorKind {
   return "unknown";
 }
 
-/** Короткое русское сообщение для пользователя по типу ошибки. */
-export function describeError(e: unknown, context: "login" | "import" | "load" = "load"): string {
+/** Short user-facing message by error kind; Russian unless a translator is passed. */
+export function describeError(e: unknown, context: "login" | "import" | "load" = "load", t: Translate = ruTranslate): string {
   if (e instanceof ApiError) {
     switch (e.kind) {
-      case "network": return "API недоступен";
-      case "unauthorized": return context === "login" ? "Неверный email или пароль" : "Сессия истекла";
-      case "forbidden": return "Нет доступа";
-      case "not_found": return "Не найдено";
-      case "conflict": return "Такой файл уже загружен для этой площадки";
-      case "validation": return e.message || "Файл не прошёл проверку формата";
-      case "throttled": return e.retryAfterSeconds ? `Слишком много попыток. Повторите через ${e.retryAfterSeconds} с` : "Слишком много попыток";
-      case "unavailable": return "Сервис не настроен";
-      default: return e.message || "Ошибка запроса";
+      case "network": return t("err.network");
+      case "unauthorized": return t(context === "login" ? "err.loginFailed" : "err.sessionExpired");
+      case "forbidden": return t("err.forbidden");
+      case "not_found": return t("err.notFound");
+      case "conflict": return t("err.conflict");
+      case "validation": return e.message || t("err.validation");
+      case "throttled": return e.retryAfterSeconds ? t("err.throttledIn", { s: e.retryAfterSeconds }) : t("err.throttled");
+      case "unavailable": return t("err.unavailable");
+      default: return e.message || t("err.generic");
     }
   }
   if (e instanceof Error && e.message) return e.message;
-  return "Ошибка";
+  return t("err.generic");
 }

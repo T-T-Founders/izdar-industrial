@@ -1,11 +1,12 @@
 "use strict";
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
 const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
 const { LIMIT_BYTES, FIELDS, INDICATORS } = require("./validation.cjs");
+const { readPreferences, writePreferences } = require("./preferences.cjs");
 
 let mainWindow = null;
 let localStore = null;
@@ -35,6 +36,12 @@ function bindDesktopApi() {
     ...localStore.getLocation(),
     version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,
   })));
+  ipcMain.handle("izdar:getPreferences", guarded(() => readPreferences(app.getPath("userData"), app.getLocale())));
+  ipcMain.handle("izdar:setPreferences", guarded(async preferences => {
+    const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
+    nativeTheme.themeSource = saved.theme;
+    return saved;
+  }));
   ipcMain.handle("izdar:organizations", guarded(() => localStore.organizations()));
   ipcMain.handle("izdar:createOrganization", guarded(name => localStore.addOrganization(name)));
   ipcMain.handle("izdar:facilities", guarded(organizationId => localStore.facilities(organizationId || null)));
@@ -101,10 +108,12 @@ function bindDesktopApi() {
 }
 
 async function createWindow(config) {
+  // Native dialogs and the first paint follow the saved theme.
+  nativeTheme.themeSource = (await readPreferences(app.getPath("userData"), app.getLocale())).theme;
   const win = new BrowserWindow({
     title: "IZDAR Industrial",
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
-    backgroundColor: "#f3f6fc", autoHideMenuBar: true, show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
     webPreferences: rendererWebPreferences(path.join(__dirname, "preload.cjs")),
   });
   mainWindow = win;

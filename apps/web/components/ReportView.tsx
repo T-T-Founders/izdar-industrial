@@ -1,14 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { QualityBadge, SeverityBadge, EmptyState } from "./ui";
-import { dateTime, fieldNames, issueTitle, number, shortHash } from "@/lib/format";
+import { QualityBadge, EmptyState } from "./ui";
+import { number } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import type { ImportReport, Issue, Quality, Severity, RemediationRequest } from "@/lib/types";
 
 export type ReportTab = "overview" | "issues" | "records";
 const PAGE_SIZE = 10;
 
 export function ReportView({ report, initialTab = "overview", initialRow, facilityCode, canRemediate = false, onRemediate, onExport }: { report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string; canRemediate?: boolean; onRemediate?: (data: RemediationRequest) => Promise<void>; onExport?: (format: "xlsx" | "csv") => Promise<void> }) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<ReportTab>(initialTab);
   const [focusRow, setFocusRow] = useState<number | null>(initialRow ?? null);
   // Фильтры журнала ошибок
@@ -33,7 +35,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
     if (!onExport) return;
     setExportBusy(true); setExportError("");
     try { await onExport(format); }
-    catch (error) { setExportError(error instanceof Error ? error.message : "Экспорт не удался"); }
+    catch (error) { setExportError(error instanceof Error && error.message ? error.message : t("report.exportFailed")); }
     finally { setExportBusy(false); }
   }
 
@@ -42,12 +44,12 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   }
   async function submitEdit(action: "replace" | "confirm") {
     if (editRow === null || !onRemediate) return;
-    if (!reason.trim()) { setSaveError("Причина исправления обязательна"); return; }
+    if (!reason.trim()) { setSaveError(t("report.fixReasonRequired")); return; }
     setSaving(true); setSaveError("");
     try {
       await onRemediate({row_number: editRow, action, new_value: action === "replace" ? editValue : undefined, reason: reason.trim()});
       setEditRow(null); setReason("");
-    } catch (e) { setSaveError(e instanceof Error ? e.message : "Не удалось сохранить исправление"); }
+    } catch (e) { setSaveError(e instanceof Error && e.message ? e.message : t("report.fixFailed")); }
     finally { setSaving(false); }
   }
 
@@ -91,114 +93,97 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   const chart = report.timeline.filter(p => p.indicator === chartIndicator);
   const chartMax = Math.max(1, ...chart.map(p => p.total_kg));
   const selectedTotal = report.totals.find(t => t.indicator === chartIndicator)?.total_kg || 0;
-  const acceptedPercent = report.summary.rows ? Math.round(report.summary.accepted_rows * 100 / report.summary.rows) : 0;
   const foreignRows = facilityCode ? report.records.filter(r => r.facility_id !== facilityCode).length : 0;
 
   return (
     <>
-      {onExport && <section className="panel" style={{ marginBottom: 16 }}>
-        <div className="section-head"><div><h3>Сводная ведомость качества данных ПЭК</h3><p>Актуальные записи и правки; целостность проверяется при выгрузке.</p></div>
-          <div className="header-actions"><button className="btn" disabled={exportBusy || saving} onClick={() => void download("xlsx")}>ПЭК XLSX</button><button className="btn" disabled={exportBusy || saving} onClick={() => void download("csv")}>ПЭК CSV</button></div>
+      {onExport && (
+        <div className="header-actions report-exports">
+          <button className="btn" disabled={exportBusy || saving} onClick={() => void download("xlsx")}>{t("report.pekXlsx")}</button>
+          <button className="btn" disabled={exportBusy || saving} onClick={() => void download("csv")}>{t("report.pekCsv")}</button>
         </div>
-        <p className="note">Производственная сводная ведомость контроля качества данных ПЭК (сформировано в IZDAR Industrial). Не государственный бланк, без ЭЦП.</p>
-        {exportError && <div role="alert" className="banner error">{exportError}</div>}
-      </section>}
-      <nav className="tabs" aria-label="Разделы отчёта">
-        {([["overview", "Сводка"], ["issues", `Ошибки · ${report.issues.length}`], ["records", `Измерения · ${report.records.length}`]] as [ReportTab, string][]).map(([key, label]) => (
+      )}
+      {exportError && <div role="alert" className="banner error">{exportError}</div>}
+      <nav className="tabs" aria-label={t("report.tabs")}>
+        {([["overview", t("report.tab.overview")], ["issues", t("report.tab.issues", { n: report.issues.length })], ["records", t("report.tab.records", { n: report.records.length })]] as [ReportTab, string][]).map(([key, label]) => (
           <a key={key} href={`#${key}`} className={tab === key ? "active" : ""} aria-current={tab === key ? "page" : undefined} onClick={e => { e.preventDefault(); setTab(key); }}>{label}</a>
         ))}
       </nav>
 
+      <div className="tab-panel" key={tab}>
       {tab === "overview" && (
         <>
-          <section className="stats">
-            <article className="stat"><div>СТРОК</div><strong>{number(report.summary.rows)}</strong><small>в файле</small></article>
-            <article className="stat accent"><div>ПРИНЯТО</div><strong>{number(report.summary.accepted_rows)}</strong><small>{acceptedPercent}% строк</small></article>
-            <article className="stat"><div>ОШИБКИ</div><strong>{number(report.summary.errors)}</strong><small>{number(report.summary.invalid_rows)} строк исключено</small></article>
-            <article className="stat"><div>ПРЕДУПРЕЖДЕНИЯ</div><strong>{number(report.summary.warnings)}</strong><small>требуют проверки</small></article>
-          </section>
-          {foreignRows > 0 && <div className="banner info"><span>Строк с другим кодом площадки: {foreignRows}</span></div>}
-          <section className="detail-grid">
-            <div className="panel">
-              <div className="panel-heading">
-                <div><div className="overline">ПО ДНЯМ</div><h3>Сумма принятых значений</h3></div>
-                {indicators.length > 0 && <div className="segmented" role="tablist">{indicators.map(ind => <button key={ind} role="tab" aria-selected={chartIndicator === ind} className={chartIndicator === ind ? "selected" : ""} onClick={() => setChartIndicator(ind)}>{ind}</button>)}</div>}
-              </div>
-              <div className="chart-summary"><strong>{number(selectedTotal, 1)} <small>кг</small></strong><span>{chartIndicator} · ВЕСЬ ФАЙЛ</span></div>
-              <div className="bar-chart">
-                {chart.length ? chart.map((p, i) => (
-                  <div className="bar-column" key={p.date + i} title={`${p.date}: ${number(p.total_kg, 2)} кг`}>
-                    <div className="bar-area"><div className="bar" style={{ height: Math.max(3, p.total_kg * 100 / chartMax) + "%" }} /></div>
-                    <small>{p.date.slice(8, 10)}.{p.date.slice(5, 7)}</small>
-                  </div>
-                )) : <div className="empty-state" style={{ width: "100%" }}>Нет принятых строк</div>}
-              </div>
+          <dl className="facts strip">
+            <div><dt>{t("stat.accepted")}</dt><dd>{number(report.summary.accepted_rows)} / {number(report.summary.rows)}</dd></div>
+            <div><dt>{t("stat.errors")}</dt><dd className={report.summary.errors ? "danger" : ""}>{number(report.summary.errors)}</dd></div>
+            <div><dt>{t("stat.warnings")}</dt><dd>{number(report.summary.warnings)}</dd></div>
+          </dl>
+          {foreignRows > 0 && <div className="banner info"><span>{t("report.foreignRows", { n: foreignRows })}</span></div>}
+          <section className="panel">
+            <div className="panel-heading">
+              <h3>{t("report.byDay")}, {t("report.kg")}</h3>
+              {indicators.length > 1 && <div className="segmented" role="tablist">{indicators.map(ind => <button key={ind} role="tab" aria-selected={chartIndicator === ind} aria-pressed={chartIndicator === ind} onClick={() => setChartIndicator(ind)}>{ind}</button>)}</div>}
             </div>
-            <div className="panel">
-              <div className="overline">КАЧЕСТВО</div><h3>Доля принятых строк</h3>
-              <div className="donut-wrap"><div className="donut" style={{ background: `conic-gradient(var(--blue) 0 ${acceptedPercent}%, var(--bg-muted) ${acceptedPercent}% 100%)` }}><div><strong>{acceptedPercent}%</strong><span>принято</span></div></div></div>
-              <div className="quality-lines">
-                <div><span><i className="dot-ok" />Принято</span><b>{report.summary.accepted_rows}</b></div>
-                <div><span><i className="dot-warn" />Предупреждения</span><b>{report.summary.warnings}</b></div>
-                <div><span><i className="dot-err" />Строк с ошибками</span><b>{report.summary.invalid_rows}</b></div>
-              </div>
+            <div className="chart-summary"><strong>{number(selectedTotal, 1)} <small>{t("report.kg")}</small></strong><span>{chartIndicator}</span></div>
+            <div className="bar-chart">
+              {chart.length ? chart.map((p, i) => (
+                <div className="bar-column" key={p.date + i} title={`${p.date}: ${number(p.total_kg, 2)} ${t("report.kg")}`}>
+                  <div className="bar-area"><div className="bar" style={{ height: Math.max(3, p.total_kg * 100 / chartMax) + "%" }} /></div>
+                  <small>{p.date.slice(8, 10)}.{p.date.slice(5, 7)}</small>
+                </div>
+              )) : <div className="empty-state" style={{ width: "100%" }}>{t("report.noAccepted")}</div>}
             </div>
           </section>
           <section className="panel">
-            <div className="section-head"><div><div className="overline">ПОСЛЕДНИЕ</div><h3>Ошибки</h3></div><button className="btn small" onClick={() => setTab("issues")}>Все · {report.issues.length}</button></div>
+            <div className="section-head"><h3>{t("report.issues")}</h3>{report.issues.length > 4 && <button className="link-button" onClick={() => setTab("issues")}>{t("report.allIssues", { n: report.issues.length })}</button>}</div>
             {report.issues.slice(0, 4).map((issue, i) => <IssueRow key={i} issue={issue} onOpen={openRow} />)}
-            {!report.issues.length && <EmptyState title="Ошибок нет" />}
-          </section>
-          <section className="file-strip">
-            <span><b>{report.dataset.filename}</b><small className="mono">SHA-256 {report.dataset.sha256} · {report.dataset.schema}</small></span>
-            <span>{dateTime(report.created_at)}</span>
+            {!report.issues.length && <EmptyState title={t("report.noIssues")} />}
           </section>
         </>
       )}
 
       {tab === "issues" && (
         <section className="panel">
-          <div className="section-head"><div><div className="overline">ЖУРНАЛ</div><h3>Ошибки и предупреждения</h3><p>Ошибки исключают строку из сумм. Предупреждение — эвристика, не нормативный предел.</p></div><span className="badge mode">{filteredIssues.length} из {report.issues.length}</span></div>
           <div className="table-tools">
-            <input className="search-box" inputMode="numeric" aria-label="Номер строки" placeholder="Строка №" value={rowQuery} onChange={e => setRowQuery(e.target.value.replace(/\D/g, ""))} />
+            <input className="search-box" inputMode="numeric" aria-label={t("report.rowSearch")} placeholder={t("report.rowSearch")} value={rowQuery} onChange={e => setRowQuery(e.target.value.replace(/\D/g, ""))} />
             <div className="filters">
-              {(["all", "error", "warning"] as const).map(s => <button key={s} className={severity === s ? "selected" : ""} aria-pressed={severity === s} onClick={() => setSeverity(s)}>{s === "all" ? "Все" : s === "error" ? "Ошибки" : "Предупреждения"}</button>)}
-              <select aria-label="Показатель" value={indicator} onChange={e => setIndicator(e.target.value)}><option value="all">Показатель</option>{indicators.map(i => <option key={i} value={i}>{i}</option>)}</select>
-              <select aria-label="Поле" value={field} onChange={e => setField(e.target.value)}><option value="all">Поле</option>{fields.map(f => <option key={f} value={f}>{fieldNames[f] || f}</option>)}</select>
-              {(severity !== "all" || indicator !== "all" || field !== "all" || rowQuery) && <button onClick={() => { setSeverity("all"); setIndicator("all"); setField("all"); setRowQuery(""); }}>Сбросить</button>}
+              {(["all", "error", "warning"] as const).map(s => <button key={s} className={severity === s ? "selected" : ""} aria-pressed={severity === s} onClick={() => setSeverity(s)}>{t(s === "all" ? "report.filter.all" : s === "error" ? "report.filter.errors" : "report.filter.warnings")}</button>)}
+              {indicators.length > 1 && <select aria-label={t("report.indicator")} value={indicator} onChange={e => setIndicator(e.target.value)}><option value="all">{t("report.indicator")}</option>{indicators.map(i => <option key={i} value={i}>{i}</option>)}</select>}
+              {fields.length > 1 && <select aria-label={t("report.field")} value={field} onChange={e => setField(e.target.value)}><option value="all">{t("report.field")}</option>{fields.map(f => <option key={f} value={f}>{f}</option>)}</select>}
+              {(severity !== "all" || indicator !== "all" || field !== "all" || rowQuery) && <button onClick={() => { setSeverity("all"); setIndicator("all"); setField("all"); setRowQuery(""); }}>{t("report.reset")}</button>}
             </div>
+            <span className="count">{filteredIssues.length} / {report.issues.length}</span>
           </div>
           {filteredIssues.map((issue, i) => <IssueRow key={i} issue={issue} onOpen={openRow} />)}
-          {!filteredIssues.length && <EmptyState title={report.issues.length ? "Ничего не найдено" : "Ошибок нет"} />}
+          {!filteredIssues.length && <EmptyState title={report.issues.length ? t("common.noResults") : t("report.noIssues")} />}
         </section>
       )}
 
       {tab === "records" && (
         <section className="panel">
-          <div className="section-head"><div><div className="overline">ИСХОДНЫЕ ДАННЫЕ</div><h3>Измерения</h3></div><span className="badge mode">{filteredRecords.length} из {report.records.length}</span></div>
           <div className="table-tools">
-            <input className="search-box" aria-label="Поиск" placeholder="ID, источник, строка…" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />
-            <div className="filters">{(["all", "valid", "warning", "error"] as const).map(q => <button key={q} className={quality === q ? "selected" : ""} aria-pressed={quality === q} onClick={() => { setQuality(q); setPage(0); }}>{q === "all" ? "Все" : q === "valid" ? "OK" : q === "warning" ? "Внимание" : "Ошибки"}</button>)}</div>
+            <input className="search-box" aria-label={t("report.search")} placeholder={t("report.search")} value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />
+            <div className="filters">{(["all", "valid", "warning", "error"] as const).map(q => <button key={q} className={quality === q ? "selected" : ""} aria-pressed={quality === q} onClick={() => { setQuality(q); setPage(0); }}>{t(q === "all" ? "report.filter.all" : q === "valid" ? "report.filter.valid" : q === "warning" ? "report.filter.warnings" : "report.filter.errors")}</button>)}</div>
+            <span className="count">{filteredRecords.length} / {report.records.length}</span>
           </div>
           <div className="table-scroll">
             <table>
-              <thead><tr><th>СТРОКА</th><th>ЗАПИСЬ</th><th>ПЛОЩАДКА / ИСТОЧНИК</th><th>ПОКАЗАТЕЛЬ</th><th>ЗНАЧЕНИЕ</th><th>ВРЕМЯ UTC</th><th>СТАТУС</th><th>КАЧЕСТВО</th><th>ОШИБКИ</th>{canRemediate && <th>ИСПРАВЛЕНИЕ</th>}</tr></thead>
+              <thead><tr><th className="num">{t("report.row")}</th><th>{t("report.record")}</th><th>{t("report.source")}</th><th>{t("report.indicator")}</th><th className="num">{t("report.value")}</th><th>{t("report.time")}</th><th>{t("report.quality")}</th>{canRemediate && <th />}</tr></thead>
               <tbody>
                 {filteredRecords.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(r => {
                   const rowIssues = issuesByRow.get(r.row) || [];
                   const focused = focusRow === r.row;
+                  const fixed = r.remediated || report.remediations?.some(e => e.row_number === r.row);
                   return (
                     <tr key={r.row} ref={focused ? focusRef : undefined} className={focused ? "highlight" : ""} tabIndex={focused ? -1 : undefined}>
-                      <td className="mono">{r.row}</td>
-                      <td><b>{r.observation_id}</b></td>
-                      <td><b>{r.facility_id}</b><small>{r.source_id}</small></td>
+                      <td className="num mono">{r.row}</td>
+                      <td className="mono">{r.observation_id}</td>
+                      <td className="mono">{r.source_id}</td>
                       <td>{r.indicator}</td>
-                      <td>{r.value} {r.unit}{r.value_kg !== null && r.unit !== "kg" && <small>{number(r.value_kg, 3)} кг</small>}</td>
+                      <td className="num">{r.value} {r.unit}{r.value_kg !== null && r.unit !== "kg" && <small>{number(r.value_kg, 3)} {t("report.kg")}</small>}</td>
                       <td className="mono">{r.observed_at_utc.slice(0, 16).replace("T", " ")}</td>
-                      <td>{r.status}</td>
-                      <td><QualityBadge quality={r.quality} />{(r.remediated || report.remediations?.some(e => e.row_number === r.row)) && <small className="badge mode">Исправлено / Remediated</small>}</td>
-                      <td>{rowIssues.length ? <button className="link-button" onClick={() => openIssuesForRow(r.row)}>{rowIssues.length}</button> : "—"}</td>
-                      {canRemediate && <td>{rowIssues.length > 0 ? <button type="button" className="link-button" onClick={() => beginEdit(r.row,r.value)}>Исправить</button> : "—"}</td>}
+                      <td>{rowIssues.length ? <button className="link-button" onClick={() => openIssuesForRow(r.row)}><QualityBadge quality={r.quality} /></button> : <QualityBadge quality={r.quality} />}{fixed && <small className="badge plain">{t("quality.fixed")}</small>}</td>
+                      {canRemediate && <td className="num">{rowIssues.length > 0 && <button type="button" className="link-button" onClick={() => beginEdit(r.row, r.value)}>{t("report.fix")}</button>}</td>}
                     </tr>
                   );
                 })}
@@ -206,40 +191,38 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
             </table>
           </div>
           {editRow !== null && canRemediate && (
-            <form className="panel" aria-label="Исправить измерение" onSubmit={e => { e.preventDefault(); void submitEdit("replace"); }} style={{marginTop:16}}>
-              <h3>Исправление строки {editRow}</h3>
-              <p className="note">Первичный файл не изменяется. Исправление сохраняется в журнале с проверяемым хешем цепочки.</p>
-              <label htmlFor="remediation-value">Исправленное значение</label>
-              <input id="remediation-value" className="search-box" required maxLength={128} value={editValue} onChange={e => setEditValue(e.target.value)} />
-              <label htmlFor="remediation-reason">Причина исправления (обязательно)</label>
-              <textarea id="remediation-reason" className="search-box" required minLength={1} maxLength={1000} rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Сверено с лабораторным протоколом / журналом ПЭК" />
+            <form className="panel remediation" aria-label={t("report.fixTitle", { n: editRow })} onSubmit={e => { e.preventDefault(); void submitEdit("replace"); }}>
+              <h3>{t("report.fixTitle", { n: editRow })}</h3>
+              <label className="field"><span>{t("report.fixValue")}</span>
+                <input required maxLength={128} inputMode="decimal" value={editValue} onChange={e => setEditValue(e.target.value)} /></label>
+              <label className="field"><span>{t("report.fixReason")}</span>
+                <textarea required minLength={1} maxLength={1000} rows={2} value={reason} onChange={e => setReason(e.target.value)} placeholder={t("report.fixReasonPlaceholder")} /></label>
               {saveError && <p role="alert" className="banner error">{saveError}</p>}
               <div className="header-actions">
-                <button className="btn primary" disabled={saving || !reason.trim() || !editValue.trim()} type="submit">{saving ? "Сохраняем…" : "Сохранить исправление"}</button>
-                {report.issues.some(i => i.row === editRow && i.code === "relative_outlier") && <button type="button" className="btn" disabled={saving || !reason.trim()} onClick={() => void submitEdit("confirm")}>Подтвердить аномалию</button>}
-                <button className="btn" type="button" disabled={saving} onClick={() => setEditRow(null)}>Отмена</button>
+                <button className="btn primary" disabled={saving || !reason.trim() || !editValue.trim()} type="submit">{saving ? t("report.fixSaving") : t("report.fixSave")}</button>
+                {report.issues.some(i => i.row === editRow && i.code === "relative_outlier") && <button type="button" className="btn" disabled={saving || !reason.trim()} onClick={() => void submitEdit("confirm")}>{t("report.fixConfirm")}</button>}
+                <button className="btn" type="button" disabled={saving} onClick={() => setEditRow(null)}>{t("common.cancel")}</button>
               </div>
             </form>
           )}
-          {!filteredRecords.length && <EmptyState title="Ничего не найдено" />}
-          <div className="pagination">
-            <span>Страница {page + 1} из {pages}</span>
-            <div><button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Назад</button><button disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>Далее</button></div>
-          </div>
+          {!filteredRecords.length && <EmptyState title={t("common.noResults")} />}
+          {pages > 1 && <div className="pagination">
+            <span>{t("common.page", { p: page + 1, n: pages })}</span>
+            <div><button disabled={page === 0} onClick={() => setPage(p => p - 1)}>{t("common.back")}</button><button disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>{t("common.next")}</button></div>
+          </div>}
         </section>
       )}
-      <p className="note" style={{ marginTop: 14 }}>{report.dataset.mode === "stored" ? "Файл сохранён" : "Файл не сохранён"} · {shortHash(report.dataset.sha256)}</p>
+      </div>
     </>
   );
 }
 
 function IssueRow({ issue, onOpen }: { issue: Issue; onOpen: (row: number) => void }) {
+  const { t, issueText } = useI18n();
   return (
-    <button type="button" className="issue-row" onClick={() => onOpen(issue.row)} title="Открыть измерение">
-      <span className={"issue-symbol " + issue.severity} aria-hidden="true">{issue.severity === "error" ? "!" : "~"}</span>
-      <span className="issue-text"><strong>{issueTitle(issue)} · {fieldNames[issue.field] || issue.field}</strong><small>{issue.message}</small></span>
-      <span className="issue-line">СТРОКА {issue.row}</span>
-      <SeverityBadge severity={issue.severity} />
+    <button type="button" className="issue-row" onClick={() => onOpen(issue.row)}>
+      <span className={"issue-line " + issue.severity}>{t("report.issueRow", { n: issue.row })}</span>
+      <span className="issue-text">{issueText(issue.code, issue.message)}</span>
     </button>
   );
 }

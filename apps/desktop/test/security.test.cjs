@@ -45,7 +45,7 @@ test("renderer preferences cannot expose Node or an unsafe partition", () => {
 test("renderer accepts only explicit bundled assets and never remote or arbitrary files", () => {
   const ui = path.resolve(__dirname, "../ui");
   const preload = path.resolve(__dirname, "../src/preload.cjs");
-  for (const name of ["index.html", "styles.css", "app.js"]) {
+  for (const name of ["index.html", "styles.css", "i18n.js", "app.js"]) {
     assert.equal(isAllowedRendererRequest(pathToFileURL(path.join(ui, name)).href, ui, preload), true);
   }
   assert.equal(isAllowedRendererRequest(pathToFileURL(preload).href, ui, preload), true);
