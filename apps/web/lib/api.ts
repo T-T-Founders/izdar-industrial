@@ -73,7 +73,6 @@ export const liveApi: DataSource = {
     `/api/v1/imports/${encodeURIComponent(id)}/remediations`,
     { method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify(input) },
   ),
-  remediateImport: (token, id, correction: RemediationRequest) => request<ImportReport>(`/api/v1/imports/${encodeURIComponent(id)}/remediations`, { method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify(correction) }),
   getIntegrity: (token, id) => request<IntegrityReport>(`/api/v1/imports/${encodeURIComponent(id)}/integrity`, { headers: authHeaders(token) }),
   getEvidence: (token, id) => request<EvidenceManifest>(`/api/v1/imports/${encodeURIComponent(id)}/evidence`, { headers: authHeaders(token) }),
   facilityAnalytics: (token, id, limit) => request<FacilityHistory>(`/api/v1/facilities/${encodeURIComponent(id)}/analytics?limit=${limit}`, { headers: authHeaders(token) }),
