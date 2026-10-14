@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from .models import ImportBatch
 
@@ -23,10 +23,7 @@ DISCLAIMER = (
 
 def _total_by_indicator(batch: ImportBatch) -> dict[str, float]:
     """Read the already-validated per-indicator snapshot aggregates."""
-    return {
-        item["indicator"]: float(item["total_kg"])
-        for item in batch.totals
-    }
+    return {item["indicator"]: float(item["total_kg"]) for item in batch.totals}
 
 
 def _pct(numerator: int, denominator: int) -> float | None:
@@ -77,17 +74,28 @@ def facility_history(
     # Newest N imports are selected; sorted into chart-friendly ascending order.
     imports = db.scalars(
         select(ImportBatch)
+        .options(
+            load_only(
+                ImportBatch.id,
+                ImportBatch.tenant_id,
+                ImportBatch.facility_id,
+                ImportBatch.created_at,
+                ImportBatch.filename,
+                ImportBatch.sha256,
+                ImportBatch.summary,
+                ImportBatch.totals,
+                raiseload=True,
+            )
+        )
         .where(*scoped)
         .order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
         .limit(limit)
     ).all()
     ordered = list(reversed(imports))
     snapshots = [snapshot(item) for item in ordered]
-    indicator_codes = sorted({
-        indicator["indicator"]
-        for entry in snapshots
-        for indicator in entry["indicators"]
-    })
+    indicator_codes = sorted(
+        {indicator["indicator"] for entry in snapshots for indicator in entry["indicators"]}
+    )
     return {
         "facility_id": facility_id,
         "total_imports": count,
@@ -119,13 +127,15 @@ def compare_imports(base: ImportBatch, against: ImportBatch) -> dict[str, Any]:
             if first not in (None, 0.0) and second is not None
             else None
         )
-        indicators.append({
-            "indicator": indicator,
-            "base_total_kg": first,
-            "against_total_kg": second,
-            "delta_kg": delta,
-            "delta_percent": pct,
-        })
+        indicators.append(
+            {
+                "indicator": indicator,
+                "base_total_kg": first,
+                "against_total_kg": second,
+                "delta_kg": delta,
+                "delta_percent": pct,
+            }
+        )
 
     return {
         "facility_id": base.facility_id,

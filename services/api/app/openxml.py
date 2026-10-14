@@ -3,6 +3,7 @@
 No formula evaluation, external links, DTDs, macros, ZIP64 or encrypted archives.
 Excel serial dates are interpreted as UTC by the import contract (not local time).
 """
+
 from __future__ import annotations
 
 import io
@@ -42,10 +43,16 @@ def _parts(data: bytes) -> dict[str, bytes]:
             result = {}
             for item in infos:
                 name = item.filename
-                if (name in result or name.startswith("/") or "\\" in name or
-                    any(p in ("..", ".", "") for p in name.rstrip("/").split("/")) or
-                    item.flag_bits & 1 or item.compress_type not in (0, 8) or
-                    item.file_size > MAX_PART or item.extract_version >= 45):
+                if (
+                    name in result
+                    or name.startswith("/")
+                    or "\\" in name
+                    or any(p in ("..", ".", "") for p in name.rstrip("/").split("/"))
+                    or item.flag_bits & 1
+                    or item.compress_type not in (0, 8)
+                    or item.file_size > MAX_PART
+                    or item.extract_version >= 45
+                ):
                     raise ValueError("Unsupported or unsafe XLSX ZIP entry")
                 if name.endswith("/"):
                     continue
@@ -74,13 +81,24 @@ def _date_style(fmt: str) -> bool:
 def excel_date(raw: str, date1904: bool) -> str:
     try:
         serial = float(raw)
-        if not math.isfinite(serial) or serial < 0 or serial > 2958465 or (not date1904 and 60 <= serial < 61):
+        if (
+            not math.isfinite(serial)
+            or serial < 0
+            or serial > 2958465
+            or (not date1904 and 60 <= serial < 61)
+        ):
             raise ValueError("Unsupported Excel date (including fictional 1900-02-29)")
-        base = datetime(1904, 1, 1, tzinfo=timezone.utc) if date1904 else datetime(1899, 12, 31, tzinfo=timezone.utc)
+        base = (
+            datetime(1904, 1, 1, tzinfo=timezone.utc)
+            if date1904
+            else datetime(1899, 12, 31, tzinfo=timezone.utc)
+        )
         if not date1904 and serial >= 61:
             serial -= 1
         dt = base + timedelta(milliseconds=math.floor(serial * 86400000 + 0.5))
-        return dt.isoformat(timespec="milliseconds").replace(".000+00:00", "Z").replace("+00:00", "Z")
+        return (
+            dt.isoformat(timespec="milliseconds").replace(".000+00:00", "Z").replace("+00:00", "Z")
+        )
     except (OverflowError, ValueError) as exc:
         raise ValueError("Invalid Excel serial date") from exc
 
@@ -93,16 +111,22 @@ def read_workbook(data: bytes) -> list[tuple[str, list[list[str]]]]:
         relationships = {r.get("Id"): r for r in _xml(parts["xl/_rels/workbook.xml.rels"])}
         shared = []
         if "xl/sharedStrings.xml" in parts:
-            shared = ["".join(n.text or "" for n in si.iter(f"{{{NS}}}t"))
-                      for si in _xml(parts["xl/sharedStrings.xml"])]
+            shared = [
+                "".join(n.text or "" for n in si.iter(f"{{{NS}}}t"))
+                for si in _xml(parts["xl/sharedStrings.xml"])
+            ]
         date_styles = []
         if "xl/styles.xml" in parts:
             styles = _xml(parts["xl/styles.xml"])
-            formats = {int(n.get("numFmtId")): n.get("formatCode", "")
-                       for n in styles.findall(f"{{{NS}}}numFmts/{{{NS}}}numFmt")}
+            formats = {
+                int(n.attrib["numFmtId"]): n.get("formatCode", "")
+                for n in styles.findall(f"{{{NS}}}numFmts/{{{NS}}}numFmt")
+            }
             for xf in styles.findall(f"{{{NS}}}cellXfs/{{{NS}}}xf"):
                 fmt = int(xf.get("numFmtId", "0"))
-                date_styles.append(fmt in (*range(14, 23), 45, 46, 47) or _date_style(formats.get(fmt, "")))
+                date_styles.append(
+                    fmt in (*range(14, 23), 45, 46, 47) or _date_style(formats.get(fmt, ""))
+                )
         props = book.find(f"{{{NS}}}workbookPr")
         date1904 = props is not None and props.get("date1904") in ("1", "true")
         result = []
@@ -147,7 +171,11 @@ def read_workbook(data: bytes) -> list[tuple[str, list[list[str]]]]:
                                     raise ValueError("Nonfinite XLSX number")
                             except InvalidOperation as exc:
                                 raise ValueError("Malformed XLSX numeric cell") from exc
-                        value = excel_date(raw, date1904) if raw and style < len(date_styles) and date_styles[style] else raw
+                        value = (
+                            excel_date(raw, date1904)
+                            if raw and style < len(date_styles) and date_styles[style]
+                            else raw
+                        )
                     elif kind in ("str", "d", "b", "e"):
                         value = raw  # invalid observations remain row-level findings
                     else:
@@ -156,7 +184,12 @@ def read_workbook(data: bytes) -> list[tuple[str, list[list[str]]]]:
                         raise ValueError("XLSX cell exceeds text limits")
                     cells[col] = value
                 rows[row_no] = [cells.get(c, "") for c in range(1, max(cells, default=0) + 1)]
-            result.append((sheet.get("name", ""), [rows.get(r, []) for r in range(1, max(rows, default=0) + 1)]))
+            result.append(
+                (
+                    sheet.get("name", ""),
+                    [rows.get(r, []) for r in range(1, max(rows, default=0) + 1)],
+                )
+            )
         return result
     except (KeyError, TypeError, ET.ParseError, UnicodeError, IndexError) as exc:
         raise ValueError("Malformed XLSX workbook") from exc
@@ -166,20 +199,46 @@ def write_workbook(sheets: list[tuple[str, list[list]]]) -> bytes:
     """Produce inert numeric/inline-string cells; never formulas or hyperlinks."""
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+
         def put(name: str, body: str):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, body.encode("utf-8"))
-        put("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+
+        put(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
             '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             '<Default Extension="xml" ContentType="application/xml"/>'
-            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-            ''.join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' for i in range(1, len(sheets)+1)) + '</Types>')
-        put("_rels/.rels", f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
-        put("xl/workbook.xml", f'<workbook xmlns="{NS}" xmlns:r="{REL}"><sheets>' + ''.join(
-            f'<sheet name={quoteattr(name)} sheetId="{i}" r:id="rId{i}"/>' for i, (name, _) in enumerate(sheets, 1)) + '</sheets></workbook>')
-        put("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(
-            f'<Relationship Id="rId{i}" Type="{REL}/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in range(1, len(sheets)+1)) + '</Relationships>')
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+            + "".join(
+                f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                for i in range(1, len(sheets) + 1)
+            )
+            + "</Types>",
+        )
+        put(
+            "_rels/.rels",
+            f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+        )
+        put(
+            "xl/workbook.xml",
+            f'<workbook xmlns="{NS}" xmlns:r="{REL}"><sheets>'
+            + "".join(
+                f'<sheet name={quoteattr(name)} sheetId="{i}" r:id="rId{i}"/>'
+                for i, (name, _) in enumerate(sheets, 1)
+            )
+            + "</sheets></workbook>",
+        )
+        put(
+            "xl/_rels/workbook.xml.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            + "".join(
+                f'<Relationship Id="rId{i}" Type="{REL}/worksheet" Target="worksheets/sheet{i}.xml"/>'
+                for i in range(1, len(sheets) + 1)
+            )
+            + "</Relationships>",
+        )
         for i, (_, rows) in enumerate(sheets, 1):
             body = []
             for r, values in enumerate(rows, 1):
@@ -187,15 +246,24 @@ def write_workbook(sheets: list[tuple[str, list[list]]]) -> bytes:
                 for c, value in enumerate(values, 1):
                     col, n = "", c
                     while n:
-                        n, rem = divmod(n-1, 26)
-                        col = chr(65+rem) + col
-                    ref = f'{col}{r}'
-                    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+                        n, rem = divmod(n - 1, 26)
+                        col = chr(65 + rem) + col
+                    ref = f"{col}{r}"
+                    if (
+                        isinstance(value, (int, float))
+                        and not isinstance(value, bool)
+                        and math.isfinite(value)
+                    ):
                         cells.append(f'<c r="{ref}"><v>{value}</v></c>')
                     else:
                         text = "" if value is None else str(value)
                         text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
-                        cells.append(f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>')
-                body.append(f'<row r="{r}">' + ''.join(cells) + '</row>')
-            put(f'xl/worksheets/sheet{i}.xml', f'<worksheet xmlns="{NS}"><sheetData>' + ''.join(body) + '</sheetData></worksheet>')
+                        cells.append(
+                            f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>'
+                        )
+                body.append(f'<row r="{r}">' + "".join(cells) + "</row>")
+            put(
+                f"xl/worksheets/sheet{i}.xml",
+                f'<worksheet xmlns="{NS}"><sheetData>' + "".join(body) + "</sheetData></worksheet>",
+            )
     return output.getvalue()

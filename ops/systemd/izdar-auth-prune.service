@@ -1,0 +1,15 @@
+[Unit]
+Description=IZDAR expired authentication records cleanup
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=izdar
+Group=izdar
+WorkingDirectory=/opt/izdar/services/api
+EnvironmentFile=/etc/izdar/api.env
+ExecStart=/opt/izdar/.venv/bin/python -m app.prune_login_attempts
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

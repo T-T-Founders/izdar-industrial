@@ -2,20 +2,22 @@
 /**
  * LOCAL FIRST: all enterprise information is persisted under Electron's OS
  * userData directory, never inside the installer, source repo or GitHub.
- * sql.js SQLite/wasm avoids native ABI rebuilds across desktop releases.
+ * Built-in SQLite persists transactions on disk; input bytes never fill a WASM heap.
  */
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
-const initSqlJs = require("sql.js");
+const { DiskDatabase } = require("./sqlite.cjs");
 const { validateCsv, validateLimitProfile, CONTRACT } = require("./validation.cjs");
 const { validateCsv: validateLegacyCsv } = require("./validation-legacy.cjs");
-const { GENESIS, newEvent, replay, verifyChain } = require("./remediation.cjs");
+const { RULESET, baseline, GENESIS, newEvent, replay, verifyChain } = require("./remediation.cjs");
+const { contractHash, importContract } = require("./contracts.cjs");
+const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
 const { xlsxCsv } = require("./xlsx.cjs");
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
@@ -56,8 +58,7 @@ function selectOne(db, statement, params = []) {
 }
 
 class LocalStore {
-  constructor(SQL, db, directory) {
-    this.SQL = SQL;
+  constructor(db, directory) {
     this.db = db;
     this.directory = directory;
     this.path = path.join(directory, "izdar-data.sqlite");
@@ -67,28 +68,28 @@ class LocalStore {
   static async open(directory) {
     const folder = path.resolve(directory);
     await fsp.mkdir(folder, { recursive: true, mode: 0o700 });
-    const SQL = await initSqlJs({
-      locateFile: filename => require.resolve("sql.js/dist/" + filename),
-    });
-    let bytes;
-    try { bytes = await fsp.readFile(path.join(folder, "izdar-data.sqlite")); }
-    catch (error) { if (error.code !== "ENOENT") throw error; }
+    const filename = path.join(folder, "izdar-data.sqlite");
+    const existed = fs.existsSync(filename);
     let db;
-    try { db = bytes ? new SQL.Database(bytes) : new SQL.Database(); }
+    try { db = new DiskDatabase(filename); }
     catch { throw new Error("Локальная база повреждена. Не удаляйте файл; восстановите из резервной копии."); }
+    if (process.platform !== "win32") await fsp.chmod(filename, 0o600);
     const integrity = db.exec("PRAGMA integrity_check;");
     if (integrity[0]?.values?.[0]?.[0] !== "ok") {
       db.close();
       throw new Error("Ошибка целостности локальной базы. Используйте резервную копию.");
     }
-    const store = new LocalStore(SQL, db, folder);
+    const store = new LocalStore(db, folder);
     const version = Number(db.exec("PRAGMA user_version")[0]?.values?.[0]?.[0] || 0);
     if (version > SCHEMA_VERSION) {
       db.close();
       throw new Error("Данные созданы более новой версией IZDAR. Установите актуальное обновление.");
     }
+    if (existed && version < SCHEMA_VERSION) {
+      await fsp.mkdir(store.backups, { recursive: true, mode: 0o700 });
+      await store._snapshot(path.join(store.backups, "before-upgrade-v" + version + "-" + randomUUID() + ".sqlite"));
+    }
     if (version < 1) {
-      if (bytes) await store._dailyBackup(true);
       db.run("BEGIN TRANSACTION;");
       try {
         db.run("PRAGMA foreign_keys = ON;");
@@ -102,7 +103,6 @@ class LocalStore {
       await store._persist();
     }
     if (version < 2) {
-      if (version === 1) await store._dailyBackup(true);
       db.run("BEGIN TRANSACTION;");
       try {
         db.run("ALTER TABLE facilities ADD COLUMN limit_profile_json TEXT;");
@@ -114,7 +114,6 @@ class LocalStore {
       await store._persist();
     }
     if (version < 3) {
-      if (version === 2) await store._dailyBackup(true);
       db.run("BEGIN TRANSACTION");
       try {
         db.run("ALTER TABLE imports ADD COLUMN remediation_head TEXT");
@@ -128,7 +127,6 @@ class LocalStore {
       await store._persist();
     }
     if (version < 4) {
-      if (version === 3) await store._dailyBackup(true);
       db.run("BEGIN TRANSACTION");
       try {
         db.run("ALTER TABLE imports ADD COLUMN canonical_csv BLOB");
@@ -140,12 +138,30 @@ class LocalStore {
       } catch (error) { db.run("ROLLBACK"); throw error; }
       await store._persist();
     }
-    db.run("PRAGMA foreign_keys = ON;");
+    if (version < 5) {
+      db.run("BEGIN TRANSACTION");
+      try {
+        db.run("ALTER TABLE imports ADD COLUMN contract_snapshot_json TEXT");
+        db.run("ALTER TABLE imports ADD COLUMN contract_sha256 TEXT");
+        db.run("PRAGMA user_version=5");
+        db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
+    }
+    db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
   async _persist() {
-    await atomicWrite(this.path, Buffer.from(this.db.export()));
-    this.db.run("PRAGMA foreign_keys = ON;");
+    // COMMIT is durable with SQLite synchronous=FULL; never serialize the DB.
+  }
+  async _snapshot(destination) {
+    const temp = destination + "." + randomUUID() + ".tmp";
+    try {
+      this.db.snapshot(temp);
+      if (process.platform !== "win32") await fsp.chmod(temp, 0o600);
+      const handle = await fsp.open(temp, "r+");
+      try { await handle.sync(); } finally { await handle.close(); }
+      await fsp.rename(temp, destination);
+    } finally { await fsp.rm(temp, { force: true }); }
   }
   async _dailyBackup(force = false) {
     if (!fs.existsSync(this.path)) return;
@@ -153,8 +169,7 @@ class LocalStore {
     const today = new Date().toISOString().slice(0, 10);
     const target = path.join(this.backups, "backup-" + today + ".sqlite");
     if (force || !fs.existsSync(target)) {
-      const data = await fsp.readFile(this.path);
-      await atomicWrite(target, data);
+      await this._snapshot(target);
     }
     const names = (await fsp.readdir(this.backups)).filter(name => /^backup-\d{4}-\d{2}-\d{2}\.sqlite$/.test(name)).sort();
     for (const name of names.slice(0, -7)) await fsp.rm(path.join(this.backups, name));
@@ -166,15 +181,6 @@ class LocalStore {
       let result;
       try { result = fn(); this.db.run("COMMIT"); }
       catch (error) { this.db.run("ROLLBACK"); throw error; }
-      try { await this._persist(); }
-      catch (error) {
-        // Durable disk copy remains authoritative if persistence fails.
-        this.db.close();
-        const saved = await fsp.readFile(this.path);
-        this.db = new this.SQL.Database(saved);
-        this.db.run("PRAGMA foreign_keys=ON");
-        throw error;
-      }
       return result;
     };
     const pending = this.tail.then(run);
@@ -236,6 +242,7 @@ class LocalStore {
     if (!facility) throw new Error("Площадка не найдена");
     const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
     const report = validateCsv(originalBytes, filename, facility.code, profile);
+    if (report.records.some(row => row.facility_id !== facility.code)) throw new Error("All observation rows must match the selected facility code");
     const canonical = filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     const match = selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256]);
@@ -246,11 +253,11 @@ class LocalStore {
       }
       const entry = { id: randomUUID(), facility_id: facilityId, created_at: now(), ...report };
       this.db.run(
-        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [entry.id, facilityId, filename, report.dataset.sha256, originalBytes,
           JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
           JSON.stringify(report.totals), JSON.stringify(report.timeline), entry.created_at,
-          profile ? JSON.stringify(profile) : null, "unified-2026-10-14", canonical, canonicalHash, canonical ? "xlsx" : null, canonical ? "openxml-v1" : null]
+          profile ? JSON.stringify(profile) : null, RULESET, canonical, canonicalHash, canonical ? "xlsx" : null, canonical ? "openxml-v2" : null, JSON.stringify(CONTRACT), contractHash(CONTRACT)]
       );
       return this.getImport(entry.id);
     });
@@ -274,12 +281,12 @@ class LocalStore {
     return this.imports(facilityId).flatMap(r=>this.remediationHistory(r.id)).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
   getImport(id) {
-    const row = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
+    const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);
     if (!row) throw new Error("Импорт не найден");
     return {
       id: row.id, facility_id: row.facility_id, created_at: row.created_at,
       dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local", canonical_sha256: row.canonical_sha256, source_format: row.source_format || "csv" },
-      validation_ruleset: row.validation_ruleset, limit_profile_snapshot: row.limit_profile_json ? JSON.parse(row.limit_profile_json) : null,
+      validation_ruleset: row.validation_ruleset, contract_sha256: row.contract_sha256, limit_profile_snapshot: row.limit_profile_json ? JSON.parse(row.limit_profile_json) : null,
       summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
       issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
       timeline: JSON.parse(row.timeline_json),
@@ -296,9 +303,10 @@ class LocalStore {
     const events=this.remediationHistory(id);
     const checksChain=verifyChain(events,original.remediation_head,original.sha256);
     let canonicalValid = original.source_format === null && original.canonical_csv === null && original.canonical_sha256 === null && original.conversion_version === null;
-    if (original.source_format === "xlsx" && original.conversion_version === "openxml-v1" && original.canonical_csv) {
+    if (original.source_format === "xlsx" && ["openxml-v1", "openxml-v2"].includes(original.conversion_version) && original.canonical_csv) {
       try {
-        const converted = xlsxCsv(bytes, CONTRACT);
+        const contract = importContract(original);
+        const converted = xlsxCsv(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
       } catch { canonicalValid = false; }
@@ -307,18 +315,9 @@ class LocalStore {
     const replayFilename = original.source_format === "xlsx" ? "canonical.csv" : original.filename;
     let recalculated;
     try {
-      if (events.length) {
-        recalculated = replay(replayBytes,replayFilename,facility.code,
-          original.limit_profile_json?JSON.parse(original.limit_profile_json):null,
-          original.validation_ruleset,events);
-      } else if (original.validation_ruleset === null) {
-        recalculated = validateLegacyCsv(replayBytes, replayFilename, facility.code);
-      } else if (original.validation_ruleset === "unified-2026-10-14") {
-        recalculated = validateCsv(replayBytes, replayFilename, facility.code,
-          original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null);
-      } else {
-        throw new Error("Неизвестная версия правил проверки. Обновите приложение.");
-      }
+      recalculated = replay(replayBytes,replayFilename,facility.code,
+        original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null,
+        original.validation_ruleset,events,importContract(original));
     } catch { recalculated = {}; }
     const saved = this.getImport(id);
     const checks = {
@@ -354,7 +353,7 @@ class LocalStore {
       const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);
       const report=replay(Buffer.from(row.canonical_csv || row.original_csv),row.source_format ? "canonical.csv" : row.filename,facility.code,
         row.limit_profile_json?JSON.parse(row.limit_profile_json):null,
-        row.validation_ruleset,[...current.remediations,event]);
+        row.validation_ruleset,[...current.remediations,event],importContract(row));
       if(action==="replace" && report.issues.some(x=>x.row===rowNumber&&
           ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected","facility_offline"].includes(x.code)))
         throw Error("Исправление должно быть допустимым числом");
@@ -368,7 +367,7 @@ class LocalStore {
   }
   exportPek(id,format) {
     if(this.verifyImport(id).status!=="verified")throw Error("Целостность нарушена: экспорт ПЭК заблокирован");
-    return Buffer.from(require("./pek-export.cjs").exportPek(this.getImport(id),CONTRACT,format));
+    return Buffer.from(require("./pek-export.cjs").exportPek(this.getImport(id),importContract(selectOne(this.db, "SELECT validation_ruleset,contract_snapshot_json,contract_sha256 FROM imports WHERE id=?", [id])) || archivedContract,format));
   }
   async prepareUpdateBackup(version) {
     // Mandatory durable snapshot BEFORE applying a downloaded app update.
@@ -380,7 +379,7 @@ class LocalStore {
     const filename = "pre-update-" + new Date().toISOString().replace(/[:.]/g, "-") +
       "-" + version + "-" + randomUUID() + ".sqlite";
     const dest = path.join(this.backups, filename);
-    await atomicWrite(dest, await fsp.readFile(this.path));
+    await this._snapshot(dest);
     const old = (await fsp.readdir(this.backups)).filter(n => n.startsWith("pre-update-") && n.endsWith(".sqlite")).sort();
     for (const name of old.slice(0, -5)) await fsp.rm(path.join(this.backups, name));
     return { destination: dest, persisted: true };
@@ -388,7 +387,7 @@ class LocalStore {
   async backupTo(destination) {
     await this.flush();
     if (path.resolve(destination) === this.path) throw new Error("Нельзя перезаписать рабочую базу");
-    await atomicWrite(destination, await fsp.readFile(this.path));
+    await this._snapshot(destination);
     return { success: true, destination };
   }
 }

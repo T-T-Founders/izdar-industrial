@@ -13,7 +13,7 @@ Build the narrowest useful demonstration of IZDAR's industrial data integrity wo
 ## Stack
 - UI: Next.js with TypeScript.
 - API: FastAPI on Python 3.11+.
-- Planned storage: PostgreSQL for metadata/audit entries; object storage for immutable raw inputs. Neither is implemented yet.
+- Storage: PostgreSQL for the API; built-in disk SQLite for Desktop. Raw source bytes, canonical replay tables and snapshot contracts are persisted; object storage is not implemented.
 - Local workflow: develop against mock data. No cloud infrastructure should be deployed without explicit authorization.
 
 ## Required PR checks
@@ -22,6 +22,10 @@ Build the narrowest useful demonstration of IZDAR's industrial data integrity wo
 - Do not add credentials, secrets, real plant measurements, or production endpoints.
 - Do not present demo-only calculations or sample values as legally accepted emissions results.
 - Leave main stable; changes via feature branch and pull request.
+
+## Historical compatibility
+
+New configuration changes bind per-import contract snapshots. Algorithm changes require a new version and resolver; never edit archived evaluators/converters or migration files. The parity corpus and archive SHA manifest are required checks. Preserve original source digests and existing ledger hashes.
 
 ## Immediate next work
 Follow docs/ROADMAP.md and linked GitHub issues. Start with customer discovery and a read-only, testable CSV validation pipeline.

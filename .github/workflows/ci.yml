@@ -33,13 +33,31 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install dependencies
-        run: pip install -r services/api/requirements-dev.txt
+        run: pip install --require-hashes -r services/api/requirements-dev.lock
+      - name: Python lint, format and types
+        run: |
+          ruff check services/api scripts/check-validator-parity.py
+          ruff format --check services/api scripts/check-validator-parity.py
+          pyright
       - name: Verify PostgreSQL schema migration
         run: alembic -c services/api/alembic.ini upgrade head
       - name: Test API and tenant isolation
         env:
           PYTHONPATH: services/api
         run: pytest -q services/api/tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install portable validator test dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm --prefix apps/web ci --ignore-scripts --no-audit --no-fund
+          npm --prefix apps/desktop ci --ignore-scripts --no-audit --no-fund
+      - name: Cross-platform golden corpus and frozen replay archives
+        env:
+          PYTHONPATH: services/api
+        run: python scripts/check-validator-parity.py
 
   web-build:
     runs-on: ubuntu-latest
@@ -79,7 +97,7 @@ jobs:
         working-directory: apps/desktop
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Audit production and build dependency resolution
         working-directory: apps/desktop
         run: npm audit --audit-level=low

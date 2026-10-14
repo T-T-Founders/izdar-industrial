@@ -1,4 +1,4 @@
-# IZDAR v0.3 backend/API contract
+# IZDAR backend/API contract — 0.4.1-alpha
 
 **Status:** development preview, not production hardened and not regulatory certified.
 
@@ -17,7 +17,7 @@ Success:
       "user": {"id":"uuid","tenant_id":"uuid","email":"user@example.invalid","role":"engineer"}
     }
 
-Authentication failures return 401; **after five failed password attempts for the same normalized email within 15 minutes**, the endpoint returns HTTP 429 with a Retry-After header until the window expires. Known and unknown accounts receive the same response, though this is **not** IP/distributed abuse protection. Missing `IZDAR_LOGIN_HMAC_SECRET` (minimum 32 characters) returns HTTP 503 for login and must be configured locally before launching the frontend. Successful login resets that identifier's counter. Sessions expire after 2 hours. No self-registration endpoint. GET /api/v1/auth/me returns the user object. POST /api/v1/auth/logout invalidates *all* sessions for the user. Avoid browser persistence of bearer tokens.
+Authentication failures return 401; **after five failed password attempts for the same normalized email within 15 minutes**, the endpoint returns HTTP 429 with a Retry-After header until the window expires. Known and unknown accounts receive the same response, though this is **not** IP/distributed abuse protection. Missing `IZDAR_LOGIN_HMAC_SECRET` (minimum 32 characters) returns HTTP 503 for login and must be configured locally before launching the frontend. Successful login resets that identifier's counter. Sessions expire after 2 hours. No self-registration endpoint. GET /api/v1/auth/me returns the user object. POST /api/v1/auth/logout invalidates the current session (use `?all_sessions=true` explicitly for all devices). Avoid browser persistence of bearer tokens.
 
 ## Facilities
 
@@ -31,7 +31,7 @@ The visible facilities are always restricted to the authenticated tenant.
 
 POST /api/v1/imports Content-Type: multipart/form-data, bearer token
 
-- file: CSV binary, at most 2 MiB
+- file: CSV or XLSX binary, at most 2 MiB
 - facility_id: selected database facility UUID (not the CSV text code)
 
 The CSV's facility_id column is the facility *code* (e.g. DEMO_PLANT), and every row must match the chosen facility. Different facility code returns 422. Unknown/other tenant facility UUID returns 404. Auditor role cannot import (403).
@@ -128,4 +128,12 @@ Observation fields follow `docs/DATA_CONTRACT.md`, with optional facility code f
 
 The export is a production **data-quality** summary, not a governmental form or an ЭЦП-signed report. Its three sheets, accepted-row grouping, units, limit status, remediation count and audit fields are specified in `docs/DATA_CONTRACT.md`. It includes all current corrections and uses the pinned profile, not current site settings.
 
-Migration `20261014_0005_ingestion_formats` adds six nullable source/conversion/idempotency fields and a unique telemetry namespace constraint. Existing migrations 0001–0004, historical bytes and NULL legacy rulesets are unchanged. Do not deploy code before applying the additive migration. Desktop SQLite v4 uses the equivalent canonical source fields for XLSX; no automatic API synchronization is introduced.
+Migration 0005 introduced nullable canonical source/conversion/idempotency fields and the telemetry unique constraint. Migration 0006 adds nullable contract snapshots/digests. Apply both before running current code; migrations 0001–0005 and historical bytes/NULL legacy rulesets remain unchanged. Desktop now uses disk SQLite schema v5. No automatic API synchronization is introduced.
+
+## Contract snapshots and operations
+
+Apply migrations through `20261014_0006`; migrations 0001–0005 remain unchanged. New imports persist `validation_ruleset=unified-2026-10-14-v2`, `contract_snapshot`, `contract_sha256` and the operator profile snapshot. Historical null/v1 imports resolve frozen evaluators without a backfill or source/hash rewrite. Conversion versions are `openxml-v2` and `telemetry-v2`; old v1 converters remain available. Integrity checks reject missing/corrupt snapshots and use the saved contract for remediation and PEK export.
+
+Tenant admins can provision additional engineers/auditors/admins and sites through `/api/v1/admin`: see `docs/INTEGRATION.md` for endpoints. Password reset and account deactivation revoke sessions and append nonsecret audit metadata. Self-deactivation is refused.
+
+Uploads and telemetry execute synchronous validation/persistence in the worker thread pool. Lists/history select only bounded metadata/aggregates, excluding raw and canonical blobs. CI runs the HTTP suite against isolated, fully migrated PostgreSQL schemas as well as SQLite; concurrent batch retries, corrections and failed logins exercise PostgreSQL locks. Cleanup of expired sessions/failures is an explicit daily maintenance job, with opt-in timer templates. Audit retention remains append-only and requires an independently authorized archival policy.

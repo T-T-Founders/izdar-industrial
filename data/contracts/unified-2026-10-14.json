@@ -1,0 +1,152 @@
+{
+  "version": "2026-10-14",
+  "schema": "demo-observations-v0.1",
+  "disclaimer": "Quality screening of per-observation mass only; not official Kazakhstan PDV/NDV, permit methodology or regulatory exceedance.",
+  "max_bytes": 2097152,
+  "max_rows": 5000,
+  "columns": {
+    "observation_id": [
+      "observation_id",
+      "Observation ID",
+      "ID наблюдения",
+      "Код наблюдения",
+      "Идентификатор измерения"
+    ],
+    "facility_id": [
+      "facility_id",
+      "Facility ID",
+      "Площадка",
+      "Код площадки"
+    ],
+    "source_id": [
+      "source_id",
+      "Source ID",
+      "Источник",
+      "Код источника"
+    ],
+    "observed_at_utc": [
+      "observed_at_utc",
+      "Timestamp UTC",
+      "Дата и время UTC",
+      "Время UTC"
+    ],
+    "indicator": [
+      "indicator",
+      "Pollutant",
+      "Показатель",
+      "Вещество",
+      "Загрязняющее вещество"
+    ],
+    "value": [
+      "value",
+      "Value",
+      "Значение",
+      "Результат"
+    ],
+    "unit": [
+      "unit",
+      "Unit",
+      "Единица",
+      "Единица измерения"
+    ],
+    "status": [
+      "status",
+      "Status",
+      "Статус",
+      "Состояние"
+    ]
+  },
+  "identifier_pattern": "^[A-Za-z0-9_-]{1,64}$",
+  "units_kg": {
+    "kg": 1,
+    "g": 0.001,
+    "t": 1000
+  },
+  "indicators": [
+    "CO2",
+    "SO2",
+    "NOX",
+    "CO",
+    "H2S",
+    "PM10",
+    "PM2.5",
+    "DUST"
+  ],
+  "statuses": [
+    "raw",
+    "reviewed",
+    "rejected"
+  ],
+  "value": {
+    "min": 0,
+    "max": 1000000000000,
+    "decimal_separator": ". or ,",
+    "below_detection_pattern": "^<\\s*([0-9]+(?:[.,][0-9]+)?)$",
+    "below_detection_policy": "exclude_pending_lab_review",
+    "missing_tokens": [
+      "н/обн",
+      "не обн.",
+      "не обнаружено",
+      "-"
+    ],
+    "offline_tokens": [
+      "простой",
+      "ремонт"
+    ],
+    "special_policy": "exclude_from_totals_and_store_row"
+  },
+  "duplicates": {
+    "observation_id": "source_id + observation_id",
+    "measurement_key": [
+      "facility_id",
+      "source_id",
+      "indicator",
+      "observed_at_utc"
+    ],
+    "severity": "error"
+  },
+  "anomaly": {
+    "min_samples": 5,
+    "median_ratio": 4,
+    "mad_z": 6,
+    "scope": [
+      "facility_id",
+      "source_id",
+      "indicator"
+    ],
+    "severity": "warning"
+  },
+  "limits": {
+    "default": null,
+    "unit": "kg_per_observation",
+    "scope": [
+      "facility_id",
+      "indicator",
+      "source_id_optional"
+    ],
+    "approaching_fraction": 0.8,
+    "exceeded_fraction": 1,
+    "description": "Operator-configured per-observation quality screen, not a regulatory permit limit."
+  },
+  "issues": {
+    "invalid_identifier": "error",
+    "wrong_facility": "error",
+    "duplicate_observation": "error",
+    "duplicate_measurement": "error",
+    "column_count": "error",
+    "invalid_timestamp": "error",
+    "unknown_indicator": "error",
+    "unsupported_unit": "error",
+    "unsupported_status": "error",
+    "invalid_number": "error",
+    "negative_value": "error",
+    "demo_range": "error",
+    "below_detection_limit": "error",
+    "not_detected": "error",
+    "facility_offline": "error",
+    "source_rejected": "warning",
+    "relative_outlier": "warning",
+    "approaching_limit": "warning",
+    "limit_exceeded": "warning"
+  }
+}

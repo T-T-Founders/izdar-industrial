@@ -1,6 +1,6 @@
 {
   "name": "@izdar/desktop",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "IZDAR Industrial — offline local-first workstation",
   "private": true,
   "main": "src/main.cjs",
@@ -14,22 +14,19 @@
     "build:mac": "electron-builder --mac dmg zip --universal --publish never"
   },
   "dependencies": {
-    "csv-parse": "^7.0.3",
-    "electron-updater": "6.8.10",
-    "sql.js": "^1.13.0"
+    "csv-parse": "7.0.3",
+    "electron-updater": "6.8.10"
   },
   "devDependencies": {
     "electron": "44.7.1",
-    "electron-builder": "26.17.0"
+    "electron-builder": "26.17.0",
+    "sql.js": "^1.13.0"
   },
   "build": {
     "appId": "kz.izdar.industrial.desktop",
     "productName": "IZDAR Industrial",
     "copyright": "Copyright © IZDAR Industrial. All rights reserved.",
     "asar": true,
-    "asarUnpack": [
-      "**/*.wasm"
-    ],
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -98,10 +95,17 @@
       {
         "from": "../../data/data-contract.json",
         "to": "data-contract.json"
+      },
+      {
+        "from": "../../data/contracts",
+        "to": "contracts"
       }
     ]
   },
   "overrides": {
     "global-agent": "4.1.3"
+  },
+  "engines": {
+    "node": ">=22.16.0"
   }
 }

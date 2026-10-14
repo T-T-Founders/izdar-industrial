@@ -1,54 +1,12 @@
 """Tenant isolation, CSV persistence and role tests using a disposable SQLite DB."""
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy import select
 
-from app.database import get_db
-from app.main import app
-from app.models import Base, Facility, ImportBatch, LoginAttempt, Measurement, Tenant, User
-from app.security import hash_password
+from app.models import Facility, ImportBatch, LoginAttempt, Measurement
 
 PASSWORD = "SampleOnlyPassword_12345"
 HEADER = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n"
-
-
-@pytest.fixture
-def workspace(tmp_path, monkeypatch):
-    monkeypatch.setenv("IZDAR_LOGIN_HMAC_SECRET", "local-tests-only-secret-000000000000000000")
-    db_engine = create_engine("sqlite+pysqlite:///" + str(tmp_path / "db.sqlite"))
-    Base.metadata.create_all(db_engine)
-    session_factory = sessionmaker(db_engine, expire_on_commit=False)
-    with session_factory() as db:
-        first = Tenant(slug="site-a", name="Client A")
-        second = Tenant(slug="site-b", name="Client B")
-        db.add_all([first, second])
-        db.flush()
-        fa = Facility(tenant_id=first.id, code="PLANTA", name="Plant A")
-        fb = Facility(tenant_id=second.id, code="PLANTB", name="Plant B")
-        db.add_all([fa, fb])
-        for email, tenant, role in [
-            ("admin-a@test.invalid", first, "admin"),
-            ("engineer-a@test.invalid", first, "engineer"),
-            ("auditor-a@test.invalid", first, "auditor"),
-            ("admin-b@test.invalid", second, "admin"),
-        ]:
-            db.add(User(tenant_id=tenant.id, email=email, role=role, password_hash=hash_password(PASSWORD)))
-        db.commit()
-        facility_a, facility_b = fa.id, fb.id
-
-    def db_override():
-        with session_factory() as session:
-            yield session
-
-    app.dependency_overrides[get_db] = db_override
-    try:
-        with TestClient(app) as client:
-            yield client, session_factory, facility_a, facility_b
-    finally:
-        app.dependency_overrides.clear()
-        db_engine.dispose()
 
 
 def auth(client, email):
@@ -59,14 +17,23 @@ def auth(client, email):
 
 def upload(client, header, facility_id, *, facility_code="PLANTA", value="1"):
     data = HEADER + f"first,{facility_code},sensor,2026-10-01T12:00:00Z,CO2,{value},kg,raw\n"
-    return client.post("/api/v1/imports", headers=header, data={"facility_id": facility_id},
-                       files={"file": ("measurements.csv", data.encode(), "text/csv")})
+    return client.post(
+        "/api/v1/imports",
+        headers=header,
+        data={"facility_id": facility_id},
+        files={"file": ("measurements.csv", data.encode(), "text/csv")},
+    )
 
 
 def test_login_logout_and_restricted_routes(workspace):
     client, _, _, _ = workspace
     assert client.get("/api/v1/imports").status_code == 401
-    assert client.post("/api/v1/auth/login", json={"email": "admin-a@test.invalid", "password": "incorrect"}).status_code == 401
+    assert (
+        client.post(
+            "/api/v1/auth/login", json={"email": "admin-a@test.invalid", "password": "incorrect"}
+        ).status_code
+        == 401
+    )
     header = auth(client, "admin-a@test.invalid")
     assert client.get("/api/v1/auth/me", headers=header).status_code == 200
     assert client.post("/api/v1/auth/logout", headers=header).status_code == 200
@@ -86,7 +53,9 @@ def test_persist_and_retrieve_with_tenant_isolation(workspace):
     assert report["summary"]["accepted_rows"] == 1
     assert report["dataset"]["mode"] == "stored"
     assert client.get("/api/v1/imports", headers=a).json()["total"] == 1
-    assert client.get("/api/v1/imports/" + batch_id, headers=a).json()["records"] == report["records"]
+    assert (
+        client.get("/api/v1/imports/" + batch_id, headers=a).json()["records"] == report["records"]
+    )
     assert client.get("/api/v1/imports", headers=b).json()["total"] == 0
     assert client.get("/api/v1/imports/" + batch_id, headers=b).status_code == 404
     assert upload(client, b, facility_a).status_code == 404
@@ -129,7 +98,6 @@ def test_demo_endpoint_off_without_explicit_opt_in(workspace, monkeypatch):
     assert result.status_code == 404
 
 
-
 def test_login_throttle_and_account_isolation(workspace):
     client, factory, _, _ = workspace
     target = {"email": "admin-a@test.invalid", "password": "incorrect"}
@@ -140,16 +108,33 @@ def test_login_throttle_and_account_isolation(workspace):
     assert blocked.status_code == 429
     assert int(blocked.headers["Retry-After"]) > 0
     # Even the correct password cannot circumvent an active identifier limit.
-    assert client.post("/api/v1/auth/login", json={
-        "email": target["email"], "password": PASSWORD,
-    }).status_code == 429
-    assert client.post("/api/v1/auth/login", json={
-        "email": "admin-b@test.invalid", "password": PASSWORD,
-    }).status_code == 200
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": target["email"],
+                "password": PASSWORD,
+            },
+        ).status_code
+        == 429
+    )
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "admin-b@test.invalid",
+                "password": PASSWORD,
+            },
+        ).status_code
+        == 200
+    )
     with factory() as db:
         attempts = db.scalars(select(LoginAttempt)).all()
         assert len(attempts) == 5
-        assert all("@" not in attempt.subject_hash and len(attempt.subject_hash) == 64 for attempt in attempts)
+        assert all(
+            "@" not in attempt.subject_hash and len(attempt.subject_hash) == 64
+            for attempt in attempts
+        )
 
 
 def test_successful_login_resets_failed_attempt_count(workspace):
@@ -168,9 +153,13 @@ def test_successful_login_resets_failed_attempt_count(workspace):
 def test_missing_auth_throttle_secret_fails_closed(workspace, monkeypatch):
     client, _, _, _ = workspace
     monkeypatch.delenv("IZDAR_LOGIN_HMAC_SECRET", raising=False)
-    response = client.post("/api/v1/auth/login", json={
-        "email": "admin-a@test.invalid", "password": PASSWORD,
-    })
+    response = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email": "admin-a@test.invalid",
+            "password": PASSWORD,
+        },
+    )
     assert response.status_code == 503
 
 
@@ -193,7 +182,10 @@ def test_integrity_and_reproducible_evidence_pack(workspace):
     assert first_manifest["signed"] is False
     assert len(first_manifest["manifest_sha256"]) == 64
     assert first_manifest["manifest"]["source"]["sha256"] == report.json()["dataset"]["sha256"]
-    assert client.get(evidence_url, headers=admin).json()["manifest_sha256"] == first_manifest["manifest_sha256"]
+    assert (
+        client.get(evidence_url, headers=admin).json()["manifest_sha256"]
+        == first_manifest["manifest_sha256"]
+    )
     assert client.get(integrity_url, headers=other).status_code == 404
     assert client.get(evidence_url, headers=other).status_code == 404
     audit = client.get("/api/v1/audit", headers=admin).json()["items"]
@@ -232,7 +224,6 @@ def test_modified_raw_csv_blocks_evidence_export(workspace):
     assert client.get(f"/api/v1/imports/{import_id}/evidence", headers=header).status_code == 409
 
 
-
 def test_history_empty_facility_and_tenant_acl(workspace):
     client, _, facility_a, facility_b = workspace
     assert client.get(f"/api/v1/facilities/{facility_a}/analytics").status_code == 401
@@ -247,8 +238,14 @@ def test_history_empty_facility_and_tenant_acl(workspace):
     assert payload["limit"] == 12
     assert client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=b).status_code == 404
     assert client.get(f"/api/v1/facilities/{facility_b}/analytics", headers=a).status_code == 404
-    assert client.get(f"/api/v1/facilities/{facility_a}/analytics?limit=25", headers=a).status_code == 422
-    assert client.get(f"/api/v1/facilities/{facility_a}/analytics?limit=0", headers=a).status_code == 422
+    assert (
+        client.get(f"/api/v1/facilities/{facility_a}/analytics?limit=25", headers=a).status_code
+        == 422
+    )
+    assert (
+        client.get(f"/api/v1/facilities/{facility_a}/analytics?limit=0", headers=a).status_code
+        == 422
+    )
 
 
 def test_history_is_bounded_sorted_and_reports_quality_without_double_counting(workspace):
@@ -285,15 +282,28 @@ def test_compare_imports_detects_deltas_without_claiming_emission_trends(workspa
     data = result.json()
     assert data["base"]["import_id"] == base
     assert data["against"]["import_id"] == compared
-    assert data["indicator_deltas"] == [{
-        "indicator": "CO2", "base_total_kg": 2.0, "against_total_kg": 5.0,
-        "delta_kg": 3.0, "delta_percent": 150.0,
-    }]
+    assert data["indicator_deltas"] == [
+        {
+            "indicator": "CO2",
+            "base_total_kg": 2.0,
+            "against_total_kg": 5.0,
+            "delta_kg": 3.0,
+            "delta_percent": 150.0,
+        }
+    ]
     assert data["comparison_basis"] == "imported_file_snapshot"
     assert data["quality_delta"]["accepted_rows"] == 0
     assert client.get(f"/api/v1/imports/{base}/compare", headers=user).status_code == 422
-    assert client.get(f"/api/v1/imports/{base}/compare?against={base}", headers=user).status_code == 422
-    assert client.get(f"/api/v1/imports/{base}/compare?against=not-a-real-id", headers=user).status_code == 404
+    assert (
+        client.get(f"/api/v1/imports/{base}/compare?against={base}", headers=user).status_code
+        == 422
+    )
+    assert (
+        client.get(
+            f"/api/v1/imports/{base}/compare?against=not-a-real-id", headers=user
+        ).status_code
+        == 404
+    )
 
 
 def test_compare_blocks_foreign_tenant_and_cross_facility(workspace):
@@ -302,8 +312,14 @@ def test_compare_blocks_foreign_tenant_and_cross_facility(workspace):
     b = auth(client, "admin-b@test.invalid")
     first = upload(client, a, facility_a, value="1").json()["id"]
     foreign = upload(client, b, facility_b, facility_code="PLANTB", value="9").json()["id"]
-    assert client.get(f"/api/v1/imports/{first}/compare?against={foreign}", headers=a).status_code == 404
-    assert client.get(f"/api/v1/imports/{first}/compare?against={foreign}", headers=b).status_code == 404
+    assert (
+        client.get(f"/api/v1/imports/{first}/compare?against={foreign}", headers=a).status_code
+        == 404
+    )
+    assert (
+        client.get(f"/api/v1/imports/{first}/compare?against={foreign}", headers=b).status_code
+        == 404
+    )
     with factory() as db:
         tenant_id = db.scalar(select(Facility.tenant_id).where(Facility.id == facility_a))
         second_site = Facility(tenant_id=tenant_id, code="PLANTC", name="Plant C")
@@ -312,10 +328,13 @@ def test_compare_blocks_foreign_tenant_and_cross_facility(workspace):
         second_id = second_site.id
     second = upload(client, a, second_id, facility_code="PLANTC", value="4")
     assert second.status_code == 201, second.text
-    assert client.get(
-        f"/api/v1/imports/{first}/compare?against={second.json()['id']}",
-        headers=a,
-    ).status_code == 422
+    assert (
+        client.get(
+            f"/api/v1/imports/{first}/compare?against={second.json()['id']}",
+            headers=a,
+        ).status_code
+        == 422
+    )
     history = client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=a).json()
     assert history["total_imports"] == 1
 
@@ -325,22 +344,33 @@ def test_missing_indicator_is_null_not_zero(workspace):
     header = auth(client, "admin-a@test.invalid")
     first = upload(client, header, facility_a, value="0")
     assert first.status_code == 201
-    csv = (
-        HEADER + "so2,PLANTA,sensor,2026-10-02T12:00:00Z,SO2,10,kg,raw\n"
-    ).encode()
-    second = client.post("/api/v1/imports", headers=header,
-                         data={"facility_id": facility_a},
-                         files={"file": ("second.csv", csv, "text/csv")})
+    csv = (HEADER + "so2,PLANTA,sensor,2026-10-02T12:00:00Z,SO2,10,kg,raw\n").encode()
+    second = client.post(
+        "/api/v1/imports",
+        headers=header,
+        data={"facility_id": facility_a},
+        files={"file": ("second.csv", csv, "text/csv")},
+    )
     assert second.status_code == 201, second.text
     difference = client.get(
         f"/api/v1/imports/{first.json()['id']}/compare?against={second.json()['id']}",
         headers=header,
     ).json()
     assert difference["indicator_deltas"] == [
-        {"indicator": "CO2", "base_total_kg": 0.0, "against_total_kg": None,
-         "delta_kg": None, "delta_percent": None},
-        {"indicator": "SO2", "base_total_kg": None, "against_total_kg": 10.0,
-         "delta_kg": None, "delta_percent": None},
+        {
+            "indicator": "CO2",
+            "base_total_kg": 0.0,
+            "against_total_kg": None,
+            "delta_kg": None,
+            "delta_percent": None,
+        },
+        {
+            "indicator": "SO2",
+            "base_total_kg": None,
+            "against_total_kg": 10.0,
+            "delta_kg": None,
+            "delta_percent": None,
+        },
     ]
 
 
@@ -350,11 +380,15 @@ def test_analytics_reads_do_not_write_audit_events(workspace):
     first = upload(client, header, facility_a, value="1").json()["id"]
     second = upload(client, header, facility_a, value="3").json()["id"]
     before = client.get("/api/v1/audit", headers=header).json()["items"]
-    assert client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=header).status_code == 200
-    assert client.get(f"/api/v1/imports/{first}/compare?against={second}", headers=header).status_code == 200
+    assert (
+        client.get(f"/api/v1/facilities/{facility_a}/analytics", headers=header).status_code == 200
+    )
+    assert (
+        client.get(f"/api/v1/imports/{first}/compare?against={second}", headers=header).status_code
+        == 200
+    )
     after = client.get("/api/v1/audit", headers=header).json()["items"]
     assert after == before
-
 
 
 def test_import_history_server_side_facility_filter(workspace):
@@ -382,8 +416,12 @@ def test_import_history_server_side_facility_filter(workspace):
     other = client.get(f"/api/v1/imports?facility_id={extra_id}", headers=admin_a).json()
     assert other["total"] == 1
     assert other["items"][0]["facility_id"] == extra_id
-    assert client.get(f"/api/v1/imports?facility_id={facility_b}", headers=admin_a).status_code == 404
-    assert client.get(f"/api/v1/imports?facility_id={facility_a}", headers=admin_b).status_code == 404
+    assert (
+        client.get(f"/api/v1/imports?facility_id={facility_b}", headers=admin_a).status_code == 404
+    )
+    assert (
+        client.get(f"/api/v1/imports?facility_id={facility_a}", headers=admin_b).status_code == 404
+    )
     assert client.get("/api/v1/imports?facility_id=invalid", headers=admin_a).status_code == 404
     assert client.get("/api/v1/imports?facility_id=", headers=admin_a).status_code == 422
 
@@ -398,16 +436,40 @@ def test_facility_limit_profile_acl_and_historical_snapshot(workspace):
     assert client.get(url, headers=other).status_code == 404
     assert client.put(url, headers=other, json={"limits": []}).status_code == 404
     assert client.put(url, headers=auditor, json={"limits": []}).status_code == 403
-    assert client.put(url, headers=admin, json={"limits": [
-        {"indicator": "CO2", "max_kg_per_observation": -1},
-    ]}).status_code == 422
-    assert client.put(url, headers=admin, json={"limits": [
-        {"indicator": "NOX", "max_kg_per_observation": 20},
-        {"indicator": "NOX", "max_kg_per_observation": 30},
-    ]}).status_code == 422
-    changed = client.put(url, headers=admin, json={"limits": [
-        {"indicator": "CO2", "max_kg_per_observation": 10},
-    ]})
+    assert (
+        client.put(
+            url,
+            headers=admin,
+            json={
+                "limits": [
+                    {"indicator": "CO2", "max_kg_per_observation": -1},
+                ]
+            },
+        ).status_code
+        == 422
+    )
+    assert (
+        client.put(
+            url,
+            headers=admin,
+            json={
+                "limits": [
+                    {"indicator": "NOX", "max_kg_per_observation": 20},
+                    {"indicator": "NOX", "max_kg_per_observation": 30},
+                ]
+            },
+        ).status_code
+        == 422
+    )
+    changed = client.put(
+        url,
+        headers=admin,
+        json={
+            "limits": [
+                {"indicator": "CO2", "max_kg_per_observation": 10},
+            ]
+        },
+    )
     assert changed.status_code == 200, changed.text
     assert client.get(url, headers=admin).json()["limits"][0]["max_kg_per_observation"] == 10
     created = upload(client, admin, facility_a, value="11")
@@ -416,12 +478,27 @@ def test_facility_limit_profile_acl_and_historical_snapshot(workspace):
     assert [x["code"] for x in report["issues"]] == ["limit_exceeded"]
     assert report["summary"]["accepted_rows"] == 1
     batch_id = report["id"]
-    assert client.get(f"/api/v1/imports/{batch_id}/integrity", headers=admin).json()["status"] == "verified"
+    assert (
+        client.get(f"/api/v1/imports/{batch_id}/integrity", headers=admin).json()["status"]
+        == "verified"
+    )
     # Later changes must not retroactively alter the old report or its digest.
-    assert client.put(url, headers=admin, json={"limits": [
-        {"indicator": "CO2", "max_kg_per_observation": 100},
-    ]}).status_code == 200
-    assert client.get(f"/api/v1/imports/{batch_id}/integrity", headers=admin).json()["status"] == "verified"
+    assert (
+        client.put(
+            url,
+            headers=admin,
+            json={
+                "limits": [
+                    {"indicator": "CO2", "max_kg_per_observation": 100},
+                ]
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.get(f"/api/v1/imports/{batch_id}/integrity", headers=admin).json()["status"]
+        == "verified"
+    )
     stored = client.get(f"/api/v1/imports/{batch_id}", headers=admin).json()
     assert [x["code"] for x in stored["issues"]] == ["limit_exceeded"]
     with factory() as db:
@@ -434,27 +511,38 @@ def test_facility_limit_profile_acl_and_historical_snapshot(workspace):
 def test_pre_upgrade_import_revalidation_uses_original_ruleset(workspace):
     from app.validation_legacy import validate_csv_bytes as legacy_validate
     from app.models import ValidationFinding
+
     client, factory, facility_a, _ = workspace
     header = auth(client, "admin-a@test.invalid")
-    raw = (HEADER +
-        "a,PLANTA,S1,2026-10-01T08:00:00Z,CO2,1,kg,raw\n" +
-        "b,PLANTA,S1,2026-10-01T08:00:00Z,CO2,2,kg,raw\n").encode()
-    response = client.post("/api/v1/imports", headers=header, data={"facility_id": facility_a},
-        files={"file": ("historical.csv", raw, "text/csv")})
+    raw = (
+        HEADER
+        + "a,PLANTA,S1,2026-10-01T08:00:00Z,CO2,1,kg,raw\n"
+        + "b,PLANTA,S1,2026-10-01T08:00:00Z,CO2,2,kg,raw\n"
+    ).encode()
+    response = client.post(
+        "/api/v1/imports",
+        headers=header,
+        data={"facility_id": facility_a},
+        files={"file": ("historical.csv", raw, "text/csv")},
+    )
     assert response.status_code == 201, response.text
     batch_id = response.json()["id"]
     legacy = legacy_validate(raw, "historical.csv")
     assert legacy["summary"]["accepted_rows"] == 2
     with factory() as db:
         batch = db.get(ImportBatch, batch_id)
+        batch.contract_snapshot = None
+        batch.contract_sha256 = None
         batch.validation_ruleset = None
         batch.limit_profile_json = None
         batch.summary = legacy["summary"]
         batch.totals = legacy["totals"]
         batch.timeline = legacy["timeline"]
-        for finding in db.scalars(select(ValidationFinding).where(
-            ValidationFinding.import_id == batch_id,
-        )).all():
+        for finding in db.scalars(
+            select(ValidationFinding).where(
+                ValidationFinding.import_id == batch_id,
+            )
+        ).all():
             db.delete(finding)
         for row in db.scalars(select(Measurement).where(Measurement.import_id == batch_id)).all():
             original = next(x for x in legacy["records"] if x["row"] == row.row_number)
@@ -467,7 +555,6 @@ def test_pre_upgrade_import_revalidation_uses_original_ruleset(workspace):
 
 
 def test_inline_remediation_recalculates_report_and_verifies_chain(workspace):
-    from app.models import RowRemediation
     client, factory, facility_a, _ = workspace
     admin = auth(client, "admin-a@test.invalid")
     auditor = auth(client, "auditor-a@test.invalid")
@@ -476,8 +563,12 @@ def test_inline_remediation_recalculates_report_and_verifies_chain(workspace):
     assert created.status_code == 201
     original = created.json()
     url = f"/api/v1/imports/{original['id']}/remediations"
-    payload = {"row_number": 2, "action": "replace", "new_value": "2.5",
-               "reason": "Сверено с журналом ПЭК"}
+    payload = {
+        "row_number": 2,
+        "action": "replace",
+        "new_value": "2.5",
+        "reason": "Сверено с журналом ПЭК",
+    }
     for denied in (
         {"row_number": 2, "action": "replace", "new_value": "2.5", "reason": "  "},
         {"row_number": 2, "action": "replace", "new_value": "2.5"},
@@ -517,24 +608,45 @@ def test_inline_remediation_recalculates_report_and_verifies_chain(workspace):
 
 def test_remediation_detects_tampered_chain_and_blocks_further_fixes(workspace):
     from app.models import RowRemediation
+
     client, factory, facility_a, _ = workspace
     admin = auth(client, "admin-a@test.invalid")
     result = upload(client, admin, facility_a, value="-1")
     row_id = result.json()["id"]
     path = f"/api/v1/imports/{row_id}/remediations"
-    good = {"row_number": 2, "action": "replace", "new_value": "2",
-            "reason": "Протокол"}
+    good = {"row_number": 2, "action": "replace", "new_value": "2", "reason": "Протокол"}
     assert client.post(path, headers=admin, json=good).status_code == 200
     with factory() as db:
         entry = db.scalar(select(RowRemediation).where(RowRemediation.import_id == row_id))
         broken = dict(entry.payload_json)
         broken["reason"] = "изменено постфактум"
         entry.payload_json = broken
+        if db.bind.dialect.name == "postgresql":
+            from sqlalchemy.exc import DBAPIError
+
+            with pytest.raises(DBAPIError, match="append-only"):
+                db.commit()
+            db.rollback()
+            assert (
+                client.get(f"/api/v1/imports/{row_id}/integrity", headers=admin).json()["status"]
+                == "verified"
+            )
+            return
         db.commit()
     integrity = client.get(f"/api/v1/imports/{row_id}/integrity", headers=admin)
     assert integrity.status_code == 200
     assert integrity.json()["status"] == "mismatch"
     assert integrity.json()["checks"]["remediation_chain"] is False
-    assert client.post(path, headers=admin, json={
-        "row_number": 2, "action": "replace", "new_value": "3", "reason": "Повторная сверка",
-    }).status_code == 409
+    assert (
+        client.post(
+            path,
+            headers=admin,
+            json={
+                "row_number": 2,
+                "action": "replace",
+                "new_value": "3",
+                "reason": "Повторная сверка",
+            },
+        ).status_code
+        == 409
+    )

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily IZDAR authentication retention cleanup
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+Unit=izdar-auth-prune.service
+
+[Install]
+WantedBy=timers.target

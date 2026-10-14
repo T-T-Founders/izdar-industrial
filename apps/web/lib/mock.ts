@@ -3,11 +3,14 @@
 // роль выбирается по префиксу email: admin@… → admin, audit@… → auditor, иначе engineer.
 // Состояние живёт в памяти вкладки и сбрасывается при перезагрузке.
 
+import contract from "../../../data/data-contract.json";
 import { telemetryInput } from "./telemetry";
 import { ApiError } from "./errors";
 import type { AuditEvent, AuditPage, DataSource, Facility, ImportListItem, ImportReport, ImportSnapshot, LoginResponse, Page, Role, User } from "./types";
-import { CsvValidationError, validateCsvBytes } from "./validate-csv";
+import { validateCsvBytes as validateV1 } from "./validate-csv-v1";
+import { createValidator, CsvValidationError, validateCsvBytes } from "./validate-csv";
 
+const RULESET = "unified-2026-10-14-v2";
 const TENANT_ID = "00000000-0000-4000-8000-00000000a001";
 const LATENCY_MS = 450;
 
@@ -72,7 +75,7 @@ async function ensureReports(): Promise<ImportReport[]> {
   const built: ImportReport[] = [];
   for (const [i, seed] of seeds.entries()) {
     const body = await validateCsvBytes(new TextEncoder().encode(seed.csv), seed.filename);
-    built.push({ id: uuid(0x10 + i), tenant_id: TENANT_ID, facility_id: seed.facility.id, created_at: seed.createdAt, ...body, dataset: { ...body.dataset, mode: "stored" } });
+    built.push({ id: uuid(0x10 + i), tenant_id: TENANT_ID, facility_id: seed.facility.id, created_at: seed.createdAt, ...body, validation_ruleset: RULESET, contract_snapshot: structuredClone(contract), dataset: { ...body.dataset, mode: "stored" } });
   }
   reports = built;
   return built;
@@ -144,7 +147,7 @@ export const mockApi: DataSource = {
     const all = await ensureReports();
     if (all.some(r => r.facility_id === facilityId && r.dataset.sha256 === body.dataset.sha256)) throw new ApiError(409, "Duplicate import for this facility");
     await sleep(LATENCY_MS);
-    const report: ImportReport = { id: uuid(++counter), tenant_id: TENANT_ID, facility_id: facilityId, created_at: new Date().toISOString(), ...body, dataset: { ...body.dataset, mode: "stored" } };
+    const report: ImportReport = { id: uuid(++counter), tenant_id: TENANT_ID, facility_id: facilityId, created_at: new Date().toISOString(), ...body, validation_ruleset: RULESET, contract_snapshot: structuredClone(contract), dataset: { ...body.dataset, mode: "stored" } };
     all.push(report);
     recordAudit(user.id, "import.created", "import", report.id, { filename: file.name, rows: report.summary.rows });
     return report;
@@ -170,7 +173,7 @@ export const mockApi: DataSource = {
     try { body = await validateCsvBytes(prepared.canonical, "canonical.csv"); }
     catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Invalid telemetry"); }
     const report: ImportReport = { id: uuid(++counter), tenant_id: TENANT_ID, facility_id: facility.id, created_at: new Date().toISOString(), ...body,
-      validation_ruleset: "unified-2026-10-14", dataset: { ...body.dataset, filename: "telemetry.json", sha256: sha, canonical_sha256: body.dataset.sha256, mode: "stored", source_format: "telemetry", conversion_version: "telemetry-v1", source_system: input.source_system, external_batch_id: input.external_batch_id } };
+      validation_ruleset: RULESET, contract_snapshot: structuredClone(contract), dataset: { ...body.dataset, filename: "telemetry.json", sha256: sha, canonical_sha256: body.dataset.sha256, mode: "stored", source_format: "telemetry", conversion_version: "telemetry-v1", source_system: input.source_system, external_batch_id: input.external_batch_id } };
     all.push(report);
     recordAudit(user.id, "import.created", "import_batch", report.id, { source_format: "telemetry", source_system: input.source_system, external_batch_id: input.external_batch_id, sha256: sha });
     return report;
@@ -221,20 +224,25 @@ export const mockApi: DataSource = {
       old_value: old, new_value: next, reason: request.reason.trim(), actor: user.id,
       timestamp: new Date().toISOString(), kind: request.action,
       previous_hash: report.remediation_head || "0".repeat(64),
-      source_sha256: report.dataset.sha256, hash: ""
+      source_sha256: report.dataset.sha256, hash_version: "sorted-json-v1" as const, hash: ""
     };
     const hex = async (value: string) => {
       const bytes = new TextEncoder().encode(value);
       const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
       return Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
     };
-    evt.hash = await hex(JSON.stringify(evt));
+    const { hash: _hash, ...payload } = evt;
+    evt.hash = await hex(JSON.stringify(Object.fromEntries(Object.keys(payload).sort().map(k => [k, payload[k as keyof typeof payload]]))));
     if (request.action === "replace") {
       const modified = report.records.map(r => ({...r, value: r.row === row.row ? next : r.value}));
       const esc = (v: string) => /[,\n"\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v;
       const lines = ["observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status",
         ...modified.map(r => [r.observation_id,r.facility_id,r.source_id,r.observed_at_utc,r.indicator,r.value,r.unit,r.status].map(esc).join(","))];
-      const effective = await validateCsvBytes(new TextEncoder().encode(lines.join("\n")+"\n"),"canonical.csv");
+      const validate = report.validation_ruleset === "unified-2026-10-14" ? validateV1 : createValidator(report.contract_snapshot || contract).validateCsvBytes;
+      const effective = await validate(new TextEncoder().encode(lines.join("\n")+"\n"),"canonical.csv");
+      const mapping = new Map(effective.records.map((r, i) => [r.row, modified[i].row]));
+      for (const r of effective.records) r.row = mapping.get(r.row)!;
+      for (const i of effective.issues) i.row = mapping.get(i.row) ?? i.row;
       const invalid = effective.issues.some(i => i.row === row.row && ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected"].includes(i.code));
       if (invalid) throw new ApiError(422, "Replacement must contain a quantified number");
       report.records = effective.records; report.issues = effective.issues;

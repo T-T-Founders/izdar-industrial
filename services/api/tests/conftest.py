@@ -1,6 +1,83 @@
-"""Opt in only the original v0.2 endpoint integration tests to synthetic mode."""
-
+import os
+import uuid
+from pathlib import Path
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
+from alembic import command
+from alembic.config import Config
+from app.main import app
+from app.database import get_db
+from app.models import Base, Tenant, Facility, User
+from app.security import hash_password
+
+PASSWORD = "SampleOnlyPassword_12345"
+
+
+@pytest.fixture(
+    params=["sqlite"]
+    + (["postgresql"] if os.getenv("IZDAR_DATABASE_URL", "").startswith("postgresql") else [])
+)
+def workspace(tmp_path, monkeypatch, request):
+    monkeypatch.setenv("IZDAR_LOGIN_HMAC_SECRET", "local-tests-only-secret-000000000000000000")
+    administrator = None
+    if request.param == "postgresql":
+        schema = "qa_" + uuid.uuid4().hex
+        administrator = create_engine(os.environ["IZDAR_DATABASE_URL"])
+        with administrator.begin() as connection:
+            connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+        db_engine = create_engine(
+            os.environ["IZDAR_DATABASE_URL"], connect_args={"options": "-csearch_path=" + schema}
+        )
+        config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+        with db_engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "head")
+    else:
+        db_engine = create_engine("sqlite+pysqlite:///" + str(tmp_path / "db.sqlite"))
+        Base.metadata.create_all(db_engine)
+    session_factory = sessionmaker(db_engine, expire_on_commit=False)
+    with session_factory() as db:
+        first = Tenant(slug="site-a", name="Client A")
+        second = Tenant(slug="site-b", name="Client B")
+        db.add_all([first, second])
+        db.flush()
+        fa = Facility(tenant_id=first.id, code="PLANTA", name="Plant A")
+        fb = Facility(tenant_id=second.id, code="PLANTB", name="Plant B")
+        db.add_all([fa, fb])
+        for email, tenant, role in [
+            ("admin-a@test.invalid", first, "admin"),
+            ("engineer-a@test.invalid", first, "engineer"),
+            ("auditor-a@test.invalid", first, "auditor"),
+            ("admin-b@test.invalid", second, "admin"),
+        ]:
+            db.add(
+                User(
+                    tenant_id=tenant.id,
+                    email=email,
+                    role=role,
+                    password_hash=hash_password(PASSWORD),
+                )
+            )
+        db.commit()
+        facility_a, facility_b = fa.id, fb.id
+
+    def db_override():
+        with session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = db_override
+    try:
+        with TestClient(app) as client:
+            yield client, session_factory, facility_a, facility_b
+    finally:
+        app.dependency_overrides.clear()
+        db_engine.dispose()
+        if administrator is not None:
+            with administrator.begin() as connection:
+                connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+            administrator.dispose()
 
 
 @pytest.fixture(autouse=True)

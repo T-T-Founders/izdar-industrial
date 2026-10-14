@@ -105,6 +105,7 @@ export interface RemediationEvent {
   timestamp: string;
   kind: "replace" | "confirm";
   source_sha256: string;
+  hash_version?: "sorted-json-v1";
   previous_hash: string;
   hash: string;
 }
@@ -117,6 +118,7 @@ export interface RemediationRequest {
 }
 
 export interface ImportReport extends ImportListItem {
+  contract_snapshot?: typeof import("../../../data/data-contract.json");
   validation_ruleset?: string | null;
   limit_profile_snapshot?: { facility_id: string; limits: { indicator: string; source_id?: string | null; max_kg_per_observation: number }[] } | null;
   remediations?: RemediationEvent[];
