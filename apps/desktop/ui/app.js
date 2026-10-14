@@ -30,17 +30,34 @@ function notify(message, error = false) {
   if (!error) noticeTimer = window.setTimeout(() => el.classList.add("hidden"), 6500);
 }
 
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const choice = state.preferences.theme;
+  document.documentElement.dataset.theme = choice === "system" ? (systemDark.matches ? "dark" : "light") : choice;
+}
+systemDark.addEventListener("change", () => { if (state.preferences.theme === "system") applyTheme(); });
 function applyPreferences() {
   window.I18N.setLanguage(state.preferences.language);
   window.I18N.applyStatic();
+  applyTheme();
   for (const button of document.querySelectorAll("[data-lang]")) {
     button.setAttribute("aria-pressed", String(button.dataset.lang === state.preferences.language));
   }
+  for (const button of document.querySelectorAll("[data-theme-choice]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.themeChoice === state.preferences.theme));
+  }
+}
+let themeFadeTimer = 0;
+function fadeTheme() {
+  const root = document.documentElement;
+  window.clearTimeout(themeFadeTimer);
+  root.classList.add("theme-fade");
+  themeFadeTimer = window.setTimeout(() => root.classList.remove("theme-fade"), 250);
 }
 async function savePreferences(change) {
   state.preferences = { ...state.preferences, ...change };
   applyPreferences();
-  if (state.status) { renderMeta(); selectControls(); render(true); }
+  if (state.status && "language" in change) { renderMeta(); selectControls(); render(true); }
   try { state.preferences = await api.setPreferences(state.preferences); } catch { /* keep the in-memory choice */ }
 }
 
@@ -303,6 +320,8 @@ async function verifyIntegrity() {
 document.addEventListener("click", async event => {
   const lang = event.target.closest("[data-lang]");
   if (lang) { await savePreferences({ language: lang.dataset.lang }); return; }
+  const theme = event.target.closest("[data-theme-choice]");
+  if (theme) { fadeTheme(); await savePreferences({ theme: theme.dataset.themeChoice }); return; }
   const nav = event.target.closest("[data-nav]");
   if (nav) { setPage(nav.dataset.nav); return; }
   const open = event.target.closest("[data-open]");

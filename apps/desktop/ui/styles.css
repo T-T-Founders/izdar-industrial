@@ -17,6 +17,20 @@
   --ease: cubic-bezier(.2, .7, .2, 1);
   color-scheme: light;
 }
+:root[data-theme=dark] {
+  --bg: oklch(17.5% .018 258);
+  --surface: oklch(21.5% .022 258);
+  --fg: oklch(94% .012 255);
+  --mute: oklch(73% .025 255);
+  --line: oklch(31% .025 258);
+  --accent: oklch(73% .13 258);
+  --accent-fg: oklch(18% .04 262);
+  --accent-soft: oklch(29% .05 260);
+  --ok: oklch(76% .13 155);
+  --warn: oklch(81% .12 80);
+  --danger: oklch(71% .16 25);
+  color-scheme: dark;
+}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -25,6 +39,8 @@ body {
   -webkit-font-smoothing: antialiased;
   transition: background-color .2s var(--ease), color .2s var(--ease);
 }
+/* Theme switch: surfaces follow the page colour change instead of snapping. */
+.theme-fade *, .theme-fade *::before { transition: background-color .2s var(--ease), border-color .2s var(--ease), color .2s var(--ease) !important; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 button:disabled { opacity: .45; cursor: not-allowed; }
@@ -67,6 +83,11 @@ h1, h2, h3, p { margin: 0; }
   transition: background-color .15s var(--ease), color .15s var(--ease);
 }
 .segmented button:hover { color: var(--fg); }
+.segmented button { display: grid; place-items: center; }
+/* Font-independent theme marks: hollow = light, filled = dark, half = follow system. */
+.theme-icon { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid currentColor; }
+.theme-icon.dark { background: currentColor; }
+.theme-icon.system { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
 .segmented button[aria-pressed=true] { background: var(--surface); color: var(--accent); box-shadow: 0 0 0 1px var(--line); }
 .build-meta { padding: 0 8px; font-size: 12px; color: var(--mute); }
 
