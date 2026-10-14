@@ -1,0 +1,243 @@
+"use strict";
+/**
+ * LOCAL FIRST: all enterprise information is persisted under Electron's OS
+ * userData directory, never inside the installer, source repo or GitHub.
+ * sql.js SQLite/wasm avoids native ABI rebuilds across desktop releases.
+ */
+const fs = require("node:fs");
+const fsp = require("node:fs/promises");
+const path = require("node:path");
+const { randomUUID, createHash } = require("node:crypto");
+const initSqlJs = require("sql.js");
+const { validateCsv } = require("./validation.cjs");
+
+const SCHEMA_VERSION = 1;
+const NAME_LIMIT = 160;
+const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
+const now = () => new Date().toISOString();
+
+async function atomicWrite(destination, bytes) {
+  const temp = destination + "." + randomUUID() + ".tmp";
+  let handle;
+  try {
+    handle = await fsp.open(temp, "wx", 0o600);
+    await handle.writeFile(bytes);
+    await handle.sync();
+    await handle.close(); handle = null;
+    await fsp.rename(temp, destination);
+    if (process.platform !== "win32") await fsp.chmod(destination, 0o600);
+  } finally {
+    if (handle) await handle.close().catch(() => {});
+    await fsp.rm(temp, { force: true }).catch(() => {});
+  }
+}
+
+function validateLabel(value, field) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > NAME_LIMIT) {
+    throw new Error(field + ": необходимо от 1 до " + NAME_LIMIT + " символов");
+  }
+  return value.trim();
+}
+function selectAll(db, statement, params = []) {
+  const query = db.prepare(statement);
+  try {
+    if (params.length) query.bind(params);
+    const results = [];
+    while (query.step()) results.push(query.getAsObject());
+    return results;
+  } finally { query.free(); }
+}
+function selectOne(db, statement, params = []) {
+  return selectAll(db, statement, params)[0] || null;
+}
+
+class LocalStore {
+  constructor(SQL, db, directory) {
+    this.SQL = SQL;
+    this.db = db;
+    this.directory = directory;
+    this.path = path.join(directory, "izdar-data.sqlite");
+    this.backups = path.join(directory, "backups");
+    this.tail = Promise.resolve();
+  }
+  static async open(directory) {
+    const folder = path.resolve(directory);
+    await fsp.mkdir(folder, { recursive: true, mode: 0o700 });
+    const SQL = await initSqlJs({
+      locateFile: filename => require.resolve("sql.js/dist/" + filename),
+    });
+    let bytes;
+    try { bytes = await fsp.readFile(path.join(folder, "izdar-data.sqlite")); }
+    catch (error) { if (error.code !== "ENOENT") throw error; }
+    let db;
+    try { db = bytes ? new SQL.Database(bytes) : new SQL.Database(); }
+    catch { throw new Error("Локальная база повреждена. Не удаляйте файл; восстановите из резервной копии."); }
+    const integrity = db.exec("PRAGMA integrity_check;");
+    if (integrity[0]?.values?.[0]?.[0] !== "ok") {
+      db.close();
+      throw new Error("Ошибка целостности локальной базы. Используйте резервную копию.");
+    }
+    const store = new LocalStore(SQL, db, folder);
+    const version = Number(db.exec("PRAGMA user_version")[0]?.values?.[0]?.[0] || 0);
+    if (version > SCHEMA_VERSION) {
+      db.close();
+      throw new Error("Данные созданы более новой версией IZDAR. Установите актуальное обновление.");
+    }
+    if (version < SCHEMA_VERSION) {
+      if (bytes) await store._dailyBackup(true);
+      db.run("BEGIN TRANSACTION;");
+      try {
+        db.run("PRAGMA foreign_keys = ON;");
+        db.run("CREATE TABLE IF NOT EXISTS organizations (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL)");
+        db.run("CREATE TABLE IF NOT EXISTS facilities (id TEXT PRIMARY KEY, organization_id TEXT NOT NULL REFERENCES organizations(id), code TEXT NOT NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(organization_id, code))");
+        db.run("CREATE TABLE IF NOT EXISTS imports (id TEXT PRIMARY KEY, facility_id TEXT NOT NULL REFERENCES facilities(id), filename TEXT NOT NULL, sha256 TEXT NOT NULL, original_csv BLOB NOT NULL, summary_json TEXT NOT NULL, records_json TEXT NOT NULL, issues_json TEXT NOT NULL, totals_json TEXT NOT NULL, timeline_json TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(facility_id, sha256))");
+        db.run("CREATE INDEX IF NOT EXISTS ix_imports_facility_created ON imports(facility_id, created_at DESC)");
+        db.run("PRAGMA user_version = 1");
+        db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); throw error; }
+      await store._persist();
+    }
+    db.run("PRAGMA foreign_keys = ON;");
+    return store;
+  }
+  async _persist() {
+    await atomicWrite(this.path, Buffer.from(this.db.export()));
+    this.db.run("PRAGMA foreign_keys = ON;");
+  }
+  async _dailyBackup(force = false) {
+    if (!fs.existsSync(this.path)) return;
+    await fsp.mkdir(this.backups, { recursive: true, mode: 0o700 });
+    const today = new Date().toISOString().slice(0, 10);
+    const target = path.join(this.backups, "backup-" + today + ".sqlite");
+    if (force || !fs.existsSync(target)) {
+      const data = await fsp.readFile(this.path);
+      await atomicWrite(target, data);
+    }
+    const names = (await fsp.readdir(this.backups)).filter(name => /^backup-\d{4}-\d{2}-\d{2}\.sqlite$/.test(name)).sort();
+    for (const name of names.slice(0, -7)) await fsp.rm(path.join(this.backups, name));
+  }
+  async _mutate(fn) {
+    const run = async () => {
+      await this._dailyBackup();
+      this.db.run("BEGIN TRANSACTION");
+      let result;
+      try { result = fn(); this.db.run("COMMIT"); }
+      catch (error) { this.db.run("ROLLBACK"); throw error; }
+      try { await this._persist(); }
+      catch (error) {
+        // Durable disk copy remains authoritative if persistence fails.
+        this.db.close();
+        const saved = await fsp.readFile(this.path);
+        this.db = new this.SQL.Database(saved);
+        this.db.run("PRAGMA foreign_keys=ON");
+        throw error;
+      }
+      return result;
+    };
+    const pending = this.tail.then(run);
+    this.tail = pending.catch(() => {});
+    return pending;
+  }
+  async flush() { await this.tail; }
+  async close() { await this.flush(); this.db.close(); }
+  getLocation() { return { dataFile: this.path, backupFolder: this.backups, mode: "local-only" }; }
+  organizations() {
+    return selectAll(this.db, "SELECT id, name, created_at FROM organizations ORDER BY created_at, id");
+  }
+  facilities(organizationId) {
+    return organizationId
+      ? selectAll(this.db, "SELECT id, organization_id, code, name, created_at FROM facilities WHERE organization_id = ? ORDER BY code", [organizationId])
+      : selectAll(this.db, "SELECT id, organization_id, code, name, created_at FROM facilities ORDER BY created_at, id");
+  }
+  async addOrganization(name) {
+    name = validateLabel(name, "Предприятие");
+    return this._mutate(() => {
+      const entry = { id: randomUUID(), name, created_at: now() };
+      this.db.run("INSERT INTO organizations(id,name,created_at) VALUES(?,?,?)", [entry.id, entry.name, entry.created_at]);
+      return entry;
+    });
+  }
+  async addFacility(organizationId, code, name) {
+    name = validateLabel(name, "Название площадки");
+    if (typeof code !== "string" || !SITE_CODE.test(code.trim())) throw new Error("Код площадки: 1–64 символа A–Z, 0–9, _, -");
+    if (!selectOne(this.db, "SELECT id FROM organizations WHERE id=?", [organizationId])) throw new Error("Предприятие не найдено");
+    return this._mutate(() => {
+      if (selectOne(this.db, "SELECT id FROM facilities WHERE organization_id=? AND code=?", [organizationId, code.trim()])) {
+        throw new Error("Площадка с этим кодом уже существует");
+      }
+      const site = { id: randomUUID(), organization_id: organizationId, code: code.trim(), name, created_at: now() };
+      this.db.run("INSERT INTO facilities(id,organization_id,code,name,created_at) VALUES(?,?,?,?,?)",
+        [site.id, site.organization_id, site.code, site.name, site.created_at]);
+      return site;
+    });
+  }
+  async importCsv(facilityId, filename, originalBytes) {
+    const facility = selectOne(this.db, "SELECT id, code FROM facilities WHERE id=?", [facilityId]);
+    if (!facility) throw new Error("Площадка не найдена");
+    const report = validateCsv(originalBytes, filename, facility.code);
+    const match = selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256]);
+    if (match) throw new Error("Этот CSV уже сохранён для выбранной площадки");
+    return this._mutate(() => {
+      if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256])) {
+        throw new Error("Этот CSV уже сохранён для выбранной площадки");
+      }
+      const entry = { id: randomUUID(), facility_id: facilityId, created_at: now(), ...report };
+      this.db.run(
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        [entry.id, facilityId, filename, report.dataset.sha256, originalBytes,
+          JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
+          JSON.stringify(report.totals), JSON.stringify(report.timeline), entry.created_at]
+      );
+      return { id: entry.id, facility_id: facilityId, created_at: entry.created_at,
+        dataset: report.dataset, summary: report.summary, totals: report.totals, issues: report.issues, records: report.records, timeline: report.timeline, disclaimer: report.disclaimer };
+    });
+  }
+  imports(facilityId = null) {
+    const clause = facilityId ? "WHERE i.facility_id = ?" : "";
+    return selectAll(this.db,
+      "SELECT i.id, i.facility_id, f.code AS facility_code, f.organization_id, i.filename, i.sha256, i.created_at, i.summary_json FROM imports i JOIN facilities f ON f.id = i.facility_id " + clause + " ORDER BY i.created_at DESC, i.id DESC",
+      facilityId ? [facilityId] : []).map(item => ({
+        id: item.id, facility_id: item.facility_id, facility_code: item.facility_code,
+        organization_id: item.organization_id,
+        dataset: { filename: item.filename, sha256: item.sha256, schema: "demo-observations-v0.1", mode: "local" },
+        summary: JSON.parse(item.summary_json), created_at: item.created_at,
+      }));
+  }
+  getImport(id) {
+    const row = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
+    if (!row) throw new Error("Импорт не найден");
+    return {
+      id: row.id, facility_id: row.facility_id, created_at: row.created_at,
+      dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local" },
+      summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
+      issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
+      timeline: JSON.parse(row.timeline_json),
+      disclaimer: "Локальная проверка CSV; не является сертифицированным экологическим отчётом.",
+    };
+  }
+  verifyImport(id) {
+    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv FROM imports WHERE id=?", [id]);
+    if (!original) throw new Error("Импорт не найден");
+    const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
+    const bytes = Buffer.from(original.original_csv);
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    const recalculated = validateCsv(bytes, original.filename, facility.code);
+    const saved = this.getImport(id);
+    const checks = {
+      file_sha256: hash === original.sha256,
+      summary: JSON.stringify(recalculated.summary) === JSON.stringify(saved.summary),
+      records: JSON.stringify(recalculated.records) === JSON.stringify(saved.records),
+      issues: JSON.stringify(recalculated.issues) === JSON.stringify(saved.issues),
+      totals: JSON.stringify(recalculated.totals) === JSON.stringify(saved.totals),
+    };
+    return { id, checks, status: Object.values(checks).every(Boolean) ? "verified" : "mismatch",
+      disclaimer: "Самопроверка локальных данных, не независимая цифровая подпись." };
+  }
+  async backupTo(destination) {
+    await this.flush();
+    if (path.resolve(destination) === this.path) throw new Error("Нельзя перезаписать рабочую базу");
+    await atomicWrite(destination, await fsp.readFile(this.path));
+    return { success: true, destination };
+  }
+}
+module.exports = { LocalStore, SCHEMA_VERSION, atomicWrite };

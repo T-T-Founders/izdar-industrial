@@ -1,0 +1,17 @@
+"use strict";
+const { contextBridge, ipcRenderer } = require("electron");
+// Deliberately expose fixed, narrow methods; remote websites cannot call arbitrary IPC.
+const invoke = (channel, ...args) => ipcRenderer.invoke("izdar:" + channel, ...args);
+contextBridge.exposeInMainWorld("izdar", Object.freeze({
+  status: () => invoke("status"),
+  organizations: () => invoke("organizations"),
+  createOrganization: name => invoke("createOrganization", name),
+  facilities: organizationId => invoke("facilities", organizationId),
+  createFacility: (organizationId, code, name) => invoke("createFacility", organizationId, code, name),
+  imports: facilityId => invoke("imports", facilityId),
+  importDetails: id => invoke("importDetails", id),
+  verifyImport: id => invoke("verifyImport", id),
+  importCsv: facilityId => invoke("importCsv", facilityId),
+  backup: () => invoke("backup"),
+  template: () => invoke("template"),
+}));

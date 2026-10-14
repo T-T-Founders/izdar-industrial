@@ -1,0 +1,250 @@
+"use strict";
+/** No network or browser storage is needed. Every mutation is routed to local IPC. */
+const api = window.izdar;
+const state = {
+  view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
+  imports: [], detail: null, status: null, recordPage: 0,
+};
+const $ = sel => document.querySelector(sel);
+const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+})[character]);
+const fmt = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(value || 0));
+const date = value => { try { return new Date(value).toLocaleString("ru-RU"); } catch { return String(value || ""); } };
+
+function notify(message, error = false) {
+  const el = $("#notice");
+  el.textContent = String(message || "");
+  el.classList.remove("hidden");
+  el.classList.toggle("error", error);
+  if (!error) window.setTimeout(() => {
+    if (el.textContent === message) el.classList.add("hidden");
+  }, 6500);
+}
+
+async function reload() {
+  const [organizations, facilities, status] = await Promise.all([api.organizations(), api.facilities(), api.status()]);
+  state.organizations = organizations; state.facilities = facilities; state.status = status;
+  if (!organizations.some(o => o.id === state.orgId)) state.orgId = organizations[0]?.id || "";
+  const validSites = facilities.filter(f => f.organization_id === state.orgId);
+  if (!validSites.some(f => f.id === state.facilityId)) state.facilityId = validSites[0]?.id || "";
+  state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
+  $("#build-meta").textContent = "IZDAR " + status.version + " · OFFLINE EDITION";
+  selectControls();
+  render();
+}
+
+function selectControls() {
+  const org = $("#org-picker");
+  org.innerHTML = state.organizations.length ?
+    state.organizations.map(o => '<option value="' + html(o.id) + '">' + html(o.name) + "</option>").join("") :
+    '<option value="">Нет предприятий</option>';
+  org.value = state.orgId;
+  const sites = state.facilities.filter(f => f.organization_id === state.orgId);
+  const site = $("#facility-picker");
+  site.innerHTML = sites.length ?
+    sites.map(f => '<option value="' + html(f.id) + '">' + html(f.code) + " · " + html(f.name) + "</option>").join("") :
+    '<option value="">Нет площадок</option>';
+  site.value = state.facilityId;
+  $("#import-button").disabled = !state.facilityId;
+  $("#template-button").disabled = !state.facilityId;
+}
+
+function setPage(view) {
+  state.view = view; state.detail = null; state.recordPage = 0;
+  render();
+}
+function render() {
+  for (const node of document.querySelectorAll("[data-nav]")) {
+    node.classList.toggle("active", node.dataset.nav === state.view ||
+      (state.view === "details" && node.dataset.nav === "imports"));
+  }
+  const labels = {
+    overview: ["Обзор предприятия", "Контроль качества промышленных данных и локальная история.", "OVERVIEW"],
+    organizations: ["Предприятия и площадки", "Все организации и их данные хранятся на этом компьютере.", "ORGANIZATIONS"],
+    imports: ["История импортов", "Измерения, замечания и первичные файлы сохранены на диске.", "IMPORTS"],
+    details: ["Проверка измерений", "Исходная загрузка и построчные замечания.", "VALIDATION"],
+  };
+  const [title, description, code] = labels[state.view];
+  $("#page-title").textContent = title;
+  $("#page-subtitle").textContent = description;
+  $("#breadcrumb-view").textContent = code;
+  if (state.view === "overview") $("#content").innerHTML = overviewView();
+  if (state.view === "organizations") $("#content").innerHTML = organizationsView();
+  if (state.view === "imports") $("#content").innerHTML = importsView();
+  if (state.view === "details") $("#content").innerHTML = detailsView();
+}
+
+function empty(message, description, action = "") {
+  return '<div class="empty"><div class="empty-icon">▧</div><strong>' + html(message) +
+    "</strong><p>" + html(description) + "</p>" + action + "</div>";
+}
+function reportTable(imports) {
+  return '<div class="table-wrap"><table><thead><tr><th>ИМПОРТ</th><th>ЗАГРУЖЕН</th><th>СТРОК</th><th>ПРИНЯТО</th><th>ОШИБКИ</th><th>ЗАМЕЧАНИЯ</th><th>ДЕЙСТВИЕ</th></tr></thead><tbody>' +
+    imports.map(r => "<tr><td><b>" + html(r.dataset.filename) + "</b><small>" +
+    html(r.dataset.sha256.slice(0, 14)) + "…</small></td><td>" + html(date(r.created_at)) +
+    "</td><td>" + fmt(r.summary.rows) + "</td><td><b>" + fmt(r.summary.accepted_rows) +
+    '</b></td><td><span class="quality ' + (r.summary.errors ? "error" : "valid") + '">' +
+    fmt(r.summary.errors) + '</span></td><td>' + fmt(r.summary.warnings) +
+    '</td><td><button class="link" data-open="' + html(r.id) + '">Открыть →</button></td></tr>'
+    ).join("") + "</tbody></table></div>";
+}
+
+function overviewView() {
+  const imports = state.imports;
+  const total = imports.reduce((n, r) => n + r.summary.rows, 0);
+  const accepted = imports.reduce((n, r) => n + r.summary.accepted_rows, 0);
+  const issues = imports.reduce((n, r) => n + r.summary.errors + r.summary.warnings, 0);
+  const location = state.status?.dataFile || "";
+  const cards = [
+    ["СОХРАНЕНО ИМПОРТОВ", imports.length, "Локальные CSV-файлы"],
+    ["ИЗМЕРЕНИЙ В ФАЙЛАХ", total, "Не суммируйте пересекающиеся файлы"],
+    ["ПРИНЯТО К ПРОВЕРКЕ", accepted, "Техническая валидация"],
+    ["НАЙДЕНО ЗАМЕЧАНИЙ", issues, "Ошибки и предупреждения"],
+  ];
+  const trend = [...imports].reverse().slice(-12);
+  return '<section class="hero"><div><div class="hero-marker">● &nbsp; LOCAL INDUSTRIAL ANALYTICS</div>' +
+    "<h2>Каждый файл. <strong>На вашем компьютере.</strong></h2>" +
+    "<p>IZDAR сохраняет исходные измерения, находит ошибки и ведёт историю без передачи данных в GitHub или облачные сервисы.</p></div></section>" +
+    '<section class="stats">' + cards.map(c =>
+      '<div class="stat"><div class="stat-label">' + html(c[0]) + '</div><div class="stat-value">' +
+      fmt(c[1]) + '</div><div class="stat-description">' + html(c[2]) + "</div></div>").join("") + "</section>" +
+    '<section class="two-column"><div class="panel"><div class="panel-head"><div><div class="panel-heading">RECENT IMPORTS</div><h2>Последние загрузки</h2><p class="panel-sub">Данные выбранной площадки</p></div><button type="button" class="small-button" data-nav="imports">Все файлы →</button></div>' +
+    (imports.length ? reportTable(imports.slice(0, 5)) : empty("Импортов пока нет", "Создайте предприятие и площадку, затем загрузите свой CSV-файл.")) +
+    '</div><div class="panel"><div class="panel-heading">DATA QUALITY</div><h2>Доля принятых записей</h2><p class="panel-sub">Каждый столбец — один импортированный файл, а не отчётный период</p>' +
+    (trend.length ? '<div class="trend">' + trend.map(r => {
+      const pct = r.summary.rows ? Math.round(r.summary.accepted_rows / r.summary.rows * 100) : 0;
+      return '<div class="trend-item"><div class="trend-bar" style="height:' + pct + '%" title="' + html(r.dataset.filename) +
+        " · " + pct + '%"></div><span>' + pct + "%</span></div>";
+    }).join("") + "</div>" : empty("Нет данных для графика", "Загрузите первый CSV и вернитесь в раздел аналитики.")) +
+    '<div class="panel-note" style="margin-top:18px"><strong>Локальное хранение</strong><div class="mono">' +
+    html(location) + '</div><p>При обновлении IZDAR эта папка не удаляется. Регулярно сохраняйте резервные копии.</p></div></div></section>';
+}
+
+function organizationsView() {
+  const sites = state.facilities.filter(f => f.organization_id === state.orgId);
+  return '<div class="panel"><div class="panel-heading">01 / COMPANY PROFILE</div><h2>Добавить предприятие</h2><p class="panel-sub">Создаётся только на этом компьютере; данные других пользователей и устройств не синхронизируются.</p>' +
+    '<form id="org-form" class="inline-form single" style="margin-top:20px">' +
+    '<div class="input-field"><label for="org-name">НАЗВАНИЕ ПРЕДПРИЯТИЯ</label><input class="form-input" id="org-name" maxlength="160" required placeholder="Например, Северный завод" /></div><button class="btn primary" type="submit">+ Добавить</button></form></div>' +
+    '<div class="panel"><div class="panel-heading">02 / FACILITY</div><h2>Добавить площадку</h2><p class="panel-sub">Код площадки должен точно соответствовать столбцу facility_id в CSV.</p>' +
+    (state.orgId ? '<form id="facility-form" class="inline-form" style="margin-top:20px">' +
+    '<div class="input-field"><label>ТЕКУЩЕЕ ПРЕДПРИЯТИЕ</label><input class="form-input" disabled value="' +
+    html(state.organizations.find(o => o.id === state.orgId)?.name) + '" /></div>' +
+    '<div class="input-field"><label for="facility-code">КОД ПЛОЩАДКИ</label><input class="form-input" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="PLANT_A" /></div>' +
+    '<div class="input-field"><label for="facility-name">НАЗВАНИЕ ПЛОЩАДКИ</label><input class="form-input" id="facility-name" required maxlength="160" placeholder="Основной цех" /></div>' +
+    '<button type="submit" class="btn primary">+ Добавить</button></form>' :
+    empty("Сначала добавьте предприятие", "После этого можно будет создать площадки и импортировать измерения.")) +
+    '</div><div class="panel"><div class="panel-heading">LOCAL FACILITIES</div><h2>Зарегистрированные площадки</h2>' +
+    (sites.length ? '<div class="table-wrap"><table><thead><tr><th>КОД</th><th>ПЛОЩАДКА</th><th>СОЗДАНО</th></tr></thead><tbody>' +
+    sites.map(site => "<tr><td><b>" + html(site.code) + "</b></td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") + "</tbody></table></div>" :
+    empty("Площадок пока нет", "Добавьте площадку для локального импорта файлов.")) + "</div>";
+}
+function importsView() {
+  return '<div class="panel"><div class="panel-head"><div><div class="panel-heading">LOCAL IMPORT REGISTER</div><h2>Сохранённые файлы</h2><p class="panel-sub">Каждый исходный CSV хранится внутри локальной SQLite-базы.</p></div><span class="quality valid">' +
+    fmt(state.imports.length) + ' файлов</span></div>' +
+    (state.imports.length ? reportTable(state.imports) : empty("История пуста", "Загрузите первый файл через кнопку «Импорт CSV».")) +
+    '</div><div class="panel-note"><b>Без передачи на сервер:</b> GitHub используется только для обновлений программы. Измерения, отчёты и исходные CSV не передаются в репозиторий или облако.</div>';
+}
+
+function detailsView() {
+  const r = state.detail;
+  if (!r) return empty("Импорт недоступен", "Выберите файл из истории загрузок.");
+  const recs = r.records || [], limit = 75, maxPage = Math.max(0, Math.ceil(recs.length / limit) - 1);
+  if (state.recordPage > maxPage) state.recordPage = maxPage;
+  const paged = recs.slice(state.recordPage * limit, (state.recordPage + 1) * limit);
+  return '<button class="back" data-nav="imports" type="button">← Все импорты</button>' +
+    '<div class="panel"><div class="panel-head"><div><div class="panel-heading">VERIFIED SOURCE RECORD</div><h2>' +
+    html(r.dataset.filename) + '</h2><p class="panel-sub">Загружен: ' + html(date(r.created_at)) +
+    '</p></div><button class="btn secondary" id="verify-button">◎ Проверить целостность</button></div>' +
+    '<div class="info-grid"><div class="info-item"><strong>SHA-256 ИСХОДНОГО CSV</strong><div class="mono">' +
+    html(r.dataset.sha256) + '</div></div><div class="info-item"><strong>ИМПОРТ ID</strong><div class="mono">' +
+    html(r.id) + '</div></div><div class="info-item"><strong>ПРИНЯТО</strong>' + fmt(r.summary.accepted_rows) +
+    ' из ' + fmt(r.summary.rows) + '</div><div class="info-item"><strong>ОШИБКИ / ПРЕДУПРЕЖДЕНИЯ</strong>' +
+    fmt(r.summary.errors) + " / " + fmt(r.summary.warnings) + "</div></div></div>" +
+    '<div class="panel"><div class="panel-heading">VALIDATION FINDINGS</div><h2>Обнаруженные замечания</h2><p class="panel-sub">Технические ошибки и эвристические предупреждения, не правовые нормативы.</p>' +
+    (r.issues.length ? r.issues.slice(0, 150).map(item =>
+      '<div class="issue"><div class="issue-dot ' + (item.severity === "error" ? "error" : "") + '">' +
+      (item.severity === "error" ? "!" : "⌁") + '</div><div class="issue-text"><strong>Строка ' +
+      fmt(item.row) + " · " + html(item.code) + "</strong>" + html(item.message) +
+      '</div><span class="quality ' + (item.severity === "error" ? "error" : "warning") + '">' +
+      html(item.field) + "</span></div>").join("") : empty("Ошибок не найдено", "Синтаксические проверки пройдены. Это не подтверждение соответствия экологическим нормативам.")) +
+    (r.issues.length > 150 ? '<div class="panel-sub">Показаны первые 150 замечаний из ' + fmt(r.issues.length) + '</div>' : "") +
+    '</div><div class="panel"><div class="panel-head"><div><div class="panel-heading">SOURCE OBSERVATIONS</div><h2>Измерения</h2><p class="panel-sub">Все ' + fmt(recs.length) + " строк сохранены локально. На странице по " + limit + ".</p></div>" +
+    '<div class="section-actions"><button class="small-button" data-record="prev" ' + (state.recordPage === 0 ? "disabled" : "") +
+    '>←</button><span class="panel-sub">Страница ' + (state.recordPage + 1) + " / " + (maxPage + 1) +
+    '</span><button class="small-button" data-record="next" ' + (state.recordPage === maxPage ? "disabled" : "") +
+    '>→</button></div></div><div class="table-wrap"><table><thead><tr><th>СТРОКА</th><th>ID ИЗМЕРЕНИЯ</th><th>ИСТОЧНИК</th><th>ВРЕМЯ UTC</th><th>ПОКАЗАТЕЛЬ</th><th>ЗНАЧЕНИЕ</th><th>КАЧЕСТВО</th></tr></thead><tbody>' +
+    paged.map(rec => '<tr><td>' + fmt(rec.row) + '</td><td><b>' + html(rec.observation_id) +
+    '</b></td><td>' + html(rec.source_id) + '</td><td>' + html(rec.observed_at_utc) + '</td><td>' +
+    html(rec.indicator) + '</td><td>' + html(rec.value) + " " + html(rec.unit) +
+    '</td><td><span class="quality ' + html(rec.quality) + '">' + html(rec.quality) +
+    "</span></td></tr>").join("") + '</tbody></table></div></div>';
+}
+
+async function openDetails(id) {
+  try {
+    state.detail = await api.importDetails(id);
+    state.view = "details"; state.recordPage = 0; render();
+  } catch (error) { notify(error.message || "Не удалось открыть файл", true); }
+}
+
+async function run(action, success) {
+  try {
+    const result = await action();
+    if (result) {
+      await reload();
+      if (success) notify(success);
+    }
+    return result;
+  } catch (error) { notify(error.message || "Ошибка при работе с локальными данными", true); return null; }
+}
+
+document.addEventListener("click", async event => {
+  const nav = event.target.closest("[data-nav]");
+  if (nav) { setPage(nav.dataset.nav); return; }
+  const open = event.target.closest("[data-open]");
+  if (open) { await openDetails(open.dataset.open); return; }
+  const paginate = event.target.closest("[data-record]");
+  if (paginate) { state.recordPage += paginate.dataset.record === "next" ? 1 : -1; render(); return; }
+  if (event.target.closest("#import-button")) {
+    if (!state.facilityId) { notify("Сначала создайте площадку", true); return; }
+    const loaded = await run(() => api.importCsv(state.facilityId), "CSV сохранён на этом компьютере");
+    if (loaded) await openDetails(loaded.id);
+    return;
+  }
+  if (event.target.closest("#backup-top")) {
+    await run(() => api.backup(), "Резервная копия базы сохранена");
+    return;
+  }
+  if (event.target.closest("#template-button")) {
+    await run(() => api.template(state.facilityId), "Образец CSV сохранён");
+    return;
+  }
+  if (event.target.closest("#verify-button")) {
+    try {
+      const checked = await api.verifyImport(state.detail?.id);
+      notify(checked.status === "verified" ? "Целостность локального файла и результатов подтверждена" :
+        "Обнаружено расхождение: восстановите данные из резервной копии", checked.status !== "verified");
+    } catch (error) { notify(error.message || "Не удалось проверить файл", true); }
+  }
+});
+document.addEventListener("submit", async event => {
+  if (event.target.id === "org-form") {
+    event.preventDefault();
+    const name = $("#org-name").value;
+    const added = await run(() => api.createOrganization(name), "Предприятие создано на этом компьютере");
+    if (added) { state.orgId = added.id; state.facilityId = ""; await reload(); }
+  } else if (event.target.id === "facility-form") {
+    event.preventDefault();
+    const added = await run(() => api.createFacility(state.orgId, $("#facility-code").value, $("#facility-name").value), "Площадка сохранена");
+    if (added) { state.facilityId = added.id; await reload(); }
+  }
+});
+$("#org-picker").addEventListener("change", async event => {
+  state.orgId = event.target.value; state.facilityId = ""; await reload();
+});
+$("#facility-picker").addEventListener("change", async event => {
+  state.facilityId = event.target.value; await reload();
+});
+
+reload().catch(error => notify("Не удалось загрузить локальную базу: " + String(error.message || error), true));
