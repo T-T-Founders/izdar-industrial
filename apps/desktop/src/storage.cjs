@@ -270,7 +270,7 @@ class LocalStore {
     };
   }
   verifyImport(id) {
-    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv, limit_profile_json, validation_ruleset FROM imports WHERE id=?", [id]);
+    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv, limit_profile_json, validation_ruleset, remediation_head FROM imports WHERE id=?", [id]);
     if (!original) throw new Error("Импорт не найден");
     const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
     const bytes = Buffer.from(original.original_csv);
