@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import hashlib
 import json
+from datetime import datetime
 
 
 from fastapi import (
@@ -56,7 +57,14 @@ from .models import (
 )
 from .security import BEARER, auth_user, new_session, permitted_roles, token_digest, verify_password
 from .contracts import batch_contract, contract_hash
-from .validation import CONTRACT, CSVValidationError, MAX_BYTES, validate_csv_bytes, _profiles
+from .validation import (
+    CONTRACT,
+    CSVValidationError,
+    MAX_BYTES,
+    reference_time,
+    validate_csv_bytes,
+    _profiles,
+)
 
 app = FastAPI(
     title="IZDAR Industrial API",
@@ -368,9 +376,12 @@ def create_import(
         raise HTTPException(status_code=404, detail="Facility not found")
     if not file.filename:
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
+    created_at = import_moment()
     try:
         raw = file.file.read(MAX_BYTES + 1)
-        report = validate_csv_bytes(raw, file.filename, facility.limit_profile_json)
+        report = validate_csv_bytes(
+            raw, file.filename, facility.limit_profile_json, reference_time(created_at)
+        )
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -401,7 +412,14 @@ def create_import(
         canonical,
         "xlsx" if canonical is not None else None,
         CONVERSION_XLSX if canonical is not None else None,
+        created_at=created_at,
     )
+
+
+def import_moment() -> datetime:
+    """Stored created_at and v3 future-timestamp reference, at millisecond precision."""
+    moment = utcnow()
+    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
 def persist_import(
@@ -416,6 +434,8 @@ def persist_import(
     conversion_version: str | None = None,
     source_system: str | None = None,
     external_batch_id: str | None = None,
+    *,
+    created_at: datetime,
 ) -> dict:
     # PostgreSQL varchar bounds also apply to recoverable invalid observations.
     # Reject an unpersistable payload explicitly instead of returning a DB 500.
@@ -461,6 +481,7 @@ def persist_import(
         validation_ruleset=RULESET,
         contract_snapshot=CONTRACT,
         contract_sha256=contract_hash(CONTRACT),
+        created_at=created_at,
     )
     try:
         db.add(batch)
@@ -601,7 +622,10 @@ def create_telemetry_import(
         if len(raw) > MAX_BYTES:
             raise ValueError("Canonical JSON exceeds 2 MiB")
         canonical = telemetry_csv(package, facility.code)
-        report = validate_csv_bytes(canonical, "canonical.csv", facility.limit_profile_json)
+        created_at = import_moment()
+        report = validate_csv_bytes(
+            canonical, "canonical.csv", facility.limit_profile_json, reference_time(created_at)
+        )
     except (ValueError, CSVValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     digest = hashlib.sha256(raw).hexdigest()
@@ -649,6 +673,7 @@ def create_telemetry_import(
         CONVERSION_TELEMETRY,
         request.source_system,
         request.external_batch_id,
+        created_at=created_at,
     )
 
 
@@ -726,6 +751,7 @@ def remediate_import_row(
             batch.validation_ruleset,
             [*events, event],
             batch_contract(batch),
+            reference_time(batch.created_at),
         )
     except (ValueError, CSVValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

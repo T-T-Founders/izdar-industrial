@@ -231,7 +231,8 @@ class LocalStore {
     if (!facility) throw new Error("Площадка не найдена");
     if (!Array.isArray(limits) || limits.length > 100) throw new Error("Неверный список лимитов");
     const profile = { facility_id: facility.code, limits };
-    validateLimitProfile(profile);
+    try { validateLimitProfile(profile); }
+    catch { throw new Error("Неверный порог: нужен известный показатель, код источника из A–Z, 0–9, _ или - и положительное число кг"); }
     return this._mutate(() => {
       this.db.run("UPDATE facilities SET limit_profile_json=? WHERE id=?", [JSON.stringify(profile), facilityId]);
       return this.facilityLimits(facilityId);
@@ -241,8 +242,10 @@ class LocalStore {
     const facility = selectOne(this.db, "SELECT id, code, limit_profile_json FROM facilities WHERE id=?", [facilityId]);
     if (!facility) throw new Error("Площадка не найдена");
     const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
-    const report = validateCsv(originalBytes, filename, facility.code, profile);
-    if (report.records.some(row => row.facility_id !== facility.code)) throw new Error("All observation rows must match the selected facility code");
+    // The same instant is the stored created_at and the v3 future-timestamp reference.
+    const createdAt = now();
+    const report = validateCsv(originalBytes, filename, facility.code, profile, createdAt);
+    if (report.records.some(row => row.facility_id !== facility.code)) throw new Error("Все строки файла должны относиться к выбранной площадке");
     const canonical = filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     const match = selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256]);
@@ -251,7 +254,7 @@ class LocalStore {
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256])) {
         throw new Error("Этот файл уже сохранён для выбранной площадки");
       }
-      const entry = { id: randomUUID(), facility_id: facilityId, created_at: now(), ...report };
+      const entry = { id: randomUUID(), facility_id: facilityId, created_at: createdAt, ...report };
       this.db.run(
         "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [entry.id, facilityId, filename, report.dataset.sha256, originalBytes,
@@ -317,7 +320,7 @@ class LocalStore {
     try {
       recalculated = replay(replayBytes,replayFilename,facility.code,
         original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null,
-        original.validation_ruleset,events,importContract(original));
+        original.validation_ruleset,events,importContract(original),original.created_at);
     } catch { recalculated = {}; }
     const saved = this.getImport(id);
     const checks = {
@@ -353,7 +356,7 @@ class LocalStore {
       const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);
       const report=replay(Buffer.from(row.canonical_csv || row.original_csv),row.source_format ? "canonical.csv" : row.filename,facility.code,
         row.limit_profile_json?JSON.parse(row.limit_profile_json):null,
-        row.validation_ruleset,[...current.remediations,event],importContract(row));
+        row.validation_ruleset,[...current.remediations,event],importContract(row),row.created_at);
       if(action==="replace" && report.issues.some(x=>x.row===rowNumber&&
           ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected","facility_offline"].includes(x.code)))
         throw Error("Исправление должно быть допустимым числом");

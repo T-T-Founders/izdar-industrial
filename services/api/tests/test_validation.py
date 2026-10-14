@@ -48,9 +48,9 @@ def test_reject_invalid_rows_and_duplicates():
 
 
 def test_invalid_schema_and_path():
-    with pytest.raises(CSVValidationError, match="columns"):
+    with pytest.raises(CSVValidationError, match="Не хватает: observation_id"):
         validate_csv_bytes(b"foo,bar\na,b\n")
-    with pytest.raises(CSVValidationError, match="filenames"):
+    with pytest.raises(CSVValidationError, match=r"\.csv без пути"):
         validate_csv_bytes(encode("o,f,s,2026-10-01T08:00:00Z,CO2,1,kg,raw"), "../../abc.csv")
 
 
@@ -77,9 +77,9 @@ def test_relative_outlier_is_warning():
 def test_csv_malformed_and_size():
     with pytest.raises(CSVValidationError, match="UTF-8"):
         validate_csv_bytes(b"\xff\xfe")
-    with pytest.raises(CSVValidationError, match="2 MiB"):
+    with pytest.raises(CSVValidationError, match="2 МиБ"):
         validate_csv_bytes(b"a" * (MAX_BYTES + 1))
-    with pytest.raises(CSVValidationError, match="structure"):
+    with pytest.raises(CSVValidationError, match="структура CSV"):
         validate_csv_bytes(HEAD.encode() + b'"unclosed\n')
 
 

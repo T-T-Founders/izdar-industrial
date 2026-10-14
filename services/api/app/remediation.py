@@ -13,7 +13,8 @@ from typing import Any
 from .validation_v1 import validate_csv_bytes as validate_v1
 from .validation_legacy import validate_csv_bytes as validate_legacy
 
-RULESET = "unified-2026-10-14-v2"
+RULESET = "unified-2026-10-14-v3"
+RULESET_V2 = "unified-2026-10-14-v2"
 COLUMNS = (
     "observation_id",
     "facility_id",
@@ -33,15 +34,23 @@ def baseline(
     profile: dict | None,
     ruleset: str | None,
     contract: dict | None = None,
+    reference_utc: str | None = None,
 ) -> dict:
+    # v3 depends on the import's own reference time; replay never substitutes "now".
     if ruleset is None:
         return validate_legacy(raw, filename)
     if ruleset == "unified-2026-10-14":
         return validate_v1(raw, filename, profile)
-    if ruleset == RULESET:
+    if ruleset == RULESET_V2:
         from .validation_v2 import CONTRACT, build_validator
 
         return build_validator(contract or CONTRACT).validate_csv_bytes(raw, filename, profile)
+    if ruleset == RULESET:
+        from .validation_v3 import build_validator as build_v3
+
+        if contract is None or reference_utc is None:
+            raise ValueError("Import contract snapshot and reference time are required")
+        return build_v3(contract).validate_csv_bytes(raw, filename, profile, reference_utc)
     raise ValueError("Unknown import validation ruleset")
 
 
@@ -116,8 +125,9 @@ def revalidate(
     ruleset: str | None,
     events: list[dict],
     contract: dict | None = None,
+    reference_utc: str | None = None,
 ) -> dict[str, Any]:
-    original = baseline(raw, filename, profile, ruleset, contract)
+    original = baseline(raw, filename, profile, ruleset, contract, reference_utc)
     if not events:
         return original
     if any(issue["code"] == "column_count" for issue in original["issues"]):
@@ -144,7 +154,9 @@ def revalidate(
     writer.writerow(COLUMNS)
     for row in sorted(rows):
         writer.writerow([rows[row][column] for column in COLUMNS])
-    effective = baseline(buffer.getvalue().encode("utf-8"), filename, profile, ruleset, contract)
+    effective = baseline(
+        buffer.getvalue().encode("utf-8"), filename, profile, ruleset, contract, reference_utc
+    )
     # Retain original row mapping (and original digest / filename).
     remap = dict(zip((r["row"] for r in effective["records"]), sorted(rows)))
     for record in effective["records"]:

@@ -313,3 +313,79 @@ def test_postgres_parallel_telemetry_and_corrections(workspace):
         client.get(f"/api/v1/imports/{identifier}/integrity", headers=admin).json()["status"]
         == "verified"
     )
+
+
+FUTURE_CSV = (
+    HEADER
+    + "o1,PLANTA,s,2026-10-01T10:00:00Z,CO2,-1,kg,raw\n"
+    + "o2,PLANTA,s,2099-01-01T00:00:00Z,CO2,5,kg,raw\n"
+    + "o3,PLANTA,s,2026-10-01T11:00:00Z,CO2,3,kg,raw\n"
+)
+
+
+def test_v3_future_timestamps_are_bound_to_the_import_time(workspace):
+    client, factory, site, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    created = client.post(
+        "/api/v1/imports",
+        headers=admin,
+        data={"facility_id": site},
+        files={"file": ("future.csv", FUTURE_CSV)},
+    )
+    assert created.status_code == 201, created.text
+    report = created.json()
+    identifier = report["id"]
+    future = [i for i in report["issues"] if i["code"] == "future_timestamp"]
+    assert [(i["row"], i["severity"]) for i in future] == [(3, "error")]
+    assert "позже момента импорта" in future[0]["message"]
+    assert report["totals"] == [{"indicator": "CO2", "total_kg": 3.0, "count": 1}]
+    corrected = client.post(
+        f"/api/v1/imports/{identifier}/remediations",
+        headers=admin,
+        json={"row_number": 2, "new_value": "1", "reason": "Synthetic correction"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["summary"]["accepted_rows"] == 2
+    integrity = f"/api/v1/imports/{identifier}/integrity"
+    assert client.get(integrity, headers=admin).json()["status"] == "verified"
+    with factory() as db:
+        batch = db.get(ImportBatch, identifier)
+        assert batch.validation_ruleset == "unified-2026-10-14-v3"
+        batch.created_at = batch.created_at.replace(year=2100)
+        db.commit()
+    assert client.get(integrity, headers=admin).json()["status"] == "mismatch"
+
+
+def test_v2_imports_keep_their_archived_engine(workspace, monkeypatch):
+    from app.validation_v2 import build_validator as build_v2
+
+    client, _, site, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    archived = build_v2(CONTRACT).validate_csv_bytes
+    monkeypatch.setattr(handlers, "RULESET", "unified-2026-10-14-v2")
+    monkeypatch.setattr(
+        handlers,
+        "validate_csv_bytes",
+        lambda raw, name, profile, _reference: archived(raw, name, profile),
+    )
+    created = client.post(
+        "/api/v1/imports",
+        headers=admin,
+        data={"facility_id": site},
+        files={"file": ("v2.csv", FUTURE_CSV)},
+    )
+    assert created.status_code == 201, created.text
+    monkeypatch.undo()
+    identifier = created.json()["id"]
+    integrity = f"/api/v1/imports/{identifier}/integrity"
+    assert client.get(integrity, headers=admin).json()["status"] == "verified"
+    stored = client.get(f"/api/v1/imports/{identifier}", headers=admin).json()
+    assert not any(i["code"] == "future_timestamp" for i in stored["issues"])
+    assert any(i["message"] == "Negative mass is not accepted" for i in stored["issues"])
+    corrected = client.post(
+        f"/api/v1/imports/{identifier}/remediations",
+        headers=admin,
+        json={"row_number": 2, "new_value": "1", "reason": "Synthetic v2 correction"},
+    )
+    assert corrected.status_code == 200, corrected.text
+    assert client.get(integrity, headers=admin).json()["status"] == "verified"

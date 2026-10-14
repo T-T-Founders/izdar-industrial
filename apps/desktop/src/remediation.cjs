@@ -1,9 +1,11 @@
 "use strict";
 const { createHash } = require("node:crypto");
-const { validateCsv, createValidator } = require("./validation-v2.cjs");
+const { createValidator } = require("./validation-v3.cjs");
+const { validateCsv: validateV2, createValidator: createV2 } = require("./validation-v2.cjs");
 const { validateCsv: validateLegacy } = require("./validation-legacy.cjs");
 const { validateCsv: validateV1 } = require("./validation-v1.cjs");
-const RULESET = "unified-2026-10-14-v2";
+const RULESET = "unified-2026-10-14-v3";
+const RULESET_V2 = "unified-2026-10-14-v2";
 const GENESIS = "0".repeat(64);
 const HEAD = ["observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status"];
 const hash = value => createHash("sha256").update(value).digest("hex");
@@ -35,14 +37,19 @@ function newEvent(importId,row,oldValue,newValue,reason,actor,stamp,kind,events,
   event.hash=payloadHash(event);
   return event;
 }
-function baseline(bytes,filename,facility,profile,ruleset,contract=null) {
+// v3 depends on the import's own reference time; replay never substitutes "now".
+function baseline(bytes,filename,facility,profile,ruleset,contract=null,reference=null) {
   if (ruleset===null) return validateLegacy(bytes,filename,facility);
   if (ruleset==="unified-2026-10-14") return validateV1(bytes,filename,facility,profile);
-  if (ruleset===RULESET) return (contract ? createValidator(contract).validateCsv : validateCsv)(bytes,filename,facility,profile);
+  if (ruleset===RULESET_V2) return (contract ? createV2(contract).validateCsv : validateV2)(bytes,filename,facility,profile);
+  if (ruleset===RULESET) {
+    if (!contract || typeof reference!=="string") throw Error("Import contract snapshot and reference time are required");
+    return createValidator(contract).validateCsv(bytes,filename,facility,profile,reference);
+  }
   throw Error("Unknown validation ruleset");
 }
-function replay(bytes,filename,facility,profile,ruleset,events,contract=null) {
-  const source=baseline(bytes,filename,facility,profile,ruleset,contract);
+function replay(bytes,filename,facility,profile,ruleset,events,contract=null,reference=null) {
+  const source=baseline(bytes,filename,facility,profile,ruleset,contract,reference);
   if (!events.length) return source;
   if (source.issues.some(x=>x.code==="column_count")) throw Error("Невозможно исправить CSV с повреждённой структурой строк");
   const rows=new Map(source.records.map(x=>[x.row,{...x}]));
@@ -59,7 +66,7 @@ function replay(bytes,filename,facility,profile,ruleset,events,contract=null) {
   }
   const escape=s => /[",\r\n]/.test(String(s)) ? '"'+String(s).replace(/"/g,'""')+'"' : String(s);
   const csv=[HEAD.join(","),...[...rows.values()].sort((a,b)=>a.row-b.row).map(row=>HEAD.map(key=>escape(row[key])).join(","))].join("\n")+"\n";
-  const effective=baseline(Buffer.from(csv),filename,facility,profile,ruleset,contract);
+  const effective=baseline(Buffer.from(csv),filename,facility,profile,ruleset,contract,reference);
   const oldRows=[...rows.keys()].sort((a,b)=>a-b);
   const index=new Map(effective.records.map((row,i)=>[row.row,oldRows[i]]));
   for(const row of effective.records)row.row=index.get(row.row);

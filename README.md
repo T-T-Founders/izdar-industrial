@@ -2,7 +2,7 @@
 
 Industrial data quality, source traceability and review tooling for environmental reporting workflows.
 
-**Versions:** Desktop v0.5.1-preview (offline, local-first); Web/API v0.4.1-alpha (separate, server-based development preview).
+**Versions:** Desktop v0.6.0-preview (offline, local-first); Web/API v0.4.1-alpha (separate, server-based development preview).
 
 This is experimental software, NOT a certified MRV, CBAM, ETS, emissions accounting or governmental reporting system. It is not approved for production deployments or confidential industrial datasets.
 
@@ -63,7 +63,7 @@ For a synthetic-only browser demo without the API, explicitly select MOCK mode:
 
 On Windows use $env:NEXT_PUBLIC_API_MODE="mock" then npm run dev. Mock login accepts a valid email and any eight-character password. This is NOT real authentication and mock data is not durable.
 
-## Offline Windows/macOS workstation — v0.5 alpha
+## Offline Windows/macOS workstation — v0.6 preview
 
 The desktop application is now a STANDALONE offline workstation, not a remote web wrapper. It runs a bundled UI and stores company and site records, original CSV bytes, row validation findings and import history in an SQLite file under the operating system's userData directory, outside the installation. No domain, HTTPS backend, Python, Postgres or Docker is required to use the desktop application.
 

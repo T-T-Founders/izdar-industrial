@@ -4,9 +4,11 @@
   "apps/desktop/src/validation-legacy.cjs": "6e6b1bec5f32685c8958781bf449bc7642e5ea0498eb7b69e97c49a584bff102",
   "apps/desktop/src/validation-v1.cjs": "44caba21a023439b3e1544c1fece9c64b55783bb0ac2e9d073557a7dad3c2a19",
   "apps/desktop/src/validation-v2.cjs": "9d5d60f505b778cfab8d506d740c5598c0fb9222afe18ace0f95a7491fb4658d",
+  "apps/desktop/src/validation-v3.cjs": "bfe59c40b31a7e7f582ef1032728627254e2c3a8e0d456fb1f889e9713edd943",
   "apps/desktop/src/xlsx-v1.cjs": "acd0995039e9b6585ada97d8c7c30292f722b79265f116b84b1860109444df7a",
   "apps/web/lib/validate-csv-v1.ts": "e5e69cdf3529e814a2b305366ca154728fec3c9ae186077118f1563013ffa90c",
   "apps/web/lib/validate-csv-v2.ts": "7cf0c8cac71c78034c58d7b78817aa4221b6209a075726d0936ca16096cb0ead",
+  "apps/web/lib/validate-csv-v3.ts": "eb071a118876b22ffc85503d5329dadc9701a7ff5b96c0ee1a0bd70815779f3e",
   "apps/web/lib/xlsx-v1.ts": "8c5839b1531a059e60afec6f1bb4d065d45ff4ec0055afdeeff764ff646ccb2f",
   "apps/web/lib/xlsx-v2.ts": "e2da0f10c5906c018eab336be906c75233488e2aa12ee795a0171c486e2428fd",
   "data/contracts/unified-2026-10-14.json": "128d9774a57a7fd6432df5e2dc6cfc3ff87f46102a5205458b857d8776a9a91a",
@@ -15,5 +17,6 @@
   "services/api/app/openxml_v1.py": "65cc5e2461209f8df326acd82771c8d84c7dff81921329e831d117ceaef22438",
   "services/api/app/validation_legacy.py": "d16887aac76fa2a3a9512f7b4fa1494e13614052a6811ca3d7173f441dea7487",
   "services/api/app/validation_v1.py": "7a55a972a6eab96c860d0b61cbe8b854a948d486507ddf745aeab11735fa749a",
-  "services/api/app/validation_v2.py": "faf65fe39aa7c4d7fde78af724a009cb3f6b9283a738374e43e60f728c3f31a3"
+  "services/api/app/validation_v2.py": "faf65fe39aa7c4d7fde78af724a009cb3f6b9283a738374e43e60f728c3f31a3",
+  "services/api/app/validation_v3.py": "815c1fe91f06826aa5c92dd17c4a996abd08768ddb49b44dd4e2cdc59db4d6ff"
 }
