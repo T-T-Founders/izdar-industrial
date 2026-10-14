@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   createOrganization: name => invoke("createOrganization", name),
   facilities: organizationId => invoke("facilities", organizationId),
   createFacility: (organizationId, code, name) => invoke("createFacility", organizationId, code, name),
+  facilityLimits: facilityId => invoke("facilityLimits", facilityId),
+  setFacilityLimits: (facilityId, limits) => invoke("setFacilityLimits", facilityId, limits),
   imports: facilityId => invoke("imports", facilityId),
   importDetails: id => invoke("importDetails", id),
   verifyImport: id => invoke("verifyImport", id),
