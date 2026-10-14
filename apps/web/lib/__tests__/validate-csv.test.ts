@@ -109,3 +109,11 @@ test("outlier baseline is source-specific (MAD is robust to a 100x spike)", asyn
   assert.equal(report.issues.filter(x=>x.code==="relative_outlier").length,1);
   assert.equal(report.issues.find(x=>x.code==="relative_outlier")?.row,6);
 });
+
+test("quoted decimal commas and extreme exponent share the same classification", async () => {
+  const r = await validateCsvBytes(enc(HEADER + "\nq,PLANT,SRC,2026-10-01T00:00:00Z,SO2,\"0,054\",kg,raw\n" +
+    "e,PLANT,SRC,2026-10-02T00:00:00Z,SO2,1e1000000,kg,raw\n"),"values.csv");
+  assert.equal(r.records[0].value_kg,0.054);
+  assert.equal(r.records[1].quality,"error");
+  assert.ok(r.issues.some(x=>x.code==="demo_range"));
+});
