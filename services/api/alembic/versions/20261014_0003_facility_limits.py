@@ -14,7 +14,9 @@ depends_on = None
 def upgrade() -> None:
     op.add_column("facilities", sa.Column("limit_profile_json", sa.JSON(), nullable=True))
     op.add_column("import_batches", sa.Column("limit_profile_json", sa.JSON(), nullable=True))
+    op.add_column("import_batches", sa.Column("validation_ruleset", sa.String(length=32), nullable=True))
 
 def downgrade() -> None:
+    op.drop_column("import_batches", "validation_ruleset")
     op.drop_column("import_batches", "limit_profile_json")
     op.drop_column("facilities", "limit_profile_json")
