@@ -156,7 +156,6 @@ export interface DataSource {
   listImports(token: string, limit: number, offset: number, facilityId?: string): Promise<Page<ImportListItem>>;
   getImport(token: string, id: string): Promise<ImportReport>;
   remediateImport(token: string, id: string, input: RemediationRequest): Promise<ImportReport>;
-  remediateImport(token: string, id: string, request: RemediationRequest): Promise<ImportReport>;
   getIntegrity(token: string, id: string): Promise<IntegrityReport>;
   getEvidence(token: string, id: string): Promise<EvidenceManifest>;
   facilityAnalytics(token: string, facilityId: string, limit: number): Promise<FacilityHistory>;
