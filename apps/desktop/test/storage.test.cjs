@@ -83,7 +83,7 @@ test("organizations are isolated by selected facility and backups are separate",
     assert.ok((await fs.readFile(backupFile)).subarray(0, 15).toString().startsWith("SQLite format"));
     const files = await fs.readdir(path.join(folder, "backups"));
     assert.ok(files.some(name => name.startsWith("backup-")));
-    assert.equal(SCHEMA_VERSION, 1);
+    assert.equal(SCHEMA_VERSION, 2);
     await db.close();
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
@@ -106,4 +106,31 @@ test("newer schema is refused without overwriting the customer's disk file", asy
     assert.deepEqual(await fs.readFile(pathToData), original);
     assert.ok(org.id);
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
+});
+
+test("facility profiles survive restart and old imports retain a limit snapshot", async () => {
+  const folder = await tempDir();
+  try {
+    let store = await LocalStore.open(folder);
+    const org = await store.addOrganization("Limit Test");
+    const site = await store.addFacility(org.id,"PLANT_A","Main");
+    assert.deepEqual(store.facilityLimits(site.id).limits,[]);
+    const profile = [{indicator:"CO2",source_id:"S1",max_kg_per_observation:10}];
+    await store.setFacilityLimits(site.id,profile);
+    const initial = await store.importCsv(site.id,"a.csv",csv("PLANT_A",11));
+    assert.equal(initial.issues.find(x=>x.code==="limit_exceeded")?.severity,"warning");
+    assert.equal(initial.summary.accepted_rows,1);
+    assert.equal(store.verifyImport(initial.id).status,"verified");
+    await store.setFacilityLimits(site.id,[{indicator:"CO2",max_kg_per_observation:100}]);
+    assert.equal(store.verifyImport(initial.id).status,"verified");
+    const second = await store.importCsv(site.id,"b.csv",csv("PLANT_A",12));
+    assert.equal(second.summary.warnings,0);
+    await store.close();
+    store = await LocalStore.open(folder);
+    assert.equal(store.facilityLimits(site.id).limits[0].max_kg_per_observation,100);
+    assert.equal(store.verifyImport(initial.id).status,"verified");
+    assert.equal(store.verifyImport(second.id).status,"verified");
+    await assert.rejects(store.setFacilityLimits(site.id,[{indicator:"CO2",max_kg_per_observation:0}]), /Invalid/);
+    await store.close();
+  } finally { await fs.rm(folder,{recursive:true,force:true}); }
 });
