@@ -60,7 +60,7 @@ Allowed:
 - view change: content fades in with a 4px rise (160 ms, ease-out)
 - notice arrives from the top (180 ms) and leaves the same way
 - the edited row flashes `--accent-soft` once after a remediation is saved
-- **signature:** digest groups confirm one by one on integrity check (40 ms stagger)
+- **signature:** after "Check file", the digest groups confirm one by one (40 ms stagger)
 - theme switch: colours transition over 200 ms
 - button press: 1px translate (feedback)
 
@@ -70,7 +70,7 @@ Forbidden: hover scale, fade-up on scroll, looping shimmer on loaded data, pulsi
 
 **Name:** Digest seal.
 
-**What it is:** on the import report, the 64-hex SHA-256 of the source file is set in the data face as eight groups of eight characters, the way a notary writes a register number. When the user runs the integrity check, the groups light up `--ok` left to right. On a mismatch they turn `--danger`.
+**What it is:** after the user presses "Check file" on the file report, the 64-hex SHA-256 of the source file appears in the data face as eight groups of eight characters, the way a notary writes a register number. The groups light up `--ok` left to right, or turn `--danger` on a mismatch. The digest is never shown as standing text, because the worker does not need it until they ask for proof.
 
 **Why a competitor cannot take it:** it is the product's own proof of evidence made visible. Without stored source bytes and a re-hash there is nothing to animate.
 
@@ -144,3 +144,11 @@ The SHA-256 digest seal.
 ## Chanel check
 
 Removed before shipping: the "LOCAL INDUSTRIAL ANALYTICS" hero, the privacy box, the cloud pill, eyebrows above every panel, breadcrumbs, captions under stat numbers and the fake avatar.
+
+## Copy rule: the 40-year-old shift worker
+
+Every visible string must pass one question: would a plant worker who loads a file once a week need this to do the job? If not, it goes.
+
+- Removed: version and "offline" line, the regulatory disclaimer footer, the database path, hash snippets in lists, import UUIDs, contract codes (`negative_value`) and column badges on findings, the hash and import-ID columns in the correction log, explanatory notes under thresholds, the audit chain and remediation, totals that add up rows across overlapping files, "норма" badges on every valid row.
+- Renamed: "Импорт" → "Файл / Загрузить файл", "Проверить целостность" → "Проверить файл", "Журнал исправлений" → "Исправления".
+- Kept: what tells the worker which rows are broken and lets them fix those rows.

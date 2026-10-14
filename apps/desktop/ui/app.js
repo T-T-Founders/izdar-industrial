@@ -1,7 +1,7 @@
 "use strict";
 /** No network or browser storage is needed. Every mutation is routed to local IPC. */
 const api = window.izdar;
-const { t, tn, formatNumber: fmt, formatDate: date, issueText, serverText } = window.I18N;
+const { t, formatNumber: fmt, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
@@ -57,7 +57,7 @@ function fadeTheme() {
 async function savePreferences(change) {
   state.preferences = { ...state.preferences, ...change };
   applyPreferences();
-  if (state.status && "language" in change) { renderMeta(); selectControls(); render(true); }
+  if (state.status && "language" in change) { selectControls(); render(true); }
   try { state.preferences = await api.setPreferences(state.preferences); } catch { /* keep the in-memory choice */ }
 }
 
@@ -70,14 +70,8 @@ async function reload() {
   state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
   state.audit = state.facilityId ? await api.auditTrail(state.facilityId) : [];
   state.limits = state.facilityId ? (await api.facilityLimits(state.facilityId)).limits : [];
-  renderMeta();
   selectControls();
   render();
-}
-
-function renderMeta() {
-  $("#build-meta").textContent = "v" + state.status.version + " · " + t("ui.offline");
-  $("#data-location").textContent = state.status.dataFile || "";
 }
 
 function selectControls() {
@@ -125,11 +119,11 @@ const importAction = () => state.facilityId ? '<button type="button" class="btn 
 const th = (key, cls = "") => "<th" + (cls ? ' class="' + cls + '"' : "") + ">" + html(t(key)) + "</th>";
 
 function reportTable(imports) {
-  return '<div class="table-wrap"><table><thead><tr>' + th("col.file") + th("col.uploaded") + th("col.rows", "num") + th("col.accepted", "num") +
+  return '<div class="table-wrap"><table><thead><tr>' + th("col.file") + th("col.uploaded") + th("col.accepted", "num") +
     th("col.errors", "num") + th("col.warnings", "num") + "</tr></thead><tbody>" +
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
-    '</button><small class="mono">' + html(r.dataset.sha256.slice(0, 16)) + "…</small></td><td>" + html(date(r.created_at)) +
-    '</td><td class="num">' + fmt(r.summary.rows) + '</td><td class="num">' + fmt(r.summary.accepted_rows) +
+    "</button></td><td>" + html(date(r.created_at)) +
+    '</td><td class="num">' + fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) +
     '</td><td class="num">' + (r.summary.errors ? '<span class="badge error">' + fmt(r.summary.errors) + "</span>" : "0") +
     '</td><td class="num">' + fmt(r.summary.warnings) + "</td></tr>"
     ).join("") + "</tbody></table></div>";
@@ -137,15 +131,8 @@ function reportTable(imports) {
 
 function overviewView() {
   const imports = state.imports;
-  const total = imports.reduce((n, r) => n + r.summary.rows, 0);
-  const accepted = imports.reduce((n, r) => n + r.summary.accepted_rows, 0);
-  const issues = imports.reduce((n, r) => n + r.summary.errors + r.summary.warnings, 0);
-  const stats = [["stat.imports", imports.length], ["stat.rows", total], ["stat.accepted", accepted], ["stat.issues", issues]];
   const trend = [...imports].reverse().slice(-12);
-  return '<dl class="stats">' + stats.map(([label, value]) =>
-      '<div class="stat"><dt>' + html(t(label)) + "</dt><dd>" + fmt(value) + "</dd></div>").join("") + "</dl>" +
-    '<section class="two-column"><div class="panel"><div class="panel-head"><h2>' + html(t("overview.recent")) + "</h2>" +
-    (imports.length > 5 ? '<button type="button" class="link" data-nav="imports">' + html(t("overview.all", { n: fmt(imports.length) })) + "</button>" : "") + "</div>" +
+  return '<section class="two-column"><div class="panel"><h2>' + html(t("overview.recent")) + "</h2>" +
     (imports.length ? reportTable(imports.slice(0, 5)) : empty(t(state.facilityId ? "overview.noImports" : "overview.setup"),
       state.facilityId ? importAction() : '<button type="button" class="btn primary" data-nav="organizations">' + html(t("action.add")) + "</button>")) +
     '</div><div class="panel"><h2>' + html(t("overview.share")) + "</h2>" +
@@ -176,7 +163,6 @@ function organizationsView() {
       "</tbody></table></div>" : "") :
     empty(t("org.first"))) + "</div>" +
     (state.facilityId ? '<div class="panel"><h2>' + html(t("limits.title")) + "</h2>" +
-    '<p class="panel-note">' + html(t("limits.note")) + "</p>" +
     '<form id="limit-form" class="inline-form">' +
     label("limits.indicator", '<select class="form-input" id="limit-indicator">' +
       state.indicators.map(x => '<option value="' + html(x) + '">' + html(x) + "</option>").join("") + "</select>") +
@@ -191,24 +177,25 @@ function organizationsView() {
 }
 
 function importsView() {
-  return '<div class="panel"><div class="panel-head"><h2>' + html(t("imports.saved")) + '</h2><span class="count">' +
-    html(tn("plural.files", state.imports.length, fmt)) + "</span></div>" +
+  return '<div class="panel">' +
     (state.imports.length ? reportTable(state.imports) : empty(t("overview.noImports"), importAction())) + "</div>";
 }
 
 function auditView() {
-  return '<section class="panel"><p class="panel-note">' + html(t("audit.note")) + "</p>" +
-    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("audit.import") + th("audit.row", "num") +
-      th("audit.change") + th("audit.reason") + th("audit.hash") + "</tr></thead><tbody>" +
-      state.audit.map(e => "<tr><td>" + html(date(e.timestamp)) + "</td><td>" + html(e.actor) + '</td><td class="mono">' + html(e.import_id.slice(0, 8)) +
+  return '<section class="panel">' +
+    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("audit.row", "num") +
+      th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
+      state.audit.map(e => "<tr><td>" + html(date(e.timestamp)) + "</td><td>" + html(e.actor) +
       '</td><td class="num">' + fmt(e.row_number) + "</td><td>" + html(e.old_value) + " → " + html(e.new_value) + "</td><td>" + html(e.reason) +
-      '</td><td class="mono" title="' + html(e.hash) + '">' + html(e.hash.slice(0, 12)) + "…</td></tr>").join("") + "</tbody></table></div>" :
+      "</td></tr>").join("") + "</tbody></table></div>" :
       empty(t("audit.empty"))) + "</section>";
 }
 
-function seal(digest) {
+// The digest is shown only as the result of a check, never as standing text.
+function seal(digest, settled = true) {
+  if (!state.seal) return "";
   const groups = String(digest || "").match(/.{1,8}/g) || [];
-  return '<p class="seal' + (state.seal ? " " + state.seal : "") + '" id="seal" aria-label="SHA-256">' +
+  return '<p class="seal' + (settled ? " " + state.seal : "") + '" id="seal" aria-label="SHA-256">' +
     groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p>";
 }
 
@@ -221,15 +208,14 @@ function detailsView() {
   const fixed = new Set((r.remediations || []).map(e => e.row_number));
   const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
   return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" +
-    '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) +
-    ' · <span class="mono">' + html(r.id) + "</span></span></div>" +
+    '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) + "</span></div>" +
     '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
     '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
     html(t("details.pekCsv")) + "</button></div></div>" +
-    seal(r.dataset.sha256) +
-    '<dl class="facts">' + fact("details.accepted", t("details.acceptedOf", { a: fmt(r.summary.accepted_rows), b: fmt(r.summary.rows) })) +
+    '<div id="seal-slot">' + seal(r.dataset.sha256) + "</div>" +
+    '<dl class="facts">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
     fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
-    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(state.fixRow) })) + '</h2><p class="panel-note">' + html(t("fix.note")) + "</p>" +
+    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(state.fixRow) })) + '</h2>' +
       '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
       (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
       '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" /></label>' +
@@ -238,8 +224,7 @@ function detailsView() {
     '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count">' + fmt(r.issues.length) + "</span></div>" +
     (r.issues.length ? '<div class="issues">' + r.issues.slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(item.row) })) + "</span><span>" + html(issueText(item.code, item.message)) +
-        '<span class="issue-code mono">' + html(item.code) + '</span></span><span class="badge ' + sev + '">' + html(item.field) + "</span></div>";
+      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(item.row) })) + "</span><span>" + html(issueText(item.code, item.message)) + "</span></div>";
     }).join("") + "</div>" : empty(t("issues.none"))) +
     (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
     '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count">' + fmt(recs.length) + "</span>" +
@@ -251,7 +236,7 @@ function detailsView() {
     paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(rec.row) + '</td><td class="mono">' + html(rec.observation_id) +
     '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono">' + html(rec.observed_at_utc) + "</td><td>" +
     html(rec.indicator) + '</td><td class="num">' + html(rec.value) + " " + html(rec.unit) +
-    '</td><td><span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>" +
+    "</td><td>" + (rec.quality === "valid" ? "" : '<span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>") +
     (fixed.has(rec.row) ? ' <span class="badge plain">' + html(t("fix.fixed")) + "</span>" : "") +
     '</td><td class="num"><button class="link" data-fix="' + rec.row + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
 }
@@ -312,7 +297,13 @@ async function verifyIntegrity() {
     if (state.detail?.id !== id) return;
     const ok = checked.status === "verified";
     state.seal = ok ? "verified" : "mismatch";
-    $("#seal")?.classList.add(state.seal);
+    const slot = $("#seal-slot");
+    if (slot) {
+      // Insert unconfirmed, then confirm, so the groups light up left to right.
+      slot.innerHTML = seal(state.detail.dataset.sha256, false);
+      void slot.offsetWidth;
+      $("#seal").classList.add(state.seal);
+    }
     notify(t(ok ? "msg.verified" : "msg.mismatch"), !ok);
   } catch (error) { notify(errorText(error, t("msg.verifyFailed")), true); }
 }
