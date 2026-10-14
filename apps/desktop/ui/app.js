@@ -3,7 +3,7 @@
 const api = window.izdar;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], detail: null, status: null, recordPage: 0,
+  imports: [], detail: null, status: null, recordPage: 0, limits: [],
 };
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -29,6 +29,7 @@ async function reload() {
   const validSites = facilities.filter(f => f.organization_id === state.orgId);
   if (!validSites.some(f => f.id === state.facilityId)) state.facilityId = validSites[0]?.id || "";
   state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
+  state.limits = state.facilityId ? (await api.facilityLimits(state.facilityId)).limits : [];
   $("#build-meta").textContent = "IZDAR " + status.version + " · OFFLINE EDITION";
   selectControls();
   render();
@@ -137,7 +138,19 @@ function organizationsView() {
     '</div><div class="panel"><div class="panel-heading">LOCAL FACILITIES</div><h2>Зарегистрированные площадки</h2>' +
     (sites.length ? '<div class="table-wrap"><table><thead><tr><th>КОД</th><th>ПЛОЩАДКА</th><th>СОЗДАНО</th></tr></thead><tbody>' +
     sites.map(site => "<tr><td><b>" + html(site.code) + "</b></td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") + "</tbody></table></div>" :
-    empty("Площадок пока нет", "Добавьте площадку для локального импорта файлов.")) + "</div>";
+    empty("Площадок пока нет", "Добавьте площадку для локального импорта файлов.")) + "</div>" +
+    (state.facilityId ? '<div class="panel"><div class="panel-heading">OPTIONAL QUALITY SCREENING</div><h2>Лимиты выбранной площадки</h2>' +
+    '<p class="panel-sub">Только внутренняя проверка массы на одну запись в кг. Не является нормативом ПДВ/НДВ. Без настройки предупреждений о лимитах нет.</p>' +
+    '<form id="limit-form" class="inline-form" style="margin-top:20px">' +
+    '<div class="input-field"><label for="limit-indicator">ВЕЩЕСТВО</label><select class="form-input" id="limit-indicator">' +
+    ["CO2","SO2","NOX","CO","H2S","PM10","PM2.5","DUST"].map(x => '<option value="'+x+'">'+x+'</option>').join("") +
+    '</select></div><div class="input-field"><label for="limit-source">ИСТОЧНИК (НЕОБЯЗАТЕЛЬНО)</label><input class="form-input" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_-]*" placeholder="Все источники" /></div>' +
+    '<div class="input-field"><label for="limit-value">КГ НА ЗАПИСЬ</label><input class="form-input" id="limit-value" inputmode="decimal" required placeholder="10" /></div>' +
+    '<button class="btn primary" type="submit">Сохранить порог</button></form>' +
+    (state.limits.length ? '<div class="table-wrap"><table><thead><tr><th>ВЕЩЕСТВО</th><th>ИСТОЧНИК</th><th>ПОРОГ (КГ)</th><th></th></tr></thead><tbody>' +
+      state.limits.map((l,i)=>'<tr><td>'+html(l.indicator)+'</td><td>'+html(l.source_id||"Все")+'</td><td>'+html(l.max_kg_per_observation)+'</td><td><button type="button" class="link" data-limit-remove="'+i+'">Удалить</button></td></tr>').join("") +
+      '</tbody></table></div>' : '<p class="panel-sub">Порогов пока нет.</p>') +
+    '</div>' : "");
 }
 function importsView() {
   return '<div class="panel"><div class="panel-head"><div><div class="panel-heading">LOCAL IMPORT REGISTER</div><h2>Сохранённые файлы</h2><p class="panel-sub">Каждый исходный CSV хранится внутри локальной SQLite-базы.</p></div><span class="quality valid">' +
@@ -206,6 +219,13 @@ document.addEventListener("click", async event => {
   if (open) { await openDetails(open.dataset.open); return; }
   const paginate = event.target.closest("[data-record]");
   if (paginate) { state.recordPage += paginate.dataset.record === "next" ? 1 : -1; render(); return; }
+  const removed = event.target.closest("[data-limit-remove]");
+  if (removed && state.facilityId) {
+    const next = [...state.limits];
+    next.splice(Number(removed.dataset.limitRemove), 1);
+    await run(() => api.setFacilityLimits(state.facilityId, next), "Лимиты площадки обновлены");
+    return;
+  }
   if (event.target.closest("#import-button")) {
     if (!state.facilityId) { notify("Сначала создайте площадку", true); return; }
     const loaded = await run(() => api.importCsv(state.facilityId), "CSV сохранён на этом компьютере");
@@ -229,7 +249,17 @@ document.addEventListener("click", async event => {
   }
 });
 document.addEventListener("submit", async event => {
-  if (event.target.id === "org-form") {
+  if (event.target.id === "limit-form") {
+    event.preventDefault();
+    if (!state.facilityId) return;
+    const indicator = $("#limit-indicator").value;
+    const source = $("#limit-source").value.trim();
+    const value = Number($("#limit-value").value.trim().replace(",", "."));
+    if (!Number.isFinite(value) || value <= 0) { notify("Нужен положительный числовой порог", true); return; }
+    const next = state.limits.filter(x => !(x.indicator===indicator && (x.source_id || "")===source));
+    next.push({ indicator, ...(source ? {source_id:source} : {}), max_kg_per_observation:value });
+    await run(() => api.setFacilityLimits(state.facilityId, next), "Порог сохранён для выбранной площадки");
+  } else   if (event.target.id === "org-form") {
     event.preventDefault();
     const name = $("#org-name").value;
     const added = await run(() => api.createOrganization(name), "Предприятие создано на этом компьютере");
