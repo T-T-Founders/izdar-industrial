@@ -119,6 +119,8 @@ class LocalStore {
         db.run("ALTER TABLE imports ADD COLUMN remediation_head TEXT");
         db.run("CREATE TABLE row_remediations (id TEXT PRIMARY KEY, import_id TEXT NOT NULL REFERENCES imports(id), sequence INTEGER NOT NULL, payload_json TEXT NOT NULL, UNIQUE(import_id,sequence))");
         db.run("CREATE INDEX ix_row_remediations_import_sequence ON row_remediations(import_id, sequence)");
+        db.run("CREATE TRIGGER row_remediations_no_update BEFORE UPDATE ON row_remediations BEGIN SELECT RAISE(ABORT,'remediation ledger is append-only'); END;");
+        db.run("CREATE TRIGGER row_remediations_no_delete BEFORE DELETE ON row_remediations BEGIN SELECT RAISE(ABORT,'remediation ledger is append-only'); END;");
         db.run("PRAGMA user_version = 3");
         db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); throw error; }
