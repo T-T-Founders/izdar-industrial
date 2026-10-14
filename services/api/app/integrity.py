@@ -13,19 +13,25 @@ from typing import Any
 from .models import ImportBatch
 from .validation import CSVValidationError, validate_csv_bytes
 from .validation_legacy import validate_csv_bytes as validate_legacy_csv_bytes
+from .remediation import revalidate, verify_chain
 
 
 def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any]:
     source_sha256 = hashlib.sha256(batch.original_bytes).hexdigest()
     checks: dict[str, bool] = {"original_sha256": source_sha256 == batch.sha256}
+    events = detail.get("remediations", [])
+    checks["remediation_chain"] = verify_chain(events, batch.remediation_head, batch.sha256)
     try:
-        if batch.validation_ruleset is None:
+        if events:
+            regenerated = revalidate(batch.original_bytes, batch.filename, batch.limit_profile_json,
+                                     batch.validation_ruleset, events)
+        elif batch.validation_ruleset is None:
             regenerated = validate_legacy_csv_bytes(batch.original_bytes, batch.filename)
         elif batch.validation_ruleset == "unified-2026-10-14":
             regenerated = validate_csv_bytes(batch.original_bytes, batch.filename, batch.limit_profile_json)
         else:
             raise ValueError("Unknown import validation ruleset")
-    except (CSVValidationError, ValueError):
+    except (CSVValidationError, ValueError, KeyError, TypeError):
         checks.update({
             "summary": False, "totals": False, "timeline": False,
             "measurements": False, "findings": False,
