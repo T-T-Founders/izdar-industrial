@@ -5,7 +5,7 @@ const { app, BrowserWindow, dialog, ipcMain } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
 const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
-const { LIMIT_BYTES, FIELDS } = require("./validation.cjs");
+const { LIMIT_BYTES, FIELDS, INDICATORS } = require("./validation.cjs");
 
 let mainWindow = null;
 let localStore = null;
@@ -39,6 +39,7 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:createOrganization", guarded(name => localStore.addOrganization(name)));
   ipcMain.handle("izdar:facilities", guarded(organizationId => localStore.facilities(organizationId || null)));
   ipcMain.handle("izdar:createFacility", guarded((organizationId, code, name) => localStore.addFacility(organizationId, code, name)));
+  ipcMain.handle("izdar:indicators", guarded(() => INDICATORS));
   ipcMain.handle("izdar:facilityLimits", guarded(id => localStore.facilityLimits(id)));
   ipcMain.handle("izdar:setFacilityLimits", guarded((id, limits) => localStore.setFacilityLimits(id, limits)));
   ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
