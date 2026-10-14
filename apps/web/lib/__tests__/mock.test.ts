@@ -8,7 +8,8 @@ const HEADER = "observation_id,facility_id,source_id,observed_at_utc,indicator,v
 const csvFile = (name: string, body: string) => new File([body], name, { type: "text/csv" });
 
 test("precheckFile rejects wrong extension, empty and oversized files", () => {
-  assert.equal(precheckFile({ name: "a.xlsx", size: 10 }), "Нужен файл .csv");
+  assert.equal(precheckFile({ name: "a.xlsx", size: 10 }), null);
+  assert.equal(precheckFile({ name: "a.xlsm", size: 10 }), "Нужен файл .csv или .xlsx");
   assert.equal(precheckFile({ name: "a.csv", size: 0 }), "Файл пустой");
   assert.match(precheckFile({ name: "a.csv", size: 3 * 1024 * 1024 }) || "", /2 МиБ/);
   assert.equal(precheckFile({ name: "a.CSV", size: 10 }), null);

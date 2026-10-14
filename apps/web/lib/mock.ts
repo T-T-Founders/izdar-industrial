@@ -3,6 +3,7 @@
 // роль выбирается по префиксу email: admin@… → admin, audit@… → auditor, иначе engineer.
 // Состояние живёт в памяти вкладки и сбрасывается при перезагрузке.
 
+import { telemetryInput } from "./telemetry";
 import { ApiError } from "./errors";
 import type { AuditEvent, AuditPage, DataSource, Facility, ImportListItem, ImportReport, ImportSnapshot, LoginResponse, Page, Role, User } from "./types";
 import { CsvValidationError, validateCsvBytes } from "./validate-csv";
@@ -148,6 +149,37 @@ export const mockApi: DataSource = {
     recordAudit(user.id, "import.created", "import", report.id, { filename: file.name, rows: report.summary.rows });
     return report;
   },
+  async createTelemetry(token, input) {
+    const user = userFor(token);
+    if (user.role === "auditor") throw new ApiError(403, "Auditor role cannot import");
+    const facility = mockFacilities.find(f => f.id === input.facility_id);
+    if (!facility) throw new ApiError(404, "Facility not found");
+    let prepared;
+    try { prepared = telemetryInput(input, facility.code); }
+    catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Invalid telemetry"); }
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", prepared.source as BufferSource);
+    const sha = Array.from(new Uint8Array(digest)).map(n => n.toString(16).padStart(2,"0")).join("");
+    const all = await ensureReports();
+    const existing = input.external_batch_id ? all.find(r => r.facility_id === facility.id && r.dataset.source_system === input.source_system && r.dataset.external_batch_id === input.external_batch_id) : undefined;
+    if (existing) {
+      if (existing.dataset.sha256 !== sha) throw new ApiError(409, "external_batch_id was already used for a different package");
+      return existing;
+    }
+    if (all.some(r => r.facility_id === facility.id && r.dataset.sha256 === sha)) throw new ApiError(409, "Duplicate telemetry package");
+    let body;
+    try { body = await validateCsvBytes(prepared.canonical, "canonical.csv"); }
+    catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Invalid telemetry"); }
+    const report: ImportReport = { id: uuid(++counter), tenant_id: TENANT_ID, facility_id: facility.id, created_at: new Date().toISOString(), ...body,
+      validation_ruleset: "unified-2026-10-14", dataset: { ...body.dataset, filename: "telemetry.json", sha256: sha, canonical_sha256: body.dataset.sha256, mode: "stored", source_format: "telemetry", conversion_version: "telemetry-v1", source_system: input.source_system, external_batch_id: input.external_batch_id } };
+    all.push(report);
+    recordAudit(user.id, "import.created", "import_batch", report.id, { source_format: "telemetry", source_system: input.source_system, external_batch_id: input.external_batch_id, sha256: sha });
+    return report;
+  },
+  async exportPek(token, id) {
+    userFor(token);
+    if (!(await ensureReports()).some(r => r.id === id)) throw new ApiError(404, "Import not found");
+    throw new ApiError(503, "Проверенный экспорт ПЭК доступен только с настоящим FastAPI");
+  },
   async listImports(token, limit, offset, facilityId): Promise<Page<ImportListItem>> {
     await sleep(LATENCY_MS);
     userFor(token);
@@ -202,11 +234,21 @@ export const mockApi: DataSource = {
       const esc = (v: string) => /[,\n"\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v;
       const lines = ["observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status",
         ...modified.map(r => [r.observation_id,r.facility_id,r.source_id,r.observed_at_utc,r.indicator,r.value,r.unit,r.status].map(esc).join(","))];
-      const effective = await validateCsvBytes(new TextEncoder().encode(lines.join("\n")+"\n"),report.dataset.filename);
+      const effective = await validateCsvBytes(new TextEncoder().encode(lines.join("\n")+"\n"),"canonical.csv");
       const invalid = effective.issues.some(i => i.row === row.row && ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected"].includes(i.code));
       if (invalid) throw new ApiError(422, "Replacement must contain a quantified number");
       report.records = effective.records; report.issues = effective.issues;
       report.summary = effective.summary; report.totals = effective.totals; report.timeline = effective.timeline;
+      const confirmations = new Set<number>();
+      for (const decision of [...remediations, evt]) {
+        if (decision.kind === "confirm") confirmations.add(decision.row_number);
+        else confirmations.delete(decision.row_number);
+      }
+      report.issues = report.issues.filter(i => !(i.code === "relative_outlier" && confirmations.has(i.row)));
+      report.summary.warnings = report.issues.filter(i => i.severity === "warning").length;
+      for (const item of report.records) if (confirmations.has(item.row)) {
+        item.quality = report.issues.some(i => i.row === item.row && i.severity === "error") ? "error" : report.issues.some(i => i.row === item.row) ? "warning" : "valid";
+      }
     } else {
       report.issues = report.issues.filter(i => !(i.row === row.row && i.code === "relative_outlier"));
       report.summary.warnings = report.issues.filter(i => i.severity === "warning").length;

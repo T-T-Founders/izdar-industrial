@@ -94,20 +94,28 @@ function ImportDetail() {
       throw error;
     }
   }
+  async function exportPek(format: "xlsx" | "csv") {
+    const artifact = await withToken(t => dataSource.exportPek(t, id, format));
+    const url = URL.createObjectURL(artifact);
+    const link = document.createElement("a");
+    link.href = url; link.download = "izdar-pek-" + id.replace(/[^a-z0-9_-]/gi, "_") + "." + format;
+    document.body.appendChild(link); link.click(); link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   const title = report.status === "ready" ? report.data.dataset.filename : "Отчёт";
   const code = report.status === "ready" ? facilities.find(f => f.id === report.data.facility_id)?.code : undefined;
 
   return (
-    <Shell title={title} crumb={["КАБИНЕТ", "ИСТОРИЯ", "ОТЧЁТ"]} actions={<><Link href="/imports" className="btn">← История</Link><Link href="/imports/new" className="btn primary">↑ Импорт CSV</Link></>}>
+    <Shell title={title} crumb={["КАБИНЕТ", "ИСТОРИЯ", "ОТЧЁТ"]} actions={<><Link href="/imports" className="btn">← История</Link><Link href="/imports/new" className="btn primary">↑ Импорт CSV / XLSX</Link></>}>
       {report.status === "loading" && <><StatsSkeleton /><section className="panel"><RowsSkeleton rows={4} /></section></>}
       {report.status === "error" && <ErrorBanner message={report.message} onRetry={report.reload} />}
       {report.status === "ready" && (
         <>
           <p className="note" style={{ marginTop: -8, marginBottom: 14 }}>{code ? `${code} · ` : ""}{dateTime(report.data.created_at)}</p>
-          <EvidenceActions id={id} />
+          <EvidenceActions key={id + (report.data.remediation_head || "")} id={id} />
           {remediationError && <div role="alert" className="banner error">{remediationError}</div>}
           <ReportView report={report.data} initialTab={initialTab} initialRow={initialRow} facilityCode={code}
-            canRemediate={user?.role === "admin" || user?.role === "engineer"} onRemediate={saveRemediation} />
+            canRemediate={user?.role === "admin" || user?.role === "engineer"} onRemediate={saveRemediation} onExport={dataSource.mode === "live" ? exportPek : undefined} />
         </>
       )}
     </Shell>

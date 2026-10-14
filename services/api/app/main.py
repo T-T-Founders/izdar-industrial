@@ -6,10 +6,13 @@ No production use or certified regulatory claims. Deploy only after security rev
 from __future__ import annotations
 
 import os
+import hashlib
+import json
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,7 +21,8 @@ from .database import get_db
 from .login_guard import clear_login_failures, enforce_login_limit, register_login_failure
 from .integrity import build_evidence_manifest, check_integrity
 from .remediation import GENESIS, new_event, revalidate
-from .validation import CSVValidationError
+from .ingestion import (xlsx_csv, telemetry_csv, canonical_json, replay_input, CONVERSION_XLSX, CONVERSION_TELEMETRY)
+from .pek_export import export_pek
 from .history import compare_imports, facility_history
 from .models import AuditEvent, Facility, ImportBatch, Measurement, SessionToken, User, ValidationFinding, RowRemediation, utcnow
 from .security import auth_user, new_session, permitted_roles, token_digest, verify_password
@@ -27,7 +31,7 @@ from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes, _prof
 app = FastAPI(
     title="IZDAR Industrial API",
     version="0.4.0-alpha",
-    description="Restricted development API for CSV quality validation, authorization and import history",
+    description="Restricted development API for CSV/XLSX/telemetry quality validation, authorization and import history",
 )
 origins = [
     origin.strip()
@@ -63,7 +67,10 @@ def batch_overview(batch: ImportBatch) -> dict:
         "tenant_id": batch.tenant_id,
         "facility_id": batch.facility_id,
         "created_at": batch.created_at.isoformat(),
-        "dataset": {"filename": batch.filename, "sha256": batch.sha256, "schema": "demo-observations-v0.1", "mode": "stored"},
+        "dataset": {"filename": batch.filename, "sha256": batch.sha256, "schema": "demo-observations-v0.1", "mode": "stored",
+                    "source_format": batch.source_format or "csv", "canonical_sha256": batch.canonical_sha256,
+                    "conversion_version": batch.conversion_version, "source_system": batch.source_system,
+                    "external_batch_id": batch.external_batch_id},
         "summary": batch.summary,
     }
 
@@ -82,6 +89,8 @@ def batch_detail(db: Session, batch: ImportBatch) -> dict:
         **batch_overview(batch),
         "remediations": [entry.payload_json for entry in history],
         "remediation_head": batch.remediation_head or GENESIS,
+        "validation_ruleset": batch.validation_ruleset,
+        "limit_profile_snapshot": batch.limit_profile_json,
         "totals": batch.totals,
         "timeline": batch.timeline,
         "issues": [{
@@ -110,7 +119,7 @@ async def validate_ephemeral(file: UploadFile = File(...)) -> dict:
     if os.getenv("IZDAR_ENABLE_PUBLIC_DEMO") != "1":
         raise HTTPException(status_code=404, detail="Demo validator is disabled")
     if not file.filename:
-        raise HTTPException(status_code=400, detail="CSV filename is required")
+        raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     try:
         return validate_csv_bytes(await file.read(MAX_BYTES + 1), file.filename)
     except CSVValidationError as exc:
@@ -224,7 +233,7 @@ async def create_import(
     if facility is None:
         raise HTTPException(status_code=404, detail="Facility not found")
     if not file.filename:
-        raise HTTPException(status_code=400, detail="CSV filename is required")
+        raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     try:
         raw = await file.read(MAX_BYTES + 1)
         report = validate_csv_bytes(raw, file.filename, facility.limit_profile_json)
@@ -233,7 +242,7 @@ async def create_import(
     finally:
         await file.close()
     if any(record["facility_id"] != facility.code for record in report["records"]):
-        raise HTTPException(status_code=422, detail="All CSV rows must match the selected facility code")
+        raise HTTPException(status_code=422, detail="All observation rows must match the selected facility code")
     existing = db.scalar(select(ImportBatch.id).where(
         ImportBatch.tenant_id == user.tenant_id,
         ImportBatch.facility_id == facility.id,
@@ -241,46 +250,153 @@ async def create_import(
     ))
     if existing:
         raise HTTPException(status_code=409, detail="This exact file was already imported for the facility")
+    canonical = xlsx_csv(raw) if file.filename.lower().endswith(".xlsx") else None
+    return persist_import(db, user, facility, file.filename, raw, report, canonical,
+                          "xlsx" if canonical is not None else None,
+                          CONVERSION_XLSX if canonical is not None else None)
+
+
+def persist_import(db: Session, user: User, facility: Facility, filename: str, raw: bytes, report: dict,
+                   canonical: bytes | None = None, source_format: str | None = None,
+                   conversion_version: str | None = None, source_system: str | None = None,
+                   external_batch_id: str | None = None) -> dict:
+    # PostgreSQL varchar bounds also apply to recoverable invalid observations.
+    # Reject an unpersistable payload explicitly instead of returning a DB 500.
+    field_limits = {"observation_id": 128, "facility_id": 128, "source_id": 128,
+                    "observed_at_utc": 64, "indicator": 32, "value": 128, "unit": 32, "status": 32}
+    if len(filename) > 255 or "\x00" in filename or any(len(row[field]) > maximum for row in report["records"]
+                                   for field, maximum in field_limits.items()):
+        raise HTTPException(status_code=422, detail="Filename or observation text exceeds storage field limits")
     batch = ImportBatch(
         tenant_id=user.tenant_id,
         facility_id=facility.id,
         created_by=user.id,
-        filename=file.filename,
+        filename=filename,
         sha256=report["dataset"]["sha256"],
         original_bytes=raw,
+        canonical_csv=canonical,
+        canonical_sha256=hashlib.sha256(canonical).hexdigest() if canonical is not None else None,
+        source_format=source_format,
+        conversion_version=conversion_version,
+        source_system=source_system,
+        external_batch_id=external_batch_id,
         summary=report["summary"],
         totals=report["totals"],
         timeline=report["timeline"],
         limit_profile_json=facility.limit_profile_json,
         validation_ruleset="unified-2026-10-14",
     )
-    db.add(batch)
-    db.flush()
-    for row in report["records"]:
-        db.add(Measurement(
-            tenant_id=user.tenant_id, import_id=batch.id,
-            row_number=row["row"], observation_id=row["observation_id"],
-            facility_code=row["facility_id"], source_id=row["source_id"],
-            observed_at_utc=row["observed_at_utc"], indicator=row["indicator"],
-            raw_value=row["value"], unit=row["unit"], source_status=row["status"],
-            value_kg=row["value_kg"], quality=row["quality"],
-        ))
-    for finding in report["issues"]:
-        db.add(ValidationFinding(
-            tenant_id=user.tenant_id, import_id=batch.id, row_number=finding["row"],
-            field=finding["field"], code=finding["code"],
-            severity=finding["severity"], message=finding["message"],
-        ))
-    store_audit(db, user, "import.created", "import_batch", batch.id, {
-        "sha256": batch.sha256, "facility_id": facility.id,
-        "rows": report["summary"]["rows"], "invalid_rows": report["summary"]["invalid_rows"],
-    })
     try:
+        db.add(batch)
+        db.flush()
+        for row in report["records"]:
+            db.add(Measurement(
+                tenant_id=user.tenant_id, import_id=batch.id,
+                row_number=row["row"], observation_id=row["observation_id"],
+                facility_code=row["facility_id"], source_id=row["source_id"],
+                observed_at_utc=row["observed_at_utc"], indicator=row["indicator"],
+                raw_value=row["value"], unit=row["unit"], source_status=row["status"],
+                value_kg=row["value_kg"], quality=row["quality"],
+            ))
+        for finding in report["issues"]:
+            db.add(ValidationFinding(
+                tenant_id=user.tenant_id, import_id=batch.id, row_number=finding["row"],
+                field=finding["field"], code=finding["code"],
+                severity=finding["severity"], message=finding["message"],
+            ))
+        store_audit(db, user, "import.created", "import_batch", batch.id, {
+            "sha256": batch.sha256, "facility_id": facility.id,
+            "rows": report["summary"]["rows"], "invalid_rows": report["summary"]["invalid_rows"],
+            "source_format": source_format or "csv", "canonical_sha256": batch.canonical_sha256,
+            "source_system": source_system, "external_batch_id": external_batch_id,
+        })
         db.commit()
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Import already exists or violates storage constraints") from exc
     return batch_detail(db, batch)
+
+
+class TelemetryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    facility_id: str = Field(min_length=1, max_length=36, pattern=r"^[^\x00-\x1f\x7f]+$")
+    source_system: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    external_batch_id: str | None = Field(default=None, min_length=1, max_length=128,
+        pattern=r"^[^\s\x00-\x1f\x7f](?:[^\x00-\x1f\x7f]*[^\s\x00-\x1f\x7f])?$")
+    observations: list[dict] = Field(min_length=1, max_length=5000)
+
+
+async def bounded_telemetry(request: Request) -> TelemetryInput:
+    if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+        raise HTTPException(status_code=415, detail="Telemetry requires application/json")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_BYTES:
+            raise HTTPException(status_code=413, detail="Telemetry exceeds 2 MiB")
+        raw.extend(chunk)
+    try:
+        def unique_object(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("Duplicate JSON keys are forbidden")
+                result[key] = value
+            return result
+        payload = json.loads(raw, object_pairs_hook=unique_object,
+                             parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Nonfinite JSON numbers are forbidden")))
+        return TelemetryInput.model_validate(payload)
+    except (ValueError, UnicodeError, RecursionError, ValidationError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid telemetry package: " + str(exc)[:500]) from exc
+
+
+@app.post("/api/v1/imports/telemetry", status_code=201, tags=["imports"],
+          openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": TelemetryInput.model_json_schema()}}}})
+async def create_telemetry_import(
+    response: Response,
+    request: TelemetryInput = Depends(bounded_telemetry),
+    user: User = Depends(permitted_roles("admin", "engineer")),
+    db: Session = Depends(get_db),
+) -> dict:
+    # Serialize batches at the facility boundary; the unique constraint is the
+    # final protection even if requests race on other database engines.
+    facility = db.scalar(select(Facility).where(
+        Facility.id == request.facility_id, Facility.tenant_id == user.tenant_id,
+    ).with_for_update())
+    if facility is None:
+        raise HTTPException(status_code=404, detail="Facility not found")
+    try:
+        package = request.model_dump(exclude_none=True)
+        raw = canonical_json(package)
+        if len(raw) > MAX_BYTES:
+            raise ValueError("Canonical JSON exceeds 2 MiB")
+        canonical = telemetry_csv(package, facility.code)
+        report = validate_csv_bytes(canonical, "canonical.csv", facility.limit_profile_json)
+    except (ValueError, CSVValidationError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    digest = hashlib.sha256(raw).hexdigest()
+    if request.external_batch_id is not None:
+        existing = db.scalar(select(ImportBatch).where(
+            ImportBatch.tenant_id == user.tenant_id, ImportBatch.facility_id == facility.id,
+            ImportBatch.source_system == request.source_system,
+            ImportBatch.external_batch_id == request.external_batch_id,
+        ).with_for_update())
+        if existing is not None:
+            if existing.sha256 != digest:
+                raise HTTPException(status_code=409, detail="external_batch_id was already used for a different package")
+            detail = batch_detail(db, existing)
+            if check_integrity(existing, detail)["status"] != "verified":
+                raise HTTPException(status_code=409, detail="Stored telemetry integrity mismatch")
+            response.status_code = 200
+            return detail
+    duplicate = db.scalar(select(ImportBatch.id).where(
+        ImportBatch.tenant_id == user.tenant_id, ImportBatch.facility_id == facility.id,
+        ImportBatch.sha256 == digest,
+    ))
+    if duplicate:
+        raise HTTPException(status_code=409, detail="This exact package was already imported")
+    report["dataset"].update(filename="telemetry.json", sha256=digest)
+    return persist_import(db, user, facility, "telemetry.json", raw, report, canonical,
+                          "telemetry", CONVERSION_TELEMETRY, request.source_system, request.external_batch_id)
 
 
 
@@ -327,7 +443,8 @@ def remediate_import_row(
                       request.reason, user.id, utcnow().isoformat(), request.action,
                       events, batch.sha256)
     try:
-        result = revalidate(batch.original_bytes, batch.filename, batch.limit_profile_json,
+        raw, filename = replay_input(batch)
+        result = revalidate(raw, filename, batch.limit_profile_json,
                             batch.validation_ruleset, [*events, event])
     except (ValueError, CSVValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -458,6 +575,34 @@ def export_import_evidence(
     })
     db.commit()
     return artifact
+
+
+@app.get("/api/v1/imports/{import_id}/export", tags=["imports"])
+def export_import_pek(
+    import_id: str,
+    format: str = Query(default="xlsx", pattern="^(xlsx|csv)$"),
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    batch = db.scalar(select(ImportBatch).where(
+        ImportBatch.id == import_id, ImportBatch.tenant_id == user.tenant_id,
+    ).with_for_update())
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Import not found")
+    detail = batch_detail(db, batch)
+    if check_integrity(batch, detail)["status"] != "verified":
+        raise HTTPException(status_code=409, detail="Import integrity mismatch; PEK export blocked")
+    artifact = export_pek(detail, batch.validation_ruleset, batch.limit_profile_json, format)
+    store_audit(db, user, "pek.exported", "import_batch", batch.id, {
+        "format": format, "sha256": hashlib.sha256(artifact).hexdigest(),
+        "source_sha256": batch.sha256, "remediation_head": detail["remediation_head"], "signed": False,
+    })
+    db.commit()
+    media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" if format == "xlsx" else "text/csv; charset=utf-8"
+    return Response(artifact, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="izdar-pek-{batch.id}.{format}"',
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    })
 
 
 

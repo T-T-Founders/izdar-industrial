@@ -101,7 +101,7 @@ function overviewView() {
   const issues = imports.reduce((n, r) => n + r.summary.errors + r.summary.warnings, 0);
   const location = state.status?.dataFile || "";
   const cards = [
-    ["СОХРАНЕНО ИМПОРТОВ", imports.length, "Локальные CSV-файлы"],
+    ["СОХРАНЕНО ИМПОРТОВ", imports.length, "Локальные таблицы"],
     ["ИЗМЕРЕНИЙ В ФАЙЛАХ", total, "Не суммируйте пересекающиеся файлы"],
     ["ПРИНЯТО К ПРОВЕРКЕ", accepted, "Техническая валидация"],
     ["НАЙДЕНО ЗАМЕЧАНИЙ", issues, "Ошибки и предупреждения"],
@@ -114,13 +114,13 @@ function overviewView() {
       '<div class="stat"><div class="stat-label">' + html(c[0]) + '</div><div class="stat-value">' +
       fmt(c[1]) + '</div><div class="stat-description">' + html(c[2]) + "</div></div>").join("") + "</section>" +
     '<section class="two-column"><div class="panel"><div class="panel-head"><div><div class="panel-heading">RECENT IMPORTS</div><h2>Последние загрузки</h2><p class="panel-sub">Данные выбранной площадки</p></div><button type="button" class="small-button" data-nav="imports">Все файлы →</button></div>' +
-    (imports.length ? reportTable(imports.slice(0, 5)) : empty("Импортов пока нет", "Создайте предприятие и площадку, затем загрузите свой CSV-файл.")) +
+    (imports.length ? reportTable(imports.slice(0, 5)) : empty("Импортов пока нет", "Создайте предприятие и площадку, затем загрузите свой CSV/XLSX-файл.")) +
     '</div><div class="panel"><div class="panel-heading">DATA QUALITY</div><h2>Доля принятых записей</h2><p class="panel-sub">Каждый столбец — один импортированный файл, а не отчётный период</p>' +
     (trend.length ? '<div class="trend">' + trend.map(r => {
       const pct = r.summary.rows ? Math.round(r.summary.accepted_rows / r.summary.rows * 100) : 0;
       return '<div class="trend-item"><div class="trend-bar" style="height:' + pct + '%" title="' + html(r.dataset.filename) +
         " · " + pct + '%"></div><span>' + pct + "%</span></div>";
-    }).join("") + "</div>" : empty("Нет данных для графика", "Загрузите первый CSV и вернитесь в раздел аналитики.")) +
+    }).join("") + "</div>" : empty("Нет данных для графика", "Загрузите первый CSV/XLSX и вернитесь в раздел аналитики.")) +
     '<div class="panel-note" style="margin-top:18px"><strong>Локальное хранение</strong><div class="mono">' +
     html(location) + '</div><p>При обновлении IZDAR эта папка не удаляется. Регулярно сохраняйте резервные копии.</p></div></div></section>';
 }
@@ -130,7 +130,7 @@ function organizationsView() {
   return '<div class="panel"><div class="panel-heading">01 / COMPANY PROFILE</div><h2>Добавить предприятие</h2><p class="panel-sub">Создаётся только на этом компьютере; данные других пользователей и устройств не синхронизируются.</p>' +
     '<form id="org-form" class="inline-form single" style="margin-top:20px">' +
     '<div class="input-field"><label for="org-name">НАЗВАНИЕ ПРЕДПРИЯТИЯ</label><input class="form-input" id="org-name" maxlength="160" required placeholder="Например, Северный завод" /></div><button class="btn primary" type="submit">+ Добавить</button></form></div>' +
-    '<div class="panel"><div class="panel-heading">02 / FACILITY</div><h2>Добавить площадку</h2><p class="panel-sub">Код площадки должен точно соответствовать столбцу facility_id в CSV.</p>' +
+    '<div class="panel"><div class="panel-heading">02 / FACILITY</div><h2>Добавить площадку</h2><p class="panel-sub">Код площадки должен точно соответствовать столбцу facility_id в таблице.</p>' +
     (state.orgId ? '<form id="facility-form" class="inline-form" style="margin-top:20px">' +
     '<div class="input-field"><label>ТЕКУЩЕЕ ПРЕДПРИЯТИЕ</label><input class="form-input" disabled value="' +
     html(state.organizations.find(o => o.id === state.orgId)?.name) + '" /></div>' +
@@ -156,10 +156,10 @@ function organizationsView() {
     '</div>' : "");
 }
 function importsView() {
-  return '<div class="panel"><div class="panel-head"><div><div class="panel-heading">LOCAL IMPORT REGISTER</div><h2>Сохранённые файлы</h2><p class="panel-sub">Каждый исходный CSV хранится внутри локальной SQLite-базы.</p></div><span class="quality valid">' +
+  return '<div class="panel"><div class="panel-head"><div><div class="panel-heading">LOCAL IMPORT REGISTER</div><h2>Сохранённые файлы</h2><p class="panel-sub">Каждый исходный CSV/XLSX хранится внутри локальной SQLite-базы.</p></div><span class="quality valid">' +
     fmt(state.imports.length) + ' файлов</span></div>' +
-    (state.imports.length ? reportTable(state.imports) : empty("История пуста", "Загрузите первый файл через кнопку «Импорт CSV».")) +
-    '</div><div class="panel-note"><b>Без передачи на сервер:</b> GitHub используется только для обновлений программы. Измерения, отчёты и исходные CSV не передаются в репозиторий или облако.</div>';
+    (state.imports.length ? reportTable(state.imports) : empty("История пуста", "Загрузите первый файл через кнопку «Импорт CSV / XLSX».")) +
+    '</div><div class="panel-note"><b>Без передачи на сервер:</b> GitHub используется только для обновлений программы. Измерения, отчёты и исходные файлы не передаются в репозиторий или облако.</div>';
 }
 
 function auditView() {
@@ -181,13 +181,13 @@ function detailsView() {
   return '<button class="back" data-nav="imports" type="button">← Все импорты</button>' +
     '<div class="panel"><div class="panel-head"><div><div class="panel-heading">VERIFIED SOURCE RECORD</div><h2>' +
     html(r.dataset.filename) + '</h2><p class="panel-sub">Загружен: ' + html(date(r.created_at)) +
-    '</p></div><button class="btn secondary" id="verify-button">◎ Проверить целостность</button></div>' +
-    '<div class="info-grid"><div class="info-item"><strong>SHA-256 ИСХОДНОГО CSV</strong><div class="mono">' +
+    '</p></div><button class="btn secondary" id="verify-button">◎ Проверить целостность</button><button class="btn secondary" data-pek="xlsx">ПЭК XLSX</button><button class="btn secondary" data-pek="csv">ПЭК CSV</button></div>' +
+    '<div class="info-grid"><div class="info-item"><strong>SHA-256 ИСХОДНОГО ФАЙЛА</strong><div class="mono">' +
     html(r.dataset.sha256) + '</div></div><div class="info-item"><strong>ИМПОРТ ID</strong><div class="mono">' +
     html(r.id) + '</div></div><div class="info-item"><strong>ПРИНЯТО</strong>' + fmt(r.summary.accepted_rows) +
     ' из ' + fmt(r.summary.rows) + '</div><div class="info-item"><strong>ОШИБКИ / ПРЕДУПРЕЖДЕНИЯ</strong>' +
     fmt(r.summary.errors) + " / " + fmt(r.summary.warnings) + "</div></div></div>" +
-    (state.fixRow !== null ? '<div class="panel"><h2>Исправить строку №'+fmt(state.fixRow)+'</h2><p class="panel-sub">Исходный CSV остаётся неизменным. Для сохранения обязательно обоснование.</p>' +
+    (state.fixRow !== null ? '<div class="panel"><h2>Исправить строку №'+fmt(state.fixRow)+'</h2><p class="panel-sub">Исходный файл остаётся неизменным. Для сохранения обязательно обоснование.</p>' +
       '<form id="remediation-form"><div class="inline-form"><div class="input-field"><label for="fix-action">ДЕЙСТВИЕ</label><select class="form-input" id="fix-action"><option value="replace">Заменить число</option><option value="confirm">Подтвердить аномалию</option></select></div>' +
       '<div class="input-field"><label for="fix-value">НОВОЕ ЗНАЧЕНИЕ</label><input id="fix-value" class="form-input" placeholder="0,05" maxlength="128" /></div>' +
       '<div class="input-field"><label for="fix-reason">ПРИЧИНА ПРАВКИ (ОБЯЗАТЕЛЬНО)</label><input id="fix-reason" class="form-input" required maxlength="1000" placeholder="Сверено с журналом ПЭК" /></div>' +
@@ -248,7 +248,7 @@ document.addEventListener("click", async event => {
   if (fix) { state.fixRow=Number(fix.dataset.fix); render(); return; }
   if (event.target.closest("#import-button")) {
     if (!state.facilityId) { notify("Сначала создайте площадку", true); return; }
-    const loaded = await run(() => api.importCsv(state.facilityId), "CSV сохранён на этом компьютере");
+    const loaded = await run(() => api.importCsv(state.facilityId), "Файл сохранён на этом компьютере");
     if (loaded) await openDetails(loaded.id);
     return;
   }
@@ -258,6 +258,11 @@ document.addEventListener("click", async event => {
   }
   if (event.target.closest("#template-button")) {
     await run(() => api.template(state.facilityId), "Образец CSV сохранён");
+    return;
+  }
+  const pek = event.target.closest("[data-pek]");
+  if (pek && state.detail) {
+    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "Ведомость качества данных ПЭК сохранена (без ЭЦП)");
     return;
   }
   if (event.target.closest("#verify-button")) {

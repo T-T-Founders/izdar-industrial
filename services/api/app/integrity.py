@@ -14,6 +14,7 @@ from .models import ImportBatch
 from .validation import CSVValidationError, validate_csv_bytes
 from .validation_legacy import validate_csv_bytes as validate_legacy_csv_bytes
 from .remediation import revalidate, verify_chain
+from .ingestion import check_conversion, replay_input
 
 
 def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any]:
@@ -22,17 +23,21 @@ def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any
     events = detail.get("remediations", [])
     checks["remediation_chain"] = verify_chain(events, batch.remediation_head, batch.sha256)
     try:
+        facility_code = detail["records"][0]["facility_id"] if detail["records"] else ""
+        checks["canonical_source"] = check_conversion(batch, facility_code)
+        raw, filename = replay_input(batch)
         if events:
-            regenerated = revalidate(batch.original_bytes, batch.filename, batch.limit_profile_json,
+            regenerated = revalidate(raw, filename, batch.limit_profile_json,
                                      batch.validation_ruleset, events)
         elif batch.validation_ruleset is None:
-            regenerated = validate_legacy_csv_bytes(batch.original_bytes, batch.filename)
+            regenerated = validate_legacy_csv_bytes(raw, filename)
         elif batch.validation_ruleset == "unified-2026-10-14":
-            regenerated = validate_csv_bytes(batch.original_bytes, batch.filename, batch.limit_profile_json)
+            regenerated = validate_csv_bytes(raw, filename, batch.limit_profile_json)
         else:
             raise ValueError("Unknown import validation ruleset")
     except (CSVValidationError, ValueError, KeyError, TypeError):
         checks.update({
+            "canonical_source": False,
             "summary": False, "totals": False, "timeline": False,
             "measurements": False, "findings": False,
         })

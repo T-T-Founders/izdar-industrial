@@ -49,15 +49,30 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
   ipcMain.handle("izdar:importCsv", guarded(async facilityId => {
     const selected = await dialog.showOpenDialog(mainWindow, {
-      title: "Загрузить CSV в локальную базу IZDAR",
+      title: "Загрузить CSV или XLSX в локальную базу IZDAR",
       properties: ["openFile"],
-      filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
+      filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx"] }],
     });
     if (selected.canceled || !selected.filePaths[0]) return null;
     const file = selected.filePaths[0];
     const stat = await fs.stat(file);
-    if (!stat.isFile() || stat.size > LIMIT_BYTES) throw new Error("Файл должен быть CSV размером до 2 МиБ");
+    if (!stat.isFile() || stat.size > LIMIT_BYTES) throw new Error("Файл должен быть CSV/XLSX размером до 2 МиБ");
     return localStore.importCsv(facilityId, path.basename(file), await fs.readFile(file));
+  }));
+  ipcMain.handle("izdar:exportPek", guarded(async (id,format) => {
+    if(!["xlsx","csv"].includes(format))throw new Error("Неверный формат экспорта");
+    const artifact=localStore.exportPek(id,format);
+    const choice=await dialog.showSaveDialog(mainWindow,{
+      title:"Сводная ведомость качества данных ПЭК (без ЭЦП)",
+      defaultPath:path.join(app.getPath("documents"),"izdar-pek-"+localStore.getImport(id).id+"."+format),
+      filters:[{name:"Ведомость ПЭК",extensions:[format]}],
+      properties:["showOverwriteConfirmation","createDirectory"],
+    });
+    if(choice.canceled||!choice.filePath)return null;
+    // No path or write primitive is exposed to the renderer.
+    if(path.resolve(choice.filePath)===localStore.path)throw new Error("Нельзя перезаписать рабочую базу");
+    await require("./storage.cjs").atomicWrite(choice.filePath,artifact);
+    return {success:true};
   }));
   ipcMain.handle("izdar:backup", guarded(async () => {
     const choice = await dialog.showSaveDialog(mainWindow, {
