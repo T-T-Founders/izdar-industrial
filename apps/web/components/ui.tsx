@@ -1,21 +1,23 @@
+"use client";
+
 import type { ReactNode } from "react";
-import { qualityLabel, severityLabel } from "@/lib/format";
-import type { Quality, Severity } from "@/lib/types";
+import { useI18n } from "@/lib/i18n";
+import type { Quality } from "@/lib/types";
 
+/** Only problems get a badge; valid rows stay unmarked. */
 export function QualityBadge({ quality }: { quality: Quality }) {
-  return <span className={"badge " + quality}>{qualityLabel(quality)}</span>;
-}
-
-export function SeverityBadge({ severity }: { severity: Severity }) {
-  return <span className={"badge " + severity}>{severityLabel(severity)}</span>;
+  const { t } = useI18n();
+  if (quality === "valid") return null;
+  return <span className={"badge " + quality}>{t(quality === "error" ? "quality.error" : "quality.warning")}</span>;
 }
 
 export function ErrorBanner({ message, onRetry, onClose }: { message: string; onRetry?: () => void; onClose?: () => void }) {
+  const { t } = useI18n();
   return (
     <div role="alert" className="banner error">
       <span>{message}</span>
-      {onRetry && <button onClick={onRetry}>Повторить</button>}
-      {onClose && <button onClick={onClose} aria-label="Закрыть">×</button>}
+      {onRetry && <button onClick={onRetry}>{t("common.retry")}</button>}
+      {onClose && <button onClick={onClose} aria-label={t("common.close")}>×</button>}
     </div>
   );
 }
@@ -25,9 +27,29 @@ export function EmptyState({ title, text, action }: { title: string; text?: stri
 }
 
 export function RowsSkeleton({ rows = 5 }: { rows?: number }) {
-  return <div aria-busy="true" aria-label="Загрузка">{Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton row" />)}</div>;
+  const { t } = useI18n();
+  return <div aria-busy="true" aria-label={t("common.loading")}>{Array.from({ length: rows }, (_, i) => <div key={i} className="skeleton row" />)}</div>;
 }
 
 export function StatsSkeleton() {
-  return <section className="stats" aria-busy="true">{Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton card" />)}</section>;
+  return <div className="skeleton strip" aria-busy="true" />;
+}
+
+/** Language and theme switches; used in the sidebar and on the login screen. */
+export function Preferences() {
+  const { lang, setLang, theme, setTheme, t } = useI18n();
+  return (
+    <div className="prefs">
+      <div className="segmented" role="group" aria-label={t("ui.language")}>
+        {(["ru", "kk", "en"] as const).map(l => <button key={l} type="button" aria-pressed={lang === l} onClick={() => setLang(l)}>{l.toUpperCase()}</button>)}
+      </div>
+      <div className="segmented" role="group" aria-label={t("ui.theme")}>
+        {(["system", "light", "dark"] as const).map(th => (
+          <button key={th} type="button" aria-pressed={theme === th} aria-label={t(`theme.${th}`)} title={t(`theme.${th}`)} onClick={() => setTheme(th)}>
+            <span className={"theme-icon " + th} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }

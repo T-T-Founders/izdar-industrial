@@ -20,7 +20,7 @@ test("describeError maps HTTP statuses to short Russian messages", () => {
   assert.equal(describeError(new ApiError(401, "")), "Сессия истекла");
   assert.equal(describeError(new ApiError(409, "")), "Такой файл уже загружен для этой площадки");
   assert.equal(describeError(new ApiError(429, "", 30)), "Слишком много попыток. Повторите через 30 с");
-  assert.equal(describeError(new ApiError(0, "")), "API недоступен");
+  assert.equal(describeError(new ApiError(0, "")), "Нет связи с сервером");
   assert.equal(describeError(new ApiError(422, "CSV columns do not match")), "CSV columns do not match");
 });
 

@@ -14,7 +14,7 @@ This is experimental software, NOT a certified MRV, CBAM, ETS, emissions account
 - Server-side import history filters by facility before pagination.
 - Read-only historical file-snapshot quality analytics and same-facility import comparisons.
 - Stored-file consistency verification and reproducible, unsigned Evidence JSON export.
-- Responsive white/blue Russian web UI: login, dashboard, CSV import wizard, history, issue review, analytics and audit.
+- Responsive web UI in Russian, Kazakh and English with light/dark themes: login, overview, file upload, files, issue review, analytics and audit. Desktop has the same languages and themes. Design rules: docs/design/DESIGN.md. Screenshots in apps/web/docs/screenshots predate this redesign.
 - Explicit, synthetic mock mode for UI demonstration without a backend.
 
 ## Local development: full stack
