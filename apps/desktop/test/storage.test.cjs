@@ -200,11 +200,7 @@ test("tampered remediation ledger is rejected and cannot accept new corrections"
     const entry = store.remediationHistory(imp.id)[0];
     entry.reason = "Несанкционированная подмена";
     assert.throws(() => store.db.run("UPDATE row_remediations SET payload_json=? WHERE import_id=?", [JSON.stringify(entry),imp.id]), /append-only/);
-    // Simulate a privileged attacker who explicitly removes application DB triggers.
-    store.db.run("DROP TRIGGER row_remediations_no_update");
-    assert.throws(() => store.db.run("UPDATE row_remediations SET payload_json=? WHERE import_id=?", [JSON.stringify(entry),imp.id]), /append-only/);
-    // Simulate a privileged local DBA disabling the trigger. The hash-chain
-    // comparison still detects a modified stored event.
+    // A privileged attacker can disable local triggers; the chain still detects modified events.
     store.db.run("DROP TRIGGER row_remediations_no_update");
     store.db.run("UPDATE row_remediations SET payload_json=? WHERE import_id=?", [JSON.stringify(entry),imp.id]);
     assert.equal(store.verifyImport(imp.id).status,"mismatch");
