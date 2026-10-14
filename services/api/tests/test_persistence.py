@@ -464,3 +464,77 @@ def test_pre_upgrade_import_revalidation_uses_original_ruleset(workspace):
     result = client.get(f"/api/v1/imports/{batch_id}/integrity", headers=header)
     assert result.status_code == 200
     assert result.json()["status"] == "verified"
+
+
+def test_inline_remediation_recalculates_report_and_verifies_chain(workspace):
+    from app.models import RowRemediation
+    client, factory, facility_a, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    auditor = auth(client, "auditor-a@test.invalid")
+    other = auth(client, "admin-b@test.invalid")
+    created = upload(client, admin, facility_a, value="-4")
+    assert created.status_code == 201
+    original = created.json()
+    url = f"/api/v1/imports/{original['id']}/remediations"
+    payload = {"row_number": 2, "action": "replace", "new_value": "2.5",
+               "reason": "Сверено с журналом ПЭК"}
+    for denied in (
+        {"row_number": 2, "action": "replace", "new_value": "2.5", "reason": "  "},
+        {"row_number": 2, "action": "replace", "new_value": "2.5"},
+        {"row_number": 2, "action": "replace", "new_value": "<0.005", "reason": "still missing"},
+    ):
+        assert client.post(url, headers=admin, json=denied).status_code == 422
+    assert client.post(url, headers=auditor, json=payload).status_code == 403
+    assert client.post(url, headers=other, json=payload).status_code == 404
+    patched = client.post(url, headers=admin, json=payload)
+    assert patched.status_code == 200, patched.text
+    report = patched.json()
+    assert report["dataset"]["sha256"] == original["dataset"]["sha256"]
+    assert report["summary"]["accepted_rows"] == 1
+    assert report["summary"]["invalid_rows"] == 0
+    assert report["records"][0]["value"] == "2.5"
+    assert len(report["remediations"]) == 1
+    entry = report["remediations"][0]
+    assert entry["old_value"] == "-4"
+    assert entry["new_value"] == "2.5"
+    assert entry["reason"] == payload["reason"]
+    assert entry["actor"]
+    assert entry["timestamp"]
+    assert entry["hash"] == report["remediation_head"]
+    checked = client.get(f"/api/v1/imports/{original['id']}/integrity", headers=admin)
+    assert checked.status_code == 200
+    assert checked.json()["status"] == "verified"
+    assert checked.json()["checks"]["remediation_chain"]
+    with factory() as db:
+        batch = db.get(ImportBatch, original["id"])
+        assert batch.original_bytes.startswith(HEADER.encode())
+        assert b",-4,kg" in batch.original_bytes
+    event = client.get("/api/v1/audit", headers=admin).json()["items"]
+    recorded = next(x for x in event if x["action"] == "import.row_remediated")
+    assert recorded["metadata"]["reason"] == payload["reason"]
+    assert recorded["metadata"]["old_value"] == "-4"
+
+
+def test_remediation_detects_tampered_chain_and_blocks_further_fixes(workspace):
+    from app.models import RowRemediation
+    client, factory, facility_a, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    result = upload(client, admin, facility_a, value="-1")
+    row_id = result.json()["id"]
+    path = f"/api/v1/imports/{row_id}/remediations"
+    good = {"row_number": 2, "action": "replace", "new_value": "2",
+            "reason": "Протокол"}
+    assert client.post(path, headers=admin, json=good).status_code == 200
+    with factory() as db:
+        entry = db.scalar(select(RowRemediation).where(RowRemediation.import_id == row_id))
+        broken = dict(entry.payload_json)
+        broken["reason"] = "изменено постфактум"
+        entry.payload_json = broken
+        db.commit()
+    integrity = client.get(f"/api/v1/imports/{row_id}/integrity", headers=admin)
+    assert integrity.status_code == 200
+    assert integrity.json()["status"] == "mismatch"
+    assert integrity.json()["checks"]["remediation_chain"] is False
+    assert client.post(path, headers=admin, json={
+        "row_number": 2, "action": "replace", "new_value": "3", "reason": "Повторная сверка",
+    }).status_code == 409
