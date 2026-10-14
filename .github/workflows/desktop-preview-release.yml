@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -32,6 +34,10 @@ jobs:
           test "$GITHUB_REF_NAME" = main
           node -e 'const v=require("./apps/desktop/package.json").version;const t=process.env.RELEASE_TAG;if(!new RegExp("^v"+v.replace(/\./g,"\\.")+"-preview\\.[1-9][0-9]*$").test(t))process.exit(1)'
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
+            echo 'Tag already exists; refusing to reuse a source reference' >&2
+            exit 1
+          fi
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'Release already exists; assets will not be replaced' >&2
             exit 1
