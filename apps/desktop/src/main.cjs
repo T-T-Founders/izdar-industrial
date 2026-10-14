@@ -1,11 +1,10 @@
 "use strict";
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 const { app, BrowserWindow, dialog, ipcMain } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
-const { validateConfig } = require("./security.cjs");
+const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
 const { LIMIT_BYTES, FIELDS } = require("./validation.cjs");
 
 let mainWindow = null;
@@ -15,7 +14,7 @@ function isTrustedSender(event) {
   return !!mainWindow && !mainWindow.isDestroyed() &&
     event.sender === mainWindow.webContents &&
     event.senderFrame === mainWindow.webContents.mainFrame &&
-    event.sender.getURL() === pathToFileURL(path.join(__dirname, "..", "ui", "index.html")).href;
+    isLocalPage(event.sender.getURL(), path.join(__dirname, "..", "ui", "index.html"));
 }
 function guarded(handler) {
   return async (event, ...args) => {
@@ -86,15 +85,19 @@ async function createWindow(config) {
     title: "IZDAR Industrial",
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
     backgroundColor: "#f3f6fc", autoHideMenuBar: true, show: false,
-    webPreferences: {
-      preload: path.join(__dirname, "preload.cjs"),
-      nodeIntegration: false, contextIsolation: true, sandbox: true,
-      webSecurity: true, allowRunningInsecureContent: false,
-      webviewTag: false, spellcheck: false,
-    },
+    webPreferences: rendererWebPreferences(path.join(__dirname, "preload.cjs")),
   });
   mainWindow = win;
+  // Dedicated non-persistent session: the renderer cannot make web requests.
+  // Electron updater runs in the default session and is not affected.
+  win.webContents.session.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
+    callback({ cancel: !isAllowedRendererRequest(
+      details.url, path.join(__dirname, "..", "ui"), path.join(__dirname, "preload.cjs")
+    ) });
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  win.webContents.on("will-attach-webview", event => event.preventDefault());
+  win.webContents.on("will-frame-navigate", event => event.preventDefault());
   win.webContents.on("will-navigate", event => event.preventDefault());
   win.webContents.on("will-redirect", event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
