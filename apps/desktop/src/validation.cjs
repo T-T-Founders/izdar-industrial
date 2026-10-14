@@ -185,4 +185,4 @@ function validateCsv(bytes,filename,facilityCode,limitProfile=null) {
     disclaimer:"Локальная проверка качества CSV. Не является сертифицированным расчётом выбросов или экологической отчётностью.",
   };
 }
-module.exports={validateCsv,validateLimitProfile:profileLimits,CSVInputError,LIMIT_BYTES,LIMIT_ROWS,FIELDS};
+module.exports={validateCsv,validateLimitProfile:profileLimits,CSVInputError,LIMIT_BYTES,LIMIT_ROWS,FIELDS,INDICATORS:[...INDICATORS]};
