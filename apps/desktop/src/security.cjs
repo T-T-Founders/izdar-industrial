@@ -1,12 +1,54 @@
 "use strict";
-/** The offline client has no renderer network APIs or arbitrary host/file access. */
-function isLocalPage(urlString) {
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+/** The renderer is restricted to three bundled UI files and its preload. */
+const RENDERER_PARTITION = "izdar-offline-ui";
+const UI_FILES = Object.freeze(["index.html", "styles.css", "app.js"]);
+
+function isLocalPage(urlString, expectedPath) {
   try {
     const url = new URL(urlString);
-    return url.protocol === "file:" && url.hostname === "" && !url.search && !url.hash &&
-      url.pathname.endsWith("/ui/index.html");
+    if (url.protocol !== "file:" || url.hostname !== "" || url.search || url.hash) return false;
+    // Existing callers may use the legacy shape check; IPC authorization must
+    // always supply the exact trusted absolute entrypoint path.
+    if (expectedPath !== undefined) {
+      return typeof expectedPath === "string" && path.isAbsolute(expectedPath) &&
+        url.href === pathToFileURL(expectedPath).href;
+    }
+    return url.pathname.endsWith("/ui/index.html");
   } catch { return false; }
 }
+
+function isAllowedRendererRequest(urlString, uiDirectory, preloadPath) {
+  try {
+    if (!path.isAbsolute(uiDirectory) || !path.isAbsolute(preloadPath)) return false;
+    const url = new URL(urlString);
+    if (url.protocol !== "file:" || url.hostname !== "" || url.search || url.hash) return false;
+    // Compare canonical file URLs, not string prefixes: ../, sibling folders,
+    // similarly named directories and HTTP(S) URLs must all fail closed.
+    return UI_FILES.some(file => url.href === pathToFileURL(path.join(uiDirectory, file)).href) ||
+      url.href === pathToFileURL(preloadPath).href;
+  } catch { return false; }
+}
+
+function rendererWebPreferences(preloadPath) {
+  if (typeof preloadPath !== "string" || !path.isAbsolute(preloadPath)) {
+    throw new Error("The renderer preload must be an absolute local path");
+  }
+  return Object.freeze({
+    preload: preloadPath,
+    partition: RENDERER_PARTITION,
+    nodeIntegration: false,
+    contextIsolation: true,
+    sandbox: true,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    webviewTag: false,
+    spellcheck: false,
+  });
+}
+
 function validateConfig(config) {
   if (!config || typeof config !== "object" || typeof config.updatesEnabled !== "boolean") {
     throw new Error("Invalid desktop runtime configuration");
@@ -17,4 +59,4 @@ function validateConfig(config) {
   if (config.storageMode !== "local-only") throw new Error("Desktop must use local-only storage");
   return { storageMode: "local-only", updatesEnabled: config.updatesEnabled };
 }
-module.exports = { validateConfig, isLocalPage };
+module.exports = { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences };

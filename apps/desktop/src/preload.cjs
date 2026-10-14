@@ -13,5 +13,5 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   verifyImport: id => invoke("verifyImport", id),
   importCsv: facilityId => invoke("importCsv", facilityId),
   backup: () => invoke("backup"),
-  template: () => invoke("template"),
+  template: facilityId => invoke("template", facilityId),
 }));
