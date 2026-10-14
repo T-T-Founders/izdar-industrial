@@ -197,10 +197,10 @@ export const mockApi: DataSource = {
     evt.hash = await hex(JSON.stringify(evt));
     if (request.action === "replace") {
       const modified = report.records.map(r => ({...r, value: r.row === row.row ? next : r.value}));
-      const esc = (v: string) => /[,\\n"\\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v;
+      const esc = (v: string) => /[,\n"\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v;
       const lines = ["observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status",
         ...modified.map(r => [r.observation_id,r.facility_id,r.source_id,r.observed_at_utc,r.indicator,r.value,r.unit,r.status].map(esc).join(","))];
-      const effective = await validateCsvBytes(new TextEncoder().encode(lines.join("\\n")+"\\n"),report.dataset.filename);
+      const effective = await validateCsvBytes(new TextEncoder().encode(lines.join("\n")+"\n"),report.dataset.filename);
       const invalid = effective.issues.some(i => i.row === row.row && ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected"].includes(i.code));
       if (invalid) throw new ApiError(422, "Replacement must contain a quantified number");
       report.records = effective.records; report.issues = effective.issues;
