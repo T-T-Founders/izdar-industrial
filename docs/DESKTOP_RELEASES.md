@@ -5,7 +5,7 @@ The old `izdar-desktop-releases` repository did not exist. Creating a separate r
 
 ## Preview releases
 
-Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v0.5.0-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then publishes a GitHub **prerelease**. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
+Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v0.5.1-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then publishes a GitHub **prerelease**. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
 
 Each release includes three installers, `SHA256SUMS.txt`, and `release-manifest.json` with source commit, build URL, version, filenames, sizes and SHA-256. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Public users do not need a GitHub account to download them.
 
@@ -22,3 +22,10 @@ Create a source tag `vX.Y.Z` at the chosen main commit with the same desktop pac
 Installed apps load their bundled UI and store enterprises, facilities, original tables, reports and corrections in the local SQLite userData directory. Releases contain application binaries and build metadata only. Daily/manual/pre-update backups and future-schema refusal protect local persistence.
 
 The database/backups are not encrypted by IZDAR; use OS encryption and user ACLs. Updater metadata is not separately signed; protect the GitHub account and signing credentials. No multi-device synchronization or regulator-certified calculation is introduced.
+
+
+## Backup and restore with native SQLite
+
+Desktop 0.5.1 opens existing sql.js databases using built-in disk SQLite and schema v5. Original uploads, legacy rulesets and ledger hashes remain in place; a separate pre-upgrade backup is made before schema changes. Native WAL commits can reside in `izdar-data.sqlite-wal` while the app is open. Use the app's Backup action, which creates a consistent standalone snapshot including committed WAL data. Do not copy only the open main file.
+
+For recovery, stop every IZDAR process. Preserve the main file and any matching WAL/SHM sidecars together in a separate protected folder, then move the entire old set away from userData. Copy a trusted app-created backup to `izdar-data.sqlite` and restart; never restore next to old WAL/SHM files. Verify integrity before discarding preserved originals. Backups and source files remain private operator data and are never release assets.
