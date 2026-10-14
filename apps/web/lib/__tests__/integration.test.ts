@@ -88,3 +88,22 @@ test("live remediation uses the authenticated POST endpoint and mandatory reason
     row_number:2,action:"replace",new_value:"0.05",reason:"Laboratory log corrected"
   });
 });
+
+test("live remediation POST carries actor bearer and mandatory reason", async () => {
+  const before = globalThis.fetch;
+  const requests: {url:string;headers:Headers;body:Record<string,unknown>;method:string}[] = [];
+  globalThis.fetch = async (input, init) => {
+    requests.push({ url: String(input),headers:new Headers(init?.headers),
+      body: JSON.parse(String(init?.body)),method:init?.method||"GET" });
+    return new Response(JSON.stringify({ remediations: [], summary: {accepted_rows:1} }),{status:200,
+      headers:{"Content-Type":"application/json"}});
+  };
+  try {await liveApi.remediateImport("operator-token","import-1",{
+    row_number:2,action:"replace",new_value:"0.05",reason:"Сверено с исходным журналом ПЭК"
+  });} finally {globalThis.fetch=before;}
+  assert.equal(requests.length,1);
+  assert.ok(requests[0].url.endsWith("/api/v1/imports/import-1/remediations"));
+  assert.equal(requests[0].headers.get("authorization"),"Bearer operator-token");
+  assert.equal(requests[0].method,"POST");
+  assert.equal(requests[0].body.reason,"Сверено с исходным журналом ПЭК");
+});
