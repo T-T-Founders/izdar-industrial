@@ -1,4 +1,4 @@
-# IZDAR Desktop — v0.5.0-alpha (local-first, offline)
+# IZDAR Desktop — v0.5.1-preview (local-first, offline)
 
 Unlike the old remote-site wrapper, this is a standalone Electron workstation. It bundles its interface and performs all CSV operations on the local computer. PostgreSQL, Next.js hosting, HTTPS domains, Python and the internet are NOT needed for local usage.
 

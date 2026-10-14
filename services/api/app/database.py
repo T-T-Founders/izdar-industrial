@@ -21,6 +21,8 @@ def get_db() -> Generator[Session, None, None]:
     try:
         factory = sessionmaker(bind=engine(), autoflush=False, expire_on_commit=False)
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail="Persistent database has not been configured") from exc
+        raise HTTPException(
+            status_code=503, detail="Persistent database has not been configured"
+        ) from exc
     with factory() as session:
         yield session

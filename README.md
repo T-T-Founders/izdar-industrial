@@ -2,7 +2,7 @@
 
 Industrial data quality, source traceability and review tooling for environmental reporting workflows.
 
-**Versions:** Desktop v0.5.0-alpha (offline, local-first); Web/API v0.4.0-alpha (separate, server-based development preview).
+**Versions:** Desktop v0.5.1-preview (offline, local-first); Web/API v0.4.1-alpha (separate, server-based development preview).
 
 This is experimental software, NOT a certified MRV, CBAM, ETS, emissions accounting or governmental reporting system. It is not approved for production deployments or confidential industrial datasets.
 
@@ -29,7 +29,7 @@ From the repository root, configure your own local secrets. Linux/macOS example:
     docker compose up -d postgres
     python -m venv .venv
     source .venv/bin/activate
-    pip install -r services/api/requirements-dev.txt
+    pip install --require-hashes -r services/api/requirements-dev.lock
     export PYTHONPATH=services/api
     alembic -c services/api/alembic.ini upgrade head
 

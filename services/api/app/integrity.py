@@ -11,9 +11,9 @@ import json
 from typing import Any
 
 from .models import ImportBatch
-from .validation import CSVValidationError, validate_csv_bytes
-from .validation_legacy import validate_csv_bytes as validate_legacy_csv_bytes
+from .validation import CSVValidationError
 from .remediation import revalidate, verify_chain
+from .contracts import batch_contract
 from .ingestion import check_conversion, replay_input
 
 
@@ -26,29 +26,36 @@ def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any
         facility_code = detail["records"][0]["facility_id"] if detail["records"] else ""
         checks["canonical_source"] = check_conversion(batch, facility_code)
         raw, filename = replay_input(batch)
-        if events:
-            regenerated = revalidate(raw, filename, batch.limit_profile_json,
-                                     batch.validation_ruleset, events)
-        elif batch.validation_ruleset is None:
-            regenerated = validate_legacy_csv_bytes(raw, filename)
-        elif batch.validation_ruleset == "unified-2026-10-14":
-            regenerated = validate_csv_bytes(raw, filename, batch.limit_profile_json)
-        else:
-            raise ValueError("Unknown import validation ruleset")
+        regenerated = revalidate(
+            raw,
+            filename,
+            batch.limit_profile_json,
+            batch.validation_ruleset,
+            events,
+            batch_contract(batch),
+        )
     except (CSVValidationError, ValueError, KeyError, TypeError):
-        checks.update({
-            "canonical_source": False,
-            "summary": False, "totals": False, "timeline": False,
-            "measurements": False, "findings": False,
-        })
+        checks.update(
+            {
+                "canonical_source": False,
+                "summary": False,
+                "totals": False,
+                "timeline": False,
+                "measurements": False,
+                "findings": False,
+            }
+        )
     else:
-        checks.update({
-            "summary": regenerated["summary"] == detail["summary"],
-            "totals": regenerated["totals"] == detail["totals"],
-            "timeline": regenerated["timeline"] == detail["timeline"],
-            "measurements": regenerated["records"] == detail["records"],
-            "findings": _sort_findings(regenerated["issues"]) == _sort_findings(detail["issues"]),
-        })
+        checks.update(
+            {
+                "summary": regenerated["summary"] == detail["summary"],
+                "totals": regenerated["totals"] == detail["totals"],
+                "timeline": regenerated["timeline"] == detail["timeline"],
+                "measurements": regenerated["records"] == detail["records"],
+                "findings": _sort_findings(regenerated["issues"])
+                == _sort_findings(detail["issues"]),
+            }
+        )
     return {
         "import_id": batch.id,
         "status": "verified" if all(checks.values()) else "mismatch",
@@ -62,7 +69,11 @@ def _sort_findings(findings: list[dict]) -> list[dict]:
     return sorted(
         findings,
         key=lambda row: (
-            row["row"], row["field"], row["code"], row["severity"], row["message"],
+            row["row"],
+            row["field"],
+            row["code"],
+            row["severity"],
+            row["message"],
         ),
     )
 

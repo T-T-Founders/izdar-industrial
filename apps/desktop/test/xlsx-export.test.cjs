@@ -84,7 +84,8 @@ test("SQLite v3 upgrade preserves original CSV, corrections and immutable trigge
     const csv=Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,PLANTA,s,2026-10-01T00:00:00Z,SO2,<0.001,kg,raw\n");
     const report=await store.importCsv(site.id,"qa.csv",csv);
     const fixed=await store.remediateRow(report.id,2,"replace","0.2","Synthetic v3 decision");
-    for(const name of ["conversion_version","source_format","canonical_sha256","canonical_csv"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
+    store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14'");
+    for(const name of ["contract_snapshot_json","contract_sha256","conversion_version","source_format","canonical_sha256","canonical_csv"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
     store.db.run("PRAGMA user_version=3");await store._persist();await store.close();
     store=await LocalStore.open(directory);
     assert.equal(store.getImport(report.id).remediation_head,fixed.remediation_head);

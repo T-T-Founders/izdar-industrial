@@ -44,7 +44,14 @@ def token_digest(value: str) -> str:
 def new_session(db: Session, user: User) -> tuple[str, datetime]:
     raw_token = secrets.token_urlsafe(48)
     expires = datetime.now(timezone.utc) + TOKEN_TTL
-    db.add(SessionToken(user_id=user.id, tenant_id=user.tenant_id, token_hash=token_digest(raw_token), expires_at=expires))
+    db.add(
+        SessionToken(
+            user_id=user.id,
+            tenant_id=user.tenant_id,
+            token_hash=token_digest(raw_token),
+            expires_at=expires,
+        )
+    )
     return raw_token, expires
 
 
@@ -53,7 +60,11 @@ def auth_user(
     db: Session = Depends(get_db),
 ) -> User:
     if credential is None or credential.scheme.lower() != "bearer":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Bearer token required", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Bearer token required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     token = credential.credentials
     if len(token) < 30 or len(token) > 256:
         raise HTTPException(status_code=401, detail="Invalid credentials")
@@ -65,7 +76,11 @@ def auth_user(
         expiry = expiry.replace(tzinfo=timezone.utc)
     if expiry <= datetime.now(timezone.utc):
         raise HTTPException(status_code=401, detail="Session expired")
-    user = db.scalar(select(User).where(User.id == session.user_id, User.tenant_id == session.tenant_id, User.active.is_(True)))
+    user = db.scalar(
+        select(User).where(
+            User.id == session.user_id, User.tenant_id == session.tenant_id, User.active.is_(True)
+        )
+    )
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid credentials")
     return user
@@ -76,4 +91,5 @@ def permitted_roles(*roles: str):
         if user.role not in roles:
             raise HTTPException(status_code=403, detail="This role cannot perform the action")
         return user
+
     return permission

@@ -4,7 +4,9 @@ This is a **research/testing schema**, not a Kazakhstan government emissions for
 
 ## Single source of truth
 
-`data/data-contract.json` defines the allowed eight logical columns, bilingual aliases, indicators, unit factors, issue codes and severities, laboratory tokens, duplicate keys, anomaly parameters and limit-screening thresholds. The FastAPI, Next.js mock, and standalone Electron validators **load the same JSON at runtime/build time**. Every rule change must update the JSON, the three implementations where algorithms are involved, and the associated tests.
+`data/data-contract.json` defines the current intake configuration. New persisted imports store a full contract snapshot and portable `contract_sha256`, separately from `validation_ruleset="unified-2026-10-14-v2"` and the import-time operator profile. Replay binds the snapshot to the archived v2 algorithm; it does not use today's JSON. Ordinary configuration changes reuse the engine. Algorithm changes require a new tag and immutable archive, described in `data/contracts/README.md`. Historical unified imports bind the archived October JSON/v1 algorithms; pre-unified imports retain legacy behavior. CI verifies archive checksums and Python/Desktop/Web parity on a synthetic golden corpus.
+
+V2 numerical calculations use IEEE-754 binary64 and three-decimal half-up totals; UTC timestamps normalize to seconds or exactly three fractional digits. Original v1 rounding/time formatting remain frozen. New API/Web/Desktop intake rejects a whole file containing any foreign facility code; old Desktop row-level facility findings remain reproducible during historical replay.
 
 The existing external dataset schema identifier `demo-observations-v0.1` and report shape remain unchanged for compatibility.
 
@@ -77,9 +79,9 @@ Both are **quality warnings**, not blocking format errors or official regulatory
 
 - **FastAPI:** `GET /api/v1/facilities/{facility_id}/limits` returns the configured profile; `PUT /api/v1/facilities/{facility_id}/limits` accepts `{"limits":[...]}` with an authenticated admin/engineer role. Auditors may read but not write. Both routes are tenant-scoped; foreign/unknown facilities return 404. Each update records a `facility.limits_updated` audit event.
 - **Desktop:** local SQLite schema v2 stores the profile per facility; the offline user can edit per-indicator/source thresholds under the facilities section. It does not sync the profile to the server.
-- **Historical reproducibility:** each imported file stores its **import-time** profile snapshot separately from its source bytes. Revalidation uses the stored snapshot, not the active (possibly edited) facility profile. Old imports with no profile have `null` snapshots and no limit findings. Historical imports also have a `null` validation ruleset marker, so integrity revalidation uses the frozen v0.1 evaluator that originally produced their records. New imports store `validation_ruleset="unified-2026-10-14"` and use the shared JSON contract. This is a compatibility exception: the frozen legacy validators are **read-only**, not used for new ingestion. The database metadata additions are nullable and require no rewriting of old measurements.
+- **Historical reproducibility:** each imported file stores its **import-time** profile snapshot separately from its source bytes. Revalidation uses the stored snapshot, not the active (possibly edited) facility profile. Old imports with no profile have `null` snapshots and no limit findings. Historical imports also have a `null` validation ruleset marker, so integrity revalidation uses the frozen v0.1 evaluator that originally produced their records. New imports store `validation_ruleset="unified-2026-10-14-v2"` with a full contract snapshot and its digest. This is a compatibility exception: the frozen legacy validators are **read-only**, not used for new ingestion. The database metadata additions are nullable and require no rewriting of old measurements.
 
-Profile unit handling and defaults are identical in all three validators, and the same `data/data-contract.json` governs the indicators, status codes and 80% threshold. API storage and desktop storage remain independent.
+Profile unit handling and defaults are checked against the Python reference in all three validators. Historical indicators, factors, status codes and screening thresholds come from the saved contract. API storage and desktop storage remain independent.
 
 ## Canonical demo fixture
 
@@ -91,7 +93,7 @@ Validation returns `dataset` (filename, raw SHA-256, schema, mode), `summary`, `
 
 Unchanged safety boundaries: no real customer data without permission, no certified emission factors, no automatic control-system integrations or legal compliance claims. Existing HTTP 422 schema failures and soft-failed problematic rows continue to work.
 
-## XLSX and telemetry boundaries (`openxml-v1` / `telemetry-v1`)
+## XLSX and telemetry boundaries (`openxml-v2` / `telemetry-v2`)
 
 New ingestion still uses `validation_ruleset="unified-2026-10-14"`. Existing CSV/legacy replay semantics and migration revisions 0001–0004 are unchanged. XLSX and telemetry have two immutable representations: `original_bytes` with the **source SHA-256**, and `canonical_csv` with a separate SHA-256. `source_format` and `conversion_version` identify the boundary conversion. Integrity checks regenerate the canonical representation from the source and replay the original ruleset/profile plus ordered remediation events. Historical CSV imports have NULL conversion fields and keep their original verifier.
 

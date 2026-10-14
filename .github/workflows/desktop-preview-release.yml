@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'New preview tag, e.g. v0.5.0-preview.1 (package version must match)'
+        description: 'New preview tag, e.g. v0.5.1-preview.1 (package version must match)'
         required: true
         type: string
 
@@ -65,6 +65,7 @@ jobs:
         run: |
           npm audit --audit-level=low
           npm test
+          node scripts/smoke-sqlite.cjs
       - name: Disable automatic updates in unsigned preview
         working-directory: apps/desktop
         run: |

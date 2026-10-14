@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException
 from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
+from sqlalchemy.engine import CursorResult
+from typing import cast
 
 from .models import LoginAttempt
 
@@ -25,8 +27,12 @@ WINDOW = timedelta(minutes=15)
 def identifier_hash(email: str) -> str:
     secret = os.getenv("IZDAR_LOGIN_HMAC_SECRET", "")
     if len(secret) < 32:
-        raise HTTPException(status_code=503, detail="Authentication security settings are not configured")
-    return hmac.new(secret.encode("utf-8"), email.strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()
+        raise HTTPException(
+            status_code=503, detail="Authentication security settings are not configured"
+        )
+    return hmac.new(
+        secret.encode("utf-8"), email.strip().lower().encode("utf-8"), hashlib.sha256
+    ).hexdigest()
 
 
 def _pg_serialize(db: Session, digest: str) -> None:
@@ -71,6 +77,10 @@ def clear_login_failures(db: Session, digest: str) -> None:
 
 def prune_login_failures(db: Session, older_than: timedelta = timedelta(days=1)) -> int:
     """Explicit maintenance job; no cleanup is triggered by unauthenticated input."""
-    result = db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at < datetime.now(timezone.utc) - older_than))
+    result = db.execute(
+        delete(LoginAttempt).where(
+            LoginAttempt.attempted_at < datetime.now(timezone.utc) - older_than
+        )
+    )
     db.commit()
-    return int(result.rowcount or 0)
+    return int(cast(CursorResult, result).rowcount or 0)

@@ -83,7 +83,7 @@ test("organizations are isolated by selected facility and backups are separate",
     assert.ok((await fs.readFile(backupFile)).subarray(0, 15).toString().startsWith("SQLite format"));
     const files = await fs.readdir(path.join(folder, "backups"));
     assert.ok(files.some(name => name.startsWith("backup-")));
-    assert.equal(SCHEMA_VERSION, 4);
+    assert.equal(SCHEMA_VERSION, 5);
     await db.close();
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
@@ -151,7 +151,7 @@ test("pre-migration import rulesets remain reproducible after upgrading validato
     const newImport = await store.importCsv(site.id,"legacy.csv",input);
     const prior = legacy(input,"legacy.csv","PLANT_A");
     await store._mutate(() => {
-      store.db.run("UPDATE imports SET validation_ruleset=NULL, limit_profile_json=NULL, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",[
+      store.db.run("UPDATE imports SET validation_ruleset=NULL,contract_snapshot_json=NULL,contract_sha256=NULL, limit_profile_json=NULL, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",[
         JSON.stringify(prior.summary),JSON.stringify(prior.records),JSON.stringify(prior.issues),
         JSON.stringify(prior.totals),JSON.stringify(prior.timeline),newImport.id,
       ]);

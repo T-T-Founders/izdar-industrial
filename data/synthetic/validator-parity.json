@@ -1,0 +1,98 @@
+[
+  {
+    "name": "ordinary-and-half-up-rounding",
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,0.0005,kg,raw\n"
+  },
+  {
+    "name": "fractional-UTC-and-unit-binary64",
+    "rows": "o1,PLANTA,s,2026-10-01T10:00:00.1+00:00,CO2,1.234567890123,g,raw\no2,PLANTA,s,2026-10-01T10:00:00.123Z,CO2,0.000123456789,t,raw\n"
+  },
+  {
+    "name": "whitespace-rows",
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\n , , , , , , , \no2,PLANTA,s,2026-10-01T10:02:00Z,CO2,1,kg,raw\n"
+  },
+  {
+    "name": "recoverable-lab-tokens",
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,<0.001,kg,raw\no2,PLANTA,s,2026-10-01T10:02:00Z,CO2,ND,kg,raw\no3,PLANTA,s,2026-10-01T10:03:00Z,CO2,OFFLINE,kg,raw\no4,PLANTA,s,2026-10-01T10:04:00Z,CO2,1e999,kg,raw\no5,PLANTA,s,2026-10-01T10:05:00Z,CO2,-1e999,kg,raw\n"
+  },
+  {
+    "name": "keys-and-rejected",
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\no1,PLANTA,s,2026-10-01T10:01:00Z,CO2,2,kg,raw\no2,PLANTA,s,2026-10-01T10:02:00Z,CO2,3,kg,rejected\n"
+  },
+  {
+    "name": "source-specific-anomaly",
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\no2,PLANTA,s,2026-10-01T10:02:00Z,CO2,1,kg,raw\no3,PLANTA,s,2026-10-01T10:03:00Z,CO2,1,kg,raw\no4,PLANTA,s,2026-10-01T10:04:00Z,CO2,1,kg,raw\no5,PLANTA,s,2026-10-01T10:05:00Z,CO2,1,kg,raw\no6,PLANTA,s,2026-10-01T10:06:00Z,CO2,100,kg,raw\n"
+  },
+  {
+    "name": "snapshot-updated-threshold",
+    "anomaly_ratio": 1000,
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\no2,PLANTA,s,2026-10-01T10:02:00Z,CO2,1,kg,raw\no3,PLANTA,s,2026-10-01T10:03:00Z,CO2,1,kg,raw\no4,PLANTA,s,2026-10-01T10:04:00Z,CO2,1,kg,raw\no5,PLANTA,s,2026-10-01T10:05:00Z,CO2,1,kg,raw\no6,PLANTA,s,2026-10-01T10:06:00Z,CO2,100,kg,raw\n"
+  },
+  {
+    "name": "site-screening-profile",
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,8,kg,raw\no2,PLANTA,s,2026-10-01T10:02:00Z,CO2,11,kg,raw\no3,PLANTA,special,2026-10-01T10:03:00Z,CO2,2,kg,raw\n",
+    "profile": {
+      "facility_id": "PLANTA",
+      "limits": [
+        {
+          "indicator": "CO2",
+          "max_kg_per_observation": 10
+        },
+        {
+          "indicator": "CO2",
+          "source_id": "special",
+          "max_kg_per_observation": 1
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-time-unit-indicator-status",
+    "rows": "o1,PLANTA,s,2026-02-30T10:00:00Z,bad,1,foo,bad\n"
+  },
+  {
+    "name": "russian-semicolon-decimal-comma",
+    "header": "ID наблюдения;Площадка;Источник;Дата и время UTC;Показатель;Значение;Единица;Статус\n",
+    "rows": "o1;PLANTA;s;2026-10-01T10:00:00Z;CO2;1,25;kg;raw\n"
+  },
+  {
+    "name": "xlsx-original-hash-and-canonical-rows",
+    "file": "data/synthetic/xlsx-fixture.xlsx"
+  },
+  {
+    "name": "windows-1251-aliases",
+    "header": "ID наблюдения;Площадка;Источник;Дата и время UTC;Показатель;Значение;Единица;Статус\n",
+    "rows": "o1;PLANTA;s;2026-10-01T10:00:00Z;CO2;1,25;kg;raw\n",
+    "encoding": "cp1251"
+  },
+  {
+    "name": "reordered-headers-and-quoted-commas",
+    "header": "value,status,unit,indicator,observed_at_utc,source_id,facility_id,observation_id\n",
+    "rows": "\"1,25\",raw,kg,CO2,2026-10-01T00:00:00Z,s,PLANTA,o1\n"
+  },
+  {
+    "name": "malformed-count-retained",
+    "rows": "o1,PLANTA,s\no2,PLANTA,s,2026-10-01T00:00:00Z,CO2,2,kg,raw\n"
+  },
+  {
+    "name": "invalid-schema-file-error",
+    "header": "a,b\n",
+    "rows": "1,2\n",
+    "error": true
+  },
+  {
+    "name": "unterminated-quoted-field",
+    "rows": "\"unterminated\n",
+    "error": true
+  },
+  {
+    "name": "empty-data-file-error",
+    "rows": "",
+    "error": true
+  },
+  {
+    "name": "BOM-preserved-original-hash",
+    "header": "﻿observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n",
+    "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,0.0005,kg,raw\n"
+  }
+]
