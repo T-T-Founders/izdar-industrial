@@ -81,3 +81,13 @@ test("MAD outlier compares source+indicator, not unrelated measurements", () => 
   const rep=validateCsv(csv(...rows),"mad.csv","PLANT_A");
   assert.deepEqual(rep.issues.filter(i=>i.code==="relative_outlier").map(i=>i.row),[6]);
 });
+
+test("quoted decimal commas and infinite numeric exponent are classified safely", () => {
+  const rep=validateCsv(csv(
+    'q,PLANT_A,S1,2026-10-01T00:00:00Z,SO2,"0,054",kg,raw',
+    "e,PLANT_A,S1,2026-10-02T00:00:00Z,SO2,1e1000000,kg,raw"
+  ),"values.csv","PLANT_A");
+  assert.equal(rep.records[0].value_kg,0.054);
+  assert.equal(rep.records[1].quality,"error");
+  assert.ok(rep.issues.some(x=>x.code==="demo_range"));
+});
