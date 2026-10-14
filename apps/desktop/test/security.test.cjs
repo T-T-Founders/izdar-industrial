@@ -1,7 +1,10 @@
 "use strict";
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { validateConfig, isLocalPage } = require("../src/security.cjs");
+const fs = require("node:fs");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences } = require("../src/security.cjs");
 test("runtime is offline-only, no remote origin or tokens", () => {
   assert.deepEqual(validateConfig({ storageMode: "local-only", updatesEnabled: true }),
     { storageMode: "local-only", updatesEnabled: true });
@@ -15,4 +18,53 @@ test("only the bundled offline file page can be opened", () => {
   for (const url of ["http://localhost:3000", "https://evil.example", "javascript:alert(1)", "data:text/html,x", "file:///etc/passwd", "file:///x/ui/index.html?remote=true"]) {
     assert.equal(isLocalPage(url), false, url);
   }
+});
+
+test("IPC origin is tied to the exact bundled entrypoint", () => {
+  const page = path.resolve(__dirname, "../ui/index.html");
+  const sibling = path.resolve(__dirname, "../../other/ui/index.html");
+  assert.equal(isLocalPage(pathToFileURL(page).href, page), true);
+  assert.equal(isLocalPage(pathToFileURL(sibling).href, page), false);
+  assert.equal(isLocalPage(pathToFileURL(page).href + "#malicious", page), false);
+  assert.equal(isLocalPage(pathToFileURL(page).href + "?remote=1", page), false);
+});
+test("renderer preferences cannot expose Node or an unsafe partition", () => {
+  const preload = path.resolve(__dirname, "../src/preload.cjs");
+  const prefs = rendererWebPreferences(preload);
+  assert.equal(prefs.contextIsolation, true);
+  assert.equal(prefs.nodeIntegration, false);
+  assert.equal(prefs.sandbox, true);
+  assert.equal(prefs.webSecurity, true);
+  assert.equal(prefs.allowRunningInsecureContent, false);
+  assert.equal(prefs.webviewTag, false);
+  assert.equal(prefs.partition, "izdar-offline-ui");
+  assert.equal(prefs.preload, preload);
+  assert.equal(Object.isFrozen(prefs), true);
+  assert.throws(() => rendererWebPreferences("preload.cjs"));
+});
+test("renderer accepts only explicit bundled assets and never remote or arbitrary files", () => {
+  const ui = path.resolve(__dirname, "../ui");
+  const preload = path.resolve(__dirname, "../src/preload.cjs");
+  for (const name of ["index.html", "styles.css", "app.js"]) {
+    assert.equal(isAllowedRendererRequest(pathToFileURL(path.join(ui, name)).href, ui, preload), true);
+  }
+  assert.equal(isAllowedRendererRequest(pathToFileURL(preload).href, ui, preload), true);
+  const disallowed = [
+    pathToFileURL(path.resolve(ui, "../storage.cjs")).href,
+    pathToFileURL(path.join(ui, "unapproved.js")).href,
+    "https://example.invalid",
+    "http://localhost:3000",
+    "data:text/html,hello",
+    pathToFileURL(path.join(ui, "app.js")).href + "?inject=1",
+  ];
+  for (const url of disallowed) assert.equal(isAllowedRendererRequest(url, ui, preload), false, url);
+});
+test("local UI sets a restrictive CSP without inline scripts or network access", () => {
+  const html = fs.readFileSync(path.resolve(__dirname, "../ui/index.html"), "utf8");
+  const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];
+  assert.ok(csp, "CSP meta tag missing");
+  for (const directive of ["default-src 'none'", "connect-src 'none'", "script-src 'self'", "style-src 'self'", "frame-src 'none'", "object-src 'none'", "form-action 'none'"]) {
+    assert.ok(csp.includes(directive), "Missing CSP directive: " + directive);
+  }
+  assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|https?:/);
 });
