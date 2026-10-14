@@ -17,10 +17,23 @@ const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
 const { xlsxCsv } = require("./xlsx.cjs");
-const SCHEMA_VERSION = 5;
+const intake = require("./intake-v1.cjs");
+const SCHEMA_VERSION = 6;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
+
+// A facility remembers its last 10 confirmed file layouts, newest first.
+function rememberedLayouts(facility) {
+  try { const value = JSON.parse(facility.intake_mapping_json || "[]"); return Array.isArray(value) ? value : []; }
+  catch { return []; }
+}
+
+function foreignFacilityCheck(report, code) {
+  const foreign = [...new Set(report.records.map(row => row.facility_id).filter(id => id !== code))];
+  if (foreign.length) throw new Error("В файле площадка " + foreign.slice(0, 3).join(", ") + (foreign.length > 3 ? " и другие" : "") +
+    ", а выбрана " + code + ". Выберите нужную площадку или укажите при загрузке, что файл относится к " + code);
+}
 
 async function atomicWrite(destination, bytes) {
   const temp = destination + "." + randomUUID() + ".tmp";
@@ -147,6 +160,17 @@ class LocalStore {
         db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
     }
+    if (version < 6) {
+      db.run("BEGIN TRANSACTION");
+      try {
+        for (const table of ["imports", "facilities"]) {
+          const columns = db.exec("PRAGMA table_info(" + table + ")")[0]?.values.map(v => v[1]) || [];
+          if (!columns.includes("intake_mapping_json")) db.run("ALTER TABLE " + table + " ADD COLUMN intake_mapping_json TEXT");
+        }
+        db.run("PRAGMA user_version=6");
+        db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
+    }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -245,7 +269,7 @@ class LocalStore {
     // The same instant is the stored created_at and the v3 future-timestamp reference.
     const createdAt = now();
     const report = validateCsv(originalBytes, filename, facility.code, profile, createdAt);
-    if (report.records.some(row => row.facility_id !== facility.code)) throw new Error("Все строки файла должны относиться к выбранной площадке");
+    foreignFacilityCheck(report, facility.code);
     const canonical = filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     const match = selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256]);
@@ -263,6 +287,49 @@ class LocalStore {
           profile ? JSON.stringify(profile) : null, RULESET, canonical, canonicalHash, canonical ? "xlsx" : null, canonical ? "openxml-v2" : null, JSON.stringify(CONTRACT), contractHash(CONTRACT)]
       );
       return this.getImport(entry.id);
+    });
+  }
+  _facilityForIntake(facilityId) {
+    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json, intake_mapping_json FROM facilities WHERE id=?", [facilityId]);
+    if (!facility) throw new Error("Площадка не найдена");
+    return facility;
+  }
+  /** Reads any reasonable CSV/XLSX and proposes a column mapping; nothing is stored. */
+  previewIntake(facilityId, filename, bytes, sheet = null) {
+    const facility = this._facilityForIntake(facilityId);
+    const source = intake.readSource(bytes, filename);
+    const proposal = intake.suggest(source, facility.code, rememberedLayouts(facility), sheet);
+    return { ...proposal, filename, facility_code: facility.code, preview: this.previewMapping(facilityId, filename, bytes, proposal.mapping) };
+  }
+  previewMapping(facilityId, filename, bytes, mapping) {
+    const facility = this._facilityForIntake(facilityId);
+    try { return { rows: intake.sample(intake.readSource(bytes, filename), mapping, facility.code) }; }
+    catch (error) { return { rows: [], error: error.message }; }
+  }
+  async importMapped(facilityId, filename, originalBytes, mapping) {
+    const facility = this._facilityForIntake(facilityId);
+    const source = intake.readSource(originalBytes, filename);
+    const canonical = intake.convert(source, mapping, facility.code);
+    const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
+    const createdAt = now();
+    const report = validateCsv(canonical, "canonical.csv", facility.code, profile, createdAt);
+    foreignFacilityCheck(report, facility.code);
+    const sha256 = createHash("sha256").update(originalBytes).digest("hex");
+    report.dataset.filename = filename; report.dataset.sha256 = sha256;
+    const stored = JSON.stringify({ ...mapping, headers: source.sheets[mapping.sheet].rows[mapping.header_row].map(h => String(h).trim()) });
+    if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw new Error("Этот файл уже сохранён для выбранной площадки");
+    return this._mutate(() => {
+      if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw new Error("Этот файл уже сохранён для выбранной площадки");
+      const id = randomUUID();
+      this.db.run(
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256,intake_mapping_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [id, facilityId, filename, sha256, originalBytes, JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
+          JSON.stringify(report.totals), JSON.stringify(report.timeline), createdAt, profile ? JSON.stringify(profile) : null, RULESET,
+          canonical, createHash("sha256").update(canonical).digest("hex"), source.kind, intake.VERSION, JSON.stringify(CONTRACT), contractHash(CONTRACT), stored]);
+      const layout = JSON.parse(stored), same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
+      const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
+      this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
+      return this.getImport(id);
     });
   }
   imports(facilityId = null) {
@@ -314,8 +381,15 @@ class LocalStore {
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
       } catch { canonicalValid = false; }
     }
-    const replayBytes = original.source_format === "xlsx" && original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes;
-    const replayFilename = original.source_format === "xlsx" ? "canonical.csv" : original.filename;
+    if (original.conversion_version === intake.VERSION && original.canonical_csv && original.intake_mapping_json) {
+      try {
+        const converted = intake.convert(intake.readSource(bytes, original.filename), JSON.parse(original.intake_mapping_json), facility.code);
+        canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
+          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
+      } catch { canonicalValid = false; }
+    }
+    const replayBytes = original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes;
+    const replayFilename = original.canonical_csv ? "canonical.csv" : original.filename;
     let recalculated;
     try {
       recalculated = replay(replayBytes,replayFilename,facility.code,

@@ -3,8 +3,12 @@
 const api = window.izdar;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
+  imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null, intake: null,
 };
+const INTAKE_FIELDS = [["observation_id", "ID измерения"], ["facility_id", "Площадка"], ["source_id", "Источник"],
+  ["observed_at_utc", "Дата и время"], ["indicator", "Вещество"], ["value", "Значение"], ["unit", "Единица"], ["status", "Статус"]];
+const STATUS_LABELS = [["raw", "Норма"], ["reviewed", "Проверено"], ["rejected", "Отклонено"]];
+const TIME_ZONES = [[0, "UTC"], [180, "UTC+3"], [240, "UTC+4"], [300, "UTC+5 · Казахстан"], [360, "UTC+6"], [420, "UTC+7"], [480, "UTC+8"]];
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -66,13 +70,14 @@ function selectControls() {
 }
 
 function setPage(view) {
+  if (state.intake) { api.cancelImport(state.intake.token).catch(() => {}); state.intake = null; }
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null;
   render();
 }
 function render() {
   for (const node of document.querySelectorAll("[data-nav]")) {
     node.classList.toggle("active", node.dataset.nav === state.view ||
-      (state.view === "details" && node.dataset.nav === "imports"));
+      (["details", "intake"].includes(state.view) && node.dataset.nav === "imports"));
   }
   const labels = {
     overview: ["Обзор предприятия", "Контроль качества промышленных данных и локальная история.", "OVERVIEW"],
@@ -80,6 +85,7 @@ function render() {
     audit: ["Журнал исправлений", "Изменения локальных данных с обязательным обоснованием и хеш-цепочкой.", "AUDIT"],
     imports: ["История импортов", "Измерения, замечания и первичные файлы сохранены на диске.", "IMPORTS"],
     details: ["Проверка измерений", "Исходная загрузка и построчные замечания.", "VALIDATION"],
+    intake: ["Загрузка файла", "Укажите, какие столбцы чему соответствуют. Схема запомнится для этой площадки.", "IMPORT"],
   };
   const [title, description, code] = labels[state.view];
   $("#page-title").textContent = title;
@@ -90,6 +96,7 @@ function render() {
   if (state.view === "imports") $("#content").innerHTML = importsView();
   if (state.view === "details") $("#content").innerHTML = detailsView();
   if (state.view === "audit") $("#content").innerHTML = auditView();
+  if (state.view === "intake") $("#content").innerHTML = intakeView();
   // CSP style-src 'self' blocks inline style attributes; CSSOM assignment is allowed.
   for (const bar of document.querySelectorAll(".trend-bar[data-pct]")) bar.style.height = bar.dataset.pct + "%";
 }
@@ -138,6 +145,44 @@ function overviewView() {
     }).join("") + "</div>" : empty("Нет данных для графика", "Загрузите первый CSV/XLSX и вернитесь в раздел аналитики.")) +
     '<div class="panel-note mt-18"><strong>Локальное хранение</strong><div class="mono">' +
     html(location) + '</div><p>При обновлении IZDAR эта папка не удаляется. Регулярно сохраняйте резервные копии.</p></div></div></section>';
+}
+
+function intakeView() {
+  const r = state.intake;
+  if (!r) return empty("Файл не выбран", "Нажмите «Импорт CSV / XLSX».");
+  const m = r.mapping;
+  const option = (value, label, selected) => '<option value="' + html(value) + '"' + (selected ? " selected" : "") + ">" + html(label) + "</option>";
+  const columnOptions = field => r.headers.map((label, i) => option(i, label, m.columns[field] === i)).join("");
+  const fieldSelect = ([field, label]) => {
+    let special = option("", "—", m.columns[field] === null);
+    if (field === "facility_id") special = option("selected", "Выбранная · " + r.facility_code, m.facility === "selected");
+    if (field === "observation_id") special = option("row", "Номер строки", m.observation_id === "row");
+    if (field === "status") special = option("", "Нет · всё «Норма»", m.columns.status === null);
+    return '<div class="input-field"><label for="map-' + field + '">' + html(label.toUpperCase()) + '</label><select class="form-input" id="map-' + field +
+      '" data-map="' + field + '">' + special + columnOptions(field) + "</select></div>";
+  };
+  const statuses = m.columns.status === null ? [] : r.statusValues.filter(s => !["raw", "reviewed", "rejected"].includes(s.value.toLowerCase()));
+  const preview = r.preview || { rows: [] };
+  return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
+    counted(r.rows, "строка", "строки", "строк") + "</span></div>" +
+    (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">ЛИСТ</label><select class="form-input" id="map-sheet">' +
+      r.sheets.map((name, i) => option(i, name, m.sheet === i)).join("") + "</select></div></div>" : "") +
+    '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") + "</div>" +
+    (r.naiveTimes ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">ВРЕМЯ В ФАЙЛЕ</label><select class="form-input" id="map-zone">' +
+      option("", "Выберите часовой пояс", m.utc_offset_minutes === null) + TIME_ZONES.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
+    (statuses.length ? '<h3 class="mt-20">Статусы</h3><div class="mapping-grid">' + statuses.map(s =>
+      '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
+      STATUS_LABELS.map(([v, l]) => option(v, l, m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
+    '<h3 class="mt-20">Предпросмотр</h3>' + (preview.error ? '<p class="form-error">' + html(preview.error) + "</p>" :
+      '<div class="table-wrap"><table><thead><tr><th>СТРОКА</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(l.toUpperCase()) + "</th>").join("") + "</tr></thead><tbody>" +
+      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map(v => "<td>" + html(v) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
+    '<div class="actions mt-20"><button class="btn primary" type="submit">Загрузить</button><button class="btn secondary" type="button" id="intake-cancel">Отмена</button></div></form>';
+}
+async function refreshIntakePreview() {
+  const r = state.intake;
+  try { r.preview = await api.previewMapping(r.token, r.mapping); }
+  catch (error) { r.preview = { rows: [], error: errorText(error, "Не удалось построить предпросмотр") }; }
+  if (state.intake === r) render();
 }
 
 function organizationsView() {
@@ -295,9 +340,16 @@ document.addEventListener("click", async event => {
   }
   if (event.target.closest("#import-button")) {
     if (!state.facilityId) { notify("Сначала создайте площадку", true); return; }
-    const loaded = await run(() => api.importCsv(state.facilityId), "Файл сохранён на этом компьютере");
-    if (loaded) await openDetails(loaded.id);
+    try {
+      const picked = await api.pickImport(state.facilityId);
+      if (!picked) return;
+      if (picked.imported) { await reload(); notify("Файл сохранён на этом компьютере"); await openDetails(picked.imported.id); return; }
+      state.intake = picked.review; state.view = "intake"; state.detail = null; render();
+      window.scrollTo({ top: 0 });
+    } catch (error) { notify(errorText(error, "Не удалось прочитать файл"), true); }
     return;
+  }
+  if (event.target.closest("#intake-cancel")) { setPage("imports"); return;
   }
   if (event.target.closest("#backup-top")) {
     await run(() => api.backup(), "Резервная копия базы сохранена");
@@ -321,7 +373,17 @@ document.addEventListener("click", async event => {
   }
 });
 document.addEventListener("submit", async event => {
-  if (event.target.id === "remediation-form") {
+  if (event.target.id === "intake-form") {
+    event.preventDefault();
+    const form = event.target, r = state.intake;
+    clearFormError(form);
+    if (r.naiveTimes && r.mapping.utc_offset_minutes === null) { formError(form, "Выберите часовой пояс", $("#map-zone")); return; }
+    try {
+      const imported = await api.commitImport(r.token, r.mapping);
+      state.intake = null;
+      await reload(); notify("Файл сохранён на этом компьютере"); await openDetails(imported.id);
+    } catch (error) { formError(form, errorText(error, "Не удалось загрузить файл")); }
+  } else if (event.target.id === "remediation-form") {
     event.preventDefault();
     const form=event.target;
     clearFormError(form);
@@ -357,8 +419,23 @@ document.addEventListener("submit", async event => {
     if (added) { state.facilityId = added.id; await reload(); }
   }
 });
-document.addEventListener("change", event => {
-  if (event.target.id !== "fix-action") return;
+document.addEventListener("change", async event => {
+  const r = state.intake, target = event.target;
+  if (r && target.id === "map-sheet") {
+    try { state.intake = await api.reviewSheet(r.token, Number(target.value)); render(); }
+    catch (error) { notify(errorText(error, "Не удалось открыть лист"), true); }
+    return;
+  }
+  if (r && target.dataset.map) {
+    const field = target.dataset.map, value = target.value, m = r.mapping;
+    if (field === "facility_id") m.facility = value === "selected" ? "selected" : "column";
+    if (field === "observation_id") m.observation_id = value === "row" ? "row" : "column";
+    m.columns[field] = /^\d+$/.test(value) ? Number(value) : null;
+    await refreshIntakePreview(); return;
+  }
+  if (r && target.dataset.status) { r.mapping.status_map[target.dataset.status] = target.value; await refreshIntakePreview(); return; }
+  if (r && target.id === "map-zone") { r.mapping.utc_offset_minutes = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
+  if (target.id !== "fix-action") return;
   // Confirming an anomaly keeps the source value, so no new value is entered.
   const value = $("#fix-value"), confirm = event.target.value === "confirm";
   value.disabled = confirm;

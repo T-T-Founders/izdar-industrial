@@ -1,4 +1,16 @@
-# IZDAR Desktop — v0.6.0-preview (local-first, offline)
+# IZDAR Desktop — v0.6.1-preview (local-first, offline)
+
+## Loading plant files as they are (intake-v1)
+
+Users load the CSV/XLSX their plant already produces; nothing has to be reformatted by hand.
+
+- The header row is found automatically in the first 15 rows of any sheet, so title rows above the table are fine. Other sheets, including ones with formulas, are ignored.
+- Russian and English column names are recognized (for example «Предприятие», «ID источника», «Ед. изм.», «Статус (Флаг)», «№»). Extra columns are kept in the original file and otherwise ignored.
+- When a layout is new, a single review screen shows the proposed column mapping, plant status values (valid/suspect/error → Норма/Проверено/Отклонено), the time zone for local times, and a converted preview. Confirming it remembers the layout for the facility (last 10 layouts), so the next file of the same shape imports in one click.
+- Local times (`05.10.2026 08:00`, Excel date cells) are converted to UTC using the chosen zone; explicit offsets are honored. Missing facility or observation IDs are filled from the selected facility and the row number. Russian units (кг, г, т), common substance names and spaces inside numbers are normalized.
+- Formulas inside a mapped data column are still rejected with the exact cell address.
+
+The original bytes, the confirmed mapping and the canonical table are stored together. Integrity checks re-run the frozen `intake-v1` conversion with the stored mapping and then the validation ruleset, so results stay reproducible. Validation rules themselves are unchanged.
 
 Unlike the old remote-site wrapper, this is a standalone Electron workstation. It bundles its interface and performs all CSV operations on the local computer. PostgreSQL, Next.js hosting, HTTPS domains, Python and the internet are NOT needed for local usage.
 
