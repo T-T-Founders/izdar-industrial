@@ -3,7 +3,7 @@
 const api = window.izdar;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], detail: null, status: null, recordPage: 0, limits: [],
+  imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [],
 };
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -23,8 +23,8 @@ function notify(message, error = false) {
 }
 
 async function reload() {
-  const [organizations, facilities, status] = await Promise.all([api.organizations(), api.facilities(), api.status()]);
-  state.organizations = organizations; state.facilities = facilities; state.status = status;
+  const [organizations, facilities, status, indicators] = await Promise.all([api.organizations(), api.facilities(), api.status(), api.indicators()]);
+  state.organizations = organizations; state.facilities = facilities; state.status = status; state.indicators = indicators;
   if (!organizations.some(o => o.id === state.orgId)) state.orgId = organizations[0]?.id || "";
   const validSites = facilities.filter(f => f.organization_id === state.orgId);
   if (!validSites.some(f => f.id === state.facilityId)) state.facilityId = validSites[0]?.id || "";
@@ -143,7 +143,7 @@ function organizationsView() {
     '<p class="panel-sub">Только внутренняя проверка массы на одну запись в кг. Не является нормативом ПДВ/НДВ. Без настройки предупреждений о лимитах нет.</p>' +
     '<form id="limit-form" class="inline-form" style="margin-top:20px">' +
     '<div class="input-field"><label for="limit-indicator">ВЕЩЕСТВО</label><select class="form-input" id="limit-indicator">' +
-    ["CO2","SO2","NOX","CO","H2S","PM10","PM2.5","DUST"].map(x => '<option value="'+x+'">'+x+'</option>').join("") +
+    state.indicators.map(x => '<option value="'+x+'">'+x+'</option>').join("") +
     '</select></div><div class="input-field"><label for="limit-source">ИСТОЧНИК (НЕОБЯЗАТЕЛЬНО)</label><input class="form-input" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_-]*" placeholder="Все источники" /></div>' +
     '<div class="input-field"><label for="limit-value">КГ НА ЗАПИСЬ</label><input class="form-input" id="limit-value" inputmode="decimal" required placeholder="10" /></div>' +
     '<button class="btn primary" type="submit">Сохранить порог</button></form>' +
