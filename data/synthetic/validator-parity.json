@@ -94,5 +94,35 @@
     "name": "BOM-preserved-original-hash",
     "header": "﻿observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n",
     "rows": "o1,PLANTA,s,2026-10-01T10:01:00Z,CO2,0.0005,kg,raw\n"
+  },
+  {
+    "name": "future-typo-year-2099",
+    "rows": "o1,PLANTA,s,2026-10-01T10:00:00Z,CO2,1,kg,raw\no2,PLANTA,s,2099-01-01T00:00:00Z,CO2,5,kg,raw\n",
+    "future_rows": [
+      3
+    ]
+  },
+  {
+    "name": "future-buffer-boundary",
+    "reference": "2026-10-14T00:00:00.000Z",
+    "rows": "o1,PLANTA,s,2026-10-14T13:59:59.999Z,CO2,1,kg,raw\no2,PLANTA,s,2026-10-14T14:00:00Z,CO2,1,kg,raw\no3,PLANTA,s,2026-10-14T14:00:00.001Z,CO2,1,kg,raw\no4,PLANTA,s,2026-10-15T00:00:00+00:00,CO2,1,kg,raw\n",
+    "future_rows": [
+      4,
+      5
+    ]
+  },
+  {
+    "name": "future-relative-to-own-reference",
+    "reference": "2100-01-01T00:00:00Z",
+    "rows": "o1,PLANTA,s,2099-01-01T00:00:00Z,CO2,1,kg,raw\n",
+    "future_rows": []
+  },
+  {
+    "name": "future-and-duplicate-and-invalid-time",
+    "rows": "o1,PLANTA,s,2099-01-01T00:00:00Z,CO2,1,kg,raw\no2,PLANTA,s,2099-01-01T00:00:00Z,CO2,1,kg,raw\no3,PLANTA,s,2026-10-01T10:00:00,CO2,1,kg,raw\n",
+    "future_rows": [
+      2,
+      3
+    ]
   }
 ]

@@ -16,8 +16,9 @@ function contractHash(contract) {
   }
   return createHash("sha256").update(JSON.stringify(node(contract))).digest("hex");
 }
+const SNAPSHOT_RULESETS = new Set(["unified-2026-10-14-v2", "unified-2026-10-14-v3"]);
 function importContract(row) {
-  if (row.validation_ruleset === "unified-2026-10-14-v2") {
+  if (SNAPSHOT_RULESETS.has(row.validation_ruleset)) {
     const contract = JSON.parse(row.contract_snapshot_json || "null");
     if (!contract || contractHash(contract) !== row.contract_sha256) throw Error("Missing or corrupted import contract snapshot");
     return contract;

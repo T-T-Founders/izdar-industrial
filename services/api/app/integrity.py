@@ -11,7 +11,7 @@ import json
 from typing import Any
 
 from .models import ImportBatch
-from .validation import CSVValidationError
+from .validation import CSVValidationError, reference_time
 from .remediation import revalidate, verify_chain
 from .contracts import batch_contract
 from .ingestion import check_conversion, replay_input
@@ -33,6 +33,7 @@ def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any
             batch.validation_ruleset,
             events,
             batch_contract(batch),
+            reference_time(batch.created_at),
         )
     except (CSVValidationError, ValueError, KeyError, TypeError):
         checks.update(

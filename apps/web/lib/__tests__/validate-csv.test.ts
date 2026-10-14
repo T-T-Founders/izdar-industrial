@@ -43,8 +43,8 @@ test("relative outlier is a warning, not an error", async () => {
 
 test("schema and file-level failures throw CsvValidationError", async () => {
   await assert.rejects(validateCsvBytes(enc(""), "empty.csv"), CsvValidationError);
-  await assert.rejects(validateCsvBytes(enc("a,b\n1,2"), "schema.csv"), /do not match/);
-  await assert.rejects(validateCsvBytes(enc(HEADER + "\n"), "no-rows.csv"), /no data rows/);
+  await assert.rejects(validateCsvBytes(enc("a,b\n1,2"), "schema.csv"), /Не хватает: observation_id/);
+  await assert.rejects(validateCsvBytes(enc(HEADER + "\n"), "no-rows.csv"), /нет измерений/);
   await assert.rejects(validateCsvBytes(enc(HEADER), "x.txt"), /\.csv/);
   await assert.rejects(validateCsvBytes(new Uint8Array([0xff, 0xfe, 0x41]), "bin.csv"), /UTF-8/);
   await assert.rejects(validateCsvBytes(enc(HEADER + "\n" + row("A", 1) + "\u0000"), "nul.csv"), /NUL/);

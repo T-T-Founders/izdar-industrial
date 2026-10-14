@@ -28,8 +28,11 @@ def contract_hash(contract: dict) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+SNAPSHOT_RULESETS = frozenset({"unified-2026-10-14-v2", "unified-2026-10-14-v3"})
+
+
 def batch_contract(batch):
-    if batch.validation_ruleset == "unified-2026-10-14-v2":
+    if batch.validation_ruleset in SNAPSHOT_RULESETS:
         if (
             not isinstance(batch.contract_snapshot, dict)
             or contract_hash(batch.contract_snapshot) != batch.contract_sha256

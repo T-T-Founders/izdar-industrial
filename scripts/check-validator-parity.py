@@ -13,13 +13,16 @@ from app.validation import CONTRACT, CSVValidationError, build_validator
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ",".join(CONTRACT["columns"]) + "\n"
+# Fixed import reference time: replay must never depend on the wall clock.
+REFERENCE = "2026-10-14T00:00:00.000Z"
 
 
 def semantic(report):
-    # Platform labels/messages differ; compare all data and quality decisions.
+    # Issue texts come from the bound contract, so they must match exactly too.
     return {key: report[key] for key in ("summary", "records", "totals", "timeline")} | {
         "issues": [
-            {k: i[k] for k in ("row", "field", "code", "severity")} for i in report["issues"]
+            {k: i[k] for k in ("row", "field", "code", "severity", "message")}
+            for i in report["issues"]
         ]
     }
 
@@ -37,11 +40,15 @@ def main():
             else (case.get("header", HEADER) + case["rows"]).encode(case.get("encoding", "utf-8"))
         )
         filename = "parity.xlsx" if case.get("file", "").endswith(".xlsx") else "parity.csv"
+        reference = case.get("reference", REFERENCE)
         try:
             report = build_validator(contract).validate_csv_bytes(
-                raw, filename, case.get("profile")
+                raw, filename, case.get("profile"), reference
             )
             expected = semantic(report)
+            if "future_rows" in case:
+                future = [i["row"] for i in report["issues"] if i["code"] == "future_timestamp"]
+                assert future == case["future_rows"], f"Future rows: {case['name']} {future}"
             assert not case.get("error"), f"Expected file rejection: {case['name']}"
         except CSVValidationError:
             assert case.get("error"), f"Unexpected file rejection: {case['name']}"
@@ -51,6 +58,7 @@ def main():
                 **case,
                 "bytes": base64.b64encode(raw).decode(),
                 "filename": filename,
+                "reference": reference,
                 "expected": expected,
                 "source_sha256": hashlib.sha256(raw).hexdigest(),
                 "contract": contract,

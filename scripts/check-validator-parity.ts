@@ -8,7 +8,7 @@ const { contractHash } = require("../apps/desktop/src/contracts.cjs");
 const { payloadHash, verifyChain } = require("../apps/desktop/src/remediation.cjs");
 function semantic(report: any) {
   return {summary:report.summary, records:report.records, totals:report.totals, timeline:report.timeline,
-    issues:report.issues.map(({row,field,code,severity}:any) => ({row,field,code,severity}))};
+    issues:report.issues.map(({row,field,code,severity,message}:any) => ({row,field,code,severity,message}))};
 }
 async function main() {
   const {cases,event} = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -18,12 +18,12 @@ async function main() {
     const localValidator = desktop.createValidator(input.contract);
     const webValidator = createValidator(input.contract);
     if (input.error) {
-      assert.throws(()=>localValidator.validateCsv(bytes,input.filename,site,input.profile));
-      await assert.rejects(webValidator.validateCsvBytes(bytes,input.filename,input.profile));
+      assert.throws(()=>localValidator.validateCsv(bytes,input.filename,site,input.profile,input.reference));
+      await assert.rejects(webValidator.validateCsvBytes(bytes,input.filename,input.profile,input.reference));
       continue;
     }
-    const local = localValidator.validateCsv(bytes,input.filename,site,input.profile);
-    const web = await webValidator.validateCsvBytes(bytes,input.filename,input.profile);
+    const local = localValidator.validateCsv(bytes,input.filename,site,input.profile,input.reference);
+    const web = await webValidator.validateCsvBytes(bytes,input.filename,input.profile,input.reference);
     assert.equal(local.dataset.sha256,input.source_sha256);
     assert.equal(web.dataset.sha256,input.source_sha256);
     assert.deepEqual(semantic(local),input.expected,`Desktop: ${input.name}`);

@@ -82,7 +82,7 @@ test("selected-facility policy rejects a mixed intake without partial persistenc
   try {
     store=await LocalStore.open(folder);
     const org=await store.addOrganization("Synthetic facilities"), site=await store.addFacility(org.id,"PLANTA","Synthetic site");
-    await assert.rejects(store.importCsv(site.id,"mixed.csv",Buffer.from(head+"a,PLANTA,s,2026-10-01T10:00:00Z,CO2,1,kg,raw\nb,PLANTB,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\n")),/selected facility/);
+    await assert.rejects(store.importCsv(site.id,"mixed.csv",Buffer.from(head+"a,PLANTA,s,2026-10-01T10:00:00Z,CO2,1,kg,raw\nb,PLANTB,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\n")),/выбранной площадке/);
     assert.equal(store.imports(site.id).length,0);
   } finally {if(store)await store.close();await fs.rm(folder,{recursive:true,force:true});}
 });
@@ -94,4 +94,44 @@ test("historical insertion-order hashes remain readable without rewriting",()=>{
   assert.equal(payloadHash(event),event.hash);
   assert.ok(verifyChain([event],event.hash,event.source_sha256));
   assert.equal(verifyChain([{...event,hash_version:"unknown"}],event.hash,event.source_sha256),false);
+});
+
+test("v2 imports keep their archived engine after the v3 switch",async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),"izdar-v2-"));let store;
+  try {
+    store=await LocalStore.open(folder);
+    const org=await store.addOrganization("Synthetic archive"), site=await store.addFacility(org.id,"PLANTA","Synthetic site");
+    const input=Buffer.from(head+"o1,PLANTA,s,2026-10-01T10:00:00Z,CO2,-1,kg,raw\no2,PLANTA,s,2099-01-01T00:00:00Z,CO2,2,kg,raw\n");
+    const report=await store.importCsv(site.id,"v2.csv",input);
+    const v2=require("../src/validation-v2.cjs").createValidator(CONTRACT).validateCsv(input,"v2.csv","PLANTA");
+    store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14-v2', summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
+      [JSON.stringify(v2.summary),JSON.stringify(v2.records),JSON.stringify(v2.issues),JSON.stringify(v2.totals),JSON.stringify(v2.timeline),report.id]);
+    assert.equal(store.verifyImport(report.id).status,"verified");
+    const stored=store.getImport(report.id);
+    assert.ok(!stored.issues.some(i=>i.code==="future_timestamp"));
+    assert.equal(stored.issues.find(i=>i.code==="negative_value").message,"Negative mass is not accepted");
+    await store.remediateRow(report.id,2,"replace","1","Synthetic v2 correction");
+    assert.equal(store.verifyImport(report.id).status,"verified");
+  } finally {if(store)await store.close();await fs.rm(folder,{recursive:true,force:true});}
+});
+
+test("v3 rejects future observations relative to the stored import time",async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),"izdar-v3-"));let store;
+  try {
+    store=await LocalStore.open(folder);
+    const org=await store.addOrganization("Synthetic future"), site=await store.addFacility(org.id,"PLANTA","Synthetic site");
+    const report=await store.importCsv(site.id,"future.csv",Buffer.from(head+"o1,PLANTA,s,2026-10-01T10:00:00Z,CO2,-1,kg,raw\no2,PLANTA,s,2099-01-01T00:00:00Z,CO2,5,kg,raw\no3,PLANTA,s,2026-10-01T11:00:00Z,CO2,3,kg,raw\n"));
+    assert.equal(report.validation_ruleset,"unified-2026-10-14-v3");
+    const future=report.issues.find(i=>i.code==="future_timestamp");
+    assert.equal(future.row,3);assert.equal(future.severity,"error");
+    assert.match(future.message,/позже момента импорта/);
+    assert.match(report.issues.find(i=>i.code==="negative_value").message,/Отрицательная масса/);
+    assert.deepEqual(report.totals,[{indicator:"CO2",total_kg:3,count:1}]);
+    const corrected=await store.remediateRow(report.id,2,"replace","1","Synthetic correction");
+    assert.equal(corrected.summary.accepted_rows,2);
+    assert.equal(store.verifyImport(report.id).status,"verified");
+    // Replay is bound to the stored reference: moving it past 2099 changes the result.
+    store.db.run("UPDATE imports SET created_at='2100-01-01T00:00:00.000Z' WHERE id=?",[report.id]);
+    assert.equal(store.verifyImport(report.id).status,"mismatch");
+  } finally {if(store)await store.close();await fs.rm(folder,{recursive:true,force:true});}
 });
