@@ -18,7 +18,7 @@ def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any
     source_sha256 = hashlib.sha256(batch.original_bytes).hexdigest()
     checks: dict[str, bool] = {"original_sha256": source_sha256 == batch.sha256}
     try:
-        regenerated = validate_csv_bytes(batch.original_bytes, batch.filename)
+        regenerated = validate_csv_bytes(batch.original_bytes, batch.filename, batch.limit_profile_json)
     except (CSVValidationError, ValueError):
         checks.update({
             "summary": False, "totals": False, "timeline": False,
