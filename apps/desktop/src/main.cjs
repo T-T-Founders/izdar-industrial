@@ -39,6 +39,8 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:createOrganization", guarded(name => localStore.addOrganization(name)));
   ipcMain.handle("izdar:facilities", guarded(organizationId => localStore.facilities(organizationId || null)));
   ipcMain.handle("izdar:createFacility", guarded((organizationId, code, name) => localStore.addFacility(organizationId, code, name)));
+  ipcMain.handle("izdar:facilityLimits", guarded(id => localStore.facilityLimits(id)));
+  ipcMain.handle("izdar:setFacilityLimits", guarded((id, limits) => localStore.setFacilityLimits(id, limits)));
   ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
   ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
   ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
