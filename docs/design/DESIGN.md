@@ -90,7 +90,7 @@ A sidebar with four sections, then a header row with the page title, the scope s
 | ▥ Sites| |                             | | % bars  | |
 |        | +-----------------------------+ +---------+ |
 | RU KK EN|                                            |
-| ◐ theme| v0.6.0 · offline · backup                   |
+| ◐ theme|                                             |
 +--------+---------------------------------------------+
 ```
 

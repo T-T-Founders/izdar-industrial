@@ -2,7 +2,7 @@
 
 Industrial data quality, source traceability and review tooling for environmental reporting workflows.
 
-**Versions:** Desktop v0.6.0-preview (offline, local-first); Web/API v0.4.1-alpha (separate, server-based development preview).
+**Versions:** Desktop v0.7.0-preview (offline, local-first); Web v0.5.0-alpha and API v0.4.1-alpha (separate, server-based development preview).
 
 This is experimental software, NOT a certified MRV, CBAM, ETS, emissions accounting or governmental reporting system. It is not approved for production deployments or confidential industrial datasets.
 
