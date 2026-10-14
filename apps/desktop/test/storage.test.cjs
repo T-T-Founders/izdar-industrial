@@ -134,3 +134,29 @@ test("facility profiles survive restart and old imports retain a limit snapshot"
     await store.close();
   } finally { await fs.rm(folder,{recursive:true,force:true}); }
 });
+
+test("pre-migration import rulesets remain reproducible after upgrading validator", async () => {
+  const { validateCsv: legacy } = require("../src/validation-legacy.cjs");
+  const { validateCsv: modern } = require("../src/validation.cjs");
+  const input = Buffer.from(CSV_HEAD +
+    "a,PLANT_A,S1,2026-10-01T08:00:00Z,CO2,1,kg,raw\n" +
+    "b,PLANT_A,S1,2026-10-01T08:00:00Z,CO2,2,kg,raw\n");
+  assert.equal(legacy(input,"legacy.csv","PLANT_A").summary.accepted_rows,2);
+  assert.equal(modern(input,"modern.csv","PLANT_A").summary.accepted_rows,1);
+  const folder = await tempDir();
+  try {
+    const store = await LocalStore.open(folder);
+    const org = await store.addOrganization("Migration Test");
+    const site = await store.addFacility(org.id,"PLANT_A","Main");
+    const newImport = await store.importCsv(site.id,"legacy.csv",input);
+    const prior = legacy(input,"legacy.csv","PLANT_A");
+    await store._mutate(() => {
+      store.db.run("UPDATE imports SET validation_ruleset=NULL, limit_profile_json=NULL, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",[
+        JSON.stringify(prior.summary),JSON.stringify(prior.records),JSON.stringify(prior.issues),
+        JSON.stringify(prior.totals),JSON.stringify(prior.timeline),newImport.id,
+      ]);
+    });
+    assert.equal(store.verifyImport(newImport.id).status,"verified");
+    await store.close();
+  } finally { await fs.rm(folder,{recursive:true,force:true}); }
+});
