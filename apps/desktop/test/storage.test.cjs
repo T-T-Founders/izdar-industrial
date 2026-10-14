@@ -205,3 +205,34 @@ test("tampered remediation ledger is rejected and cannot accept new corrections"
     await store.close();
   } finally { await fs.rm(folder,{recursive:true,force:true}); }
 });
+
+test("remediation creates durable audited correction, immutable SQLite ledger and verifiable chain",async()=>{
+  const folder=await tempDir();
+  try{
+    let store=await LocalStore.open(folder);
+    const org=await store.addOrganization("Remediation QA");
+    const facility=await store.addFacility(org.id,"PLANT_A","Site");
+    const source=csv("PLANT_A",-5);
+    const original=await store.importCsv(facility.id,"broken.csv",source);
+    assert.equal(original.summary.invalid_rows,1);
+    await assert.rejects(store.remediateRow(original.id,2,"replace","5","  "),/причин/i);
+    const corrected=await store.remediateRow(original.id,2,"replace","5","Сверено с журналом ПЭК");
+    assert.equal(corrected.summary.invalid_rows,0);
+    assert.equal(corrected.summary.accepted_rows,1);
+    assert.equal(corrected.records[0].value,"5");
+    assert.equal(corrected.dataset.sha256,original.dataset.sha256);
+    assert.equal(corrected.remediations[0].old_value,"-5");
+    assert.equal(corrected.remediations[0].reason,"Сверено с журналом ПЭК");
+    assert.equal(store.auditTrail(facility.id).length,1);
+    assert.equal(store.verifyImport(original.id).status,"verified");
+    assert.throws(()=>store.db.run("DELETE FROM row_remediations"),/append-only/);
+    assert.throws(()=>store.db.run("UPDATE row_remediations SET sequence=99"),/append-only/);
+    await store.close();
+    store=await LocalStore.open(folder);
+    assert.equal(store.verifyImport(original.id).status,"verified");
+    assert.equal(store.getImport(original.id).records[0].value,"5");
+    const originalRow=store.db.exec("SELECT original_csv FROM imports WHERE id='"+original.id+"'");
+    assert.ok(Buffer.from(originalRow[0].values[0][0]).equals(source));
+    await store.close();
+  }finally{await fs.rm(folder,{recursive:true,force:true});}
+});
