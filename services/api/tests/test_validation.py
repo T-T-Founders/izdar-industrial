@@ -76,3 +76,58 @@ def test_extreme_number_flagged():
     out = validate_csv_bytes(encode("o1,f,s,2026-10-01T09:00:00Z,CO2,1e1000000,kg,raw"))
     assert any(x["code"] == "demo_range" for x in out["issues"])
     assert out["summary"]["accepted_rows"] == 0
+
+
+def test_russian_semicolon_decimal_comma_utf8_bom_and_cp1251():
+    raw = ("Код наблюдения;Код площадки;Код источника;Время UTC;Вещество;Значение;Единица измерения;Статус\n"
+           "a;f1;s1;2026-10-01T08:00:00Z;SO2;0,05;kg;raw\n")
+    for contents in (("\ufeff" + raw).encode("utf-8"), raw.encode("cp1251")):
+        report = validate_csv_bytes(contents, "ru.csv")
+        assert report["summary"]["accepted_rows"] == 1
+        assert report["records"][0]["value_kg"] == 0.05
+
+
+def test_lab_symbols_are_row_errors_not_file_errors():
+    rows = ["a,f,s,2026-10-01T00:00:00Z,SO2,<0.001,kg,raw",
+            "b,f,s,2026-10-02T00:00:00Z,SO2,н/обн,kg,raw",
+            "c,f,s,2026-10-03T00:00:00Z,SO2,простой,kg,raw",
+            "d,f,s,2026-10-04T00:00:00Z,SO2,1,kg,raw"]
+    report = validate_csv_bytes(encode(*rows))
+    assert report["summary"]["invalid_rows"] == 3
+    assert report["summary"]["accepted_rows"] == 1
+    assert [x["code"] for x in report["issues"]] == [
+        "below_detection_limit", "not_detected", "facility_offline",
+    ]
+    assert all(r["quality"] == "error" for r in report["records"][:3])
+
+
+def test_key_duplicate_is_not_double_counted():
+    rows = ["a,f,s,2026-10-01T00:00:00Z,SO2,5,kg,raw",
+            "b,f,s,2026-10-01T00:00:00Z,SO2,5,kg,raw"]
+    report = validate_csv_bytes(encode(*rows))
+    assert report["summary"]["accepted_rows"] == 1
+    assert report["summary"]["invalid_rows"] == 1
+    assert [i["code"] for i in report["issues"]] == ["duplicate_measurement"]
+
+
+def test_profile_is_optional_facility_scoped_and_source_specific():
+    profile = {"facility_id": "f", "limits": [
+        {"indicator": "SO2", "max_kg_per_observation": 10},
+        {"indicator": "SO2", "source_id": "s", "max_kg_per_observation": 20},
+    ]}
+    rows = ["a,f,s,2026-10-01T00:00:00Z,SO2,16,kg,raw",
+            "b,f,s,2026-10-02T00:00:00Z,SO2,21,kg,raw",
+            "c,else,s,2026-10-03T00:00:00Z,SO2,99,kg,raw"]
+    report = validate_csv_bytes(encode(*rows), limit_profile=profile)
+    assert [i["code"] for i in report["issues"]] == ["approaching_limit", "limit_exceeded"]
+    assert report["summary"]["accepted_rows"] == 3
+    assert all(i["severity"] == "warning" for i in report["issues"])
+    assert validate_csv_bytes(encode(*rows))["summary"]["warnings"] == 0
+
+
+def test_source_specific_mad_with_order_of_magnitude_error():
+    rows = [f"x{i},f,a,2026-10-0{i+1}T00:00:00Z,SO2,{value},kg,raw"
+            for i, value in enumerate([1, 1.1, 0.9, 1, 100])]
+    rows.append("b,f,b,2026-10-01T00:00:00Z,SO2,500,kg,raw")
+    report = validate_csv_bytes(encode(*rows))
+    assert [i["row"] for i in report["issues"] if i["code"] == "relative_outlier"] == [6]
