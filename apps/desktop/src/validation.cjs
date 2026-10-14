@@ -4,7 +4,11 @@ const path = require("node:path");
 const { parse } = require("csv-parse/sync");
 const { createHash } = require("node:crypto");
 
-const CONTRACT = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../../data/data-contract.json"), "utf8"));
+// Production installers include the same canonical contract as a resource.
+const packagedContract = process.resourcesPath && path.join(process.resourcesPath, "data-contract.json");
+const contractPath = packagedContract && fs.existsSync(packagedContract)
+  ? packagedContract : path.resolve(__dirname, "../../../data/data-contract.json");
+const CONTRACT = JSON.parse(fs.readFileSync(contractPath, "utf8"));
 const LIMIT_BYTES = CONTRACT.max_bytes, LIMIT_ROWS = CONTRACT.max_rows;
 const FIELDS = Object.keys(CONTRACT.columns);
 const FACTOR = CONTRACT.units_kg;
@@ -122,7 +126,7 @@ function validateCsv(bytes,filename,facilityCode,limitProfile=null) {
     rowIssues.push(...parsedValue.issues);
     if (status==="rejected") rowIssues.push(issue(row,"status","source_rejected","Source marked this observation as rejected"));
     const valid=!rowIssues.some(it=>it.severity==="error");
-    const valueKg=valid && parsedValue.value!==null && Object.hasOwn(FACTOR,unit)?round(parsedValue.value*FACTOR[unit]):null;
+    const valueKg=valid && parsedValue.value!==null && Object.hasOwn(FACTOR,unit)?parsedValue.value*FACTOR[unit]:null;
     const rec={
       row,observation_id:r.observation_id,facility_id:r.facility_id,source_id:r.source_id,
       observed_at_utc:time||r.observed_at_utc,indicator,value:r.value,unit,status,value_kg:valueKg,
