@@ -231,7 +231,8 @@ class LocalStore {
     if (!facility) throw new Error("Площадка не найдена");
     if (!Array.isArray(limits) || limits.length > 100) throw new Error("Неверный список лимитов");
     const profile = { facility_id: facility.code, limits };
-    validateLimitProfile(profile);
+    try { validateLimitProfile(profile); }
+    catch { throw new Error("Неверный порог: нужен известный показатель, код источника из A–Z, 0–9, _ или - и положительное число кг"); }
     return this._mutate(() => {
       this.db.run("UPDATE facilities SET limit_profile_json=? WHERE id=?", [JSON.stringify(profile), facilityId]);
       return this.facilityLimits(facilityId);

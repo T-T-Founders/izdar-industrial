@@ -11,6 +11,19 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 })[character]);
 const fmt = value => new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(Number(value || 0));
 const date = value => { try { return new Date(value).toLocaleString("ru-RU"); } catch { return String(value || ""); } };
+// Russian plural forms: plural(1, "файл", "файла", "файлов") -> "файл".
+function plural(count, one, few, many) {
+  const n = Math.abs(Math.trunc(Number(count) || 0)), tens = n % 100, units = n % 10;
+  if (tens >= 11 && tens <= 14) return many;
+  return units === 1 ? one : units >= 2 && units <= 4 ? few : many;
+}
+const counted = (count, one, few, many) => fmt(count) + " " + plural(count, one, few, many);
+// Electron prefixes rejected IPC calls with "Error invoking remote method '…': Error: ".
+function errorText(error, fallback) {
+  const raw = String(error?.message || error || "");
+  const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
+  return text || fallback;
+}
 
 function notify(message, error = false) {
   const el = $("#notice");
@@ -77,6 +90,8 @@ function render() {
   if (state.view === "imports") $("#content").innerHTML = importsView();
   if (state.view === "details") $("#content").innerHTML = detailsView();
   if (state.view === "audit") $("#content").innerHTML = auditView();
+  // CSP style-src 'self' blocks inline style attributes; CSSOM assignment is allowed.
+  for (const bar of document.querySelectorAll(".trend-bar[data-pct]")) bar.style.height = bar.dataset.pct + "%";
 }
 
 function empty(message, description, action = "") {
@@ -118,23 +133,23 @@ function overviewView() {
     '</div><div class="panel"><div class="panel-heading">DATA QUALITY</div><h2>Доля принятых записей</h2><p class="panel-sub">Каждый столбец — один импортированный файл, а не отчётный период</p>' +
     (trend.length ? '<div class="trend">' + trend.map(r => {
       const pct = r.summary.rows ? Math.round(r.summary.accepted_rows / r.summary.rows * 100) : 0;
-      return '<div class="trend-item"><div class="trend-bar" style="height:' + pct + '%" title="' + html(r.dataset.filename) +
-        " · " + pct + '%"></div><span>' + pct + "%</span></div>";
+      return '<div class="trend-item"><div class="trend-track"><div class="trend-bar" data-pct="' + pct + '" title="' + html(r.dataset.filename) +
+        " · " + pct + '%"></div></div><span>' + pct + "%</span></div>";
     }).join("") + "</div>" : empty("Нет данных для графика", "Загрузите первый CSV/XLSX и вернитесь в раздел аналитики.")) +
-    '<div class="panel-note" style="margin-top:18px"><strong>Локальное хранение</strong><div class="mono">' +
+    '<div class="panel-note mt-18"><strong>Локальное хранение</strong><div class="mono">' +
     html(location) + '</div><p>При обновлении IZDAR эта папка не удаляется. Регулярно сохраняйте резервные копии.</p></div></div></section>';
 }
 
 function organizationsView() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId);
   return '<div class="panel"><div class="panel-heading">01 / COMPANY PROFILE</div><h2>Добавить предприятие</h2><p class="panel-sub">Создаётся только на этом компьютере; данные других пользователей и устройств не синхронизируются.</p>' +
-    '<form id="org-form" class="inline-form single" style="margin-top:20px">' +
+    '<form id="org-form" class="inline-form single mt-20">' +
     '<div class="input-field"><label for="org-name">НАЗВАНИЕ ПРЕДПРИЯТИЯ</label><input class="form-input" id="org-name" maxlength="160" required placeholder="Например, Северный завод" /></div><button class="btn primary" type="submit">+ Добавить</button></form></div>' +
     '<div class="panel"><div class="panel-heading">02 / FACILITY</div><h2>Добавить площадку</h2><p class="panel-sub">Код площадки должен точно соответствовать столбцу facility_id в таблице.</p>' +
-    (state.orgId ? '<form id="facility-form" class="inline-form" style="margin-top:20px">' +
+    (state.orgId ? '<form id="facility-form" class="inline-form mt-20">' +
     '<div class="input-field"><label>ТЕКУЩЕЕ ПРЕДПРИЯТИЕ</label><input class="form-input" disabled value="' +
     html(state.organizations.find(o => o.id === state.orgId)?.name) + '" /></div>' +
-    '<div class="input-field"><label for="facility-code">КОД ПЛОЩАДКИ</label><input class="form-input" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_-]+" placeholder="PLANT_A" /></div>' +
+    '<div class="input-field"><label for="facility-code">КОД ПЛОЩАДКИ</label><input class="form-input" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" /></div>' +
     '<div class="input-field"><label for="facility-name">НАЗВАНИЕ ПЛОЩАДКИ</label><input class="form-input" id="facility-name" required maxlength="160" placeholder="Основной цех" /></div>' +
     '<button type="submit" class="btn primary">+ Добавить</button></form>' :
     empty("Сначала добавьте предприятие", "После этого можно будет создать площадки и импортировать измерения.")) +
@@ -144,10 +159,10 @@ function organizationsView() {
     empty("Площадок пока нет", "Добавьте площадку для локального импорта файлов.")) + "</div>" +
     (state.facilityId ? '<div class="panel"><div class="panel-heading">OPTIONAL QUALITY SCREENING</div><h2>Лимиты выбранной площадки</h2>' +
     '<p class="panel-sub">Только внутренняя проверка массы на одну запись в кг. Не является нормативом ПДВ/НДВ. Без настройки предупреждений о лимитах нет.</p>' +
-    '<form id="limit-form" class="inline-form" style="margin-top:20px">' +
+    '<form id="limit-form" class="inline-form mt-20">' +
     '<div class="input-field"><label for="limit-indicator">ВЕЩЕСТВО</label><select class="form-input" id="limit-indicator">' +
     state.indicators.map(x => '<option value="'+x+'">'+x+'</option>').join("") +
-    '</select></div><div class="input-field"><label for="limit-source">ИСТОЧНИК (НЕОБЯЗАТЕЛЬНО)</label><input class="form-input" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_-]*" placeholder="Все источники" /></div>' +
+    '</select></div><div class="input-field"><label for="limit-source">ИСТОЧНИК (НЕОБЯЗАТЕЛЬНО)</label><input class="form-input" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="Все источники" /></div>' +
     '<div class="input-field"><label for="limit-value">КГ НА ЗАПИСЬ</label><input class="form-input" id="limit-value" inputmode="decimal" required placeholder="10" /></div>' +
     '<button class="btn primary" type="submit">Сохранить порог</button></form>' +
     (state.limits.length ? '<div class="table-wrap"><table><thead><tr><th>ВЕЩЕСТВО</th><th>ИСТОЧНИК</th><th>ПОРОГ (КГ)</th><th></th></tr></thead><tbody>' +
@@ -157,7 +172,7 @@ function organizationsView() {
 }
 function importsView() {
   return '<div class="panel"><div class="panel-head"><div><div class="panel-heading">LOCAL IMPORT REGISTER</div><h2>Сохранённые файлы</h2><p class="panel-sub">Каждый исходный CSV/XLSX хранится внутри локальной SQLite-базы.</p></div><span class="quality valid">' +
-    fmt(state.imports.length) + ' файлов</span></div>' +
+    counted(state.imports.length, "файл", "файла", "файлов") + '</span></div>' +
     (state.imports.length ? reportTable(state.imports) : empty("История пуста", "Загрузите первый файл через кнопку «Импорт CSV / XLSX».")) +
     '</div><div class="panel-note"><b>Без передачи на сервер:</b> GitHub используется только для обновлений программы. Измерения, отчёты и исходные файлы не передаются в репозиторий или облако.</div>';
 }
@@ -187,8 +202,9 @@ function detailsView() {
     html(r.id) + '</div></div><div class="info-item"><strong>ПРИНЯТО</strong>' + fmt(r.summary.accepted_rows) +
     ' из ' + fmt(r.summary.rows) + '</div><div class="info-item"><strong>ОШИБКИ / ПРЕДУПРЕЖДЕНИЯ</strong>' +
     fmt(r.summary.errors) + " / " + fmt(r.summary.warnings) + "</div></div></div>" +
-    (state.fixRow !== null ? '<div class="panel"><h2>Исправить строку №'+fmt(state.fixRow)+'</h2><p class="panel-sub">Исходный файл остаётся неизменным. Для сохранения обязательно обоснование.</p>' +
-      '<form id="remediation-form"><div class="inline-form"><div class="input-field"><label for="fix-action">ДЕЙСТВИЕ</label><select class="form-input" id="fix-action"><option value="replace">Заменить число</option><option value="confirm">Подтвердить аномалию</option></select></div>' +
+    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>Исправить строку №'+fmt(state.fixRow)+'</h2><p class="panel-sub">Исходный файл остаётся неизменным. Для сохранения обязательно обоснование.</p>' +
+      '<form id="remediation-form"><div class="inline-form"><div class="input-field"><label for="fix-action">ДЕЙСТВИЕ</label><select class="form-input" id="fix-action"><option value="replace">Заменить число</option>' +
+      (hasOutlier(r, state.fixRow) ? '<option value="confirm">Подтвердить аномалию</option>' : '<option value="confirm" disabled>Подтвердить аномалию — нет статистической аномалии</option>') + '</select></div>' +
       '<div class="input-field"><label for="fix-value">НОВОЕ ЗНАЧЕНИЕ</label><input id="fix-value" class="form-input" placeholder="0,05" maxlength="128" /></div>' +
       '<div class="input-field"><label for="fix-reason">ПРИЧИНА ПРАВКИ (ОБЯЗАТЕЛЬНО)</label><input id="fix-reason" class="form-input" required maxlength="1000" placeholder="Сверено с журналом ПЭК" /></div>' +
       '<button class="btn primary" type="submit">Сохранить с аудитом</button></div></form></div>' : "") +
@@ -196,11 +212,12 @@ function detailsView() {
     (r.issues.length ? r.issues.slice(0, 150).map(item =>
       '<div class="issue"><div class="issue-dot ' + (item.severity === "error" ? "error" : "") + '">' +
       (item.severity === "error" ? "!" : "⌁") + '</div><div class="issue-text"><strong>Строка ' +
-      fmt(item.row) + " · " + html(item.code) + "</strong>" + html(item.message) +
+      fmt(item.row) + "</strong>" + html(item.message) + ' <span class="issue-code mono">' + html(item.code) + "</span>" +
       '</div><span class="quality ' + (item.severity === "error" ? "error" : "warning") + '">' +
       html(item.field) + "</span></div>").join("") : empty("Ошибок не найдено", "Синтаксические проверки пройдены. Это не подтверждение соответствия экологическим нормативам.")) +
     (r.issues.length > 150 ? '<div class="panel-sub">Показаны первые 150 замечаний из ' + fmt(r.issues.length) + '</div>' : "") +
-    '</div><div class="panel"><div class="panel-head"><div><div class="panel-heading">SOURCE OBSERVATIONS</div><h2>Измерения</h2><p class="panel-sub">Все ' + fmt(recs.length) + " строк сохранены локально. На странице по " + limit + ".</p></div>" +
+    '</div><div class="panel"><div class="panel-head"><div><div class="panel-heading">SOURCE OBSERVATIONS</div><h2>Измерения</h2><p class="panel-sub">' + plural(recs.length, "Сохранена", "Сохранены", "Сохранено") + " локально " +
+    counted(recs.length, "строка", "строки", "строк") + ". На странице по " + limit + ".</p></div>" +
     '<div class="section-actions"><button class="small-button" data-record="prev" ' + (state.recordPage === 0 ? "disabled" : "") +
     '>←</button><span class="panel-sub">Страница ' + (state.recordPage + 1) + " / " + (maxPage + 1) +
     '</span><button class="small-button" data-record="next" ' + (state.recordPage === maxPage ? "disabled" : "") +
@@ -212,14 +229,35 @@ function detailsView() {
     "</span></td></tr>").join("") + '</tbody></table></div></div>';
 }
 
+function hasOutlier(report, row) {
+  return report.issues.some(issue => issue.row === row && issue.code === "relative_outlier");
+}
+
+// Form errors are shown next to the submit button, not only in the page header.
+function formError(form, message, field = null) {
+  clearFormError(form);
+  const note = document.createElement("p");
+  note.className = "form-error";
+  note.setAttribute("role", "alert");
+  note.textContent = message;
+  form.append(note);
+  if (field) { field.setAttribute("aria-invalid", "true"); field.focus({ preventScroll: true }); }
+  note.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function clearFormError(form) {
+  form.querySelector(".form-error")?.remove();
+  for (const field of form.querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
+}
+
 async function openDetails(id) {
   try {
     state.detail = await api.importDetails(id);
     state.view = "details"; state.recordPage = 0; render();
-  } catch (error) { notify(error.message || "Не удалось открыть файл", true); }
+  } catch (error) { notify(errorText(error, "Не удалось открыть файл"), true); }
 }
 
-async function run(action, success) {
+async function run(action, success, form = null) {
+  if (form) clearFormError(form);
   try {
     const result = await action();
     if (result) {
@@ -227,7 +265,11 @@ async function run(action, success) {
       if (success) notify(success);
     }
     return result;
-  } catch (error) { notify(error.message || "Ошибка при работе с локальными данными", true); return null; }
+  } catch (error) {
+    const message = errorText(error, "Ошибка при работе с локальными данными");
+    if (form?.isConnected) formError(form, message); else notify(message, true);
+    return null;
+  }
 }
 
 document.addEventListener("click", async event => {
@@ -245,7 +287,12 @@ document.addEventListener("click", async event => {
     return;
   }
   const fix = event.target.closest("[data-fix]");
-  if (fix) { state.fixRow=Number(fix.dataset.fix); render(); return; }
+  if (fix) {
+    state.fixRow = Number(fix.dataset.fix); render();
+    $("#remediation-panel").scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#fix-value").focus({ preventScroll: true });
+    return;
+  }
   if (event.target.closest("#import-button")) {
     if (!state.facilityId) { notify("Сначала создайте площадку", true); return; }
     const loaded = await run(() => api.importCsv(state.facilityId), "Файл сохранён на этом компьютере");
@@ -270,41 +317,52 @@ document.addEventListener("click", async event => {
       const checked = await api.verifyImport(state.detail?.id);
       notify(checked.status === "verified" ? "Целостность локального файла и результатов подтверждена" :
         "Обнаружено расхождение: восстановите данные из резервной копии", checked.status !== "verified");
-    } catch (error) { notify(error.message || "Не удалось проверить файл", true); }
+    } catch (error) { notify(errorText(error, "Не удалось проверить файл"), true); }
   }
 });
 document.addEventListener("submit", async event => {
   if (event.target.id === "remediation-form") {
     event.preventDefault();
+    const form=event.target;
+    clearFormError(form);
     const reason=$("#fix-reason").value.trim();
     const action=$("#fix-action").value;
-    if (!reason) { notify("Обязательно укажите причину исправления",true); return; }
+    if (action==="replace" && !$("#fix-value").value.trim()) { formError(form,"Укажите новое значение",$("#fix-value")); return; }
+    if (!reason) { formError(form,"Обязательно укажите причину исправления",$("#fix-reason")); return; }
     try {
-      const updated=await api.remediateRow(state.detail.id,state.fixRow,action,$("#fix-value").value,reason);
+      const updated=await api.remediateRow(state.detail.id,state.fixRow,action,action==="confirm"?"":$("#fix-value").value,reason);
       state.detail=updated;state.fixRow=null;
       await reload();state.view="details";state.detail=updated;render();
       notify("Исправление сохранено, журнал аудита обновлён");
-    } catch (error) { notify(error.message||"Ошибка исправления",true); }
+    } catch (error) { formError(form,errorText(error,"Ошибка исправления")); }
   } else   if (event.target.id === "limit-form") {
     event.preventDefault();
     if (!state.facilityId) return;
     const indicator = $("#limit-indicator").value;
     const source = $("#limit-source").value.trim();
     const value = Number($("#limit-value").value.trim().replace(",", "."));
-    if (!Number.isFinite(value) || value <= 0) { notify("Нужен положительный числовой порог", true); return; }
+    clearFormError(event.target);
+    if (!Number.isFinite(value) || value <= 0) { formError(event.target, "Порог должен быть положительным числом, например 10 или 0,5", $("#limit-value")); return; }
     const next = state.limits.filter(x => !(x.indicator===indicator && (x.source_id || "")===source));
     next.push({ indicator, ...(source ? {source_id:source} : {}), max_kg_per_observation:value });
-    await run(() => api.setFacilityLimits(state.facilityId, next), "Порог сохранён для выбранной площадки");
+    await run(() => api.setFacilityLimits(state.facilityId, next), "Порог сохранён для выбранной площадки", event.target);
   } else   if (event.target.id === "org-form") {
     event.preventDefault();
     const name = $("#org-name").value;
-    const added = await run(() => api.createOrganization(name), "Предприятие создано на этом компьютере");
+    const added = await run(() => api.createOrganization(name), "Предприятие создано на этом компьютере", event.target);
     if (added) { state.orgId = added.id; state.facilityId = ""; await reload(); }
   } else if (event.target.id === "facility-form") {
     event.preventDefault();
-    const added = await run(() => api.createFacility(state.orgId, $("#facility-code").value, $("#facility-name").value), "Площадка сохранена");
+    const added = await run(() => api.createFacility(state.orgId, $("#facility-code").value, $("#facility-name").value), "Площадка сохранена", event.target);
     if (added) { state.facilityId = added.id; await reload(); }
   }
+});
+document.addEventListener("change", event => {
+  if (event.target.id !== "fix-action") return;
+  // Confirming an anomaly keeps the source value, so no new value is entered.
+  const value = $("#fix-value"), confirm = event.target.value === "confirm";
+  value.disabled = confirm;
+  if (confirm) value.value = "";
 });
 $("#org-picker").addEventListener("change", async event => {
   state.orgId = event.target.value; state.facilityId = ""; await reload();
@@ -313,4 +371,4 @@ $("#facility-picker").addEventListener("change", async event => {
   state.facilityId = event.target.value; await reload();
 });
 
-reload().catch(error => notify("Не удалось загрузить локальную базу: " + String(error.message || error), true));
+reload().catch(error => notify("Не удалось загрузить локальную базу: " + errorText(error, "неизвестная ошибка"), true));

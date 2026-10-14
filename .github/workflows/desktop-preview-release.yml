@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'New preview tag, e.g. v0.5.1-preview.1 (package version must match)'
+        description: 'New preview tag, e.g. v0.6.0-preview.1 (package version must match)'
         required: true
         type: string
 

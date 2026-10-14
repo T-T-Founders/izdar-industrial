@@ -130,7 +130,7 @@ test("facility profiles survive restart and old imports retain a limit snapshot"
     assert.equal(store.facilityLimits(site.id).limits[0].max_kg_per_observation,100);
     assert.equal(store.verifyImport(initial.id).status,"verified");
     assert.equal(store.verifyImport(second.id).status,"verified");
-    await assert.rejects(store.setFacilityLimits(site.id,[{indicator:"CO2",max_kg_per_observation:0}]), /Invalid/);
+    await assert.rejects(store.setFacilityLimits(site.id,[{indicator:"CO2",max_kg_per_observation:0}]), /Неверный порог/);
     await store.close();
   } finally { await fs.rm(folder,{recursive:true,force:true}); }
 });
