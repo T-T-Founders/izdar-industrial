@@ -1,5 +1,5 @@
 import { ApiError } from "./errors";
-import type { AuditPage, DataSource, Facility, ImportListItem, ImportReport, LoginResponse, Page, User } from "./types";
+import type { AuditPage, DataSource, EvidenceManifest, Facility, FacilityHistory, ImportComparison, ImportListItem, ImportReport, IntegrityReport, LoginResponse, Page, User } from "./types";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 
@@ -63,8 +63,18 @@ export const liveApi: DataSource = {
     form.append("file", file);
     return uploadWithProgress("/api/v1/imports", token, form, onProgress);
   },
-  listImports: (token, limit, offset) =>
-    request<Page<ImportListItem>>(`/api/v1/imports?limit=${limit}&offset=${offset}`, { headers: authHeaders(token) }),
+  listImports: (token, limit, offset, facilityId) =>
+    request<Page<ImportListItem>>(
+      `/api/v1/imports?limit=${limit}&offset=${offset}${facilityId ? `&facility_id=${encodeURIComponent(facilityId)}` : ""}`,
+      { headers: authHeaders(token) },
+    ),
   getImport: (token, id) => request<ImportReport>(`/api/v1/imports/${encodeURIComponent(id)}`, { headers: authHeaders(token) }),
+  getIntegrity: (token, id) => request<IntegrityReport>(`/api/v1/imports/${encodeURIComponent(id)}/integrity`, { headers: authHeaders(token) }),
+  getEvidence: (token, id) => request<EvidenceManifest>(`/api/v1/imports/${encodeURIComponent(id)}/evidence`, { headers: authHeaders(token) }),
+  facilityAnalytics: (token, id, limit) => request<FacilityHistory>(`/api/v1/facilities/${encodeURIComponent(id)}/analytics?limit=${limit}`, { headers: authHeaders(token) }),
+  compareImports: (token, baseId, againstId) => request<ImportComparison>(
+    `/api/v1/imports/${encodeURIComponent(baseId)}/compare?against=${encodeURIComponent(againstId)}`,
+    { headers: authHeaders(token) },
+  ),
   audit: (token, limit, offset) => request<AuditPage>(`/api/v1/audit?limit=${limit}&offset=${offset}`, { headers: authHeaders(token) })
 };

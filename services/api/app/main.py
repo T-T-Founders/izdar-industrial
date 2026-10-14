@@ -24,7 +24,7 @@ from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes
 
 app = FastAPI(
     title="IZDAR Industrial API",
-    version="0.3.2-alpha",
+    version="0.4.0-alpha",
     description="Restricted development API for CSV quality validation, authorization and import history",
 )
 origins = [
@@ -225,11 +225,20 @@ async def create_import(
 def list_imports(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    facility_id: str | None = Query(default=None, min_length=1, max_length=36),
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    base = select(ImportBatch).where(ImportBatch.tenant_id == user.tenant_id)
-    total = db.scalar(select(func.count(ImportBatch.id)).where(ImportBatch.tenant_id == user.tenant_id))
+    filters = [ImportBatch.tenant_id == user.tenant_id]
+    if facility_id is not None:
+        allowed = db.scalar(select(Facility.id).where(
+            Facility.id == facility_id, Facility.tenant_id == user.tenant_id,
+        ))
+        if allowed is None:
+            raise HTTPException(status_code=404, detail="Facility not found")
+        filters.append(ImportBatch.facility_id == allowed)
+    base = select(ImportBatch).where(*filters)
+    total = db.scalar(select(func.count(ImportBatch.id)).where(*filters))
     items = db.scalars(base.order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc()).limit(limit).offset(offset)).all()
     return {"items": [batch_overview(item) for item in items], "total": total or 0, "limit": limit, "offset": offset}
 

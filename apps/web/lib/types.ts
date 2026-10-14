@@ -126,7 +126,61 @@ export interface DataSource {
   logout(token: string): Promise<void>;
   facilities(token: string): Promise<Facility[]>;
   createImport(token: string, facilityId: string, file: File, onProgress?: (fraction: number) => void): Promise<ImportReport>;
-  listImports(token: string, limit: number, offset: number): Promise<Page<ImportListItem>>;
+  listImports(token: string, limit: number, offset: number, facilityId?: string): Promise<Page<ImportListItem>>;
   getImport(token: string, id: string): Promise<ImportReport>;
+  getIntegrity(token: string, id: string): Promise<IntegrityReport>;
+  getEvidence(token: string, id: string): Promise<EvidenceManifest>;
+  facilityAnalytics(token: string, facilityId: string, limit: number): Promise<FacilityHistory>;
+  compareImports(token: string, baseId: string, againstId: string): Promise<ImportComparison>;
   audit(token: string, limit: number, offset: number): Promise<AuditPage>;
+}
+
+/** Additive API contracts for integrity, evidence and CSV snapshot analytics. */
+export interface IntegrityReport {
+  import_id: string;
+  status: "verified" | "mismatch";
+  checks: Record<string, boolean>;
+  method: string;
+  disclaimer: string;
+}
+export interface EvidenceManifest {
+  manifest: Record<string, unknown>;
+  manifest_sha256: string;
+  signed: boolean;
+}
+export interface ImportSnapshot {
+  import_id: string;
+  created_at: string;
+  source: { filename: string; sha256: string };
+  quality: {
+    rows: number; accepted_rows: number; invalid_rows: number;
+    errors: number; warnings: number; accepted_percent: number | null;
+  };
+  indicators: { indicator: string; total_kg: number }[];
+}
+export interface FacilityHistory {
+  facility_id: string;
+  total_imports: number;
+  returned_imports: number;
+  limit: number;
+  order: "created_at_ascending";
+  snapshots: ImportSnapshot[];
+  indicator_codes: string[];
+  disclaimer: string;
+}
+export interface IndicatorDelta {
+  indicator: string;
+  base_total_kg: number | null;
+  against_total_kg: number | null;
+  delta_kg: number | null;
+  delta_percent: number | null;
+}
+export interface ImportComparison {
+  facility_id: string;
+  base: ImportSnapshot;
+  against: ImportSnapshot;
+  quality_delta: { rows: number; accepted_rows: number; invalid_rows: number; errors: number; warnings: number };
+  indicator_deltas: IndicatorDelta[];
+  comparison_basis: "imported_file_snapshot";
+  disclaimer: string;
 }

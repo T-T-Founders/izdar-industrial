@@ -4,7 +4,7 @@
 // Состояние живёт в памяти вкладки и сбрасывается при перезагрузке.
 
 import { ApiError } from "./errors";
-import type { AuditEvent, AuditPage, DataSource, Facility, ImportListItem, ImportReport, LoginResponse, Page, Role, User } from "./types";
+import type { AuditEvent, AuditPage, DataSource, Facility, ImportListItem, ImportReport, ImportSnapshot, LoginResponse, Page, Role, User } from "./types";
 import { CsvValidationError, validateCsvBytes } from "./validate-csv";
 
 const TENANT_ID = "00000000-0000-4000-8000-00000000a001";
@@ -92,6 +92,23 @@ function userFor(token: string): User {
 
 const toListItem = (r: ImportReport): ImportListItem => ({ id: r.id, tenant_id: r.tenant_id, facility_id: r.facility_id, created_at: r.created_at, dataset: r.dataset, summary: r.summary });
 
+const ANALYTICS_WARNING = "Сравниваются только загруженные CSV-файлы, а не сертифицированные периоды выбросов. Демо-данные синтетические.";
+function toSnapshot(report: ImportReport): ImportSnapshot {
+  const s = report.summary;
+  return {
+    import_id: report.id,
+    created_at: report.created_at,
+    source: { filename: report.dataset.filename, sha256: report.dataset.sha256 },
+    quality: {
+      rows: s.rows, accepted_rows: s.accepted_rows, invalid_rows: s.invalid_rows,
+      errors: s.errors, warnings: s.warnings,
+      accepted_percent: s.rows ? Math.round(s.accepted_rows / s.rows * 10000) / 100 : null
+    },
+    indicators: report.totals.map(t => ({ indicator: t.indicator, total_kg: t.total_kg })).sort((a,b) => a.indicator.localeCompare(b.indicator))
+  };
+}
+
+
 export const mockApi: DataSource = {
   mode: "mock",
   async login(email, password): Promise<LoginResponse> {
@@ -131,10 +148,11 @@ export const mockApi: DataSource = {
     recordAudit(user.id, "import.created", "import", report.id, { filename: file.name, rows: report.summary.rows });
     return report;
   },
-  async listImports(token, limit, offset): Promise<Page<ImportListItem>> {
+  async listImports(token, limit, offset, facilityId): Promise<Page<ImportListItem>> {
     await sleep(LATENCY_MS);
     userFor(token);
-    const all = (await ensureReports()).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+    if (facilityId && !mockFacilities.some(f => f.id === facilityId)) throw new ApiError(404, "Facility not found");
+    const all = (await ensureReports()).filter(r => !facilityId || r.facility_id === facilityId).sort((a, b) => b.created_at.localeCompare(a.created_at));
     return { items: all.slice(offset, offset + limit).map(toListItem), total: all.length, limit, offset };
   },
   async getImport(token, id) {
@@ -143,6 +161,47 @@ export const mockApi: DataSource = {
     const report = (await ensureReports()).find(r => r.id === id);
     if (!report) throw new ApiError(404, "Import not found");
     return report;
+  },
+  async getIntegrity(token, id) {
+    userFor(token);
+    if (!(await ensureReports()).some(r => r.id === id)) throw new ApiError(404, "Import not found");
+    throw new ApiError(503, "Проверка целостности доступна только с настоящим FastAPI");
+  },
+  async getEvidence(token, id) {
+    userFor(token);
+    if (!(await ensureReports()).some(r => r.id === id)) throw new ApiError(404, "Import not found");
+    throw new ApiError(503, "Evidence Pack доступен только с настоящим FastAPI");
+  },
+  async facilityAnalytics(token, facilityId, limit) {
+    await sleep(LATENCY_MS);
+    userFor(token);
+    if (!mockFacilities.some(f => f.id === facilityId)) throw new ApiError(404, "Facility not found");
+    const all = (await ensureReports()).filter(r => r.facility_id === facilityId).sort((a,b) => b.created_at.localeCompare(a.created_at));
+    const snapshots = all.slice(0, limit).reverse().map(toSnapshot);
+    return { facility_id: facilityId, total_imports: all.length, returned_imports: snapshots.length, limit, order: "created_at_ascending" as const, snapshots, indicator_codes: Array.from(new Set(snapshots.flatMap(s => s.indicators.map(t => t.indicator)))).sort(), disclaimer: ANALYTICS_WARNING };
+  },
+  async compareImports(token, baseId, againstId) {
+    await sleep(LATENCY_MS);
+    userFor(token);
+    const all = await ensureReports();
+    const base = all.find(r => r.id === baseId);
+    const against = all.find(r => r.id === againstId);
+    if (!base || !against) throw new ApiError(404, "Import not found");
+    if (base.id === against.id || base.facility_id !== against.facility_id) throw new ApiError(422, "Imports must be distinct and from one facility");
+    const first = new Map(base.totals.map(t => [t.indicator, t.total_kg]));
+    const second = new Map(against.totals.map(t => [t.indicator, t.total_kg]));
+    const indicator_deltas = Array.from(new Set([...first.keys(), ...second.keys()])).sort().map(indicator => {
+      const a = first.get(indicator) ?? null;
+      const b = second.get(indicator) ?? null;
+      return { indicator, base_total_kg: a, against_total_kg: b, delta_kg: a !== null && b !== null ? Math.round((b-a)*1000)/1000 : null, delta_percent: a !== null && a !== 0 && b !== null ? Math.round((b-a)/a*10000)/100 : null };
+    });
+    return { facility_id: base.facility_id, base: toSnapshot(base), against: toSnapshot(against), quality_delta: {
+      rows: against.summary.rows - base.summary.rows,
+      accepted_rows: against.summary.accepted_rows - base.summary.accepted_rows,
+      invalid_rows: against.summary.invalid_rows - base.summary.invalid_rows,
+      errors: against.summary.errors - base.summary.errors,
+      warnings: against.summary.warnings - base.summary.warnings,
+    }, indicator_deltas, comparison_basis: "imported_file_snapshot" as const, disclaimer: ANALYTICS_WARNING };
   },
   async audit(token, limit, offset): Promise<AuditPage> {
     await sleep(LATENCY_MS);

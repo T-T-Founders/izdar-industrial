@@ -354,3 +354,35 @@ def test_analytics_reads_do_not_write_audit_events(workspace):
     assert client.get(f"/api/v1/imports/{first}/compare?against={second}", headers=header).status_code == 200
     after = client.get("/api/v1/audit", headers=header).json()["items"]
     assert after == before
+
+
+
+def test_import_history_server_side_facility_filter(workspace):
+    client, factory, facility_a, facility_b = workspace
+    admin_a = auth(client, "admin-a@test.invalid")
+    admin_b = auth(client, "admin-b@test.invalid")
+    first = upload(client, admin_a, facility_a, value="1")
+    assert first.status_code == 201
+    second_b = upload(client, admin_b, facility_b, facility_code="PLANTB", value="3")
+    assert second_b.status_code == 201
+    with factory() as db:
+        tenant_id = db.scalar(select(Facility.tenant_id).where(Facility.id == facility_a))
+        facility_extra = Facility(tenant_id=tenant_id, code="PLANTX", name="Other site")
+        db.add(facility_extra)
+        db.commit()
+        extra_id = facility_extra.id
+    another = upload(client, admin_a, extra_id, facility_code="PLANTX", value="7")
+    assert another.status_code == 201
+    all_a = client.get("/api/v1/imports", headers=admin_a).json()
+    assert all_a["total"] == 2
+    scoped = client.get(f"/api/v1/imports?facility_id={facility_a}&limit=1", headers=admin_a)
+    assert scoped.status_code == 200
+    assert scoped.json()["total"] == 1
+    assert scoped.json()["items"][0]["facility_id"] == facility_a
+    other = client.get(f"/api/v1/imports?facility_id={extra_id}", headers=admin_a).json()
+    assert other["total"] == 1
+    assert other["items"][0]["facility_id"] == extra_id
+    assert client.get(f"/api/v1/imports?facility_id={facility_b}", headers=admin_a).status_code == 404
+    assert client.get(f"/api/v1/imports?facility_id={facility_a}", headers=admin_b).status_code == 404
+    assert client.get("/api/v1/imports?facility_id=invalid", headers=admin_a).status_code == 404
+    assert client.get("/api/v1/imports?facility_id=", headers=admin_a).status_code == 422
