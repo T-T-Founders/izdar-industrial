@@ -51,6 +51,9 @@ jobs:
       - name: Install dependencies
         working-directory: apps/web
         run: npm ci --no-audit --no-fund
+      - name: Verify synthetic demo CSV is synchronized
+        working-directory: apps/web
+        run: node scripts/sync-demo-data.cjs --check
       - name: Typecheck
         working-directory: apps/web
         run: npm run typecheck
