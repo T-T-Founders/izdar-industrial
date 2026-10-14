@@ -6,11 +6,11 @@ Unlike the old remote-site wrapper, this is a standalone Electron workstation. I
 
 Electron userData / izdar-data.sqlite. On Windows usually %APPDATA%/IZDAR Industrial/izdar-data.sqlite; on macOS ~/Library/Application Support/IZDAR Industrial/izdar-data.sqlite. Actual path appears inside the app. Data is NEVER written into the app installation folder or uploaded to GitHub.
 
-One SQLite file stores companies, facilities, original uploaded CSV bytes, records, warnings, errors and import history. It is saved using a synchronized temporary file and atomic rename. Each day a local backup is made before the first write (keep last seven); before every downloaded app update, another mandatory pre-update backup is made (keep last five). If that snapshot fails, updater installation is blocked. A manual Backup button copies the entire database to a location you select.
+A native disk SQLite database stores companies, facilities, original uploaded CSV/XLSX bytes, canonical tables, snapshot contracts, reports and corrections. WAL and synchronous FULL commits replace whole-database load/export. WAL/SHM sidecar files may exist while the app runs. Daily backups retain seven days; separate pre-upgrade snapshots preserve the original schema. Manual/pre-update backups are consistent SQLite snapshots including committed WAL data, fsynced and atomically renamed. Updater backups retain five files, and failed backup blocks update installation. Do not copy just an open main database file.
 
 Reinstalling/updating the executable with the same appId and productName does not intentionally delete OS userData. Database schema version currently 1; newer schema files are never overwritten by an older app. Persistence tests open the same data directory after application restart.
 
-RECOVERY: Quit the app. Save a copy of the current SQLite file. Copy a trusted backup over izdar-data.sqlite inside the same userData directory, then restart the app. Do not replace a live database while the app is running. Backups contain all raw plant readings, so protect them.
+RECOVERY: Fully quit IZDAR and confirm no process still uses its database. Preserve the current `izdar-data.sqlite` and any matching `izdar-data.sqlite-wal` / `izdar-data.sqlite-shm` files together in a separate protected recovery folder. Move that entire set away from userData before copying a trusted application-created backup to `izdar-data.sqlite`; never leave old WAL/SHM sidecars next to a restored database. Restart and verify import integrity. Do not alter a live database. Keep the preserved originals until recovery is verified. Backups contain all raw readings; protect them.
 
 ## Run locally for testing
 
