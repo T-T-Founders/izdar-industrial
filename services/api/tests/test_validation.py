@@ -140,3 +140,21 @@ def test_legacy_validator_retains_pre_upgrade_duplicate_semantics():
     report = validate_csv_bytes(data)
     assert report["summary"]["accepted_rows"] == 1
     assert any(x["code"] == "duplicate_measurement" for x in report["issues"])
+
+
+def test_remediation_replay_preserves_original_and_checks_hash_linkage():
+    from app.remediation import new_event, revalidate, verify_chain
+    raw = encode("x,f,s,2026-10-01T08:00:00Z,SO2,-3,kg,raw")
+    base = validate_csv_bytes(raw, "original.csv")
+    before = bytes(raw)
+    event = new_event("import1", 2, "-3", "5", "Подтверждено по лабораторному протоколу",
+                      "operator1", "2026-10-14T10:00:00+00:00", "replace", [], base["dataset"]["sha256"])
+    assert verify_chain([event], event["hash"], base["dataset"]["sha256"])
+    new = revalidate(raw, "original.csv", None, "unified-2026-10-14", [event])
+    assert raw == before
+    assert new["dataset"]["sha256"] == base["dataset"]["sha256"]
+    assert new["summary"]["accepted_rows"] == 1
+    assert new["records"][0]["value_kg"] == 5
+    assert new["issues"] == []
+    altered = dict(event, new_value="999")
+    assert not verify_chain([altered], event["hash"], base["dataset"]["sha256"])
