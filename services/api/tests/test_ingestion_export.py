@@ -186,6 +186,8 @@ def test_telemetry_transport_limits_and_duplicate_keys(workspace):
     body["observations"][0]["value"] = "x" * 129
     body["external_batch_id"] = "unpersistable"
     assert client.post(route, headers=header, json=body).status_code == 422
+    assert client.post(route, headers=header, json={**package(site), "external_batch_id": "bad\x00key"}).status_code == 422
+    assert client.post(route, headers=header, json={**package(site), "facility_id": "bad\x00site"}).status_code == 422
 
 
 def test_pek_excludes_bad_rejected_rows_and_separates_units_with_inert_text():

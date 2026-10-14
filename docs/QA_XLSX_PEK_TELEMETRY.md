@@ -10,7 +10,7 @@ Additional problems closed:
 
 - XLSX/telemetry replay must use a CSV filename, while its source digest must remain the workbook/JSON digest. Boundary selection now handles this explicitly; canonical tampering blocks correction/export.
 - Mock numerical revalidation previously could reintroduce a confirmed statistical anomaly. All prior confirmations are reapplied after subsequent replacements.
-- Unpersistable oversized observation text and duplicate-import flush races could become PostgreSQL 500 errors. Text is explicitly rejected with 422; the complete persistence transaction catches duplicate constraints and rolls back.
+- Unpersistable oversized observation text, NUL/control characters in telemetry identifiers and duplicate-import flush races could become PostgreSQL 500 errors. Invalid text/identifiers are explicitly rejected with 422; the complete persistence transaction catches duplicate constraints and rolls back.
 - Workbook binary image parts must not be UTF-8-decoded as XML; inert parts are only bounded/CRC-checked.
 - Spreadsheet formula injection is prevented through inert inline-string XLSX cells and escaped CSV prefixes.
 - Existing `csv-parse` CVE GHSA-8cw4-87c7-c6xx is fixed by 7.0.3. Compatible dependency overrides remove vulnerable desktop sprintf-js/roarr (`global-agent` 4.1.3) and web PostCSS advisories (`postcss` 8.5.30). No spreadsheet dependency was added. Desktop now has a lockfile and CI/package smoke use `npm ci`; CI checks full dependency audits.

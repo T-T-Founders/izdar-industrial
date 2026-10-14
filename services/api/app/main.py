@@ -264,7 +264,7 @@ def persist_import(db: Session, user: User, facility: Facility, filename: str, r
     # Reject an unpersistable payload explicitly instead of returning a DB 500.
     field_limits = {"observation_id": 128, "facility_id": 128, "source_id": 128,
                     "observed_at_utc": 64, "indicator": 32, "value": 128, "unit": 32, "status": 32}
-    if len(filename) > 255 or any(len(row[field]) > maximum for row in report["records"]
+    if len(filename) > 255 or "\x00" in filename or any(len(row[field]) > maximum for row in report["records"]
                                    for field, maximum in field_limits.items()):
         raise HTTPException(status_code=422, detail="Filename or observation text exceeds storage field limits")
     batch = ImportBatch(
@@ -319,9 +319,10 @@ def persist_import(db: Session, user: User, facility: Facility, filename: str, r
 
 class TelemetryInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    facility_id: str = Field(min_length=1, max_length=36)
+    facility_id: str = Field(min_length=1, max_length=36, pattern=r"^[^\x00-\x1f\x7f]+$")
     source_system: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
-    external_batch_id: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^\S(?:.*\S)?$")
+    external_batch_id: str | None = Field(default=None, min_length=1, max_length=128,
+        pattern=r"^[^\s\x00-\x1f\x7f](?:[^\x00-\x1f\x7f]*[^\s\x00-\x1f\x7f])?$")
     observations: list[dict] = Field(min_length=1, max_length=5000)
 
 

@@ -10,8 +10,8 @@ function sortedJson(value: unknown): unknown {
 }
 export function telemetryInput(input: TelemetryRequest, facilityCode: string) {
   if (Object.keys(input).some(k => !["facility_id","source_system","external_batch_id","observations"].includes(k)) ||
-      !/^[A-Za-z0-9_-]{1,64}$/.test(input.source_system) ||
-      (input.external_batch_id !== undefined && (!input.external_batch_id.trim() || input.external_batch_id.trim() !== input.external_batch_id || input.external_batch_id.length > 128)) ||
+      !/^[A-Za-z0-9_-]{1,64}$/.test(input.source_system) || /[\x00-\x1f\x7f]/.test(input.facility_id) ||
+      (input.external_batch_id !== undefined && (!input.external_batch_id.trim() || input.external_batch_id.trim() !== input.external_batch_id || input.external_batch_id.length > 128 || /[\x00-\x1f\x7f]/.test(input.external_batch_id))) ||
       !Array.isArray(input.observations) || !input.observations.length || input.observations.length > contract.max_rows) throw new Error("Invalid telemetry package");
   const fields = Object.keys(contract.columns);
   const rows = input.observations.map(record => {
