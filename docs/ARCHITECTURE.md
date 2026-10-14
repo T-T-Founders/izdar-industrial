@@ -2,7 +2,7 @@
 
 ## Current implementation
 
-Desktop 0.6.0 is an offline Electron workstation. Web/API 0.4.1-alpha is a separate multi-user preview backed by PostgreSQL. They share data-quality semantics but do not synchronize databases. Synthetic demonstrations are supported; neither product is certified for environmental reporting or approved for confidential production data.
+Desktop 0.7.0 is an offline Electron workstation. Web 0.5.0-alpha with API 0.4.1-alpha is a separate multi-user preview backed by PostgreSQL. They share data-quality semantics but do not synchronize databases. Synthetic demonstrations are supported; neither product is certified for environmental reporting or approved for confidential production data.
 
 Desktop uses Electron's built-in `node:sqlite`, a disk database under OS `userData`, an 8 MiB page-cache target, WAL and synchronous FULL commits. It does not load/export the whole database on every mutation. Existing sql.js files are standard SQLite and are opened in place. Schema v5 adds nullable contract snapshots; a separate consistent backup is made before any upgrade, retaining original bytes and ledger triggers. Automatic daily backups retain seven days; pre-upgrade backups are retained separately. Manual and updater backups use SQLite snapshots including committed WAL data, fsync and atomic rename. Never copy an open main SQLite file alone. Large JSON reports and validation still execute synchronously in the desktop main process; this is not a claim of unlimited scale or a completed long-duration deployment test.
 
