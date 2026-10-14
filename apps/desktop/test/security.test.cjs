@@ -73,3 +73,24 @@ test("electron-builder packages the canonical CSV contract as an offline resourc
   const pkg = require("../package.json");
   assert.ok(pkg.build.extraResources.some(x => x.from === "../../data/data-contract.json" && x.to === "data-contract.json"));
 });
+
+test("remediation IPC stays within privileged, fixed preload surface", () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const main = fs.readFileSync(path.resolve(__dirname,"../src/main.cjs"),"utf8");
+  const preload = fs.readFileSync(path.resolve(__dirname,"../src/preload.cjs"),"utf8");
+  assert.match(main,/ipcMain\.handle\("izdar:remediateRow", guarded\(/);
+  assert.match(main,/ipcMain\.handle\("izdar:auditTrail", guarded\(/);
+  assert.match(preload,/remediateRow:/);
+  assert.match(preload,/auditTrail:/);
+  assert.doesNotMatch(preload,/ipcRenderer\.send\(/);
+});
+
+test("offline remediation IPC is explicit and cannot be invoked by an arbitrary renderer",()=>{
+ const preload=fs.readFileSync(path.resolve(__dirname,"../src/preload.cjs"),"utf8");
+ const main=fs.readFileSync(path.resolve(__dirname,"../src/main.cjs"),"utf8");
+ assert.match(preload,/remediateRow:.*invoke\("remediateRow"/);
+ assert.match(main,/ipcMain\.handle\("izdar:remediateRow", guarded\(/);
+ assert.match(main,/ipcMain\.handle\("izdar:auditTrail", guarded\(/);
+ assert.doesNotMatch(preload,/eval\(|remote\.require|require:.*invoke/);
+});

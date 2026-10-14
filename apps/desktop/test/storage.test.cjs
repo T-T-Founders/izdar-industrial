@@ -83,7 +83,7 @@ test("organizations are isolated by selected facility and backups are separate",
     assert.ok((await fs.readFile(backupFile)).subarray(0, 15).toString().startsWith("SQLite format"));
     const files = await fs.readdir(path.join(folder, "backups"));
     assert.ok(files.some(name => name.startsWith("backup-")));
-    assert.equal(SCHEMA_VERSION, 2);
+    assert.equal(SCHEMA_VERSION, 3);
     await db.close();
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
@@ -159,4 +159,83 @@ test("pre-migration import rulesets remain reproducible after upgrading validato
     assert.equal(store.verifyImport(newImport.id).status,"verified");
     await store.close();
   } finally { await fs.rm(folder,{recursive:true,force:true}); }
+});
+
+
+test("remediation is append-only, requires a reason and survives restart with source hash", async () => {
+  const folder = await tempDir();
+  try {
+    let store = await LocalStore.open(folder);
+    const org = await store.addOrganization("Environmental audit");
+    const site = await store.addFacility(org.id, "PLANT_A", "Boiler");
+    const imported = await store.importCsv(site.id, "problem.csv", csv("PLANT_A", -5));
+    const originalDigest = imported.dataset.sha256;
+    assert.equal(imported.summary.invalid_rows,1);
+    await assert.rejects(store.remediateRow(imported.id,2,"replace","2"," "), /причин|причина/i);
+    const changed = await store.remediateRow(imported.id,2,"replace","2.5","Сверено с лабораторным журналом");
+    assert.equal(changed.dataset.sha256, originalDigest);
+    assert.equal(changed.summary.accepted_rows,1);
+    assert.equal(changed.records[0].value,"2.5");
+    assert.equal(changed.remediations[0].old_value,"-5");
+    assert.equal(changed.remediations[0].reason,"Сверено с лабораторным журналом");
+    assert.equal(store.verifyImport(imported.id).status,"verified");
+    assert.equal(store.auditTrail(site.id)[0].row_number,2);
+    await store.close();
+    store = await LocalStore.open(folder);
+    assert.equal(store.verifyImport(imported.id).status,"verified");
+    assert.equal(store.remediationHistory(imported.id).length,1);
+    assert.equal(store.getImport(imported.id).summary.accepted_rows,1);
+    await store.close();
+  } finally { await fs.rm(folder,{recursive:true,force:true}); }
+});
+
+test("tampered remediation ledger is rejected and cannot accept new corrections", async () => {
+  const folder = await tempDir();
+  try {
+    const store = await LocalStore.open(folder);
+    const org = await store.addOrganization("Immutable ledger");
+    const site = await store.addFacility(org.id,"PLANT_A","Facility");
+    const imp = await store.importCsv(site.id,"tamper.csv",csv("PLANT_A",-1));
+    await store.remediateRow(imp.id,2,"replace","1","Верифицировано");
+    const entry = store.remediationHistory(imp.id)[0];
+    entry.reason = "Несанкционированная подмена";
+    assert.throws(() => store.db.run("UPDATE row_remediations SET sequence=sequence+1"), /append-only/);
+    // A privileged attacker can disable local triggers; the chain still detects modified events.
+    store.db.run("DROP TRIGGER row_remediations_no_update");
+    store.db.run("UPDATE row_remediations SET payload_json=?", [JSON.stringify(entry)]);
+    assert.equal(store.verifyImport(imp.id).status,"mismatch");
+    await assert.rejects(store.remediateRow(imp.id,2,"replace","2","Перепроверка"), /целостност/i);
+    await store.close();
+  } finally { await fs.rm(folder,{recursive:true,force:true}); }
+});
+
+test("remediation creates durable audited correction, immutable SQLite ledger and verifiable chain",async()=>{
+  const folder=await tempDir();
+  try{
+    let store=await LocalStore.open(folder);
+    const org=await store.addOrganization("Remediation QA");
+    const facility=await store.addFacility(org.id,"PLANT_A","Site");
+    const source=csv("PLANT_A",-5);
+    const original=await store.importCsv(facility.id,"broken.csv",source);
+    assert.equal(original.summary.invalid_rows,1);
+    await assert.rejects(store.remediateRow(original.id,2,"replace","5","  "),/причин/i);
+    const corrected=await store.remediateRow(original.id,2,"replace","5","Сверено с журналом ПЭК");
+    assert.equal(corrected.summary.invalid_rows,0);
+    assert.equal(corrected.summary.accepted_rows,1);
+    assert.equal(corrected.records[0].value,"5");
+    assert.equal(corrected.dataset.sha256,original.dataset.sha256);
+    assert.equal(corrected.remediations[0].old_value,"-5");
+    assert.equal(corrected.remediations[0].reason,"Сверено с журналом ПЭК");
+    assert.equal(store.auditTrail(facility.id).length,1);
+    assert.equal(store.verifyImport(original.id).status,"verified");
+    assert.throws(()=>store.db.run("DELETE FROM row_remediations"),/append-only/);
+    assert.throws(()=>store.db.run("UPDATE row_remediations SET sequence=99"),/append-only/);
+    await store.close();
+    store=await LocalStore.open(folder);
+    assert.equal(store.verifyImport(original.id).status,"verified");
+    assert.equal(store.getImport(original.id).records[0].value,"5");
+    const originalRow=store.db.exec("SELECT original_csv FROM imports WHERE id='"+original.id+"'");
+    assert.ok(Buffer.from(originalRow[0].values[0][0]).equals(source));
+    await store.close();
+  }finally{await fs.rm(folder,{recursive:true,force:true});}
 });

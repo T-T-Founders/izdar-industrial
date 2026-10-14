@@ -11,8 +11,10 @@ const { randomUUID, createHash } = require("node:crypto");
 const initSqlJs = require("sql.js");
 const { validateCsv, validateLimitProfile } = require("./validation.cjs");
 const { validateCsv: validateLegacyCsv } = require("./validation-legacy.cjs");
+const { GENESIS, newEvent, replay, verifyChain } = require("./remediation.cjs");
+const os = require("node:os");
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
@@ -106,6 +108,20 @@ class LocalStore {
         db.run("ALTER TABLE imports ADD COLUMN limit_profile_json TEXT;");
         db.run("ALTER TABLE imports ADD COLUMN validation_ruleset TEXT;");
         db.run("PRAGMA user_version = 2;");
+        db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); throw error; }
+      await store._persist();
+    }
+    if (version < 3) {
+      if (version === 2) await store._dailyBackup(true);
+      db.run("BEGIN TRANSACTION");
+      try {
+        db.run("ALTER TABLE imports ADD COLUMN remediation_head TEXT");
+        db.run("CREATE TABLE row_remediations (id TEXT PRIMARY KEY, import_id TEXT NOT NULL REFERENCES imports(id), sequence INTEGER NOT NULL, payload_json TEXT NOT NULL, UNIQUE(import_id,sequence))");
+        db.run("CREATE INDEX ix_row_remediations_import_sequence ON row_remediations(import_id, sequence)");
+        db.run("CREATE TRIGGER row_remediations_no_update BEFORE UPDATE ON row_remediations BEGIN SELECT RAISE(ABORT,'remediation ledger is append-only'); END;");
+        db.run("CREATE TRIGGER row_remediations_no_delete BEFORE DELETE ON row_remediations BEGIN SELECT RAISE(ABORT,'remediation ledger is append-only'); END;");
+        db.run("PRAGMA user_version = 3");
         db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); throw error; }
       await store._persist();
@@ -235,6 +251,13 @@ class LocalStore {
         summary: JSON.parse(item.summary_json), created_at: item.created_at,
       }));
   }
+  remediationHistory(id) {
+    if (!selectOne(this.db,"SELECT id FROM imports WHERE id=?",[id])) throw Error("Импорт не найден");
+    return selectAll(this.db,"SELECT payload_json FROM row_remediations WHERE import_id=? ORDER BY sequence",[id]).map(e=>JSON.parse(e.payload_json));
+  }
+  auditTrail(facilityId=null) {
+    return this.imports(facilityId).flatMap(r=>this.remediationHistory(r.id)).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
+  }
   getImport(id) {
     const row = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
     if (!row) throw new Error("Импорт не найден");
@@ -244,17 +267,24 @@ class LocalStore {
       summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
       issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
       timeline: JSON.parse(row.timeline_json),
+      remediations: this.remediationHistory(id), remediation_head: row.remediation_head || GENESIS,
       disclaimer: "Локальная проверка CSV; не является сертифицированным экологическим отчётом.",
     };
   }
   verifyImport(id) {
-    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv, limit_profile_json, validation_ruleset FROM imports WHERE id=?", [id]);
+    const original = selectOne(this.db, "SELECT id, facility_id, filename, sha256, original_csv, limit_profile_json, validation_ruleset, remediation_head FROM imports WHERE id=?", [id]);
     if (!original) throw new Error("Импорт не найден");
     const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
     const bytes = Buffer.from(original.original_csv);
     const hash = createHash("sha256").update(bytes).digest("hex");
+    const events=this.remediationHistory(id);
+    const checksChain=verifyChain(events,original.remediation_head,original.sha256);
     let recalculated;
-    if (original.validation_ruleset === null) {
+    if (events.length) {
+      recalculated = replay(bytes,original.filename,facility.code,
+        original.limit_profile_json?JSON.parse(original.limit_profile_json):null,
+        original.validation_ruleset,events);
+    } else if (original.validation_ruleset === null) {
       recalculated = validateLegacyCsv(bytes, original.filename, facility.code);
     } else if (original.validation_ruleset === "unified-2026-10-14") {
       recalculated = validateCsv(bytes, original.filename, facility.code,
@@ -265,13 +295,47 @@ class LocalStore {
     const saved = this.getImport(id);
     const checks = {
       file_sha256: hash === original.sha256,
+      remediation_chain: checksChain,
       summary: JSON.stringify(recalculated.summary) === JSON.stringify(saved.summary),
       records: JSON.stringify(recalculated.records) === JSON.stringify(saved.records),
       issues: JSON.stringify(recalculated.issues) === JSON.stringify(saved.issues),
       totals: JSON.stringify(recalculated.totals) === JSON.stringify(saved.totals),
+      timeline: JSON.stringify(recalculated.timeline) === JSON.stringify(saved.timeline),
     };
     return { id, checks, status: Object.values(checks).every(Boolean) ? "verified" : "mismatch",
       disclaimer: "Самопроверка локальных данных, не независимая цифровая подпись." };
+  }
+  async remediateRow(importId,rowNumber,action,newValue,reason) {
+    if (!Number.isInteger(rowNumber) || rowNumber<2 || !["replace","confirm"].includes(action) ||
+        typeof reason!=="string" || !reason.trim() || reason.trim().length>1000)
+      throw Error("Требуется непустая причина исправления (до 1000 символов)");
+    return this._mutate(() => {
+      const row=selectOne(this.db,"SELECT * FROM imports WHERE id=?",[importId]);
+      if (!row) throw Error("Импорт не найден");
+      if (this.verifyImport(importId).status!=="verified") throw Error("Целостность импорта нарушена, правки заблокированы");
+      const current=this.getImport(importId);
+      const record=current.records.find(r=>r.row===rowNumber);
+      if (!record) throw Error("Строка не найдена");
+      if (action==="confirm" && !current.issues.some(x=>x.row===rowNumber&&x.code==="relative_outlier"))
+        throw Error("Подтвердить можно только статистическую аномалию");
+      const proposed=action==="confirm"?record.value:String(newValue??"").trim();
+      if (action==="replace" && (!proposed || proposed===record.value)) throw Error("Укажите новое значение");
+      const event=newEvent(importId,rowNumber,record.value,proposed,reason,
+        os.userInfo().username,now(),action,current.remediations,row.sha256);
+      const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);
+      const report=replay(Buffer.from(row.original_csv),row.filename,facility.code,
+        row.limit_profile_json?JSON.parse(row.limit_profile_json):null,
+        row.validation_ruleset,[...current.remediations,event]);
+      if(action==="replace" && report.issues.some(x=>x.row===rowNumber&&
+          ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected","facility_offline"].includes(x.code)))
+        throw Error("Исправление должно быть допустимым числом");
+      this.db.run("INSERT INTO row_remediations(id,import_id,sequence,payload_json) VALUES(?,?,?,?)",
+        [randomUUID(),importId,event.sequence,JSON.stringify(event)]);
+      this.db.run("UPDATE imports SET remediation_head=?, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",
+        [event.hash,JSON.stringify(report.summary),JSON.stringify(report.records),
+         JSON.stringify(report.issues),JSON.stringify(report.totals),JSON.stringify(report.timeline),importId]);
+      return this.getImport(importId);
+    });
   }
   async prepareUpdateBackup(version) {
     // Mandatory durable snapshot BEFORE applying a downloaded app update.

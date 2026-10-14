@@ -7,7 +7,7 @@ import { ReportView, type ReportTab } from "@/components/ReportView";
 import { Shell } from "@/components/Shell";
 import { ErrorBanner, RowsSkeleton, StatsSkeleton } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
-import type { IntegrityReport } from "@/lib/types";
+import type { IntegrityReport, RemediationRequest } from "@/lib/types";
 import { dateTime } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useRequest } from "@/lib/use-request";
@@ -75,13 +75,25 @@ function EvidenceActions({ id }: { id: string }) {
 function ImportDetail() {
   const { id } = useParams<{ id: string }>();
   const params = useSearchParams();
-  const { withToken, facilities } = useSession();
+  const { withToken, facilities, user } = useSession();
+  const [remediationError, setRemediationError] = useState("");
   const tabParam = params.get("tab");
   const initialTab: ReportTab = tabParam === "issues" || tabParam === "records" ? tabParam : "overview";
   const rowParam = Number(params.get("row"));
   const initialRow = Number.isInteger(rowParam) && rowParam > 1 ? rowParam : undefined;
 
   const report = useRequest(() => withToken(t => dataSource.getImport(t, id)), [id]);
+  async function saveRemediation(change: RemediationRequest) {
+    setRemediationError("");
+    try {
+      await withToken(t => dataSource.remediateImport(t, id, change));
+      report.reload();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Исправление не сохранено";
+      setRemediationError(message);
+      throw error;
+    }
+  }
   const title = report.status === "ready" ? report.data.dataset.filename : "Отчёт";
   const code = report.status === "ready" ? facilities.find(f => f.id === report.data.facility_id)?.code : undefined;
 
@@ -93,7 +105,9 @@ function ImportDetail() {
         <>
           <p className="note" style={{ marginTop: -8, marginBottom: 14 }}>{code ? `${code} · ` : ""}{dateTime(report.data.created_at)}</p>
           <EvidenceActions id={id} />
-          <ReportView report={report.data} initialTab={initialTab} initialRow={initialRow} facilityCode={code} />
+          {remediationError && <div role="alert" className="banner error">{remediationError}</div>}
+          <ReportView report={report.data} initialTab={initialTab} initialRow={initialRow} facilityCode={code}
+            canRemediate={user?.role === "admin" || user?.role === "engineer"} onRemediate={saveRemediation} />
         </>
       )}
     </Shell>

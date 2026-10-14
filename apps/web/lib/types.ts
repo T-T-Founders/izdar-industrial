@@ -74,6 +74,7 @@ export interface MeasurementRecord {
   status: string;
   value_kg: number | null;
   quality: Quality;
+  remediated?: boolean;
 }
 
 /** Элемент списка GET /api/v1/imports */
@@ -87,12 +88,38 @@ export interface ImportListItem {
 }
 
 /** Полный отчёт GET /api/v1/imports/{id} и ответ POST /api/v1/imports */
+export interface RemediationEvent {
+  sequence: number;
+  import_id: string;
+  row_number: number;
+  field: "value";
+  old_value: string;
+  new_value: string;
+  reason: string;
+  actor: string;
+  timestamp: string;
+  kind: "replace" | "confirm";
+  source_sha256: string;
+  previous_hash: string;
+  hash: string;
+}
+
+export interface RemediationRequest {
+  row_number: number;
+  action: "replace" | "confirm";
+  new_value?: string;
+  reason: string;
+}
+
 export interface ImportReport extends ImportListItem {
+  remediations?: RemediationEvent[];
+  remediation_head?: string;
   totals: IndicatorTotal[];
   timeline: TimelinePoint[];
   issues: Issue[];
   records: MeasurementRecord[];
   disclaimer: string;
+
 }
 
 export interface Page<T> {
@@ -128,6 +155,7 @@ export interface DataSource {
   createImport(token: string, facilityId: string, file: File, onProgress?: (fraction: number) => void): Promise<ImportReport>;
   listImports(token: string, limit: number, offset: number, facilityId?: string): Promise<Page<ImportListItem>>;
   getImport(token: string, id: string): Promise<ImportReport>;
+  remediateImport(token: string, id: string, input: RemediationRequest): Promise<ImportReport>;
   getIntegrity(token: string, id: string): Promise<IntegrityReport>;
   getEvidence(token: string, id: string): Promise<EvidenceManifest>;
   facilityAnalytics(token: string, facilityId: string, limit: number): Promise<FacilityHistory>;

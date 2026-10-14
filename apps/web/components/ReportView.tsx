@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QualityBadge, SeverityBadge, EmptyState } from "./ui";
 import { dateTime, fieldNames, issueTitle, number, shortHash } from "@/lib/format";
-import type { ImportReport, Issue, Quality, Severity } from "@/lib/types";
+import type { ImportReport, Issue, Quality, Severity, RemediationRequest } from "@/lib/types";
 
 export type ReportTab = "overview" | "issues" | "records";
 const PAGE_SIZE = 10;
 
-export function ReportView({ report, initialTab = "overview", initialRow, facilityCode }: { report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string }) {
+export function ReportView({ report, initialTab = "overview", initialRow, facilityCode, canRemediate = false, onRemediate }: { report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string; canRemediate?: boolean; onRemediate?: (data: RemediationRequest) => Promise<void> }) {
   const [tab, setTab] = useState<ReportTab>(initialTab);
   const [focusRow, setFocusRow] = useState<number | null>(initialRow ?? null);
   // Фильтры журнала ошибок
@@ -22,6 +22,25 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   const [page, setPage] = useState(0);
   const [chartIndicator, setChartIndicator] = useState(report.totals[0]?.indicator || "CO2");
   const focusRef = useRef<HTMLTableRowElement>(null);
+  const [editRow, setEditRow] = useState<number | null>(null);
+  const [editValue, setEditValue] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+
+  function beginEdit(row: number, value: string) {
+    setEditRow(row); setEditValue(value); setReason(""); setSaveError(""); setTab("records");
+  }
+  async function submitEdit(action: "replace" | "confirm") {
+    if (editRow === null || !onRemediate) return;
+    if (!reason.trim()) { setSaveError("Причина исправления обязательна"); return; }
+    setSaving(true); setSaveError("");
+    try {
+      await onRemediate({row_number: editRow, action, new_value: action === "replace" ? editValue : undefined, reason: reason.trim()});
+      setEditRow(null); setReason("");
+    } catch (e) { setSaveError(e instanceof Error ? e.message : "Не удалось сохранить исправление"); }
+    finally { setSaving(false); }
+  }
 
   const indicatorOf = useMemo(() => new Map(report.records.map(r => [r.row, r.indicator])), [report.records]);
   const issuesByRow = useMemo(() => {
@@ -147,7 +166,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
           </div>
           <div className="table-scroll">
             <table>
-              <thead><tr><th>СТРОКА</th><th>ЗАПИСЬ</th><th>ПЛОЩАДКА / ИСТОЧНИК</th><th>ПОКАЗАТЕЛЬ</th><th>ЗНАЧЕНИЕ</th><th>ВРЕМЯ UTC</th><th>СТАТУС</th><th>КАЧЕСТВО</th><th>ОШИБКИ</th></tr></thead>
+              <thead><tr><th>СТРОКА</th><th>ЗАПИСЬ</th><th>ПЛОЩАДКА / ИСТОЧНИК</th><th>ПОКАЗАТЕЛЬ</th><th>ЗНАЧЕНИЕ</th><th>ВРЕМЯ UTC</th><th>СТАТУС</th><th>КАЧЕСТВО</th><th>ОШИБКИ</th>{canRemediate && <th>ИСПРАВЛЕНИЕ</th>}</tr></thead>
               <tbody>
                 {filteredRecords.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(r => {
                   const rowIssues = issuesByRow.get(r.row) || [];
@@ -161,14 +180,31 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
                       <td>{r.value} {r.unit}{r.value_kg !== null && r.unit !== "kg" && <small>{number(r.value_kg, 3)} кг</small>}</td>
                       <td className="mono">{r.observed_at_utc.slice(0, 16).replace("T", " ")}</td>
                       <td>{r.status}</td>
-                      <td><QualityBadge quality={r.quality} /></td>
+                      <td><QualityBadge quality={r.quality} />{(r.remediated || report.remediations?.some(e => e.row_number === r.row)) && <small className="badge mode">Исправлено / Remediated</small>}</td>
                       <td>{rowIssues.length ? <button className="link-button" onClick={() => openIssuesForRow(r.row)}>{rowIssues.length}</button> : "—"}</td>
+                      {canRemediate && <td>{rowIssues.length > 0 ? <button type="button" className="link-button" onClick={() => beginEdit(r.row,r.value)}>Исправить</button> : "—"}</td>}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
+          {editRow !== null && canRemediate && (
+            <form className="panel" aria-label="Исправить измерение" onSubmit={e => { e.preventDefault(); void submitEdit("replace"); }} style={{marginTop:16}}>
+              <h3>Исправление строки {editRow}</h3>
+              <p className="note">Первичный CSV не изменяется. Исправление сохраняется в журнале с проверяемым хешем цепочки.</p>
+              <label htmlFor="remediation-value">Исправленное значение</label>
+              <input id="remediation-value" className="search-box" required maxLength={128} value={editValue} onChange={e => setEditValue(e.target.value)} />
+              <label htmlFor="remediation-reason">Причина исправления (обязательно)</label>
+              <textarea id="remediation-reason" className="search-box" required minLength={1} maxLength={1000} rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Сверено с лабораторным протоколом / журналом ПЭК" />
+              {saveError && <p role="alert" className="banner error">{saveError}</p>}
+              <div className="header-actions">
+                <button className="btn primary" disabled={saving || !reason.trim() || !editValue.trim()} type="submit">{saving ? "Сохраняем…" : "Сохранить исправление"}</button>
+                {report.issues.some(i => i.row === editRow && i.code === "relative_outlier") && <button type="button" className="btn" disabled={saving || !reason.trim()} onClick={() => void submitEdit("confirm")}>Подтвердить аномалию</button>}
+                <button className="btn" type="button" disabled={saving} onClick={() => setEditRow(null)}>Отмена</button>
+              </div>
+            </form>
+          )}
           {!filteredRecords.length && <EmptyState title="Ничего не найдено" />}
           <div className="pagination">
             <span>Страница {page + 1} из {pages}</span>

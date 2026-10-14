@@ -85,3 +85,33 @@ GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit
 ## Deployment security caveats
 
 Current code lacks IP/distributed brute-force defenses, CSRF-resistant browser session strategy, external secrets management, backup/retention governance, proven per-site RBAC within a tenant and independent security review. This preview is unsuitable for public or customer deployment.
+
+
+## Additive remediation contract (stages 5–6)
+
+`POST /api/v1/imports/{import_id}/remediations` requires an authenticated `admin` or `engineer` and an existing import in the same tenant. JSON body:
+
+```json
+{"row_number": 2, "action": "replace", "new_value": "0.05", "reason": "Сверено с журналом ПЭК"}
+```
+
+`action="confirm"` is allowed only for a current `relative_outlier` warning; it keeps the original value and requires the same nonempty `reason`. Only the `value` field is mutable; all other columns, timestamps, source IDs, CSV bytes and file digest remain untouched. No correction may be saved without a reason (HTTP 422), without the correct role (403), across tenants (404), or when replay/integrity checks fail (409). A correction produces a refreshed import detail response, with `remediations` and `remediation_head` added without removing legacy response fields.
+
+Each event stores `sequence`, `import_id`, `row_number`, `field`, `old_value`, `new_value`, `reason`, `actor`, `timestamp`, `kind`, `source_sha256`, `previous_hash` and `hash`. The original import hash and historic validator ruleset are replay anchors. The `import.row_remediated` action in the tenant-scoped audit log records a human-readable decision. The `row_remediations` table has a DB-level append-only trigger in PostgreSQL; do not grant application roles schema/trigger administration privileges. Evidence pack export still requires a verified integrity result and is unsigned.
+
+Alembic revision `20261014_0004` adds nullable chain-head metadata and the event ledger, preserving all earlier import rows. The Windows desktop uses local SQLite schema v3 for the same semantics, entirely offline. Anomalies and configured kg-per-observation screens remain quality indicators, not regulatory approval or PDV/NDV calculations.
+
+
+## Additive remediation API — staged v0.4 alpha
+
+`POST /api/v1/imports/{import_id}/remediations` accepts JSON with `row_number` (original CSV record row), `action` (`replace` or `confirm`), `new_value` (required for a replace), and an obligatory non-whitespace `reason` (maximum 1000 characters). `replace` accepts a finite quantified nonnegative value; `confirm` acknowledges a previously reported statistical `relative_outlier` without changing the value. Any request targeting an unknown import in another tenant returns 404. Only authenticated admin and engineer roles may POST; auditors can use existing GET reports and audit. Invalid input returns 422, corrupted history or source blocks corrections with 409. The endpoint returns a refreshed `ImportReport` with additive `remediations` and `remediation_head` fields. Existing API response attributes and `GET /api/v1/imports` remain compatible.
+
+The source `ImportBatch.original_bytes` and `sha256` stay unchanged. Each successful mutation creates a `RowRemediation` append-only event (migration `20261014_0004_row_remediations`) and corresponding tenant-scoped `AuditEvent(action="import.row_remediated")`. A hash chain covers all event fields, the SHA-256 of the input bytes, the previous event hash, and the final anchor on `ImportBatch`. The mutable derived measurement fields, stored summary, totals, timeline and findings are recalculated by deterministic replay, using the snapshot of the original validation ruleset and facility profile. The `/integrity` endpoint verifies source bytes, event-chain integrity, derived measurements and aggregate consistency; it blocks Evidence Pack export on a mismatch.
+
+Example request:
+
+```json
+{"row_number": 12, "action": "replace", "new_value": "0.054", "reason": "Сверено с первичным лабораторным протоколом"}
+```
+
+Confirmation example: `{"row_number":12,"action":"confirm","reason":"Аномалия подтверждена контрольным измерением"}`. Only anomaly warnings are acknowledged, never site-screening thresholds or known invalid source codes. Because this pilot has no officially approved reporting methodology, corrected values cannot constitute a certified environmental compliance statement.

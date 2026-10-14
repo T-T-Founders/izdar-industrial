@@ -35,7 +35,14 @@ export default function AuditPage() {
                       <td><b>{e.action}</b></td>
                       <td className="mono">{e.subject_type ? `${e.subject_type} ${e.subject_id?.slice(0, 8) || ""}` : "—"}</td>
                       <td className="mono">{e.actor_user_id?.slice(0, 8) || "—"}</td>
-                      <td className="mono">{Object.keys(e.metadata || {}).length ? JSON.stringify(e.metadata) : "—"}</td>
+                      <td>{e.action === "import.row_remediated" ? (
+                        <div>
+                          <strong>Строка {String(e.metadata.row_number ?? "—")} · {String(e.metadata.field ?? "value")}</strong>
+                          <p className="mono">{String(e.metadata.old_value ?? "—")} → {String(e.metadata.new_value ?? "—")}</p>
+                          <p>Основание: {String(e.metadata.reason ?? "—")}</p>
+                          <small>SHA-256 события: {String(e.metadata.remediation_hash ?? "—").slice(0,20)}…</small>
+                        </div>
+                      ) : <span className="mono">{Object.keys(e.metadata || {}).length ? JSON.stringify(e.metadata) : "—"}</span>}</td>
                     </tr>
                   ))}
                 </tbody>

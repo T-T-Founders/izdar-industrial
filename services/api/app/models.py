@@ -81,6 +81,7 @@ class ImportBatch(Base):
     timeline: Mapped[list] = mapped_column(JSON, nullable=False)
     limit_profile_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     validation_ruleset: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    remediation_head: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
@@ -128,6 +129,17 @@ class AuditEvent(Base):
     subject_id: Mapped[str] = mapped_column(String(36), nullable=False)
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     happened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class RowRemediation(Base):
+    """Append-only row decision; source bytes remain immutable."""
+    __tablename__ = "row_remediations"
+    __table_args__ = (UniqueConstraint("import_id", "sequence", name="uq_remediation_import_sequence"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), nullable=False, index=True)
+    import_id: Mapped[str] = mapped_column(String(36), ForeignKey("import_batches.id"), nullable=False, index=True)
+    sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload_json: Mapped[dict] = mapped_column(JSON, nullable=False)
 
 
 class LoginAttempt(Base):

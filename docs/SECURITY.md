@@ -9,3 +9,28 @@ Remaining risks: account-identifier throttling is not network/IP throttling and 
 Operational requirements before a real pilot: strict TLS, least-privilege DB credentials, encrypted volumes, approved data-processing location and contract, monitoring, backup/restore drills, tenant leakage testing, security review and qualified environmental methodology approval. Do not connect to industrial control networks or store real operational measurements before these gates.
 
 Never commit credentials, production databases or actual customer datasets.
+
+
+## Remediation and audit invariants
+
+- Only authenticated `admin`/`engineer` roles may submit a correction. Read-only `auditor` users can inspect the audit record but not alter it; every operation remains scoped to the caller's tenant.
+- The correction must specify an existing row and a nonempty human explanation (up to 1000 characters). Replacement must be a valid quantified numeric value. A confirm action can acknowledge a statistical anomaly without changing the measurement, but cannot confirm arbitrary format errors.
+- Source CSV bytes, source SHA-256, the import-time ruleset and source-specific limit profile are never overwritten by a correction. A correction appends a linked event, updates the effective report and creates an audit record in the same transaction. Older ledger entries must never be modified or deleted.
+- The per-import hash head, event sequence and `previous_hash` are checked on integrity verification and before subsequent corrections; tampering blocks further remediation. The PostgreSQL event table has an UPDATE/DELETE prevention trigger. SQLite applies checks at the application layer; OS-level access controls and backups are still necessary.
+- A malicious database superuser, a tampered binary, or full database replacement can bypass these application-level controls. This is **not cryptographic nonrepudiation or immutable storage in the regulatory/legal sense**. True tamper resistance requires external signatures, independently stored signed checkpoints and governed log retention.
+- The Electron renderer's restricted IPC bridge remains the only way to edit local records; the web frontend never uses an unrestricted mutation endpoint. Audit summaries should avoid exposing tokens or passwords. This workflow is not permission to use IZDAR for certified Kazakhstan environmental compliance reporting.
+
+
+## Append-only remediation audit: security assumptions and residual risks
+
+- Source CSV bytes and original SHA-256 are immutable from application endpoints. The corrected view is rebuilt by replaying ordered events rather than editing original bytes; historic ruleset and limit-profile snapshots remain pinned.
+- FastAPI rejects unauthenticated writes, restricts remediation to admin/engineer roles, scopes the batch, rows and events to the signed-in tenant, validates non-empty reasons and changed finite values, and uses a transactional row lock on the import. Auditors may read but may not correct. The database additionally denies UPDATE/DELETE on `row_remediations` through PostgreSQL triggers.
+- Offline desktop exposes only specific, sender-guarded `izdar:remediateRow` and `izdar:auditTrail` IPC methods; no arbitrary SQL or write-file capability reaches the sandboxed renderer. SQLite v3 forbids UPDATE/DELETE on the ledger table and retains durable encrypted-at-rest? **No**: the local SQLite file is not encrypted by IZDAR; rely on OS full-disk encryption, userData folder ACLs and careful backup handling. Local audit actors are operating-system usernames, not strong user authentication.
+- Ledger hash links `previous_hash` and the full event body (`import_id`, `row_number`, old/new values, explanation, actor, time, kind and source file digest) to the batch's stored `remediation_head`. Read-time integrity verification replays corrections using the original input and checks the persisted derived report. Unknown rulesets and chain mismatch fail closed.
+- This proves **application-level consistency and tamper-evidence**, not absolute immutability. Database superusers and malware with direct file/DB access can alter or drop triggers and rewrite both event history and stored head. It is not a hardware-backed signature, externally witnessed timestamp or a legally accredited emissions compliance control. For production audit-grade guarantees, introduce independently anchored signed hashes, immutable offsite copies, separation of duty, recovery drills, DB backup retention, monitoring and external security review.
+- No automatic uploading of private plant data or audit metadata to GitHub, update services or browser analytics is added. Existing network isolation, CSRF/CORS assumptions, trusted-source checks and size limits remain in effect.
+
+
+### Database write-once controls
+
+Alembic migration `20261014_0004` installs PostgreSQL `BEFORE UPDATE OR DELETE` guards on **both** `row_remediations` and `audit_events`. Application roles must not own or disable these triggers; the CI migration test checks their presence. SQLite offline remediation events are likewise protected against update/delete through local triggers. Append-only rows remain vulnerable to privileged database replacement or trigger disabling, so verification is explicitly tamper-evident rather than independently signed nonrepudiation.

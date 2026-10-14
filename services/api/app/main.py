@@ -17,8 +17,10 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .login_guard import clear_login_failures, enforce_login_limit, register_login_failure
 from .integrity import build_evidence_manifest, check_integrity
+from .remediation import GENESIS, new_event, revalidate
+from .validation import CSVValidationError
 from .history import compare_imports, facility_history
-from .models import AuditEvent, Facility, ImportBatch, Measurement, SessionToken, User, ValidationFinding
+from .models import AuditEvent, Facility, ImportBatch, Measurement, SessionToken, User, ValidationFinding, RowRemediation, utcnow
 from .security import auth_user, new_session, permitted_roles, token_digest, verify_password
 from .validation import CSVValidationError, MAX_BYTES, validate_csv_bytes, _profiles
 
@@ -75,8 +77,11 @@ def batch_detail(db: Session, batch: ImportBatch) -> dict:
         ValidationFinding.tenant_id == batch.tenant_id,
         ValidationFinding.import_id == batch.id,
     ).order_by(ValidationFinding.row_number, ValidationFinding.code)).all()
+    history = db.scalars(select(RowRemediation).where(RowRemediation.tenant_id == batch.tenant_id, RowRemediation.import_id == batch.id).order_by(RowRemediation.sequence)).all()
     return {
         **batch_overview(batch),
+        "remediations": [entry.payload_json for entry in history],
+        "remediation_head": batch.remediation_head or GENESIS,
         "totals": batch.totals,
         "timeline": batch.timeline,
         "issues": [{
@@ -275,6 +280,91 @@ async def create_import(
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(status_code=409, detail="Import already exists or violates storage constraints") from exc
+    return batch_detail(db, batch)
+
+
+
+class RemediationInput(BaseModel):
+    row_number: int = Field(ge=2, le=5001)
+    action: str = Field(default="replace", pattern="^(replace|confirm)$")
+    new_value: str | None = Field(default=None, max_length=128)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+@app.post("/api/v1/imports/{import_id}/remediations", tags=["imports"])
+def remediate_import_row(
+    import_id: str,
+    request: RemediationInput,
+    user: User = Depends(permitted_roles("admin", "engineer")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Append-only review decision, with a hash chain and unchanged source CSV."""
+    batch = db.scalar(select(ImportBatch).where(
+        ImportBatch.id == import_id, ImportBatch.tenant_id == user.tenant_id,
+    ).with_for_update())
+    if batch is None:
+        raise HTTPException(status_code=404, detail="Import not found")
+    if not request.reason.strip() or (request.action == "replace" and
+        (request.new_value is None or not request.new_value.strip())):
+        raise HTTPException(status_code=422, detail="A reason and new numeric value are required")
+    stored = batch_detail(db, batch)
+    if check_integrity(batch, stored)["status"] != "verified":
+        raise HTTPException(status_code=409, detail="Import integrity mismatch; remediation blocked")
+    current = next((r for r in stored["records"] if r["row"] == request.row_number), None)
+    if current is None:
+        raise HTTPException(status_code=404, detail="Observation row not found")
+    if request.action == "confirm":
+        if not any(i["code"] == "relative_outlier" and i["row"] == request.row_number
+                   for i in stored["issues"]):
+            raise HTTPException(status_code=422, detail="Only statistical anomalies can be confirmed")
+        proposed = current["value"]
+    else:
+        proposed = request.new_value.strip()
+        if proposed == current["value"]:
+            raise HTTPException(status_code=422, detail="Use confirm to acknowledge an unchanged value")
+    events = stored["remediations"]
+    event = new_event(batch.id, request.row_number, current["value"], proposed,
+                      request.reason, user.id, utcnow().isoformat(), request.action,
+                      events, batch.sha256)
+    try:
+        result = revalidate(batch.original_bytes, batch.filename, batch.limit_profile_json,
+                            batch.validation_ruleset, [*events, event])
+    except (ValueError, CSVValidationError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    updated = next((r for r in result["records"] if r["row"] == request.row_number), None)
+    if not updated or (request.action == "replace" and any(
+        i["row"] == request.row_number and i["code"] in (
+            "invalid_number", "negative_value", "demo_range",
+            "below_detection_limit", "not_detected", "facility_offline",
+        ) for i in result["issues"])):
+        raise HTTPException(status_code=422, detail="Replacement must be a valid quantified number")
+    db.add(RowRemediation(tenant_id=user.tenant_id, import_id=batch.id,
+                          sequence=event["sequence"], payload_json=event))
+    batch.remediation_head = event["hash"]
+    batch.summary = result["summary"]
+    batch.totals = result["totals"]
+    batch.timeline = result["timeline"]
+    effective = {r["row"]: r for r in result["records"]}
+    for obj in db.scalars(select(Measurement).where(
+        Measurement.import_id == batch.id, Measurement.tenant_id == user.tenant_id,
+    )).all():
+        row = effective.get(obj.row_number)
+        if row:
+            obj.raw_value, obj.value_kg, obj.quality = row["value"], row["value_kg"], row["quality"]
+    for old in db.scalars(select(ValidationFinding).where(
+        ValidationFinding.import_id == batch.id, ValidationFinding.tenant_id == user.tenant_id,
+    )).all():
+        db.delete(old)
+    for finding in result["issues"]:
+        db.add(ValidationFinding(tenant_id=user.tenant_id, import_id=batch.id,
+            row_number=finding["row"], field=finding["field"], code=finding["code"],
+            severity=finding["severity"], message=finding["message"]))
+    store_audit(db, user, "import.row_remediated", "import_batch", batch.id, {
+        "import_id": batch.id, "row_number": request.row_number, "field": "value",
+        "old_value": current["value"], "new_value": proposed, "reason": request.reason.strip(),
+        "kind": request.action, "remediation_hash": event["hash"], "timestamp": event["timestamp"],
+    })
+    db.commit()
     return batch_detail(db, batch)
 
 

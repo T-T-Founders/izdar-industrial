@@ -1,5 +1,5 @@
 import { ApiError } from "./errors";
-import type { AuditPage, DataSource, EvidenceManifest, Facility, FacilityHistory, ImportComparison, ImportListItem, ImportReport, IntegrityReport, LoginResponse, Page, User } from "./types";
+import type { AuditPage, DataSource, EvidenceManifest, Facility, FacilityHistory, ImportComparison, ImportListItem, ImportReport, IntegrityReport, LoginResponse, Page, RemediationRequest, User } from "./types";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 
@@ -69,6 +69,10 @@ export const liveApi: DataSource = {
       { headers: authHeaders(token) },
     ),
   getImport: (token, id) => request<ImportReport>(`/api/v1/imports/${encodeURIComponent(id)}`, { headers: authHeaders(token) }),
+  remediateImport: (token, id, input) => request<ImportReport>(
+    `/api/v1/imports/${encodeURIComponent(id)}/remediations`,
+    { method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify(input) },
+  ),
   getIntegrity: (token, id) => request<IntegrityReport>(`/api/v1/imports/${encodeURIComponent(id)}/integrity`, { headers: authHeaders(token) }),
   getEvidence: (token, id) => request<EvidenceManifest>(`/api/v1/imports/${encodeURIComponent(id)}/evidence`, { headers: authHeaders(token) }),
   facilityAnalytics: (token, id, limit) => request<FacilityHistory>(`/api/v1/facilities/${encodeURIComponent(id)}/analytics?limit=${limit}`, { headers: authHeaders(token) }),

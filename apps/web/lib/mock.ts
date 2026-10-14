@@ -162,6 +162,69 @@ export const mockApi: DataSource = {
     if (!report) throw new ApiError(404, "Import not found");
     return report;
   },
+  async remediateImport(token, id, request) {
+    const user = userFor(token);
+    if (user.role === "auditor") throw new ApiError(403, "Auditors cannot modify observations");
+    if (!request.reason?.trim() || request.reason.length > 1000) throw new ApiError(422, "A nonempty reason is mandatory");
+    const report = (await ensureReports()).find(r => r.id === id);
+    if (!report) throw new ApiError(404, "Import not found");
+    if (report.issues.some(i => i.code === "column_count")) throw new ApiError(422, "Cannot remediate malformed CSV rows");
+    const row = report.records.find(r => r.row === request.row_number);
+    if (!row) throw new ApiError(404, "Observation row not found");
+    const old = row.value;
+    const next = request.action === "confirm" ? old : (request.new_value || "").trim();
+    if (request.action === "confirm" && !report.issues.some(i => i.row === row.row && i.code === "relative_outlier")) {
+      throw new ApiError(422, "Only statistical anomalies can be confirmed");
+    }
+    if (request.action === "replace") {
+      const numeric = Number(next.replace(",", "."));
+      if (next === old || !next || !Number.isFinite(numeric) || numeric < 0 || numeric > 1e12) {
+        throw new ApiError(422, "A changed finite numeric value is required");
+      }
+    }
+    if (request.action !== "replace" && request.action !== "confirm") throw new ApiError(422, "Invalid action");
+    const remediations = report.remediations || [];
+    const evt = {
+      sequence: remediations.length + 1, import_id: id, row_number: row.row, field: "value" as const,
+      old_value: old, new_value: next, reason: request.reason.trim(), actor: user.id,
+      timestamp: new Date().toISOString(), kind: request.action,
+      previous_hash: report.remediation_head || "0".repeat(64),
+      source_sha256: report.dataset.sha256, hash: ""
+    };
+    const hex = async (value: string) => {
+      const bytes = new TextEncoder().encode(value);
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
+    };
+    evt.hash = await hex(JSON.stringify(evt));
+    if (request.action === "replace") {
+      const modified = report.records.map(r => ({...r, value: r.row === row.row ? next : r.value}));
+      const esc = (v: string) => /[,\n"\r]/.test(v) ? '"' + v.replace(/"/g,'""') + '"' : v;
+      const lines = ["observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status",
+        ...modified.map(r => [r.observation_id,r.facility_id,r.source_id,r.observed_at_utc,r.indicator,r.value,r.unit,r.status].map(esc).join(","))];
+      const effective = await validateCsvBytes(new TextEncoder().encode(lines.join("\n")+"\n"),report.dataset.filename);
+      const invalid = effective.issues.some(i => i.row === row.row && ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected"].includes(i.code));
+      if (invalid) throw new ApiError(422, "Replacement must contain a quantified number");
+      report.records = effective.records; report.issues = effective.issues;
+      report.summary = effective.summary; report.totals = effective.totals; report.timeline = effective.timeline;
+    } else {
+      report.issues = report.issues.filter(i => !(i.row === row.row && i.code === "relative_outlier"));
+      report.summary.warnings = report.issues.filter(i => i.severity === "warning").length;
+      row.quality = report.issues.some(i => i.row === row.row && i.severity === "error") ? "error" :
+        report.issues.some(i => i.row === row.row && i.severity === "warning") ? "warning" : "valid";
+    }
+    report.remediations = [...remediations, evt];
+    report.remediation_head = evt.hash;
+    for (const measurement of report.records) {
+      if (report.remediations.some(e => e.row_number === measurement.row)) measurement.remediated = true;
+    }
+    recordAudit(user.id, "import.row_remediated", "import_batch", id, {
+      import_id: id, row_number: evt.row_number, field: "value", old_value: old,
+      new_value: next, reason: evt.reason, kind: evt.kind, timestamp: evt.timestamp,
+      remediation_hash: evt.hash
+    });
+    return report;
+  },
   async getIntegrity(token, id) {
     userFor(token);
     if (!(await ensureReports()).some(r => r.id === id)) throw new ApiError(404, "Import not found");
