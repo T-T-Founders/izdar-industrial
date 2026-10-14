@@ -30,9 +30,15 @@ def upgrade() -> None:
     ON row_remediations FOR EACH ROW
     EXECUTE FUNCTION izdar_deny_remediation_mutation()
     """)
+    op.execute("""
+    CREATE TRIGGER izdar_audit_events_immutable BEFORE UPDATE OR DELETE
+    ON audit_events FOR EACH ROW
+    EXECUTE FUNCTION izdar_deny_remediation_mutation()
+    """)
 
 
 def downgrade() -> None:
+    op.execute("DROP TRIGGER IF EXISTS izdar_audit_events_immutable ON audit_events")
     op.execute("DROP TRIGGER IF EXISTS izdar_row_remediations_immutable ON row_remediations")
     op.execute("DROP FUNCTION IF EXISTS izdar_deny_remediation_mutation()")
     op.drop_index("ix_row_remediations_import_id", table_name="row_remediations")
