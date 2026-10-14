@@ -1,0 +1,95 @@
+{
+  "name": "@izdar/desktop",
+  "version": "0.4.0",
+  "description": "IZDAR Industrial desktop client",
+  "private": true,
+  "main": "src/main.cjs",
+  "author": "IZDAR Industrial",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check src/main.cjs && node --check src/security.cjs && node --check src/updater.cjs && node --check scripts/configure.cjs",
+    "test": "node --test test/*.test.cjs",
+    "build:win": "electron-builder --win nsis --x64 --publish never",
+    "build:mac": "electron-builder --mac dmg zip --universal --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.10"
+  },
+  "devDependencies": {
+    "electron": "44.7.1",
+    "electron-builder": "26.17.0"
+  },
+  "build": {
+    "appId": "kz.izdar.industrial.desktop",
+    "productName": "IZDAR Industrial",
+    "copyright": "Copyright © IZDAR Industrial. All rights reserved.",
+    "asar": true,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!**/*.test.cjs"
+    ],
+    "extraResources": [
+      {
+        "from": "build/runtime-config.json",
+        "to": "runtime-config.json"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "kandykbayevtagir-wq",
+        "repo": "izdar-desktop-releases",
+        "releaseType": "release"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "IZDAR-Industrial-${version}-Windows-${arch}-Setup.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.business",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "notarize": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "artifactName": "IZDAR-Industrial-${version}-macOS-${arch}.${ext}"
+    },
+    "dmg": {
+      "sign": false
+    },
+    "generateUpdatesFilesForAllChannels": false
+  }
+}

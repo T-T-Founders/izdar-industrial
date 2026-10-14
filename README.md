@@ -63,6 +63,14 @@ For a synthetic-only browser demo without the API, explicitly select MOCK mode:
 
 On Windows use $env:NEXT_PUBLIC_API_MODE="mock" then npm run dev. Mock login accepts a valid email and any eight-character password. This is NOT real authentication and mock data is not durable.
 
+## Desktop installers and automatic GitHub Releases updates
+
+A separate Electron desktop shell has been added under apps/desktop. It provides a Windows x64 NSIS installer (.exe), a universal macOS DMG + ZIP, and a background GitHub Releases updater. Signed installers are staged through the manual, approval-gated GitHub Actions workflow in .github/workflows/desktop-release.yml. The app loads the hosted Next.js IZDAR workspace over HTTPS; FastAPI and PostgreSQL are deployed independently, never included in the installer.
+
+**Important:** no signed or publicly downloadable installer is available yet. Publication requires a real hosted HTTPS UI, Windows and Apple Developer signing/notarization credentials, and a separate PUBLIC binary-only distribution repository. The source repository remains private, and the client must never contain GitHub tokens.
+
+See apps/desktop/README.md and docs/DESKTOP_RELEASES.md for the exact release setup and safe promotion sequence.
+
 ## Testing
 
     PYTHONPATH=services/api pytest -q services/api/tests
@@ -72,11 +80,12 @@ On Windows use $env:NEXT_PUBLIC_API_MODE="mock" then npm run dev. Mock login acc
     npm run typecheck
     npm run build
 
-GitHub CI checks the PostgreSQL migration, Python tests, frontend TypeScript, frontend API-contract tests and Next.js build. A true cross-process browser/PostgreSQL end-to-end test remains a separate quality gate.
+GitHub CI checks the PostgreSQL migration, Python tests, frontend TypeScript, frontend API-contract tests, Next.js build, and desktop security configuration tests. A true cross-process browser/PostgreSQL end-to-end test remains a separate quality gate.
 
 ## Repository layout
 
 - apps/web — Next.js frontend, typed API adapter, synthetic mock and client tests.
+- apps/desktop — Electron Windows/macOS desktop wrapper, update checks, native installer configuration and release security tests.
 - services/api — FastAPI, SQLAlchemy, Alembic and backend tests.
 - compose.yaml — loopback-only development PostgreSQL instance.
 - docs/INTEGRATION.md — release integration notes and QA.
