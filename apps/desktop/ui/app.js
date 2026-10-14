@@ -3,7 +3,7 @@
 const api = window.izdar;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [],
+  imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
 };
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -29,6 +29,7 @@ async function reload() {
   const validSites = facilities.filter(f => f.organization_id === state.orgId);
   if (!validSites.some(f => f.id === state.facilityId)) state.facilityId = validSites[0]?.id || "";
   state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
+  state.audit = state.facilityId ? await api.auditTrail(state.facilityId) : [];
   state.limits = state.facilityId ? (await api.facilityLimits(state.facilityId)).limits : [];
   $("#build-meta").textContent = "IZDAR " + status.version + " · OFFLINE EDITION";
   selectControls();
@@ -52,7 +53,7 @@ function selectControls() {
 }
 
 function setPage(view) {
-  state.view = view; state.detail = null; state.recordPage = 0;
+  state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null;
   render();
 }
 function render() {
@@ -63,6 +64,7 @@ function render() {
   const labels = {
     overview: ["Обзор предприятия", "Контроль качества промышленных данных и локальная история.", "OVERVIEW"],
     organizations: ["Предприятия и площадки", "Все организации и их данные хранятся на этом компьютере.", "ORGANIZATIONS"],
+    audit: ["Журнал исправлений", "Изменения локальных данных с обязательным обоснованием и хеш-цепочкой.", "AUDIT"],
     imports: ["История импортов", "Измерения, замечания и первичные файлы сохранены на диске.", "IMPORTS"],
     details: ["Проверка измерений", "Исходная загрузка и построчные замечания.", "VALIDATION"],
   };
@@ -74,6 +76,7 @@ function render() {
   if (state.view === "organizations") $("#content").innerHTML = organizationsView();
   if (state.view === "imports") $("#content").innerHTML = importsView();
   if (state.view === "details") $("#content").innerHTML = detailsView();
+  if (state.view === "audit") $("#content").innerHTML = auditView();
 }
 
 function empty(message, description, action = "") {
@@ -159,6 +162,16 @@ function importsView() {
     '</div><div class="panel-note"><b>Без передачи на сервер:</b> GitHub используется только для обновлений программы. Измерения, отчёты и исходные CSV не передаются в репозиторий или облако.</div>';
 }
 
+function auditView() {
+  return '<section class="panel"><div class="panel-heading">AUDIT TRAIL</div><h2>Журнал исправлений</h2>' +
+    '<p class="panel-sub">Владелец локальной ОС, время, строка, исходное и новое значение, причина и SHA-256. Цепочка обнаруживает изменения, но не является независимой подписью.</p>' +
+    (state.audit.length ? '<div class="table-wrap"><table><thead><tr><th>ВРЕМЯ</th><th>АКТОР</th><th>ИМПОРТ</th><th>СТРОКА</th><th>БЫЛО → СТАЛО</th><th>ПРИЧИНА</th><th>ХЕШ</th></tr></thead><tbody>' +
+      state.audit.map(e=>'<tr><td>'+html(date(e.timestamp))+'</td><td>'+html(e.actor)+'</td><td class="mono">'+html(e.import_id.slice(0,8))+
+      '</td><td>'+fmt(e.row_number)+'</td><td>'+html(e.old_value)+' → '+html(e.new_value)+'</td><td>'+html(e.reason)+
+      '</td><td class="mono" title="'+html(e.hash)+'">'+html(e.hash.slice(0,12))+'…</td></tr>').join("")+'</tbody></table></div>' :
+      empty("Исправлений пока нет","После исправления измерений здесь появится история действий.")) + '</section>';
+}
+
 function detailsView() {
   const r = state.detail;
   if (!r) return empty("Импорт недоступен", "Выберите файл из истории загрузок.");
@@ -174,6 +187,11 @@ function detailsView() {
     html(r.id) + '</div></div><div class="info-item"><strong>ПРИНЯТО</strong>' + fmt(r.summary.accepted_rows) +
     ' из ' + fmt(r.summary.rows) + '</div><div class="info-item"><strong>ОШИБКИ / ПРЕДУПРЕЖДЕНИЯ</strong>' +
     fmt(r.summary.errors) + " / " + fmt(r.summary.warnings) + "</div></div></div>" +
+    (state.fixRow !== null ? '<div class="panel"><h2>Исправить строку №'+fmt(state.fixRow)+'</h2><p class="panel-sub">Исходный CSV остаётся неизменным. Для сохранения обязательно обоснование.</p>' +
+      '<form id="remediation-form"><div class="inline-form"><div class="input-field"><label for="fix-action">ДЕЙСТВИЕ</label><select class="form-input" id="fix-action"><option value="replace">Заменить число</option><option value="confirm">Подтвердить аномалию</option></select></div>' +
+      '<div class="input-field"><label for="fix-value">НОВОЕ ЗНАЧЕНИЕ</label><input id="fix-value" class="form-input" placeholder="0,05" maxlength="128" /></div>' +
+      '<div class="input-field"><label for="fix-reason">ПРИЧИНА ПРАВКИ (ОБЯЗАТЕЛЬНО)</label><input id="fix-reason" class="form-input" required maxlength="1000" placeholder="Сверено с журналом ПЭК" /></div>' +
+      '<button class="btn primary" type="submit">Сохранить с аудитом</button></div></form></div>' : "") +
     '<div class="panel"><div class="panel-heading">VALIDATION FINDINGS</div><h2>Обнаруженные замечания</h2><p class="panel-sub">Технические ошибки и эвристические предупреждения, не правовые нормативы.</p>' +
     (r.issues.length ? r.issues.slice(0, 150).map(item =>
       '<div class="issue"><div class="issue-dot ' + (item.severity === "error" ? "error" : "") + '">' +
@@ -186,11 +204,11 @@ function detailsView() {
     '<div class="section-actions"><button class="small-button" data-record="prev" ' + (state.recordPage === 0 ? "disabled" : "") +
     '>←</button><span class="panel-sub">Страница ' + (state.recordPage + 1) + " / " + (maxPage + 1) +
     '</span><button class="small-button" data-record="next" ' + (state.recordPage === maxPage ? "disabled" : "") +
-    '>→</button></div></div><div class="table-wrap"><table><thead><tr><th>СТРОКА</th><th>ID ИЗМЕРЕНИЯ</th><th>ИСТОЧНИК</th><th>ВРЕМЯ UTC</th><th>ПОКАЗАТЕЛЬ</th><th>ЗНАЧЕНИЕ</th><th>КАЧЕСТВО</th></tr></thead><tbody>' +
-    paged.map(rec => '<tr><td>' + fmt(rec.row) + '</td><td><b>' + html(rec.observation_id) +
+    '>→</button></div></div><div class="table-wrap"><table><thead><tr><th>ИСПРАВЛЕНИЕ</th><th>СТРОКА</th><th>ID ИЗМЕРЕНИЯ</th><th>ИСТОЧНИК</th><th>ВРЕМЯ UTC</th><th>ПОКАЗАТЕЛЬ</th><th>ЗНАЧЕНИЕ</th><th>КАЧЕСТВО</th></tr></thead><tbody>' +
+    paged.map(rec => '<tr><td><button class="small-button" data-fix="' + rec.row + '" type="button">Исправить</button></td><td>' + fmt(rec.row) + '</td><td><b>' + html(rec.observation_id) +
     '</b></td><td>' + html(rec.source_id) + '</td><td>' + html(rec.observed_at_utc) + '</td><td>' +
     html(rec.indicator) + '</td><td>' + html(rec.value) + " " + html(rec.unit) +
-    '</td><td><span class="quality ' + html(rec.quality) + '">' + html(rec.quality) +
+    '</td><td><span class="quality ' + html(rec.quality) + '">' + html(rec.quality) + (r.remediations?.some(e=>e.row_number===rec.row) ? " · Исправлено" : "") +
     "</span></td></tr>").join("") + '</tbody></table></div></div>';
 }
 
@@ -226,6 +244,8 @@ document.addEventListener("click", async event => {
     await run(() => api.setFacilityLimits(state.facilityId, next), "Лимиты площадки обновлены");
     return;
   }
+  const fix = event.target.closest("[data-fix]");
+  if (fix) { state.fixRow=Number(fix.dataset.fix); render(); return; }
   if (event.target.closest("#import-button")) {
     if (!state.facilityId) { notify("Сначала создайте площадку", true); return; }
     const loaded = await run(() => api.importCsv(state.facilityId), "CSV сохранён на этом компьютере");
@@ -249,7 +269,18 @@ document.addEventListener("click", async event => {
   }
 });
 document.addEventListener("submit", async event => {
-  if (event.target.id === "limit-form") {
+  if (event.target.id === "remediation-form") {
+    event.preventDefault();
+    const reason=$("#fix-reason").value.trim();
+    const action=$("#fix-action").value;
+    if (!reason) { notify("Обязательно укажите причину исправления",true); return; }
+    try {
+      const updated=await api.remediateRow(state.detail.id,state.fixRow,action,$("#fix-value").value,reason);
+      state.detail=updated;state.fixRow=null;
+      await reload();state.view="details";state.detail=updated;render();
+      notify("Исправление сохранено, журнал аудита обновлён");
+    } catch (error) { notify(error.message||"Ошибка исправления",true); }
+  } else   if (event.target.id === "limit-form") {
     event.preventDefault();
     if (!state.facilityId) return;
     const indicator = $("#limit-indicator").value;
