@@ -160,3 +160,48 @@ test("pre-migration import rulesets remain reproducible after upgrading validato
     await store.close();
   } finally { await fs.rm(folder,{recursive:true,force:true}); }
 });
+
+
+test("remediation is append-only, requires a reason and survives restart with source hash", async () => {
+  const folder = await tempDir();
+  try {
+    let store = await LocalStore.open(folder);
+    const org = await store.addOrganization("Environmental audit");
+    const site = await store.addFacility(org.id, "PLANT_A", "Boiler");
+    const imported = await store.importCsv(site.id, "problem.csv", csv("PLANT_A", -5));
+    const originalDigest = imported.dataset.sha256;
+    assert.equal(imported.summary.invalid_rows,1);
+    await assert.rejects(store.remediateRow(imported.id,2,"replace","2"," "), /причин|причина/i);
+    const changed = await store.remediateRow(imported.id,2,"replace","2.5","Сверено с лабораторным журналом");
+    assert.equal(changed.dataset.sha256, originalDigest);
+    assert.equal(changed.summary.accepted_rows,1);
+    assert.equal(changed.records[0].value,"2.5");
+    assert.equal(changed.remediations[0].old_value,"-5");
+    assert.equal(changed.remediations[0].reason,"Сверено с лабораторным журналом");
+    assert.equal(store.verifyImport(imported.id).status,"verified");
+    assert.equal(store.auditTrail(site.id)[0].row_number,2);
+    await store.close();
+    store = await LocalStore.open(folder);
+    assert.equal(store.verifyImport(imported.id).status,"verified");
+    assert.equal(store.remediationHistory(imported.id).length,1);
+    assert.equal(store.getImport(imported.id).summary.accepted_rows,1);
+    await store.close();
+  } finally { await fs.rm(folder,{recursive:true,force:true}); }
+});
+
+test("tampered remediation ledger is rejected and cannot accept new corrections", async () => {
+  const folder = await tempDir();
+  try {
+    const store = await LocalStore.open(folder);
+    const org = await store.addOrganization("Immutable ledger");
+    const site = await store.addFacility(org.id,"PLANT_A","Facility");
+    const imp = await store.importCsv(site.id,"tamper.csv",csv("PLANT_A",-1));
+    await store.remediateRow(imp.id,2,"replace","1","Верифицировано");
+    const entry = store.remediationHistory(imp.id)[0];
+    entry.reason = "Несанкционированная подмена";
+    store.db.run("UPDATE row_remediations SET payload_json=? WHERE import_id=?", [JSON.stringify(entry),imp.id]);
+    assert.equal(store.verifyImport(imp.id).status,"mismatch");
+    await assert.rejects(store.remediateRow(imp.id,2,"replace","2","Перепроверка"), /целостност/i);
+    await store.close();
+  } finally { await fs.rm(folder,{recursive:true,force:true}); }
+});
