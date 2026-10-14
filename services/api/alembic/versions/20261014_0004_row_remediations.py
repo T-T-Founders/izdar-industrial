@@ -20,9 +20,10 @@ def upgrade() -> None:
         sa.UniqueConstraint("import_id", "sequence", name="uq_remediation_import_sequence"))
     op.create_index("ix_row_remediations_import_id", "row_remediations", ["import_id"])
     op.create_index("ix_row_remediations_tenant_id", "row_remediations", ["tenant_id"])
+    # Single-quoted PL/pgSQL body avoids psycopg dollar-quote rewriting in DDL.
     op.execute("""
-    CREATE FUNCTION izdar_deny_remediation_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
-    BEGIN RAISE EXCEPTION 'row_remediations is append-only'; END; $$;
+    CREATE FUNCTION izdar_deny_remediation_mutation() RETURNS trigger LANGUAGE plpgsql
+    AS 'BEGIN RAISE EXCEPTION ''row_remediations is append-only''; END;';
     """)
     op.execute("""
     CREATE TRIGGER izdar_row_remediations_immutable BEFORE UPDATE OR DELETE
