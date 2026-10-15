@@ -37,6 +37,20 @@ test("closed historical snapshot survives source correction, restart and detects
  await assert.rejects(x.revision("period",x.period.id,x.periodRevision.payload,{supersedes_id:x.periodRevision.id}),/periodClosed/);
  const reopened=await LocalStore.open(s.directory);try{assert.equal((await reopened.core.verifyCoreClosure(x.period.id)).output_sha256,closure.output_sha256);}finally{await reopened.close();}
 });
+test("a closed period's own period and limit revisions cannot receive new review decisions",async t=>{
+ const s=await open(t),x=await setup(s,"A","interval-mass-v1"),r=await x.imported([{value:"2"}]);await x.bind(r);
+ const permit=await x.revision("permit","SYNTHETIC",{source_id:x.source.id,authority:"Synthetic internal authority",reference:"Not a legal permit",...x.validity,evidence});await x.review(permit);
+ const limit=await x.revision("limit","SYNTHETIC",{permit_revision_id:permit.id,source_id:x.source.id,catalog_revision_id:x.catalog.id,basis:"period_mass",value:"10",unit:"kg",period_id:x.period.id,...x.validity,evidence});await x.review(limit);
+ const run=await s.core.calculateCore(x.scope);
+ await s.core.closeCorePeriod({period_id:x.period.id,run_ids:[run.id],reason:"Internal snapshot"});
+ const reviewOf=target=>s.core.current(x.facility.id).find(v=>v.kind==="review"&&v.payload.target_id===target.id);
+ const decide=(target,decision)=>x.revision("review",target.id,{target_id:target.id,decision,reason:"Late synthetic decision",evidence},{supersedes_id:reviewOf(target).id});
+ for(const target of [x.periodRevision,limit])for(const decision of ["rejected","pending","internally_reviewed"])await assert.rejects(decide(target,decision),/core\.periodClosed/);
+ assert.equal((await s.core.verifyCoreClosure(x.period.id)).source_state,"unchanged");
+ // Revisions shared with other periods stay reviewable; the closure then reports the change.
+ await decide(x.method,"rejected");
+ assert.equal((await s.core.verifyCoreClosure(x.period.id)).source_state,"changed_since_closure");
+});
 test("unreviewed or expired source and unreviewed method never yield a period mass",async t=>{
  const s=await open(t),x=await setup(s,"A","interval-mass-v1"),r=await x.imported([{value:"2"}]);await x.bind(r);
  const revision=await x.revision("source",x.source.id,{...x.sourceRevision.payload,valid_to:"2026-09-01T00:00:00Z"},{supersedes_id:x.sourceRevision.id});await x.review(revision);

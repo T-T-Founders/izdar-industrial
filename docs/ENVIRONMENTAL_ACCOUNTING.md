@@ -74,7 +74,9 @@ facts remain unchanged. This conservative policy is deliberately import-wide.
 - Adjacent intervals are allowed. Exact UTC gaps are the complement of eligible
   intervals. No partial mass allocation occurs.
 - Noninterval facts yield `no_interval_semantics`; outside-period metadata is
-  rejected on entry and excluded defensively during calculation.
+  rejected on entry and excluded defensively during calculation. A noninterval
+  mapping is checked by its observation time against the half-open period; only
+  a cumulative meter may read exactly at the period end.
 
 `complete`, `partial`, `insufficient_data`, `requires_review` describe interval
 coverage only. Even complete coverage supplies no approved emissions total.

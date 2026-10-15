@@ -12,7 +12,7 @@ const test = require("node:test"),
   path = require("node:path"),
   { randomUUID } = require("node:crypto");
 const { LocalStore } = require("../src/storage.cjs"),
-  { evidence } = require("./helpers/core-fixture.cjs"),
+  { evidence, setup } = require("./helpers/core-fixture.cjs"),
   { financeFixture } = require("./helpers/finance-fixture.cjs"),
   { forecastFixture } = require("./helpers/forecast-fixture.cjs"),
   { reportFixture } = require("./helpers/report-fixture.cjs");
@@ -446,4 +446,146 @@ test("whole-row report revisions keep verifying, transition as before and hand o
   for (const id of [legacy.manifest.id, ready.manifest.id, next.manifest.id])
     assert.ok((await s.reports.getReportRevision(id)).output_sha256);
   assert.equal((await s.approvals.getApprovalPacket(packet.root.id)).source_state, "superseded_report");
+});
+
+// Snapshot schema 2 pins only the coverage mappings (legacy_allocations) of rows
+// the run's own facts use. One import holds the run's row, a row of another
+// source and a second row of the same source; only the run's row may matter.
+test("coverage mappings of unused rows keep the run, report, scenario and closure current; a conflicting allocation of a used row still blocks", async (t) => {
+  const s = await open(t),
+    x = await setup(s, "A", "interval-mass-v1");
+  const quarter = await s.accounting.createReportingPeriod({
+    facility_id: x.facility.id,
+    name: "Synthetic Q3",
+    time_zone: "UTC",
+    start: "2026-07-01T00:00:00Z",
+    end: "2026-10-01T00:00:00Z",
+  });
+  await x.review(
+    await x.revision("period", quarter.id, {
+      period_id: quarter.id,
+      period_type: "quarter",
+      calendar: "gregorian",
+      regulatory_version: "SYNTHETIC-NOT-CERTIFIED",
+      evidence,
+    }),
+  );
+  const other = await s.accounting.createEmissionSource({
+    facility_id: x.facility.id,
+    code: "S2",
+    name: "Unrelated synthetic source",
+  });
+  const mixed = await s.importCsv(
+    x.facility.id,
+    "mixed.csv",
+    Buffer.from(
+      "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n" +
+        "M1,A,S1,2026-08-02T00:00:00Z,SO2,7,kg,raw\n" + // row 2: the run's fact
+        "M2,A,S2,2026-08-02T00:00:00Z,SO2,8,kg,raw\n" + // row 3: another source
+        "M3,A,S1,2026-08-03T00:00:00Z,SO2,9,kg,raw\n", // row 4: same source, unused
+    ),
+  );
+  const fact = await x.bind(mixed, 2, {
+    period_id: quarter.id,
+    start: quarter.start_original,
+    end: quarter.end_original,
+  });
+  const scope = { ...x.scope, period_id: quarter.id },
+    run = await s.core.calculateCore(scope);
+  assert.equal(run.result.status, "complete");
+  assert.deepEqual(run.result.input_manifest.legacy_allocations, []);
+  const report = await s.reports.createReportRevision({
+    facility_id: x.facility.id,
+    period_id: quarter.id,
+    report_type: "pek",
+    run_ids: [run.id],
+    manual_entries: [],
+    reason: "Synthetic internal review package",
+  });
+  const rule = await s.finance.createFinanceRule({
+    facility_id: x.facility.id,
+    code: "ASSUMPTION",
+    source_id: x.source.id,
+    catalog_revision_id: x.catalog.id,
+    jurisdiction: "KZ",
+    effective_from: quarter.start_original,
+    effective_to: quarter.end_original,
+    basis: "MRP_per_t",
+    rate: "2.5",
+    mrp_kzt: "4000",
+    multiplier: "1.2",
+    reason: "Synthetic assumption, not a legal rate",
+    evidence,
+  });
+  const scenario = await s.finance.createFinanceScenario({
+    facility_id: x.facility.id,
+    period_id: quarter.id,
+    bindings: [{ run_id: run.id, rule_revision_id: rule.manifest.id }],
+    rounding: { places: 2, mode: "HALF_UP" },
+    reason: "Synthetic scenario, not a tax payment",
+  });
+  const expectState = async (current) => {
+    const snapshotState = current ? "unchanged" : "changed_since_snapshot";
+    assert.equal(s.core.isCurrentRun(s.core.readRun(run.id)), current);
+    assert.equal((await s.reports.getReportRevision(report.manifest.id)).source_state, snapshotState);
+    assert.equal((await s.finance.getFinanceScenario(scenario.manifest.id)).source_state, snapshotState);
+  };
+  // Another source's row of the same import, mapped into the same quarter.
+  await s.accounting.createPeriodMeasurement({
+    source_id: other.id,
+    period_id: quarter.id,
+    import_id: mixed.id,
+    row_number: 3,
+    fact_type: "interval_mass",
+    start: "2026-08-02T00:00:00Z",
+    end: "2026-08-03T00:00:00Z",
+    reason: "Synthetic coverage mapping of another source",
+  });
+  await expectState(true);
+  const closure = await s.core.closeCorePeriod({
+    period_id: quarter.id,
+    run_ids: [run.id],
+    reason: "Synthetic internal closure",
+  });
+  // After closure: an unused row of the same source mapped into a new, open period.
+  const august = await s.accounting.createReportingPeriod({
+    facility_id: x.facility.id,
+    name: "Synthetic August",
+    time_zone: "UTC",
+    start: "2026-08-01T00:00:00Z",
+    end: "2026-09-01T00:00:00Z",
+  });
+  await s.accounting.createPeriodMeasurement({
+    source_id: x.source.id,
+    period_id: august.id,
+    import_id: mixed.id,
+    row_number: 4,
+    fact_type: "instantaneous",
+    reason: "Synthetic coverage mapping into another period",
+  });
+  await expectState(true);
+  let state = await s.core.verifyCoreClosure(quarter.id);
+  assert.equal(state.source_state, "unchanged");
+  assert.equal(state.output_sha256, closure.output_sha256);
+  // The run's own row allocated to another period is a conflicting allocation.
+  await s.accounting.createPeriodMeasurement({
+    source_id: x.source.id,
+    period_id: august.id,
+    import_id: mixed.id,
+    row_number: 2,
+    fact_type: "instantaneous",
+    reason: "Synthetic conflicting allocation",
+  });
+  await expectState(false);
+  state = await s.core.verifyCoreClosure(quarter.id);
+  assert.equal(state.source_state, "changed_since_closure");
+  assert.equal(state.historical_replay, "verified");
+  assert.equal(state.output_sha256, closure.output_sha256);
+  const now = s.core.snapshot(scope);
+  assert.deepEqual(now.blocked, [{ code: "conflicting_allocation", fact_ids: [fact.id] }]);
+  assert.deepEqual(now.legacy_allocations.map((l) => l.row_number), [2]);
+  // Schema 1 keeps its recorded definition: every mapping of the import counts.
+  assert.deepEqual(s.core.snapshot(scope, 1).legacy_allocations.map((l) => l.row_number).sort(), [2, 3, 4]);
+  // Historical results never change.
+  assert.equal((await s.core.getCoreRun(run.id)).output_sha256, run.output_sha256);
 });
