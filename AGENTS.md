@@ -38,3 +38,10 @@ docs/IZDAR_1_0_PROGRESS.md and docs/adr/0001-izdar-1.0-windows-first.md. Keep ma
 stable; feature PRs target release/izdar-1.0 and require review plus green CI.
 No ERP, industrial writes, invented regulatory rules or public stable release
 without the explicit publication gate. Preserve Electron and macOS compatibility.
+
+The user subsequently authorized continuous technical review, fixes and ordinary
+merge commits into release/izdar-1.0, including acceptance of PRs #27–29 and later
+stages. Agent technical acceptance may proceed without a new user confirmation
+per PR. Record findings, fixes and exact-head CI evidence; never substitute it
+for independent legal/methodology/signature/pilot approval. Main integration and
+public releases remain prohibited until their separate authorized gates.
