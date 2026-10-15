@@ -10,7 +10,8 @@ const engines=Object.freeze({"industrial-accounting-v1":require("./industrial-ac
 //     review anywhere at the site makes such a run stale).
 //  2: only current review decisions whose target is a revision this manifest
 //     itself contains (catalog, source, period, methods, limits, permits and
-//     permit heads). Reviews of unrelated revisions do not change the run.
+//     permit heads), and only coverage mappings of rows the run's facts use.
+//     Reviews and mappings unrelated to the run do not change it.
 const SNAPSHOT_VERSION=2, SNAPSHOT_VERSIONS=Object.freeze([1,2]);
 function all(db,sql,args=[]) {const s=db.prepare(sql);try{s.bind(args);const rows=[];while(s.step())rows.push(s.getAsObject());return rows;}finally{s.free();}}
 const one=(db,sql,args)=>all(db,sql,args)[0]||null;
@@ -177,10 +178,14 @@ class CoreStore {
     const catalogRevisions=this.listCoreRevisions(source.facility_id).filter(r=>r.kind==="catalog" && r.code===catalog.code);
     // No second independent domain total for rows already mapped by Task 0B.
     // Coverage-v1 itself still never computes mass and remains unchanged.
-    const legacy=all(this.db,`SELECT m.id,m.import_id,m.row_number,m.period_id,m.source_id FROM period_measurements m
+    const allLegacy=all(this.db,`SELECT m.id,m.import_id,m.row_number,m.period_id,m.source_id FROM period_measurements m
       WHERE m.import_id IN (SELECT import_id FROM core_facts WHERE period_id=?)
       AND NOT EXISTS(SELECT 1 FROM period_measurements n WHERE n.supersedes_id=m.id) LIMIT 5001`,[period.id]);
-    if(legacy.length>5000)d.fail("tooMuchData");
+    if(allLegacy.length>5000)d.fail("tooMuchData");
+    // Version 2 pins only the coverage mappings of rows this run's own facts use; a mapping
+    // of an unrelated row (another source or period) cannot change this run.
+    const factRows=new Set(facts.map(f=>f.import_id+":"+f.row_number));
+    const legacy=schemaVersion===1?allLegacy:allLegacy.filter(l=>factRows.has(l.import_id+":"+l.row_number));
     for(const fact of facts)if(legacy.some(l=>l.import_id===fact.import_id && l.row_number===fact.row_number && (l.period_id!==period.id || l.source_id!==source.id)))blocked.push({code:"conflicting_allocation",fact_ids:[fact.id]});
     const methods=[...new Set(facts.map(f=>f.method_revision_id).filter(Boolean))].sort().map(id=>this.ref(id,"method",source.facility_id));
     const limits=current.filter(r=>r.kind==="limit" && r.payload.source_id===source.id && r.payload.period_id===period.id && catalogRevisions.some(c=>c.id===r.payload.catalog_revision_id));
