@@ -24,8 +24,19 @@ async function prepareDemo() {
   }
 }
 
+// Messages for people are Russian sentences or domain codes; anything else (a SQLite
+// binding error from a malformed call) is an internal detail and is not shown.
+const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast)\.[A-Za-z]+(?::\d+)?$/.test(message);
 function guarded(handler) {
-  return guardIpc(handler, () => mainWindow, path.join(__dirname, "..", "ui", "index.html"));
+  return guardIpc(async (...args) => {
+    try { return await handler(...args); }
+    catch (error) {
+      const message = String(error?.message || error);
+      if (userFacing(message)) throw error;
+      console.error("IZDAR internal error:", error);
+      throw new Error("Неверный запрос");
+    }
+  }, () => mainWindow, path.join(__dirname, "..", "ui", "index.html"));
 }
 function runtimeConfig() {
   if (!app.isPackaged) return { storageMode: "local-only", updatesEnabled: false };
@@ -98,10 +109,16 @@ function bindDesktopApi() {
     version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled, demo: DEMO,
   })));
   ipcMain.handle("izdar:getPreferences", guarded(() => readPreferences(app.getPath("userData"), app.getLocale())));
-  ipcMain.handle("izdar:setPreferences", guarded(async preferences => {
-    const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
-    nativeTheme.themeSource = saved.theme;
-    return saved;
+  // Writes are serialized: quick language/theme clicks are saved in the order made.
+  let preferenceWrites = Promise.resolve();
+  ipcMain.handle("izdar:setPreferences", guarded(preferences => {
+    const write = preferenceWrites.then(async () => {
+      const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
+      nativeTheme.themeSource = saved.theme;
+      return saved;
+    });
+    preferenceWrites = write.catch(() => {});
+    return write;
   }));
   ipcMain.handle("izdar:organizations", guarded(() => localStore.organizations()));
   ipcMain.handle("izdar:createOrganization", guarded(name => localStore.addOrganization(name)));
@@ -119,15 +136,23 @@ function bindDesktopApi() {
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
   const reviewOf = (token, entry, sheet = null) => ({ token, ...localStore.previewIntake(entry.facilityId, entry.filename, entry.bytes, sheet) });
+  let picking = false;
   ipcMain.handle("izdar:pickImport", guarded(async facilityId => {
-    localStore._facilityForIntake(facilityId); pending.clear();
-    const selected = await dialog.showOpenDialog(mainWindow, {
-      title: "Загрузить CSV или XLSX в локальную базу IZDAR",
-      ...(DEMO ? { defaultPath: demoFolder() } : {}),
-      properties: ["openFile"],
-      filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
-    });
+    localStore._facilityForIntake(facilityId);
+    // One file dialog at a time; a cancelled dialog keeps the file already under review.
+    if (picking) return null;
+    picking = true;
+    let selected;
+    try {
+      selected = await dialog.showOpenDialog(mainWindow, {
+        title: "Загрузить CSV или XLSX в локальную базу IZDAR",
+        ...(DEMO ? { defaultPath: demoFolder() } : {}),
+        properties: ["openFile"],
+        filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
+      });
+    } finally { picking = false; }
     if (selected.canceled || !selected.filePaths[0]) return null;
+    pending.clear();
     const file = selected.filePaths[0];
     const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
     const review = reviewOf(randomUUID(), entry);
@@ -217,6 +242,8 @@ async function createWindow(config) {
     ) });
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // The renderer never needs peer connections; keep WebRTC from opening UDP sockets.
+  win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   win.webContents.on("will-attach-webview", event => event.preventDefault());
   win.webContents.on("will-frame-navigate", event => event.preventDefault());
   win.webContents.on("will-navigate", event => event.preventDefault());

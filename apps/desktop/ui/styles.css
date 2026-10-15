@@ -227,3 +227,16 @@ tr.flash td { animation: flash 1.4s var(--ease); }
 /* Long column names must not widen the grid past the panel. */
 .mapping-grid > * { min-width: 0; }
 .mapping-grid select { width: 100%; min-width: 0; }
+
+/* Shared helpers used by the 1.0 screens and the file mapping step. */
+.disclaimer { margin: 0 0 12px; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.mt-20 { margin-top: 20px; }
+.quality { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--fg); font-size: 12px; font-weight: 700; }
+.panel > .btn, .panel > form > .btn, .panel > .link { justify-self: start; }
+.panel ul:empty { display: none; }
+.panel dl:not(.facts) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 8px 0; }
+.panel dl:not(.facts) dt { color: var(--mute); }
+.panel dl:not(.facts) dd { margin: 0; overflow-wrap: anywhere; }
+/* Codes in tables wrap only when nothing else fits ("PLANT_A", not "PLANT_ / A"). */
+td.mono { overflow-wrap: break-word; }

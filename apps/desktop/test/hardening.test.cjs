@@ -21,7 +21,7 @@ test("v4 import, original event digest and fractional timestamps survive disk up
     store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14', summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
       [JSON.stringify(frozen.summary),JSON.stringify(frozen.records),JSON.stringify(frozen.issues),JSON.stringify(frozen.totals),JSON.stringify(frozen.timeline),report.id]);
     require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
-    for(const name of ["contract_snapshot_json","contract_sha256","screening_options_json"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
+    for(const name of ["contract_snapshot_json","contract_sha256","screening_options_json","source_rows_json","input_seal"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
     store.db.run("ALTER TABLE facilities DROP COLUMN reporting_utc_offset_minutes");
     store.db.run("PRAGMA user_version=4");await store.close();
     store=await LocalStore.open(folder);
@@ -106,7 +106,7 @@ test("v2 imports keep their archived engine after the v3 switch",async()=>{
     const input=Buffer.from(head+"o1,PLANTA,s,2026-10-01T10:00:00Z,CO2,-1,kg,raw\no2,PLANTA,s,2099-01-01T00:00:00Z,CO2,2,kg,raw\n");
     const report=await store.importCsv(site.id,"v2.csv",input);
     const v2=require("../src/validation-v2.cjs").createValidator(CONTRACT).validateCsv(input,"v2.csv","PLANTA");
-    store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14-v2', screening_options_json=NULL, summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
+    store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14-v2', screening_options_json=NULL, input_seal=NULL, summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
       [JSON.stringify(v2.summary),JSON.stringify(v2.records),JSON.stringify(v2.issues),JSON.stringify(v2.totals),JSON.stringify(v2.timeline),report.id]);
     assert.equal(store.verifyImport(report.id).status,"verified");
     const stored=store.getImport(report.id);
@@ -128,7 +128,7 @@ test("v3 imports keep rejecting future observations relative to the stored impor
     assert.equal(imported.issues.find(i=>i.code==="future_timestamp").row,3);
     // Simulate an import stored by Desktop 0.7 (v3): no screening snapshot.
     const v3=require("../src/validation-v3.cjs").createValidator(CONTRACT).validateCsv(input,"future.csv","PLANTA",null,imported.created_at);
-    store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14-v3', screening_options_json=NULL, summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
+    store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14-v3', screening_options_json=NULL, input_seal=NULL, summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
       [JSON.stringify(v3.summary),JSON.stringify(v3.records),JSON.stringify(v3.issues),JSON.stringify(v3.totals),JSON.stringify(v3.timeline),imported.id]);
     assert.equal(store.verifyImport(imported.id).status,"verified");
     const report=store.getImport(imported.id);

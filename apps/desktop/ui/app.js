@@ -67,11 +67,16 @@ function fadeTheme() {
   root.classList.add("theme-fade");
   themeFadeTimer = window.setTimeout(() => root.classList.remove("theme-fade"), 250);
 }
+let preferenceSequence = 0;
 async function savePreferences(change) {
   state.preferences = { ...state.preferences, ...change };
   applyPreferences();
+  if ("language" in change) { window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden"); }
   if (state.status && "language" in change) { selectControls(); render(true); }
-  try { state.preferences = await api.setPreferences(state.preferences); } catch { /* keep the in-memory choice */ }
+  const sequence = ++preferenceSequence;
+  // Only the reply to the latest click may replace what the screen shows.
+  try { const saved = await api.setPreferences(state.preferences); if (sequence === preferenceSequence) state.preferences = saved; }
+  catch { /* keep the in-memory choice */ }
 }
 
 let reloadSequence=0;
@@ -85,7 +90,9 @@ async function reload() {
     const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
     const [imports,audit,profile,sources,periods,revisions,financeRules]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId)]):[[],[],{limits:[]},[],[],[],[]];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
-    const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:periods[0]?.id||"";
+    // Without a choice yet, open the most recently finished period: that is where the work is.
+    const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
+    const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:finished?.id||periods[0]?.id||"";
     const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
     if(sequence!==reloadSequence)return;
     Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
@@ -444,8 +451,14 @@ async function openDetails(id) {
   } catch (error) { notify(errorText(error, t("msg.openFailed")), true); }
 }
 
+const inFlight = new Set();
 async function run(action, successKey, form = null) {
   if(state.scopeLoading)return null;
+  const key = form || successKey;
+  if (inFlight.has(key)) return null;
+  inFlight.add(key);
+  const buttons = form ? [...form.querySelectorAll("button")] : [];
+  for (const b of buttons) b.disabled = true;
   if (form) clearFormError(form);
   try {
     const result = await action();
@@ -458,18 +471,28 @@ async function run(action, successKey, form = null) {
     const message = errorText(error, t("msg.localError"));
     if (form?.isConnected) formError(form, message); else notify(message, true);
     return null;
-  }
+  } finally { inFlight.delete(key); for (const b of buttons) b.disabled = false; }
 }
 
+let importing = false;
 async function importFile() {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
+  if (importing) return;
+  importing = true;
+  const facility = state.facilityId;
   try {
-    const picked = await api.pickImport(state.facilityId);
+    const picked = await api.pickImport(facility);
     if (!picked) return;
+    // The file was stored for the site chosen when it was picked; show it there.
+    if (state.facilityId !== facility) {
+      state.orgId = state.facilities.find(f => f.id === facility)?.organization_id || state.orgId;
+      state.facilityId = facility; selectControls();
+    }
     if (picked.imported) { await reload(); notify(t("msg.imported")); await openDetails(picked.imported.id); return; }
     state.intake = picked.review; state.view = "intake"; state.detail = null; render();
     window.scrollTo({ top: 0 });
   } catch (error) { notify(errorText(error, t("msg.openFailed")), true); }
+  finally { importing = false; }
 }
 
 async function verifyIntegrity() {
@@ -581,7 +604,10 @@ document.addEventListener("submit", async event => {
       const row = state.fixRow;
       const updated = await api.remediateRow(state.detail.id, row, action, action === "confirm" ? "" : $("#fix-value").value, reason);
       state.detail = updated; state.fixRow = null; state.flashRow = row;
+      // Return to the corrected row: its page, scrolled into view and highlighted.
+      state.recordPage = Math.max(0, Math.floor(updated.records.findIndex(r => r.row === row) / 75));
       await reload(); state.view = "details"; state.detail = updated; render();
+      document.querySelector("tr.flash")?.scrollIntoView({ behavior: "smooth", block: "center" });
       state.flashRow = null;
       notify(t("msg.fixSaved"));
     } catch (error) { formError(form, errorText(error, t("msg.fixFailed"))); }
@@ -716,12 +742,13 @@ function coreView() {
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(date(r.created_at)+' · '+r.output_sha256.slice(0,12))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,r.id+' · '+r.output_sha256.slice(0,12)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
 }
-async function coreAction(action) {
+// `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
+async function coreAction(action, quiet = false) {
   if(state.coreBusy || state.scopeLoading)return;
   const facility=state.facilityId,source=state.sourceId,period=state.periodId;state.coreBusy=true;
   $("#content").setAttribute("aria-busy","true");
   for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
-  try {const result=await action();if(facility!==state.facilityId)return;await reload();if(result?.result && facility===state.facilityId && source===state.sourceId && period===state.periodId)state.coreResult=result;if(result?.source_state && facility===state.facilityId && period===state.periodId)state.corePeriodState=result;notify(coreLabel(result?.source_state||'saved'));}
+  try {const result=await action();if(facility!==state.facilityId)return;await reload();if(result?.result && facility===state.facilityId && source===state.sourceId && period===state.periodId)state.coreResult=result;if(result?.source_state && facility===state.facilityId && period===state.periodId)state.corePeriodState=result;if(!quiet||result?.source_state)notify(coreLabel(result?.source_state||'saved'));}
   catch(error){notify(errorText(error,coreLabel('calculationFailed')),true);}
   finally{state.coreBusy=false;render();}
 }
@@ -734,7 +761,7 @@ document.addEventListener('change',async event=>{
 });
 document.addEventListener('click',async event=>{
   const edit=event.target.closest('[data-core-edit]');if(edit){const r=state.coreRevisions.find(x=>x.id===edit.dataset.coreEdit);state.coreKind=r.kind;state.coreEdit=r.id;render();document.getElementById('core-revision-form').scrollIntoView();}
-  const run=event.target.closest('[data-core-run]');if(run)await coreAction(()=>api.getCoreRun(run.dataset.coreRun));
+  const run=event.target.closest('[data-core-run]');if(run)await coreAction(()=>api.getCoreRun(run.dataset.coreRun),true);
   if(event.target.closest('#core-verify-closure'))await coreAction(async()=>{return api.verifyCoreClosure(state.periodId);});
   if(event.target.closest('#core-calculate'))await coreAction(()=>api.calculateCore(coreScope()));
 });
@@ -1115,7 +1142,7 @@ function financeView() {
     history
   );
 }
-async function financeAction(action) {
+async function financeAction(action, quiet = false) {
   if (state.financeBusy || state.scopeLoading) return;
   const site = state.facilityId,
     period = state.periodId,
@@ -1135,7 +1162,7 @@ async function financeAction(action) {
       state.financeDraft = restored;
       state.financeEdit = "";
     }
-    notify(financeLabel("saved"));
+    if (!quiet) notify(financeLabel("saved"));
   } catch (error) {
     notify(errorText(error, financeLabel("calculationFailed")), true);
   } finally {
@@ -1168,7 +1195,7 @@ document.addEventListener("click", async (event) => {
   }
   const open = event.target.closest("[data-finance-open]");
   if (open)
-    await financeAction(() => api.getFinanceScenario(open.dataset.financeOpen));
+    await financeAction(() => api.getFinanceScenario(open.dataset.financeOpen), true);
   const exportButton = event.target.closest("[data-finance-export]");
   if (exportButton && state.financeDraft)
     await financeAction(() =>
@@ -1185,7 +1212,7 @@ document.addEventListener("click", async (event) => {
     state.sourceId = i.run.source_id;
     state.coreCatalogId = i.run.catalog_revision_id;
     state.view = "core";
-    await coreAction(() => api.getCoreRun(i.run.id));
+    await coreAction(() => api.getCoreRun(i.run.id), true);
   }
 });
 document.addEventListener("submit", async (event) => {
@@ -1260,14 +1287,15 @@ function reportsView(){
  const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
  return '<p class="disclaimer">'+html(reportLabel('disclaimer'))+'</p>'+context+preview+inputForm+history;
 }
-async function reportAction(action){
+async function reportAction(action, quiet = false){
  if(state.reportBusy || state.scopeLoading)return;
  const site=state.facilityId,period=state.periodId,type=state.reportType,previous=state.reportDraft;state.reportBusy=true;$('#content').setAttribute('aria-busy','true');
  for(const el of $('#content').querySelectorAll('button,input,select'))el.disabled=true;
  try{
   const result=await action();if(result===null)return;await reload();
   if(site===state.facilityId&&period===state.periodId&&type===state.reportType)state.reportDraft=result?.manifest?result:previous?{...previous,source_state:result?.source_state||previous.source_state}:null;
-  notify(reportLabel(['changed_since_snapshot','requires_scope_review'].includes(result?.source_state)?result.source_state:'saved'));
+  const stale=['changed_since_snapshot','requires_scope_review'].includes(result?.source_state);
+  if(stale||!quiet)notify(reportLabel(stale?result.source_state:'saved'));
  }catch(error){notify(errorText(error,reportLabel('calculationFailed')),true);}
  finally{state.reportBusy=false;render();}
 }
@@ -1278,12 +1306,12 @@ document.addEventListener('change',async event=>{
  if(event.target.id==='report-period'){state.periodId=event.target.value;state.reportDraft=null;await reload();}
 });
 document.addEventListener('click',async event=>{
- const open=event.target.closest('[data-report-open]');if(open)await reportAction(()=>api.getReportRevision(open.dataset.reportOpen));
+ const open=event.target.closest('[data-report-open]');if(open)await reportAction(()=>api.getReportRevision(open.dataset.reportOpen),true);
  const exportButton=event.target.closest('[data-report-export]');if(exportButton&&state.reportDraft)await reportAction(()=>api.exportReportRevision(state.reportDraft.manifest.id,exportButton.dataset.reportExport));
  const trace=event.target.closest('[data-report-run]');
  if(trace&&state.reportDraft){
   const run=state.reportDraft.manifest.result.input_manifest.runs.find(r=>r.id===trace.dataset.reportRun);state.sourceId=run.source_id;state.periodId=run.period_id;state.coreCatalogId=run.catalog_revision_id;state.view='core';
-  await coreAction(()=>api.getCoreRun(run.id));
+  await coreAction(()=>api.getCoreRun(run.id),true);
  }
 });
 document.addEventListener('submit',async event=>{
@@ -1330,7 +1358,7 @@ function approvalsView() {
     '</ol>' + decision + '<button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></section>';
   return context + preview + create + history;
 }
-async function approvalAction(action) {
+async function approvalAction(action, quiet = false) {
   if (state.approvalBusy || state.scopeLoading) return;
   const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.approvalDraft;
   state.approvalBusy = true; render();
@@ -1342,7 +1370,7 @@ async function approvalAction(action) {
     const draft = result?.root ? result : previous ? await api.getApprovalPacket(previous.root.id) : null;
     if (sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
       state.approvalDraft = draft;
-      notify(approvalLabel('saved'));
+      if (!quiet) notify(approvalLabel('saved'));
     }
   } catch (error) { notify(errorText(error, approvalLabel('failed')), true); }
   finally { state.approvalBusy = false; render(); }
@@ -1359,12 +1387,12 @@ document.addEventListener('click', async event => {
     finally { state.approvalBusy = false; render(); }
   }
   const open = event.target.closest('[data-approval-open]');
-  if (open) await approvalAction(() => api.getApprovalPacket(open.dataset.approvalOpen));
+  if (open) await approvalAction(() => api.getApprovalPacket(open.dataset.approvalOpen), true);
   if (event.target.closest('#approval-export') && state.approvalDraft) await approvalAction(() => api.exportApprovalPacket(state.approvalDraft.root.id));
   if (event.target.closest('#approval-open-report') && state.approvalDraft) {
     const r = state.approvalDraft.root;
     state.reportType = r.report_manifest.report_type; state.view = 'reports';
-    await reportAction(() => api.getReportRevision(r.report_revision_id));
+    await reportAction(() => api.getReportRevision(r.report_revision_id), true);
   }
 });
 document.addEventListener('submit', async event => {
@@ -1404,7 +1432,7 @@ function forecastView() {
     '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p>' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p><p class="mono">SHA-256 · ' + html(draft.output_sha256) + '</p><p class="mono">Core SHA-256 · ' + html(m.core_run_sha256) + '</p><p>' + html(m.actor + ' · ' + date(m.created_at) + ' · ' + m.reason) + '</p><div class="inline-form"><button type="button" class="btn secondary" data-forecast-export="xlsx">XLSX</button><button type="button" class="btn secondary" data-forecast-export="json">JSON</button><button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button></div></section>';
   return context + preview + form + history;
 }
-async function forecastAction(action) {
+async function forecastAction(action, quiet = false) {
   if (state.forecastBusy || state.scopeLoading) return;
   const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.forecastDraft;
   state.forecastBusy = true; render();
@@ -1414,7 +1442,7 @@ async function forecastAction(action) {
     const draft = result?.manifest ? result : previous ? await api.getForecastRun(previous.manifest.id) : null;
     if (sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
       state.forecastDraft = draft; if (draft) state.forecastCoreId = draft.manifest.core_run_id;
-      notify(forecastLabel('saved'));
+      if (!quiet) notify(forecastLabel('saved'));
     }
   } catch (error) { notify(errorText(error, forecastLabel('failed')), true); }
   finally { state.forecastBusy = false; render(); }
@@ -1430,11 +1458,11 @@ document.addEventListener('submit', async event => {
   await forecastAction(() => api.createForecastRun(input));
 });
 document.addEventListener('click', async event => {
-  const open = event.target.closest('[data-forecast-open]'); if (open) await forecastAction(() => api.getForecastRun(open.dataset.forecastOpen));
+  const open = event.target.closest('[data-forecast-open]'); if (open) await forecastAction(() => api.getForecastRun(open.dataset.forecastOpen), true);
   const exportButton = event.target.closest('[data-forecast-export]'); if (exportButton && state.forecastDraft) await forecastAction(() => api.exportForecastRun(state.forecastDraft.manifest.id, exportButton.dataset.forecastExport));
   if (event.target.closest('#forecast-trace') && state.forecastDraft) {
     const m = state.forecastDraft.manifest; state.sourceId = m.source_id; state.coreCatalogId = m.catalog_revision_id; state.view = 'core';
-    await coreAction(() => api.getCoreRun(m.core_run_id));
+    await coreAction(() => api.getCoreRun(m.core_run_id), true);
   }
 });
 

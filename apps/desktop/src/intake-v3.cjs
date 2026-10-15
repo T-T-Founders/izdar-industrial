@@ -230,13 +230,15 @@ function decodeText(bytes) {
 function readCsv(bytes) {
   let best = null;
   for (const decoded of decodeText(bytes)) {
-    const text = decoded.replace(/^﻿/, "");
+    // A logger appending LF rows to a CRLF template must not merge rows into one record.
+    const text = decoded.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
     if (!text.trim()) fail("В файле нет данных");
     for (const delimiter of [";", "\t", ","]) {
       let rows;
       try { rows = parse(text, { delimiter, relax_column_count: true, relax_quotes: true, skip_empty_lines: false, max_record_size: 262144, to: MAX_SCAN_ROWS + 1 }); }
       catch { continue; }
-      if (rows.length > MAX_SCAN_ROWS || rows.some(r => r.length > MAX_COLUMNS)) fail("intake.bounds");
+      if (rows.length > MAX_SCAN_ROWS) fail("Максимум 5000 строк на один импорт");
+      if (rows.some(r => r.length > MAX_COLUMNS)) fail("intake.sheetTooWide");
       while (rows.length && rows.at(-1).every(c => !String(c ?? "").trim())) rows.pop();
       const sheet = { name: "CSV", hidden: false, delimiter, rows: rows.map(r => r.map(c => String(c ?? ""))), formulas: new Set() };
       const found = detectHeader([sheet]);
@@ -246,7 +248,7 @@ function readCsv(bytes) {
     }
   }
   if (!best) fail("Не удалось разобрать CSV: проверьте кавычки");
-  if (best.sheet.rows.filter(r => r.some(c => c.trim())).length > MAX_ROWS + HEADER_SCAN + 1) fail("intake.bounds");
+  if (best.sheet.rows.filter(r => r.some(c => c.trim())).length > MAX_ROWS + HEADER_SCAN + 1) fail("Максимум 5000 строк на один импорт");
   return [best.sheet];
 }
 
@@ -509,7 +511,7 @@ function suggest(source, facilityCode, remembered = [], sheetIndex = null) {
     }
   }
   const rows = dataRows(sheet, found.header_row);
-  if (rows.length > MAX_ROWS + 20) fail("intake.bounds");
+  if (rows.length > MAX_ROWS + 20) fail("Максимум 5000 строк на один импорт");
   const values = field => columns[field] === null ? [] : [...new Set(rows.map(r => String(r.row[columns[field]] ?? "").trim()).filter(Boolean))];
   const facilityValues = [...new Set(values("facility_id").map(identifier))];
   const statusValues = values("status").slice(0, 50);

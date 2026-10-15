@@ -40,7 +40,8 @@ test("known main-process errors are translated and unknown ones pass through", (
   const i18n = loadI18n();
   i18n.setLanguage("en");
   assert.equal(i18n.serverText("Площадка с этим кодом уже существует"), "A site with this code already exists");
-  assert.equal(i18n.serverText("Название: необходимо от 1 до 160 символов"), "Name: 1–160 characters");
+  assert.equal(i18n.serverText("Название: необходимо от 1 до 160 символов"), "Name: 1–160 characters, no control characters");
+  assert.equal(i18n.serverText("Предприятие: необходимо от 1 до 160 символов без служебных знаков"), "Name: 1–160 characters, no control characters");
   assert.equal(i18n.serverText("Совсем новая ошибка"), "Совсем новая ошибка");
   i18n.setLanguage("ru");
   assert.equal(i18n.serverText("Площадка с этим кодом уже существует"), "Площадка с этим кодом уже существует");

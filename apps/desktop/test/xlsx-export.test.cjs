@@ -86,7 +86,7 @@ test("SQLite v3 upgrade preserves original CSV, corrections and immutable trigge
     const fixed=await store.remediateRow(report.id,2,"replace","0.2","Synthetic v3 decision");
     store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14'");
     require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
-    for(const name of ["contract_snapshot_json","contract_sha256","conversion_version","source_format","canonical_sha256","canonical_csv","screening_options_json"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
+    for(const name of ["contract_snapshot_json","contract_sha256","conversion_version","source_format","canonical_sha256","canonical_csv","screening_options_json","source_rows_json","input_seal"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
     store.db.run("ALTER TABLE facilities DROP COLUMN reporting_utc_offset_minutes");
     store.db.run("PRAGMA user_version=3");await store._persist();await store.close();
     store=await LocalStore.open(directory);

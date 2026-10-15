@@ -152,7 +152,7 @@ test("pre-migration import rulesets remain reproducible after upgrading validato
     const newImport = await store.importCsv(site.id,"legacy.csv",input);
     const prior = legacy(input,"legacy.csv","PLANT_A");
     await store._mutate(() => {
-      store.db.run("UPDATE imports SET validation_ruleset=NULL,contract_snapshot_json=NULL,contract_sha256=NULL,screening_options_json=NULL, limit_profile_json=NULL, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",[
+      store.db.run("UPDATE imports SET validation_ruleset=NULL,contract_snapshot_json=NULL,contract_sha256=NULL,screening_options_json=NULL,input_seal=NULL, limit_profile_json=NULL, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",[
         JSON.stringify(prior.summary),JSON.stringify(prior.records),JSON.stringify(prior.issues),
         JSON.stringify(prior.totals),JSON.stringify(prior.timeline),newImport.id,
       ]);

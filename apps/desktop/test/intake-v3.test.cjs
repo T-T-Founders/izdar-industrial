@@ -74,7 +74,7 @@ test("layouts remembered by intake-v2 are reused and v2 imports still replay", a
   const imported = await store.importMapped(site.id, "old.csv", bytes, { ...old, v: "intake-v3" });
   // Simulate a Desktop build that stored this import with intake-v2.
   const stored = JSON.parse(store.db.exec("SELECT intake_mapping_json FROM imports")[0].values[0][0]);
-  store.db.run("UPDATE imports SET conversion_version='intake-v2', source_rows_json=NULL, intake_mapping_json=?", [JSON.stringify({ ...stored, v: "intake-v2" })]);
+  store.db.run("UPDATE imports SET conversion_version='intake-v2', source_rows_json=NULL, input_seal=NULL, intake_mapping_json=?", [JSON.stringify({ ...stored, v: "intake-v2" })]);
   store.db.run("UPDATE facilities SET intake_mapping_json=?", [JSON.stringify([{ ...stored, v: "intake-v2" }])]);
   assert.equal(store.verifyImport(imported.id).status, "verified");
   const next = store.previewIntake(site.id, "next.csv", Buffer.from("№;Источник;Дата;Вещество;Значение;Ед. изм.\r\n2;S1;02.10.2026 08:00;SO2;1;кг\r\n"));

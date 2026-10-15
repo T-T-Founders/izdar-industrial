@@ -12,13 +12,13 @@ for(const version of [6,7])test(`real intake/accounting schema ${version} upgrad
    // Simulate an intake-v1 import: v1 mappings have no v3 fields and no stored file row numbers.
    const m=JSON.parse(store.db.exec("SELECT intake_mapping_json FROM imports")[0].values[0][0]);m.v="intake-v1";
    for(const key of ["time_column","unit_default","indicator_map"])delete m[key];
-   store.db.run("UPDATE imports SET conversion_version='intake-v1',source_rows_json=NULL,intake_mapping_json=?",[JSON.stringify(m)]);
+   store.db.run("UPDATE imports SET conversion_version='intake-v1',source_rows_json=NULL,input_seal=NULL,intake_mapping_json=?",[JSON.stringify(m)]);
    require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
   }else{
    require("./helpers/legacy-schema.cjs").removeCoreFixture(store.db);
    // Schema 7 is the Task 0B candidate without intake columns: use a plain CSV
    // import for this old path, retaining the same stored source and correction.
-   store.db.run("UPDATE imports SET canonical_csv=NULL,canonical_sha256=NULL,source_format=NULL,conversion_version=NULL,intake_mapping_json=NULL");
+   store.db.run("UPDATE imports SET canonical_csv=NULL,canonical_sha256=NULL,source_format=NULL,conversion_version=NULL,intake_mapping_json=NULL,source_rows_json=NULL,input_seal=NULL");
    for(const table of ["imports","facilities"])store.db.run("ALTER TABLE "+table+" DROP COLUMN intake_mapping_json");
   }
   const before=store.getImport(imported.id),events=store.remediationHistory(imported.id);

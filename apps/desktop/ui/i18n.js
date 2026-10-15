@@ -463,7 +463,11 @@ const SERVER_ERRORS = [
   [/^Исправление должно быть допустимым числом$/, { kk: "Түзету жарамды сан болуы керек", en: "The correction must be a valid number" }],
   [/^Нельзя перезаписать рабочую базу$/, { kk: "Жұмыс дерекқорын қайта жазуға болмайды", en: "The working database cannot be overwritten" }],
   [/^Локальная база повреждена/, { kk: "Жергілікті дерекқор зақымдалған. Файлды жоймаңыз; сақтық көшірмеден қалпына келтіріңіз.", en: "The local database is damaged. Do not delete the file; restore it from a backup." }],
-  [/^Название: необходимо от 1 до (\d+) символов$/, { kk: "Атауы: 1–$1 таңба", en: "Name: 1–$1 characters" }],
+  [/^(?:Название|Предприятие|Название площадки): необходимо от 1 до (\d+) символов(?: без служебных знаков)?$/, { kk: "Атауы: 1–$1 таңба, басқару таңбаларынсыз", en: "Name: 1–$1 characters, no control characters" }],
+  [/^Предприятие с таким названием уже есть$/, { kk: "Мұндай атаумен кәсіпорын бар", en: "A company with this name already exists" }],
+  [/^Неизвестное действие исправления$/, { kk: "Түзетудің белгісіз әрекеті", en: "Unknown correction action" }],
+  [/^Данные импорта повреждены/, { kk: "Импорт деректері бүлінген: дерекқорды сақтық көшірмеден қалпына келтіріңіз", en: "Import data is damaged: restore the database from a backup" }],
+  [/^Неверный запрос$/, { kk: "Сұрау қате", en: "Invalid request" }],
 ];
 
 const LOCALES = { ru: "ru-RU", kk: "kk-KZ", en: "en-GB" };
@@ -493,7 +497,8 @@ const formatNumber = value => new Intl.NumberFormat(FORMAT_LOCALES[language], { 
 function formatDate(value) {
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ?
-    parsed.toLocaleString(FORMAT_LOCALES[language], { dateStyle: "short", timeStyle: "short" }) : String(value || "");
+    // Local time always carries its zone, so it cannot be confused with UTC values nearby.
+    parsed.toLocaleString(FORMAT_LOCALES[language], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }) : String(value || "");
 }
 const issueText = (code, fallback) => (language === "ru" ? fallback : ISSUES[language]?.[code]) || fallback;
 function serverText(message) {
