@@ -98,6 +98,13 @@ class AccountingStore {
       if (row.source_id !== source.code) domain.fail("sourceMismatch");
       if (!["kg", "g", "t"].includes(row.unit)) domain.fail("incompatibleUnit");
       if (value.start_utc && (value.start_utc < period.start_utc || value.end_utc > period.end_utc)) domain.fail("outsidePeriod");
+      // A point (non-interval) mapping is bound by its observation time. Half-open
+      // period as in Core facts; a cumulative meter may read exactly at the end.
+      if (!value.start_utc) {
+        const observed = Date.parse(row.observed_at_utc), start = Date.parse(period.start_utc), end = Date.parse(period.end_utc);
+        if (!Number.isFinite(observed)) domain.fail("invalidObservation");
+        if (observed < start || observed > end || (observed === end && value.fact_type !== "cumulative_meter")) domain.fail("outsidePeriod");
+      }
       const prior = one(this.db, `SELECT m.* FROM period_measurements m WHERE m.import_id=? AND m.row_number=?
         AND NOT EXISTS(SELECT 1 FROM period_measurements n WHERE n.supersedes_id=m.id)`,
       [value.import_id, value.row_number]);
