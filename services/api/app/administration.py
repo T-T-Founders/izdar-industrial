@@ -44,6 +44,7 @@ def public_user(user):
         "email": user.email,
         "role": user.role,
         "active": user.active,
+        "totp_enabled": user.totp_enabled,
     }
 
 
@@ -132,6 +133,25 @@ def reset_password(
     user.password_hash = hash_password(request.password)
     revoke_sessions(db, user)
     audit(db, actor, "user.password_reset", "user", user.id)
+    commit(db)
+    return {"success": True}
+
+
+@router.post("/users/{user_id}/mfa/reset")
+def admin_reset_mfa(
+    user_id: str,
+    actor: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    user = scoped_user(db, actor, user_id)
+    user.totp_enabled = False
+    user.totp_secret_enc = None
+    user.recovery_codes_json = None
+    user.totp_last_used_step = None
+    user.pending_totp_secret_enc = None
+    user.pending_recovery_codes_json = None
+    revoke_sessions(db, user)
+    audit(db, actor, "user.mfa_admin_reset", "user", user.id)
     commit(db)
     return {"success": True}
 

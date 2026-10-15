@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -59,6 +60,13 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    totp_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    totp_key_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    totp_last_used_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    recovery_codes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    pending_totp_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_recovery_codes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -214,13 +222,41 @@ class RowRemediation(Base):
 
 
 class LoginAttempt(Base):
-    """Failed authentication attempt, indexed only by HMAC pseudonym."""
+    """Failed authentication attempt, indexed only by HMAC pseudonyms."""
 
     __tablename__ = "login_attempts"
-    __table_args__ = (Index("ix_login_attempts_subject_time", "subject_hash", "attempted_at"),)
+    __table_args__ = (
+        Index("ix_login_attempts_subject_time", "subject_hash", "attempted_at"),
+        Index("ix_login_attempts_ip_time", "ip_hash", "attempted_at"),
+        Index("ix_login_attempts_account_ip_time", "account_ip_hash", "attempted_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     subject_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    account_ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     attempted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, nullable=False
+    )
+
+
+class MfaChallenge(Base):
+    """Short-lived challenge issued upon valid password when 2FA is active."""
+
+    __tablename__ = "mfa_challenges"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    challenge_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), index=True, nullable=False
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
