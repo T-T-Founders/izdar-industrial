@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   verifyImport: id => invoke("verifyImport", id),
   remediateRow: (id,row,action,value,reason) => invoke("remediateRow",id,row,action,value,reason),
   auditTrail: facilityId => invoke("auditTrail",facilityId),
+  importIndex: facilityId => invoke("importIndex", facilityId),
   pickImport: facilityId => invoke("pickImport", facilityId),
   reviewSheet: (token, sheet) => invoke("reviewSheet", token, sheet),
   previewMapping: (token, mapping) => invoke("previewMapping", token, mapping),

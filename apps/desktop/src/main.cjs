@@ -155,6 +155,7 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
   ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => localStore.remediateRow(id,row,action,value,reason)));
   ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
+  ipcMain.handle("izdar:importIndex", guarded(facilityId => localStore.importIndex(facilityId)));
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
   const reviewOf = (token, entry, sheet = null) => ({ token, ...localStore.previewIntake(entry.facilityId, entry.filename, entry.bytes, sheet) });

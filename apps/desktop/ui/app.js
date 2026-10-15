@@ -4,7 +4,7 @@ const api = window.izdar;
 const { t, formatNumber: fmt, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
+  imports: [], importIndex: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false,
   forecastRuns: [], forecastDraft: null, forecastBusy: false, forecastCoreId: "",
@@ -31,6 +31,26 @@ function errorText(error, fallback) {
   const coded = /^((?:accounting|intake|core|report|finance|approval|forecast)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
+
+// Rows are always named by their number in the plant file. Canonical row n of an intake-v3
+// import is file row source_rows[n-2]; older imports number their rows as the file does.
+const rowMapOf = importId => state.importIndex.find(item => item.id === importId)?.source_rows || null;
+const fileRowOf = (importId, row) => rowMapOf(importId)?.[row - 2] ?? row;
+const importName = importId => state.imports.find(item => item.id === importId)?.dataset.filename || importId;
+/** The canonical row behind a file row number, or null when the file has no measurement there. */
+function canonicalRowOf(imported, fileRow) {
+  const canonical = imported.source_rows ? imported.source_rows.indexOf(fileRow) + 2 : fileRow;
+  return Number.isInteger(canonical) && imported.records.some(record => record.row === canonical) ? canonical : null;
+}
+// A row field starts at the first measurement row of the chosen file and follows a file change until edited.
+const rowInput = (id, importId) => {
+  const first = importId ? String(fileRowOf(importId, 2)) : "";
+  return '<input class="form-input" id="' + id + '" required type="number" min="1" step="1" inputmode="numeric" value="' + first + '" data-auto="' + first + '" />';
+};
+document.addEventListener("change", event => {
+  const input = { "measurement-import": $("#measurement-row"), "core-import": $("#core-row") }[event.target.id];
+  if (input && input.value === input.dataset.auto) input.value = input.dataset.auto = String(fileRowOf(event.target.value, 2));
+});
 
 let noticeTimer = 0;
 function notify(message, error = false) {
@@ -88,14 +108,14 @@ async function reload() {
     const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
     const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
     const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
-    const [imports,audit,profile,sources,periods,revisions,financeRules]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId)]):[[],[],{limits:[]},[],[],[],[]];
+    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId)]):[[],[],{limits:[]},[],[],[],[],[]];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     // Without a choice yet, open the most recently finished period: that is where the work is.
     const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
     const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:finished?.id||periods[0]?.id||"";
     const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
     if(sequence!==reloadSequence)return;
-    Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
+    Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
       coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
@@ -278,10 +298,13 @@ function importsView() {
 
 function auditView() {
   return '<section class="panel">' +
-    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("audit.row", "num") +
+    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
       th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
       state.audit.map(e => "<tr><td>" + html(date(e.timestamp)) + "</td><td>" + html(e.actor) +
-      '</td><td class="num">' + fmt(e.row_number) + "</td><td>" + html(e.old_value) + " → " + html(e.new_value) + "</td><td>" + html(e.reason) +
+      '</td><td class="file"><button type="button" class="link" data-open="' + html(e.import_id) + '">' + html(e.filename ?? importName(e.import_id)) + "</button>" +
+      '</td><td class="num">' + fmt(e.file_row ?? e.row_number) + "</td><td>" +
+      // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
+      (e.kind === "confirm" ? html(t("audit.confirmed", { value: e.old_value })) : html(e.old_value) + " → " + html(e.new_value)) + "</td><td>" + html(e.reason) +
       "</td></tr>").join("") + "</tbody></table></div>" :
       empty(t("audit.empty"))) + "</section>";
 }
@@ -316,7 +339,7 @@ function accountingView() {
     '</h2><form id="measurement-form" class="inline-form">' +
     field("accounting.file", '<select class="form-input" id="measurement-import" required>' +
       options(state.imports, "", i => i.dataset.filename) + "</select>") +
-    field("accounting.row", input("measurement-row", 'type="number" min="2" max="5001" step="1" value="2"')) +
+    field("accounting.row", rowInput("measurement-row", state.imports[0]?.id)) +
     field("accounting.type", '<select class="form-input" id="measurement-type">' +
       ["instantaneous", "interval_mass", "cumulative_meter", "estimated"].map(type => '<option value="' + type + '">' + html(t("accounting." + type)) + "</option>").join("") + "</select>") +
     field("accounting.start", input("measurement-start", 'maxlength="35" disabled placeholder="2026-10-01T00:00:00Z"')) +
@@ -331,7 +354,7 @@ function accountingView() {
     const trace = ids => ids.slice(0, 100).map(id => {
       const f = facts.get(id), file = state.imports.find(i => i.id === f?.import_id);
       return file ? '<button type="button" class="link" data-open="' + html(file.id) + '">' + html(file.dataset.filename) +
-        " · " + html(t("issues.row", { n: f.row_number })) + "</button>" : html(id);
+        " · " + html(t("issues.row", { n: fmt(fileRowOf(file.id, f.row_number)) })) + "</button>" : html(id);
     }).join(", ");
     report = '<section class="panel" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
       html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
@@ -581,13 +604,16 @@ document.addEventListener("submit", async event => {
     if (result) { state.periodId = result.id; render(); }
   } else if (event.target.id === "measurement-form") {
     event.preventDefault();
+    const fileRow = Number($("#measurement-row").value);
     const input = { source_id: state.sourceId, period_id: state.periodId, import_id: $("#measurement-import").value,
-      row_number: Number($("#measurement-row").value), fact_type: $("#measurement-type").value, reason: $("#measurement-reason").value };
+      row_number: null, fact_type: $("#measurement-type").value, reason: $("#measurement-reason").value };
     if (input.fact_type === "interval_mass") { input.start = $("#measurement-start").value; input.end = $("#measurement-end").value; }
     await run(async () => {
+      // The form takes the row number shown in the file; the store binds the canonical row behind it.
       const imported = await api.importDetails(input.import_id);
+      input.row_number = canonicalRowOf(imported, fileRow);
       const row = imported.records.find(r => r.row === input.row_number);
-      if (!row) throw new Error("accounting.invalidObservation");
+      if (!row) throw new Error("accounting.rowNotInFile:" + (Number.isSafeInteger(fileRow) ? fileRow : 0));
       const prior = await api.listPeriodMeasurements({ source_id: input.source_id, period_id: input.period_id, indicator: row.indicator });
       input.supersedes_id = prior.find(f => f.import_id === input.import_id && f.row_number === input.row_number)?.id || null;
       return api.createPeriodMeasurement(input);
@@ -727,7 +753,7 @@ function coreView() {
     coreField('period_id',coreSelect('core-period',coreRefs('periods'),state.periodId))+coreField('catalog_revision_id',coreSelect('core-catalog',coreRefs('catalog'),state.coreCatalogId))+
     '<button type="button" class="btn primary" id="core-calculate"'+(!state.sourceId||!state.periodId||!state.coreCatalogId||state.coreBusy?' disabled':'')+'>'+html(coreLabel('calculate'))+'</button></div></section>';
   const bind=state.sourceId&&state.periodId&&state.coreCatalogId&&state.imports.length?'<section class="panel"><h2>'+html(coreLabel('binding'))+'</h2><form class="inline-form" id="core-fact-form">'+
-    coreField('file',coreSelect('core-import',state.imports.map(r=>[r.id,r.dataset.filename])))+coreField('row',coreInput('core-row','2'))+
+    coreField('file',coreSelect('core-import',state.imports.map(r=>[r.id,r.dataset.filename])))+coreField('row',rowInput('core-row',state.imports[0]?.id))+
     coreField('fact_type',coreSelect('core-fact-type',['instantaneous','interval_mass','interval_rate','interval_concentration','cumulative_meter','estimated'].map(k=>[k,coreLabel(k)])))+
     coreField('start',coreInput('core-start','',true))+coreField('end',coreInput('core-end','',true))+
     coreField('method',coreSelect('core-method',coreRefs('method'),'',true))+
@@ -738,7 +764,7 @@ function coreView() {
   const revisions='<section class="panel"><h2>'+html(coreLabel('revisions'))+'</h2><p>'+html(coreLabel('limited'))+'</p><ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
     '<li>'+html(coreLabel(r.kind)+' · '+r.code+' v'+r.version)+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></section>';
   const run=state.coreResult, result=run?.result;
-  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p><p>'+html(coreLabel('mass'))+': <strong>'+html(result.accounted_mass_display??coreLabel('unavailable'))+'</strong> kg'+(result.accounted_mass_kg?' · '+html(exactQuantity(result.accounted_mass_kg))+' kg ('+html(reportLabel('exact'))+')':'')+'</p><p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul><h3>'+html(coreLabel('gaps'))+'</h3><ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+html(g.start_utc+' — '+g.end_utc)+'</li>').join('')+'</ul><h3>'+html(coreLabel('limit'))+'</h3><ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+l.revision_id)+'</li>').join('')+'</ul><details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(f.import_id+':'+f.row_number)+'</button> · '+html(f.source_sha256)+' · '+html(f.value_text+' '+f.unit)+'</li>').join('')+'</ul></details></section>':'';
+  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p><p>'+html(coreLabel('mass'))+': <strong>'+html(result.accounted_mass_display??coreLabel('unavailable'))+'</strong> kg'+(result.accounted_mass_kg?' · '+html(exactQuantity(result.accounted_mass_kg))+' kg ('+html(reportLabel('exact'))+')':'')+'</p><p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul><h3>'+html(coreLabel('gaps'))+'</h3><ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+html(g.start_utc+' — '+g.end_utc)+'</li>').join('')+'</ul><h3>'+html(coreLabel('limit'))+'</h3><ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+l.revision_id)+'</li>').join('')+'</ul><details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(f.source_sha256)+' · '+html(f.value_text+' '+f.unit)+'</li>').join('')+'</ul></details></section>':'';
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(date(r.created_at)+' · '+r.output_sha256.slice(0,12))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,r.id+' · '+r.output_sha256.slice(0,12)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
 }
@@ -776,11 +802,14 @@ document.addEventListener('submit',async event=>{
     await coreAction(async()=>{const r=await api.createCoreRevision(input);state.coreEdit='';return r;});
   }
   if(form.id==='core-fact-form'){
-    event.preventDefault();const input={...coreScope(),import_id:$('#core-import').value,row_number:Number($('#core-row').value),fact_type:$('#core-fact-type').value,
+    event.preventDefault();const fileRow=Number($('#core-row').value);const input={...coreScope(),import_id:$('#core-import').value,row_number:null,fact_type:$('#core-fact-type').value,
       method_revision_id:$('#core-method').value||null,reason:$('#core-reason').value,uncertainty:$('#core-uncertainty').value};
     if(input.fact_type.startsWith('interval_')){input.start=$('#core-start').value;input.end=$('#core-end').value;}
     if($('#core-flow-value').value)input.flow={value:$('#core-flow-value').value,unit:$('#core-flow-unit').value,evidence:{reference:$('#core-flow-reference').value,sha256:$('#core-flow-hash').value}};
-    await coreAction(async()=>{const prior=await api.getCoreBinding({facility_id:state.facilityId,import_id:input.import_id,row_number:input.row_number});input.supersedes_id=prior?.id||null;return api.createCoreFact(input);});
+    // The form takes the row number shown in the file; the store binds the canonical row behind it.
+    await coreAction(async()=>{const imported=await api.importDetails(input.import_id);input.row_number=canonicalRowOf(imported,fileRow);
+      if(input.row_number===null)throw new Error('core.rowNotInFile:'+(Number.isSafeInteger(fileRow)?fileRow:0));
+      const prior=await api.getCoreBinding({facility_id:state.facilityId,import_id:input.import_id,row_number:input.row_number});input.supersedes_id=prior?.id||null;return api.createCoreFact(input);});
   }
   if(form.id==='core-close-form'){
     event.preventDefault();const input={period_id:state.periodId,run_ids:[...$('#core-close-runs').selectedOptions].map(o=>o.value),reason:$('#core-close-reason').value};
