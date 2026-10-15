@@ -34,7 +34,8 @@ const intake = require("./intake-v3.cjs");
 // Stored imports replay the converter version that produced them.
 const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), intake].map(c => [c.VERSION, c]));
 const NAME_LIMIT = 160;
-const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
+// A code may not start with "-": spreadsheets would read "-2-3" as a formula.
+const SITE_CODE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 const now = () => new Date().toISOString();
 
 function median(values) {
@@ -80,7 +81,8 @@ async function atomicWrite(destination, bytes) {
 }
 
 function validateLabel(value, field) {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > NAME_LIMIT) {
+  // Control characters and U+FFFE/U+FFFF cannot be stored in spreadsheet exports.
+  if (typeof value !== "string" || !value.trim() || value.trim().length > NAME_LIMIT || /[\u0000-\u001f\u007f\ufffe\uffff]/.test(value)) {
     throw new Error(field + ": необходимо от 1 до " + NAME_LIMIT + " символов");
   }
   return value.trim();

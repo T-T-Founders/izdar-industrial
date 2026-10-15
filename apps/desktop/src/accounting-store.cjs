@@ -79,6 +79,8 @@ class AccountingStore {
     const value = domain.measurementInput(input);
     return this.store._mutate(() => {
       const { source, period } = this.context(value);
+      // A closed period is evidence; new bindings belong to a correction period.
+      if (this.store.core.getCorePeriodState(period.id).status !== "open") domain.fail("periodClosed");
       const imported = this.store.getImport(value.import_id);
       if (imported.facility_id !== source.facility_id) domain.fail("facilityMismatch");
       // Only one bounded source replay per explicit mapping action. Coverage of
