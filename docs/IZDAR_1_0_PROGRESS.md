@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 1 technically accepted/integrated; Stage 2 source capture and internal drafts.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 10 on Stage 2 branch / 9 integrated (baseline 5).
+Current stage: Stage 1 accepted; Stage 2 internal-draft engineering accepted. Official form adapters remain gated on source/specialist verification.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 10 integrated (baseline 5).
 
 ## Verified baseline
 
@@ -55,10 +55,14 @@ confirmation. See REVIEWS_1_0.md for concrete findings and fixes. Do not call
 Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 
 - [x] 0: baseline/scope PR reviewed and accepted; #27–29 integrated.
-- [x] 1: environmental foundation engineering/synthetic gate accepted in #30. First slice: sources, timezone-aware periods,
-  explicit typed row mappings, dedup/coverage, safe schema upgrade, guarded IPC,
-  RU/KK/EN UI. Permits, normative limits, catalog and full accounting remain next.
-- [ ] 2: versioned ПЭК, ФНО 870.00, 2-ТП (воздух) draft workflows and source register.
+- [x] 1: environmental foundation engineering/synthetic gate accepted in #30:
+  versioned source/catalog/permit/method/limit/period/review evidence, exact
+  quantities, coverage/dedup, provenance, closure/correction periods, workers,
+  migration/recovery, guarded IPC and localized UI. External domain gates remain.
+- [x] 2a: three traceable internal ПЭК/ФНО/2-ТП draft workflows and source register
+  accepted in #31; labels accurately state unverified legal mapping.
+- [ ] 2b: regulator-aligned field/template adapters and independent specialist
+  acceptance. Primary source gaps and exact applicability/rounding remain open.
 - [ ] 3: exact-decimal finance, effective-date rates, specialist reference cases.
 - [ ] 4: immutable approval revisions; authentic NCALayer or disabled blocker.
 - [ ] 5: interval-based forecast with safe insufficient-data handling.
@@ -81,9 +85,12 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 - Baseline documentation drift (v2 intake description and stale README v0.6
   heading) is corrected in #29; no historical evaluator was edited.
 
-Next implementable task after first-slice acceptance: reconcile #27 and continue
-Stage 1 with source validity/pollutant catalog, permit evidence and reviewed
-normative limits. Period mass remains unavailable pending reviewed methodology.
+Next scoped work: resolve Stage 2 consolidated-source/field/effective-date and
+independent specialist gates before enabling an official adapter. Safe internal
+review packages, source trace, immutable revisions and deterministic exports are
+implemented and accepted. Stage 3's effective-date finance registry and separate
+scenario engine need their own branch/review; verified rates/reference cases are
+not yet supplied, and no monetary/legal result is claimed.
 
 Next required human approvals: independent methodology/legal/certificate/pilot
 evidence and final stable publication. Routine technical acceptance and merge
@@ -181,3 +188,34 @@ functional safe work on synthetic data. No tax rate, signature identity, real
 equipment access or government filing authorization has been invented. Stage 3
 verified payment calculations require a separately reviewed effective-date rate
 registry and named specialist reference cases; these are not claimed implemented.
+
+## Final acceptance record for this implementation interval
+
+PR #31 final code head `b2f5498284671879c7501afa040a683e13e2ae29`:
+[CI 38697845330](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38697845330),
+[Windows/macOS 38697844929](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38697844929),
+all five checks **success**. Windows ran all four actual UI workflows and
+packaged-ASAR Core/report/export checks; macOS built its installers and ran native
+Electron regressions. Ready before ordinary merge
+`344ed79fc150069f2bba13b7824ab5fb6641be0f` into release/izdar-1.0.
+
+Integrated in order: #27 intake (`33232ff`), #28 baseline (`225b6cf`), #29 schema
+bridge/coverage (`5b64237`), #30 physical Core (`0261ea2`), #31 internal reports
+(`344ed79`). No squash/rebase/force push, source/ledger rewriting, main merge or
+release publication. Main remains `206a0e604acd791565f9eeecb7f00a9e7974a1a1`.
+
+Final code evidence: 124 Node tests / 84 bundled Electron tests, all four real UI
+workflows, native picker and exact export SHA, 22 cross-engine parity cases / 34
+frozen files, API/Web/security and both platform build checks. Migration fixtures
+cover schemas 3–9 into 10, old source/contract/canonical/correction evidence and
+closed Core snapshots, restore/WAL/late rollback/failure refusal.
+
+This is an accepted engineering/synthetic increment, not completion of the whole
+1.0 plan or certified industrial deployment. Official source/field/rate review,
+real signing identity, current classifier evidence, manual Windows install/upgrade/
+restore and an authorized pilot remain explicit gates. Stages 3–8 are not falsely
+marked implemented. Stage 2 is the next stage actually developed after Stage 1;
+its functional internal draft scope is integrated and its official adapters stay
+disabled pending the register's blockers. No per-PR user permission is required
+for authorized technical work; specialist evidence cannot be replaced by agent
+self-attestation.
