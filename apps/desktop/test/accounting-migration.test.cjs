@@ -101,11 +101,13 @@ test("backup failure prevents every structural write and closes the handle", asy
 test("partial migration conflict rolls back, leaves a valid original snapshot and supports restore", async t => {
   const directory = await folder(t), expected = await fixture(directory, 5);
   const collision = new DatabaseSync(expected.filename);
-  collision.exec("CREATE TABLE emission_sources(synthetic_conflict TEXT)"); collision.close();
+  // Fail late, after earlier new tables/indexes were created in the transaction.
+  collision.exec("CREATE TABLE coverage_runs(synthetic_conflict TEXT)"); collision.close();
   await assert.rejects(LocalStore.open(directory), /already exists/);
   const check = new DatabaseSync(expected.filename);
   assert.equal(check.prepare("PRAGMA user_version").get().user_version, 5);
   assert.equal(check.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='period_measurements'").get().n, 0);
+  assert.equal(check.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='emission_sources'").get().n, 0);
   assertEvidence(check, expected); check.close();
   const snapshotName = (await fs.readdir(path.join(directory, "backups"))).find(f => f.startsWith("before-upgrade-v5-"));
   const backup = new DatabaseSync(path.join(directory, "backups", snapshotName));
@@ -133,4 +135,24 @@ test("a schema-7 file missing an evidence guard is refused on reopen", async t =
   const before = await fs.readFile(filename);
   await assert.rejects(LocalStore.open(directory), /schemaMismatch/);
   assert.deepEqual(await fs.readFile(filename), before);
+});
+
+test("v5 XLSX canonical bytes, contract snapshot and corrected ledger survive upgrade", async t => {
+  const directory = await folder(t);
+  let store = await LocalStore.open(directory);
+  try {
+    const org = await store.addOrganization("Synthetic XLSX archive"), site = await store.addFacility(org.id, "PLANTA", "Synthetic");
+    const source = await fs.readFile(path.resolve(__dirname, "../../../data/synthetic/xlsx-fixture.xlsx"));
+    const imported = await store.importCsv(site.id, "archive.xlsx", source);
+    const changed = await store.remediateRow(imported.id, 3, "replace", "2,5", "Synthetic pre-upgrade correction");
+    const before = store.db.native.prepare("SELECT original_csv,canonical_csv,canonical_sha256,contract_snapshot_json,contract_sha256,remediation_head FROM imports WHERE id=?").get(imported.id);
+    const events = store.remediationHistory(imported.id);
+    require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
+    store.db.run("PRAGMA user_version=5"); await store.close();
+    store = await LocalStore.open(directory);
+    const after = store.db.native.prepare("SELECT original_csv,canonical_csv,canonical_sha256,contract_snapshot_json,contract_sha256,remediation_head FROM imports WHERE id=?").get(imported.id);
+    assert.deepEqual(after, before); assert.deepEqual(store.remediationHistory(imported.id), events);
+    assert.equal(store.getImport(imported.id).remediation_head, changed.remediation_head);
+    assert.equal(store.verifyImport(imported.id).status, "verified");
+  } finally { await store.close(); }
 });
