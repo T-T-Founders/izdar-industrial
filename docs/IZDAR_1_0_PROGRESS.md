@@ -2,7 +2,7 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Task 0B implemented, first-slice review pending; Stage 1 incomplete.
+Current stage: PR #27–29 technical acceptance/integration; Stage 1 continuation authorized.
 Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 5.
 
 ## Verified baseline
@@ -49,8 +49,10 @@ First reviewable PRs (independent branches, both target integration):
   scenarios passed. Windows/macOS Electron each ran 49 storage/domain tests.
   Domain details and limitations: `docs/ENVIRONMENTAL_ACCOUNTING.md` in #29.
 
-Task 0B is implemented, not yet accepted. No feature PR was merged and integration
-still points to baseline main. Do not call Stage 1 or IZDAR 1.0 complete.
+Task 0B was delivered in the previous session. The user has now authorized
+continuous technical review, repairs and integration without per-stage user
+confirmation. See REVIEWS_1_0.md for concrete findings and fixes. Do not call
+Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 
 - [ ] 0: baseline/scope PR reviewed and accepted.
 - [ ] 1: environmental foundation. First slice: sources, timezone-aware periods,
@@ -81,14 +83,15 @@ Next implementable task after first-slice acceptance: reconcile #27 and continue
 Stage 1 with source validity/pollutant catalog, permit evidence and reviewed
 normative limits. Period mass remains unavailable pending reviewed methodology.
 
-Next required human approval: review of concrete PRs; final public stable 1.0
-publication requires separate explicit authorization. No new release requested.
+Next required human approvals: independent methodology/legal/certificate/pilot
+evidence and final stable publication. Routine technical acceptance and merge
+into release/izdar-1.0 are explicitly authorized; no main merge or release requested.
 
-Execution gate from master plan section 0.4: "Do not merge an unreviewed or
-failing PR." Task 0C continues "After the first vertical slice is accepted".
-Neither human gate has been replaced with an automated test or self-approval.
-Main and the integration branch retain the baseline commit; no tags/releases,
-real plant connections, legal claims or signing operations were performed.
+The latest user instruction authorizes agent technical review/acceptance for
+PRs #27–29 and subsequent stages. Every merge still requires actual code review,
+defect resolution and green exact-head CI; no GitHub review approval is forged.
+Independent legal/security certification is not supplied by this acceptance.
+Main, public tags/releases and real plant networks remain outside this work.
 
 Changed areas in #29: additive accounting schema/domain/workers; narrow IPC and
 preload; RU/KK/EN screen; migration/security/domain/Electron/ASAR tests; CI gates;
