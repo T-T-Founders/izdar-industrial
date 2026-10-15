@@ -176,6 +176,17 @@ if (!process.versions.electron) {
             true,
           );
           outsider.destroy();
+          await win.webContents.executeJavaScript(`(async()=>{
+            const wait=async fn=>{for(let i=0;i<500;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Capture scope timeout');},change=(id,value)=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));},ready=()=>document.getElementById('content').getAttribute('aria-busy')==='false';
+            change('org-picker',${JSON.stringify(ctx.organization)});await wait(()=>document.getElementById('facility-picker').value===${JSON.stringify(ctx.facility)}&&ready());
+            change('forecast-period',${JSON.stringify(ctx.period)});await wait(()=>ready()&&document.querySelector('[data-forecast-open="'+${JSON.stringify(saved.id)}+'"]'));
+            document.querySelector('[data-forecast-open="'+${JSON.stringify(saved.id)}+'"]').click();await wait(()=>ready()&&document.getElementById('forecast-preview'));document.getElementById('forecast-preview').scrollIntoView({block:'start'});
+          })()`);
+          if (process.env.IZDAR_QA_CAPTURE_FILE)
+            fs.writeFileSync(
+              process.env.IZDAR_QA_CAPTURE_FILE,
+              (await win.webContents.capturePage()).toPNG(),
+            );
           console.log(
             "Forecast UI: exact scenarios/bounds, insufficient-data null, internal threshold time, stale remediation, immutable native XLSX/JSON, RU/KK/EN, delayed scope, cancellation/protected DB/foreign window passed",
           );

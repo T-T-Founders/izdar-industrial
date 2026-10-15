@@ -1340,7 +1340,9 @@ function forecastView() {
   const draft = state.forecastDraft, m = draft?.manifest, r = m?.result, saved = r?.input_manifest.run;
   const runs = [...state.coreRuns, ...(saved && !state.coreRuns.some(x => x.id === saved.id) ? [saved] : [])];
   const selected = runs.find(x => x.id === state.forecastCoreId), same = saved?.id === selected?.id;
-  const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && !state.coreRevisions.some(n => n.supersedes_id === x.id));
+  const catalogCode = state.coreRevisions.find(x => x.id === selected?.catalog_revision_id)?.code;
+  const catalogIds = new Set(state.coreRevisions.filter(x => x.kind === 'catalog' && x.code === catalogCode).map(x => x.id));
+  const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && catalogIds.has(x.payload.catalog_revision_id) && !state.coreRevisions.some(n => n.supersedes_id === x.id));
   const context = '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '<p>' + html(forecastLabel('disclaimer')) + '</p><p>' + html(forecastLabel('policy')) + '</p></section>';
   const form = runs.length ? '<section class="panel"><h2>' + html(forecastLabel('create')) + '</h2><form id="forecast-form">' +
     field('run', coreSelect('forecast-run', runs.map(x => [x.id, (state.sources.find(s => s.id === x.source_id)?.code || x.source_id) + ' · ' + (state.coreRevisions.find(c => c.id === x.catalog_revision_id)?.code || '') + ' · ' + x.output_sha256.slice(0, 12)]), state.forecastCoreId)) +

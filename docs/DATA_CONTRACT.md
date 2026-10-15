@@ -168,3 +168,11 @@ previous SHA and decision; independent versioning/resolver preserves replay.
 Canonical JSON package exports include root and complete decisions; signed and
 submitted are always false. Live source/head currentness is outside hashed bytes.
 See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md) for constraints and trust limits.
+
+SQLite 13 forecast_runs pins a Core run/output SHA, source/period/catalog, cutoff,
+reference time, reason/OS actor, forecast and export versions. No imported source,
+canonical table, correction or earlier snapshot is updated. interval-forecast-v1
+stores exact rational scenario masses and optional internal threshold time; actual
+period mass remains null. Insufficient-data scenarios contain null estimates.
+Canonical JSON and XLSX replay the pinned version; currentness is separate.
+See INTERVAL_FORECAST.md for eligibility, horizon and precision rules.

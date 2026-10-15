@@ -57,14 +57,12 @@ class ForecastStore {
       ).n >= 100
     )
       fail("tooMuchData");
-    const result = protocol
-      .resolve(protocol.VERSION)
-      .calculate({
-        run,
-        as_of: v.as_of,
-        limit_revision_id: v.limit_revision_id,
-        reference_time: envelope.attribution.created_at,
-      });
+    const result = protocol.resolve(protocol.VERSION).calculate({
+      run,
+      as_of: v.as_of,
+      limit_revision_id: v.limit_revision_id,
+      reference_time: envelope.attribution.created_at,
+    });
     const manifest = {
       ...envelope.attribution,
       facility_id: run.facility_id,
@@ -74,6 +72,7 @@ class ForecastStore {
       core_run_id: run.id,
       core_run_sha256: run.output_sha256,
       reason: v.reason,
+      export_version: protocol.EXPORT_VERSION,
       result,
     };
     return {
@@ -135,6 +134,7 @@ class ForecastStore {
     if (!row) fail("notFound");
     const m = JSON.parse(row.manifest_json),
       r = m.result;
+    protocol.resolveExport(m.export_version);
     if (
       [
         "id",
@@ -178,10 +178,9 @@ class ForecastStore {
   exportSnapshot(value) {
     const revision = this.readForecast(value.id);
     return {
-      bytes: require("./forecast-export-v1.cjs").exportForecast(
-        revision,
-        value.format,
-      ),
+      bytes: protocol
+        .resolveExport(revision.manifest.export_version)
+        .exportForecast(revision, value.format),
       revision: {
         id: revision.manifest.id,
         source_state: revision.source_state,

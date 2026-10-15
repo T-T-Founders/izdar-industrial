@@ -57,7 +57,28 @@ test("three interval masses: 6 kg observed, 12 baseline, 9 lower and 15 upper; i
           .digest("hex"),
         out.output_sha256,
       );
-    else assert.equal(Buffer.from(a.bytes).subarray(0, 2).toString(), "PK");
+    else {
+      const book = new Map(
+        require("../src/xlsx.cjs").readWorkbook(Buffer.from(a.bytes)),
+      );
+      assert.deepEqual(
+        [...book.keys()],
+        ["Прогноз", "Интервалы", "Происхождение"],
+      );
+      assert.equal(
+        book
+          .get("Прогноз")
+          .find((row) => row[0] === "Baseline scenario kg (exact)")[1],
+        "12/1",
+      );
+      assert.equal(book.get("Интервалы").length, 5);
+      assert.equal(
+        book
+          .get("Происхождение")
+          .find((row) => row[0] === "Forecast JSON SHA-256")[1],
+        out.output_sha256,
+      );
+    }
   }
 });
 test("time-weighted rate uses real unequal interval durations, not arithmetic mean of rates", async (t) => {

@@ -13,6 +13,7 @@ const POLICY = Object.freeze({
   minimum_history_ms: 3600000,
   maximum_horizon_history_ratio: 4,
   bounds: "observed_interval_rate_extremes_not_confidence",
+  threshold_time_rounding: "ceil_millisecond",
 });
 const fail = (code) => {
   throw Error("forecast." + code);

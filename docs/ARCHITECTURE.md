@@ -72,3 +72,14 @@ stable. Narrow IPC/native JSON export and RU/KK/EN Windows UI keep OS attributio
 explicit; no renderer network or signing capability is added. NCALayer remains
 unavailable until official integration/test identity/security acceptance. See
 [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md). Main/releases remain gated.
+
+## Stage 5 interval forecast
+
+SQLite 13 adds immutable per-stream rate scenarios alongside Core observations.
+The separate interval-forecast-v1 model consumes replay-verified Core intervals;
+contiguous sufficient history is mandatory, missing values remain null. Exact
+baseline/extreme-rate scenarios and conditional internal threshold reach time
+cannot become factual or regulatory mass. Engine/export versions and full source
+provenance are pinned; live currentness stays outside historical export bytes.
+Bounded read-only workers, serialized IMMEDIATE append, four guarded IPC methods
+and RU/KK/EN Windows UI preserve the offline boundary. See INTERVAL_FORECAST.md.

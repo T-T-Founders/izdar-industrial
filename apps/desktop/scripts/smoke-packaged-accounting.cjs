@@ -18,6 +18,9 @@ if (!process.versions.electron) {
   (async () => {
     const directory = process.env.IZDAR_ACCOUNTING_ASAR_TEST_DIR;
     if (!directory) throw new Error("QA temporary directory required");
+    const updaterRequire=require("node:module").createRequire(path.join(process.resourcesPath,"app.asar","node_modules/electron-updater/package.json"));
+    for(const dependency of Object.keys(updaterRequire("./package.json").dependencies))updaterRequire.resolve(dependency);
+    console.log("Packaged app.asar: updater production dependency paths resolve");
     const { LocalStore } = require(path.join(process.resourcesPath, "app.asar", "src/storage.cjs"));
     const store = await LocalStore.open(directory);
     try {

@@ -266,3 +266,35 @@ Test harness verifies the exact read-only request and pending-call coalescing.
 The real UI probes the service and retains disabled signing. No test certificate
 or access to the user's Windows loopback exists; real-device and EDS acceptance
 are explicit external blockers, not simulated by green CI.
+
+## Stage 5 exact interval rate scenarios
+
+Technical review covers frozen evaluator/exporter resolution, replay-verified Core
+metadata, exact time weighting rather than mean-of-rates, explicit cutoff/reference
+time, contiguous history and bounded horizon. No cut interval proration or gap
+filling; consistent duplicates collapse and conflicts/quality review block totals.
+Zero is distinct from insufficient data. Internal permit/limit review and validity
+are checked before conditional threshold time; upper-only/already-reached cases do
+not invent a baseline/historical crossing. UTC time rounds upward by a pinned rule.
+
+Source/period/catalog binding and Core output hash have independent SQLite guards.
+Writes reserve IMMEDIATE before worker snapshot. Historical scenario currentness
+is separate from canonical/XLSX bytes and original Core metadata is rechecked.
+Export version is pinned explicitly. UI filters thresholds by selected pollutant;
+post-await org/site/period/reload guards prevent delayed old-site previews. Model
+values cannot enter Core observations or report totals. Unknown versions fail closed.
+
+Migration tests preserve corrected imports, ledgers, closure, finance JSON, report
+XLSX and approval package/chain through schema-12 WAL snapshot, late DDL rollback,
+restoration and failed backup. Old production migration steps/39 archives remain
+exact; three new model/export/migration snapshots will be archived separately.
+All seven UI workflows and the new delayed-scope regression pass locally. Actual
+current-head Windows/macOS and final counts are recorded in the Stage 5 PR after
+CI. External model/domain/legal/pilot and genuine EDS acceptance remain open.
+
+Final local Stage 5 review: 174 Node / 134 bundled Electron tests, seven actual
+UI workflows, syntax, audit (0), parity 22 and archive 42 pass. XLSX is parsed to
+check exact scenario cells and provenance, not merely its ZIP prefix. Visual
+review completed on the synthetic forecast preview. Clean production dependency
+paths and real forecast workers resolve inside packaged ASAR. Current-head remote
+Windows/macOS success remains mandatory before ordinary integration merge.

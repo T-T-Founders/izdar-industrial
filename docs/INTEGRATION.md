@@ -97,3 +97,9 @@ and native canonical JSON export. It exposes no automatic API/Desktop sync,
 external signing port or industrial write path. NCALayer remains unavailable until
 official protocol, test identity, trust/revocation checks and security review are
 provided. See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md).
+
+Stage 5 offers local per-source/pollutant rate scenarios and deterministic native
+XLSX/JSON snapshots. It does not publish alarms, synchronize with the API, create
+measured observations or write to plant systems. NCALayer diagnostics remain a
+separate optional local TLS read-only action; EDS needs external certificate and
+validation acceptance. See INTERVAL_FORECAST.md and NCALAYER.md.

@@ -124,3 +124,10 @@ fixed to 127.0.0.1:13579, with bounded protocol/deadline and mandatory OS/bundle
 validation. Renderer networking remains prohibited. No signing/key/password method
 is invoked or trusted signature state enabled. See NCALAYER.md for official source
 revisions, threat boundary and missing test-certificate/validation acceptance.
+
+Stage 5 forecast is a bounded offline calculation, not an industrial write path or
+a certified alarm. Four fixed IPC methods enforce trusted sender/frame and typed
+inputs; native export protects database sidecars. Forecast records are append-only,
+Core bindings and replay hashes checked, stale inputs cannot create new estimates.
+No renderer networking, new dependency or source/correction mutation. OS attribution
+and external methodology/pilot limits are documented in INTERVAL_FORECAST.md.
