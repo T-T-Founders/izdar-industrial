@@ -8,7 +8,7 @@
 const DICTIONARIES = {
   ru: {
     "nav.label": "Разделы", "nav.overview": "Обзор", "nav.imports": "Файлы", "nav.audit": "Исправления", "nav.organizations": "Предприятия",
-    "ui.backup": "Резервная копия", "ui.language": "Язык", "ui.theme": "Тема",
+    "ui.backup": "Резервная копия", "ui.demo": "ДЕМО", "ui.demoHint": "Демо-режим: отдельная база с синтетическими данными", "ui.language": "Язык", "ui.theme": "Тема",
     "theme.system": "Как в системе", "theme.light": "Светлая", "theme.dark": "Тёмная",
     "scope.organization": "Предприятие", "scope.facility": "Площадка", "scope.noOrganizations": "Нет предприятий", "scope.noFacilities": "Нет площадок",
     "action.template": "Образец CSV", "action.import": "Загрузить файл", "action.add": "Добавить",
@@ -48,7 +48,7 @@ const DICTIONARIES = {
   },
   kk: {
     "nav.label": "Бөлімдер", "nav.overview": "Шолу", "nav.imports": "Файлдар", "nav.audit": "Түзетулер", "nav.organizations": "Кәсіпорындар",
-    "ui.backup": "Сақтық көшірме", "ui.language": "Тіл", "ui.theme": "Тақырып",
+    "ui.backup": "Сақтық көшірме", "ui.demo": "ДЕМО", "ui.demoHint": "Демо режимі: синтетикалық деректері бар бөлек база", "ui.language": "Тіл", "ui.theme": "Тақырып",
     "theme.system": "Жүйедегідей", "theme.light": "Ашық", "theme.dark": "Қараңғы",
     "scope.organization": "Кәсіпорын", "scope.facility": "Алаң", "scope.noOrganizations": "Кәсіпорын жоқ", "scope.noFacilities": "Алаң жоқ",
     "action.template": "CSV үлгісі", "action.import": "Файлды жүктеу", "action.add": "Қосу",
@@ -88,7 +88,7 @@ const DICTIONARIES = {
   },
   en: {
     "nav.label": "Sections", "nav.overview": "Overview", "nav.imports": "Files", "nav.audit": "Corrections", "nav.organizations": "Companies",
-    "ui.backup": "Backup", "ui.language": "Language", "ui.theme": "Theme",
+    "ui.backup": "Backup", "ui.demo": "DEMO", "ui.demoHint": "Demo mode: a separate database with synthetic data", "ui.language": "Language", "ui.theme": "Theme",
     "theme.system": "Match system", "theme.light": "Light", "theme.dark": "Dark",
     "scope.organization": "Company", "scope.facility": "Site", "scope.noOrganizations": "No companies", "scope.noFacilities": "No sites",
     "action.template": "CSV template", "action.import": "Upload file", "action.add": "Add",

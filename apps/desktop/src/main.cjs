@@ -11,6 +11,18 @@ const { readPreferences, writePreferences } = require("./preferences.cjs");
 
 let mainWindow = null;
 let localStore = null;
+// `--demo` opens a separate synthetic demo database; plant data is never touched.
+const DEMO = process.argv.includes("--demo");
+if (DEMO) app.setPath("userData", path.join(app.getPath("appData"), "IZDAR Industrial Demo"));
+const demoFolder = () => path.join(app.getPath("userData"), "Демо-файлы");
+async function prepareDemo() {
+  const { seedDemo, demoFiles } = require("./demo-seed.cjs");
+  await seedDemo(localStore);
+  await fs.mkdir(demoFolder(), { recursive: true });
+  for (const [name, bytes] of Object.entries(demoFiles())) {
+    await fs.writeFile(path.join(demoFolder(), name), bytes, { flag: "wx" }).catch(error => { if (error.code !== "EEXIST") throw error; });
+  }
+}
 
 function guarded(handler) {
   return guardIpc(handler, () => mainWindow, path.join(__dirname, "..", "ui", "index.html"));
@@ -83,7 +95,7 @@ function bindDesktopApi() {
   });
   ipcMain.handle("izdar:status", guarded(async () => ({
     ...localStore.getLocation(),
-    version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,
+    version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled, demo: DEMO,
   })));
   ipcMain.handle("izdar:getPreferences", guarded(() => readPreferences(app.getPath("userData"), app.getLocale())));
   ipcMain.handle("izdar:setPreferences", guarded(async preferences => {
@@ -111,6 +123,7 @@ function bindDesktopApi() {
     localStore._facilityForIntake(facilityId); pending.clear();
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "Загрузить CSV или XLSX в локальную базу IZDAR",
+      ...(DEMO ? { defaultPath: demoFolder() } : {}),
       properties: ["openFile"],
       filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
     });
@@ -188,12 +201,14 @@ async function createWindow(config) {
   // Native dialogs and the first paint follow the saved theme.
   nativeTheme.themeSource = (await readPreferences(app.getPath("userData"), app.getLocale())).theme;
   const win = new BrowserWindow({
-    title: "IZDAR Industrial",
+    title: DEMO ? "IZDAR Industrial — ДЕМО (синтетические данные)" : "IZDAR Industrial",
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
     webPreferences: rendererWebPreferences(path.join(__dirname, "preload.cjs")),
   });
   mainWindow = win;
+  // Keep the demo marker in the title; the page <title> would otherwise replace it.
+  if (DEMO) win.on("page-title-updated", event => event.preventDefault());
   // Dedicated non-persistent session: the renderer cannot make web requests.
   // Electron updater runs in the default session and is not affected.
   win.webContents.session.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
@@ -229,6 +244,7 @@ if (!app.requestSingleInstanceLock()) {
       app.setName("IZDAR Industrial");
       config = runtimeConfig();
       localStore = await LocalStore.open(app.getPath("userData"));
+      if (DEMO) await prepareDemo();
     } catch (error) {
       const message = String(error?.message || error);
       const display = message === "accounting.unintegratedSchema"

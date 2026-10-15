@@ -30,8 +30,9 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
 const SCHEMA_VERSION = 14;
-const intake = require("./intake-v2.cjs");
-const intakeV1 = require("./intake-v1.cjs");
+const intake = require("./intake-v3.cjs");
+// Stored imports replay the converter version that produced them.
+const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), intake].map(c => [c.VERSION, c]));
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
@@ -502,9 +503,9 @@ class LocalStore {
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
       } catch { canonicalValid = false; }
     }
-    if ([intake.VERSION, intakeV1.VERSION].includes(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
+    if (CONVERTERS.has(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
       try {
-        const converter = original.conversion_version === intakeV1.VERSION ? intakeV1 : intake;
+        const converter = CONVERTERS.get(original.conversion_version);
         const converted = converter.convert(converter.readSource(bytes, original.filename), JSON.parse(original.intake_mapping_json), facility.code);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;

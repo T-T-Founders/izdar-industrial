@@ -92,6 +92,7 @@ async function reload() {
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
       coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog")?.id||"",
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
+    $("#demo-badge").classList.toggle("hidden", !status?.demo);
     selectControls();render();
   } finally {
     if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy));}
@@ -116,6 +117,8 @@ function selectControls() {
 
 function setPage(view) {
   if (state.intake) { api.cancelImport(state.intake.token).catch(() => {}); state.intake = null; }
+  // A message about the previous screen must not stay on the next one.
+  window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden");
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
 }
