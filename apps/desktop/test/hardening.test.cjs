@@ -83,7 +83,7 @@ test("selected-facility policy rejects a mixed intake without partial persistenc
   try {
     store=await LocalStore.open(folder);
     const org=await store.addOrganization("Synthetic facilities"), site=await store.addFacility(org.id,"PLANTA","Synthetic site");
-    await assert.rejects(store.importCsv(site.id,"mixed.csv",Buffer.from(head+"a,PLANTA,s,2026-10-01T10:00:00Z,CO2,1,kg,raw\nb,PLANTB,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\n")),/выбранной площадке/);
+    await assert.rejects(store.importCsv(site.id,"mixed.csv",Buffer.from(head+"a,PLANTA,s,2026-10-01T10:00:00Z,CO2,1,kg,raw\nb,PLANTB,s,2026-10-01T10:01:00Z,CO2,1,kg,raw\n")),/выбрана PLANTA/);
     assert.equal(store.imports(site.id).length,0);
   } finally {if(store)await store.close();await fs.rm(folder,{recursive:true,force:true});}
 });

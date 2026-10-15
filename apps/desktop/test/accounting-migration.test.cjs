@@ -48,7 +48,7 @@ for (const version of [3, 4, 5]) test(`real schema-v${version} fixture upgrades 
   const directory = await folder(t), expected = await fixture(directory, version);
   let store = await LocalStore.open(directory);
   try {
-    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 7);
+    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 8);
     assertEvidence(store.db.native, expected);
     assert.equal(store.verifyImport(expected.importId).status, "verified");
     assert.equal(store.accounting.listEmissionSources(expected.facilityId).length, 0);
@@ -105,7 +105,7 @@ test("partial migration conflict rolls back, leaves a valid original snapshot an
   collision.exec("CREATE TABLE coverage_runs(synthetic_conflict TEXT)"); collision.close();
   await assert.rejects(LocalStore.open(directory), /already exists/);
   const check = new DatabaseSync(expected.filename);
-  assert.equal(check.prepare("PRAGMA user_version").get().user_version, 5);
+  assert.equal(check.prepare("PRAGMA user_version").get().user_version, 6);
   assert.equal(check.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='period_measurements'").get().n, 0);
   assert.equal(check.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='emission_sources'").get().n, 0);
   assertEvidence(check, expected); check.close();
@@ -114,7 +114,7 @@ test("partial migration conflict rolls back, leaves a valid original snapshot an
   assertEvidence(backup, expected); assert.equal(backup.prepare("PRAGMA integrity_check").get().integrity_check, "ok"); backup.close();
 });
 
-for (const version of [6, 999]) test(`unintegrated/future schema ${version} is refused without disk rewrite`, async t => {
+for (const version of [999]) test(`unintegrated/future schema ${version} is refused without disk rewrite`, async t => {
   const directory = await folder(t), expected = await fixture(directory, 5);
   const other = new DatabaseSync(expected.filename); other.exec("PRAGMA user_version=" + version); other.close();
   const original = await fs.readFile(expected.filename);

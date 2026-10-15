@@ -5,10 +5,14 @@ const { t, formatNumber: fmt, formatDate: date, issueText, serverText } = window
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
-  flashRow: null, seal: null, preferences: { language: "ru", theme: "system" },
+  flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
 };
-let renderedView = null;
+const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status"].map(f => [f, "intake."+f]);
+const STATUS_LABELS = ["raw","reviewed","rejected"].map(s => [s,"intake."+s]);
+const TIME_ZONES = Array.from({length: 57}, (_,i) => (i-28)*30).map(v => [v, "UTC" + (v<0?"-":"+") + String(Math.floor(Math.abs(v)/60)).padStart(2,"0")+":"+String(Math.abs(v)%60).padStart(2,"0")]);
+
+let renderedView = null, intakePreviewVersion = 0;
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -17,7 +21,7 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^accounting\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  return text ? (/^(?:accounting|intake)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -98,18 +102,19 @@ function selectControls() {
 }
 
 function setPage(view) {
+  if (state.intake) { api.cancelImport(state.intake.token).catch(() => {}); state.intake = null; }
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
 }
 function render(animate = false) {
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
-    const active = node.dataset.nav === state.view || (state.view === "details" && node.dataset.nav === "imports");
+    const active = node.dataset.nav === state.view || (["details", "intake"].includes(state.view) && node.dataset.nav === "imports");
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView };
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, intake: intakeView };
   content.innerHTML = views[state.view]();
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
@@ -148,6 +153,45 @@ function overviewView() {
       return '<div class="trend-item" title="' + html(r.dataset.filename) + " · " + pct + '%"><div class="trend-track"><div class="trend-bar" data-pct="' + pct +
         '"></div></div><span>' + pct + "%</span></div>";
     }).join("") + "</div>" : empty(t("overview.noData"))) + "</div></section>";
+}
+
+function intakeView() {
+  const r = state.intake;
+  if (!r) return empty(t("intake.empty"), importAction());
+  const m = r.mapping;
+  const option = (value, label, selected) => '<option value="' + html(value) + '"' + (selected ? " selected" : "") + ">" + html(label) + "</option>";
+  const columnOptions = field => r.headers.map((label, i) => option(i, label, m.columns[field] === i)).join("");
+  const fieldSelect = ([field, label]) => {
+    let special = option("", "—", m.columns[field] === null);
+    if (field === "facility_id") special = option("selected", t("intake.selected") + " · " + r.facility_code, m.facility === "selected");
+    if (field === "observation_id") special = option("row", t("intake.generatedId"), m.observation_id === "row");
+    if (field === "status") special = option("", t("intake.defaultStatus"), m.columns.status === null);
+    return '<div class="input-field"><label for="map-' + field + '">' + html(t(label)) + '</label><select class="form-input" id="map-' + field +
+      '" data-map="' + field + '">' + special + columnOptions(field) + "</select></div>";
+  };
+  const statuses = m.columns.status === null ? [] : r.statusValues.filter(s => !["raw", "reviewed", "rejected"].includes(s.value.toLowerCase()));
+  const preview = r.preview || { rows: [] };
+  return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
+    fmt(r.rows) + "</span></div>" +
+    (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
+      r.sheets.map((name, i) => option(i, name, m.sheet === i)).join("") + "</select></div></div>" : "") +
+    '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") + "</div>" +
+    (r.naiveTimes ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
+      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + TIME_ZONES.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
+    (statuses.length ? '<h3 class="mt-20">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
+      '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
+      STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
+    '<h3 class="mt-20">' + html(t("intake.preview")) + '</h3>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
+      '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
+      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map(v => "<td>" + html(v) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
+    '<div class="actions mt-20"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
+}
+async function refreshIntakePreview() {
+  const r = state.intake, version = ++intakePreviewVersion;
+  let preview;
+  try { preview = await api.previewMapping(r.token, r.mapping); }
+  catch (error) { preview = { rows: [], error: errorText(error, t("intake.previewFailed")) }; }
+  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
 }
 
 function organizationsView() {
@@ -367,8 +411,13 @@ async function run(action, successKey, form = null) {
 
 async function importFile() {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
-  const loaded = await run(() => api.importCsv(state.facilityId), "msg.imported");
-  if (loaded) await openDetails(loaded.id);
+  try {
+    const picked = await api.pickImport(state.facilityId);
+    if (!picked) return;
+    if (picked.imported) { await reload(); notify(t("msg.imported")); await openDetails(picked.imported.id); return; }
+    state.intake = picked.review; state.view = "intake"; state.detail = null; render();
+    window.scrollTo({ top: 0 });
+  } catch (error) { notify(errorText(error, t("msg.openFailed")), true); }
 }
 
 async function verifyIntegrity() {
@@ -414,6 +463,7 @@ document.addEventListener("click", async event => {
     $("#fix-value").focus({ preventScroll: true });
     return;
   }
+  if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "coverage") { await checkCoverage(); return; }
   if (action === "cancel-fix") { state.fixRow = null; render(); return; }
@@ -434,7 +484,17 @@ document.addEventListener("click", async event => {
   if (event.target.closest("#verify-button")) await verifyIntegrity();
 });
 document.addEventListener("submit", async event => {
-  if (event.target.id === "source-form") {
+  if (event.target.id === "intake-form") {
+    event.preventDefault();
+    const form = event.target, r = state.intake;
+    clearFormError(form);
+    if (r.naiveTimes && r.mapping.utc_offset_minutes === null) { formError(form, t("intake.chooseZone"), $("#map-zone")); return; }
+    try {
+      const imported = await api.commitImport(r.token, r.mapping);
+      state.intake = null;
+      await reload(); notify(t("msg.imported")); await openDetails(imported.id);
+    } catch (error) { formError(form, errorText(error, t("msg.openFailed"))); }
+  } else if (event.target.id === "source-form") {
     event.preventDefault();
     const result = await run(() => api.createEmissionSource({ facility_id: state.facilityId, code: $("#source-code").value,
       name: $("#source-name").value }), "accounting.saved", event.target);
@@ -495,7 +555,23 @@ document.addEventListener("submit", async event => {
     if (added) { state.facilityId = added.id; await reload(); }
   }
 });
-document.addEventListener("change", event => {
+document.addEventListener("change", async event => {
+  const r = state.intake, target = event.target;
+  if (r && target.id === "map-sheet") {
+    try { state.intake = await api.reviewSheet(r.token, Number(target.value)); render(); }
+    catch (error) { notify(errorText(error, t("msg.openFailed")), true); }
+    return;
+  }
+  if (r && target.dataset.map) {
+    const field = target.dataset.map, value = target.value, m = r.mapping;
+    if (field === "facility_id") m.facility = value === "selected" ? "selected" : "column";
+    if (field === "observation_id") m.observation_id = value === "row" ? "row" : "column";
+    m.columns[field] = /^\d+$/.test(value) ? Number(value) : null;
+    await refreshIntakePreview(); return;
+  }
+  if (r && target.dataset.status) { r.mapping.status_map[target.dataset.status] = target.value; await refreshIntakePreview(); return; }
+  if (r && target.id === "map-zone") { r.mapping.utc_offset_minutes = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
+
   if (["accounting-source", "accounting-period", "accounting-indicator"].includes(event.target.id)) {
     const key = { "accounting-source": "sourceId", "accounting-period": "periodId", "accounting-indicator": "coverageIndicator" }[event.target.id];
     state[key] = event.target.value; state.coverage = null; render(); return;
@@ -511,9 +587,11 @@ document.addEventListener("change", event => {
   if (confirm) value.value = "";
 });
 $("#org-picker").addEventListener("change", async event => {
+  if (state.intake) setPage("imports");
   state.orgId = event.target.value; state.facilityId = ""; await reload();
 });
 $("#facility-picker").addEventListener("change", async event => {
+  if (state.intake) setPage("imports");
   state.facilityId = event.target.value; await reload();
 });
 
