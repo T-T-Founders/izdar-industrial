@@ -2,7 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
 const { validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
@@ -13,16 +13,37 @@ let mainWindow = null;
 let localStore = null;
 // `--demo` opens a separate synthetic demo database; plant data is never touched.
 const DEMO = process.argv.includes("--demo");
-if (DEMO) app.setPath("userData", path.join(app.getPath("appData"), "IZDAR Industrial Demo"));
-const demoFolder = () => path.join(app.getPath("userData"), "Демо-файлы");
-async function prepareDemo() {
-  const { seedDemo, demoFiles } = require("./demo-seed.cjs");
-  await seedDemo(localStore);
-  await fs.mkdir(demoFolder(), { recursive: true });
-  for (const [name, bytes] of Object.entries(demoFiles())) {
-    await fs.writeFile(path.join(demoFolder(), name), bytes, { flag: "wx" }).catch(error => { if (error.code !== "EEXIST") throw error; });
-  }
+if (DEMO) app.setPath("userData", path.join(app.getPath("appData"), require("./demo-seed.cjs").DEMO_PROFILE));
+// Demo records are attributed to a fixed synthetic operator, never to the presenter's OS login.
+if (DEMO) {
+  const os = require("node:os"), userInfo = os.userInfo;
+  os.userInfo = options => ({ ...userInfo(options), username: "Демо-оператор" });
 }
+const DEMO_TITLES = { ru: "IZDAR Industrial — ДЕМО (синтетические данные)", kk: "IZDAR Industrial — ДЕМО (синтетикалық деректер)", en: "IZDAR Industrial — DEMO (synthetic data)" };
+const windowTitle = language => DEMO ? DEMO_TITLES[language] || DEMO_TITLES.ru : "IZDAR Industrial";
+const demoFolder = () => path.join(app.getPath("userData"), "Демо-файлы");
+/** Opens (and on the first start creates) the demo database; a progress window is shown while seeding. */
+async function openDemo() {
+  const { openDemoProfile, demoSeedPending, demoFiles } = require("./demo-seed.cjs");
+  const folder = app.getPath("userData");
+  let splash = null;
+  if (demoSeedPending(folder)) {
+    const preferences = await readPreferences(folder, app.getLocale());
+    nativeTheme.themeSource = preferences.theme;
+    splash = await require("./demo-splash.cjs").showDemoSplash(BrowserWindow, session, preferences.language, nativeTheme.shouldUseDarkColors);
+  }
+  try {
+    const store = await openDemoProfile(folder, LocalStore, (step, total) => splash?.progress(step, total));
+    await fs.mkdir(demoFolder(), { recursive: true });
+    for (const [name, bytes] of Object.entries(demoFiles())) {
+      await fs.writeFile(path.join(demoFolder(), name), bytes, { flag: "wx" }).catch(error => { if (error.code !== "EEXIST") throw error; });
+    }
+    return { store, splash };
+  } catch (error) { splash?.close(); throw error; }
+}
+// "Ведомость ПЭК DEMO-01 Журнал ПЭК сентябрь 2026": readable, without characters a file system rejects.
+const exportName = (...parts) => parts.filter(Boolean).join(" ").replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, " ")
+  .replace(/\s+/g, " ").trim().slice(0, 150).replace(/[. ]+$/, "") || "IZDAR";
 
 // Messages for people are Russian sentences or domain codes; anything else (a SQLite
 // binding error from a malformed call) is an internal detail and is not shown.
@@ -115,6 +136,7 @@ function bindDesktopApi() {
     const write = preferenceWrites.then(async () => {
       const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
       nativeTheme.themeSource = saved.theme;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(windowTitle(saved.language));
       return saved;
     });
     preferenceWrites = write.catch(() => {});
@@ -184,9 +206,10 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:exportPek", guarded(async (id,format) => {
     if(!["xlsx","csv"].includes(format))throw new Error("Неверный формат экспорта");
     const artifact=localStore.exportPek(id,format);
+    const source=localStore.getImport(id),site=localStore.facilities().find(f=>f.id===source.facility_id);
     const choice=await dialog.showSaveDialog(mainWindow,{
       title:"Сводная ведомость качества данных ПЭК (без ЭЦП)",
-      defaultPath:path.join(app.getPath("documents"),"izdar-pek-"+localStore.getImport(id).id+"."+format),
+      defaultPath:path.join(app.getPath("documents"),exportName("Ведомость ПЭК",site?.code,path.parse(source.dataset.filename).name)+"."+format),
       filters:[{name:"Ведомость ПЭК",extensions:[format]}],
       properties:["showOverwriteConfirmation","createDirectory"],
     });
@@ -224,9 +247,10 @@ function bindDesktopApi() {
 
 async function createWindow(config) {
   // Native dialogs and the first paint follow the saved theme.
-  nativeTheme.themeSource = (await readPreferences(app.getPath("userData"), app.getLocale())).theme;
+  const preferences = await readPreferences(app.getPath("userData"), app.getLocale());
+  nativeTheme.themeSource = preferences.theme;
   const win = new BrowserWindow({
-    title: DEMO ? "IZDAR Industrial — ДЕМО (синтетические данные)" : "IZDAR Industrial",
+    title: windowTitle(preferences.language),
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
     webPreferences: rendererWebPreferences(path.join(__dirname, "preload.cjs")),
@@ -266,12 +290,12 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   app.whenReady().then(async () => {
-    let config;
+    let config, splash = null;
     try {
       app.setName("IZDAR Industrial");
       config = runtimeConfig();
-      localStore = await LocalStore.open(app.getPath("userData"));
-      if (DEMO) await prepareDemo();
+      if (DEMO) ({ store: localStore, splash } = await openDemo());
+      else localStore = await LocalStore.open(app.getPath("userData"));
     } catch (error) {
       const message = String(error?.message || error);
       const display = message === "accounting.unintegratedSchema"
@@ -283,7 +307,7 @@ if (!app.requestSingleInstanceLock()) {
       return;
     }
     bindDesktopApi();
-    await createWindow(config);
+    try { await createWindow(config); } finally { splash?.close(); }
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow(config).catch(() => {});
     });
