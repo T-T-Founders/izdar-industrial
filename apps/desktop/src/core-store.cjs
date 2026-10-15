@@ -92,6 +92,8 @@ class CoreStore {
       if(v.kind==="review") {
         const target=revisionRow(one(this.db,"SELECT * FROM core_revisions WHERE id=?",[p.target_id]));
         if(target.facility_id!==v.facility_id || target.kind==="review" || v.code!==p.target_id) d.fail("facilityMismatch");
+        // Period and limit revisions of a closed period are closure evidence, like the revisions themselves.
+        if(target.payload.period_id) this.openPeriod(target.payload.period_id);
       }
       const entry={...stamp(),facility_id:v.facility_id,kind:v.kind,code:v.code,version:prior?prior.version+1:1,supersedes_id:v.supersedes_id,payload:p};
       const {payload,...fields}=entry;
