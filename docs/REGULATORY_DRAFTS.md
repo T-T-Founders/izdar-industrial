@@ -137,3 +137,18 @@ or green CI do not satisfy these gates. No government auto-filing, NCALayer or
 real equipment connection is implemented. Later finance rules require their own
 verified effective-date registry and signed-off reference cases; absent rules
 never produce a monetary obligation.
+
+### Current-period membership verification v2
+
+New snapshots additionally pin `report-provenance-v2` and the complete active
+source/catalog stream membership in the same read transaction. Opening/exporting
+checks both selected run digests and this full membership. Adding a new pollutant
+can leave every previously selected run unchanged; the old report is still marked
+`changed_since_snapshot` and needs a successor. A new incomplete draft can be
+current while explicitly missing a stream; these are separate states.
+
+Earlier v1 manifests did not record full membership. Their canonical JSON/XLSX
+and historical replay remain unchanged, but current-scope status is conservatively
+`requires_scope_review`; creating a successor records verifiable membership.
+No membership is backfilled or inferred into an old manifest. Review is disabled
+until a current successor is saved. Frozen calculation/export modules are intact.

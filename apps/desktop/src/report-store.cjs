@@ -114,6 +114,13 @@ class ReportStore {
     }
     return { manifest, output_sha256: row.output_sha256 };
   }
+  activeStreams(periodId) {
+    const streams = all(this.db, `SELECT DISTINCT f.source_id,f.catalog_revision_id FROM core_facts f WHERE period_id=?
+      AND NOT EXISTS(SELECT 1 FROM core_facts n WHERE n.supersedes_id=f.id)
+      ORDER BY f.source_id,f.catalog_revision_id LIMIT 5001`, [periodId]);
+    if (streams.length > 5000) d.fail("tooMuchData");
+    return streams;
+  }
   currentRun(run) {
     const current = this.store.core.snapshot({
       source_id: run.source_id,
@@ -170,13 +177,7 @@ class ReportStore {
           (r) => r.kind === "period" && r.payload.period_id === original,
         )?.payload.period_type || null
       : null;
-    const streams = all(
-      this.db,
-      `SELECT DISTINCT f.source_id,f.catalog_revision_id FROM core_facts f WHERE period_id=?
-    AND NOT EXISTS(SELECT 1 FROM core_facts n WHERE n.supersedes_id=f.id) LIMIT 5001`,
-      [period.id],
-    );
-    if (streams.length > 5000) d.fail("tooMuchData");
+    const streams = this.activeStreams(period.id);
     const missing = streams.filter(
       (s) =>
         !runs.some(
@@ -221,6 +222,8 @@ class ReportStore {
       runs,
       manual_entries: manual,
       missing_streams: missing,
+      provenance_version: "report-provenance-v2",
+      active_streams: streams,
       validation_reference_time: attribution.created_at,
     };
     const result = engine.build(content);
@@ -306,7 +309,7 @@ class ReportStore {
             created_at: m.created_at,
           });
         this.db.run("COMMIT");
-        return built;
+        return {...built,source_state:"unchanged",source_scope_state:"unchanged",source_verification_version:"report-provenance-v2"};
       } catch (error) {
         this.db.run("ROLLBACK");
         throw error;
@@ -323,12 +326,18 @@ class ReportStore {
       run_id: run.id,
       source_state: this.currentRun(this.store.core.readRun(run.id)),
     }));
+    const input=m.result.input_manifest;
+    const scopeRecorded=input.provenance_version==="report-provenance-v2" && Array.isArray(input.active_streams);
+    const scopeState=scopeRecorded
+      ? canonical.sha(this.activeStreams(m.period_id))===canonical.sha(input.active_streams)?"unchanged":"changed_since_snapshot"
+      : "requires_scope_review";
     return {
       ...revision,
       current_sources: states,
-      source_state: states.every((s) => s.source_state === "unchanged")
-        ? "unchanged"
-        : "changed_since_snapshot",
+      source_verification_version:"report-provenance-v2",
+      source_scope_state:scopeState,
+      source_state:states.some(s=>s.source_state!=="unchanged") || scopeState==="changed_since_snapshot"
+        ? "changed_since_snapshot" : scopeState,
     };
   }
   exportSnapshot(input) {
