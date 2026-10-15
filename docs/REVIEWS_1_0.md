@@ -255,3 +255,14 @@ The delayed replay regression was also run against pre-fix 9eb0f71 and failed on
 the intended scope leak, while the accepted UI passes. Earlier pending statements
 are superseded; external signature/employee/legal/pilot gates remain open. API #35
 acceptance and integration evidence are recorded in IZDAR_1_0_PROGRESS.md.
+
+## NCALayer read-only connectivity follow-up
+
+Reviewed official PKI example/CommonUtils sources at pinned revisions (NCALAYER.md).
+An explicit trusted zero-argument IPC action uses only fixed loopback TLS, system
+plus bundled roots, no bypass/redirect, bounded WebSocket/UTF-8/response schema and
+five-second cleanup. Unknown replies cannot be interpreted as signing success.
+Test harness verifies the exact read-only request and pending-call coalescing.
+The real UI probes the service and retains disabled signing. No test certificate
+or access to the user's Windows loopback exists; real-device and EDS acceptance
+are explicit external blockers, not simulated by green CI.

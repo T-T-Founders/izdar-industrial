@@ -118,3 +118,9 @@ append-only exact-artifact evidence; they do not authenticate employee authority
 or provide a trusted electronic seal. NCALayer is disabled with an explicit
 external blocker, no renderer networking/private key handling added. Export guards
 protect the current database and sidecars. See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md).
+
+NCALayer diagnostics are now an explicit main-process-only read-only TLS probe,
+fixed to 127.0.0.1:13579, with bounded protocol/deadline and mandatory OS/bundled CA
+validation. Renderer networking remains prohibited. No signing/key/password method
+is invoked or trusted signature state enabled. See NCALAYER.md for official source
+revisions, threat boundary and missing test-certificate/validation acceptance.
