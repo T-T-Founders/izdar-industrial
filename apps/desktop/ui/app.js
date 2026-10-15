@@ -1,7 +1,7 @@
 "use strict";
 /** No network or browser storage is needed. Every mutation is routed to local IPC. */
 const api = window.izdar;
-const { t, formatNumber: fmt, formatDate: date, issueText, serverText } = window.I18N;
+const { t, formatNumber: fmt, formatDecimal, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], importIndex: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
@@ -51,6 +51,50 @@ document.addEventListener("change", event => {
   const input = { "measurement-import": $("#measurement-row"), "core-import": $("#core-row") }[event.target.id];
   if (input && input.value === input.dataset.auto) input.value = input.dataset.auto = String(fileRowOf(event.target.value, 2));
 });
+
+// ---- Readable numbers and times. Display only: stored values are never changed. ----
+const unitLabel = code => { const key = "unit." + code, text = t(key); return text === key ? String(code ?? "") : text; };
+/** {numerator, denominator}: the exact decimal when it ends within 6 places, otherwise rounded half up. */
+function rationalText(value, { places = 2, minPlaces = 0 } = {}) {
+  let n, d;
+  try { n = BigInt(value.numerator); d = BigInt(value.denominator); } catch { return null; }
+  if (d <= 0n) return null;
+  const negative = n < 0n;
+  if (negative) n = -n;
+  let exactPlaces = -1;
+  for (let k = 0, scale = 1n; k <= 6; k++, scale *= 10n) if (n * scale % d === 0n) { exactPlaces = k; break; }
+  const shown = Math.max(exactPlaces >= 0 ? exactPlaces : places, minPlaces), scale = 10n ** BigInt(shown);
+  const q = exactPlaces >= 0 ? n * scale / d : (n * scale * 2n / d + 1n) / 2n;
+  const digits = (q / scale).toString() + (shown ? "." + (q % scale).toString().padStart(shown, "0") : "");
+  return { text: (negative && q ? "-" : "") + digits, exact: exactPlaces >= 0, fraction: (negative ? "-" : "") + n + (d === 1n ? "" : "/" + d) };
+}
+/** An exact quantity as a locale decimal ("≈" when rounded); the exact fraction stays in the tooltip. */
+function quantity(value, unit = "", options = {}) {
+  const shown = value ? rationalText(value, options) : null;
+  if (!shown) return html(options.missing ?? reportLabel("missing"));
+  const suffix = unit ? " " + unitLabel(unit) : "";
+  return '<span class="quantity" title="' + html(t("ui.exactValue", { value: shown.fraction + suffix })) + '">' +
+    html((shown.exact ? "" : "≈ ") + formatDecimal(shown.text) + suffix) + "</span>";
+}
+// A number as written in a file ("1.98" from XLSX) takes the UI decimal separator; digits are kept as is.
+const fileNumber = text => /^-?\d+\.\d+$/.test(String(text ?? "")) ? String(text).replace(".", formatDecimal("0.1")[1]) : String(text ?? "");
+const time = iso => '<time datetime="' + html(iso) + '">' + html(date(iso)) + "</time>";
+const utcTime = iso => date(iso, "UTC");
+
+// Names instead of internal ids: a source by its code, a period by its name, a revision by what it describes.
+const sourceCode = id => state.sources.find(s => s.id === id)?.code || "";
+const catalogCode = id => state.coreRevisions.find(r => r.id === id)?.code || "";
+const runLabel = run => [sourceCode(run.source_id), catalogCode(run.catalog_revision_id)].filter(Boolean).join(" · ");
+function revisionLabel(revision, depth = 0) {
+  const kind = coreLabel(revision.kind) + " v" + revision.version;
+  if (revision.kind === "source") return kind + " · " + (sourceCode(revision.code) || revision.code);
+  if (revision.kind === "period") return kind + " · " + (state.periods.find(p => p.id === revision.code)?.name || revision.code);
+  if (revision.kind === "review") {
+    const target = state.coreRevisions.find(r => r.id === revision.code);
+    return kind + " → " + (target && depth < 2 ? revisionLabel(target, depth + 1) : revision.code);
+  }
+  return kind + " · " + revision.code;
+}
 
 let noticeTimer = 0;
 // The notice sticks to the top of the window, so it is seen however far the page is scrolled.
@@ -142,7 +186,10 @@ async function reload() {
     const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:finished?.id||periods[0]?.id||"";
     const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
     if(sequence!==reloadSequence)return;
-    Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
+    // Until a substance is chosen, the coverage check starts with one the site's files contain.
+    const siteIndicators=new Set(importIndex.flatMap(item=>item.indicators));
+    const coverageIndicator=state.coverageChosen||!siteIndicators.size||siteIndicators.has(state.coverageIndicator)?state.coverageIndicator:indicators.find(i=>siteIndicators.has(i))||state.coverageIndicator;
+    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
       coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
@@ -177,6 +224,25 @@ function setPage(view) {
   clearNotice();
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
+  if (view === "forecast") openForecastScreen().catch(() => {});
+}
+// Scenarios belong to a period in progress, not to the last finished one that other screens open:
+// the forecast screen moves to the latest period with saved scenarios (else the current period)
+// and opens the newest scenario.
+async function openForecastScreen() {
+  if (!state.forecastRuns.length && state.periods.length > 1) {
+    const sequence = reloadSequence, now = new Date().toISOString();
+    let target = null;
+    for (const period of [...state.periods].sort((a, b) => b.end_utc.localeCompare(a.end_utc))) {
+      if (period.id !== state.periodId && (await api.listForecastRuns(period.id)).length) { target = period; break; }
+    }
+    target ||= state.periods.find(p => p.start_utc <= now && now < p.end_utc);
+    if (sequence !== reloadSequence || state.view !== "forecast") return;
+    if (target && target.id !== state.periodId) { state.periodId = target.id; await reload(); }
+  }
+  if (state.view === "forecast" && !state.forecastDraft && state.forecastRuns[0]) {
+    await forecastAction(() => api.getForecastRun(state.forecastRuns[0].id), true);
+  }
 }
 function render(animate = false) {
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
@@ -327,7 +393,7 @@ function auditView() {
   return '<section class="panel">' +
     (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
       th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
-      state.audit.map(e => "<tr><td>" + html(date(e.timestamp)) + "</td><td>" + html(e.actor) +
+      state.audit.map(e => '<tr><td class="nowrap">' + html(date(e.timestamp)) + '</td><td class="nowrap">' + html(e.actor) +
       '</td><td class="file"><button type="button" class="link" data-open="' + html(e.import_id) + '">' + html(e.filename ?? importName(e.import_id)) + "</button>" +
       '</td><td class="num">' + fmt(e.file_row ?? e.row_number) + "</td><td>" +
       // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
@@ -387,13 +453,13 @@ function accountingView() {
       html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
       "</dt><dd>" + fmt(result.covered_ms / 3600000) + "</dd></div><div><dt>" + html(t("accounting.missing")) + "</dt><dd>" +
       fmt(result.missing_ms / 3600000) + "</dd></div></dl><h3>" + html(t("accounting.gaps")) + "</h3><ul>" +
-      result.gaps.slice(0, 100).map(g => '<li class="mono">' + html(g.start_utc) + " → " + html(g.end_utc) + "</li>").join("") +
+      result.gaps.slice(0, 100).map(g => "<li>" + time(g.start_utc) + " → " + time(g.end_utc) + "</li>").join("") +
       "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
         "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
       (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
       '<details><summary>' + html(t("accounting.trace")) + '</summary><p class="mono">SHA-256: ' + html(result.output_sha256) + "</p><ul>" +
       result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
-        " · " + html(f.start_original || f.observed_at_utc) + " → " + html(f.end_original || "") + "</li>").join("") + "</ul>" +
+        " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul>" +
       (result.input_manifest.facts.length > 100 ? "<p>" + html(t("accounting.limited")) + "</p>" : "") + "</details></section>";
   }
   return controls + report + mapping + create;
@@ -440,25 +506,26 @@ function detailsView() {
     (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
       '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
       (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
-      '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" /></label>' +
+      '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" value="' +
+      html(recs.find(rec => rec.row === state.fixRow)?.value ?? "") + '" /></label>' +
       '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
       '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : "") +
-    '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count">' + fmt(r.issues.length) + "</span></div>" +
+    '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count" title="' + html(t("issues.count")) + '">' + fmt(r.issues.length) + "</span></div>" +
     // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
     (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
       return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
     }).join("") + "</div>" : empty(t("issues.none"))) +
     (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
-    '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count">' + fmt(recs.length) + "</span>" +
+    '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count" title="' + html(t("records.count")) + '">' + fmt(recs.length) + "</span>" +
     (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="' + html(t("records.prev")) + '"' + (state.recordPage === 0 ? " disabled" : "") +
     ">←</button><span>" + (state.recordPage + 1) + " / " + (maxPage + 1) +
     '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">→</button></div>" : "") +
     '</div><div class="table-wrap"><table><thead><tr>' + th("records.row", "num") + th("records.id") + th("records.source") + th("records.time") +
     th("records.indicator") + th("records.value", "num") + th("records.quality") + "<th></th></tr></thead><tbody>" +
     paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(fileRow(rec.row)) + '</td><td class="mono">' + html(rec.observation_id) +
-    '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono">' + html(rec.observed_at_utc) + "</td><td>" +
-    html(rec.indicator) + '</td><td class="num">' + html(rec.value) + " " + html(rec.unit) +
+    '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono nowrap">' + html(utcTime(rec.observed_at_utc)) + "</td><td>" +
+    html(rec.indicator) + '</td><td class="num">' + html(fileNumber(rec.value)) + " " + html(unitLabel(rec.unit)) +
     "</td><td>" + (rec.quality === "valid" ? "" : '<span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>") +
     (fixed.has(rec.row) ? ' <span class="badge plain">' + html(t("fix.fixed")) + "</span>" : "") +
     '</td><td class="num"><button class="link" data-fix="' + rec.row + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
@@ -587,7 +654,7 @@ document.addEventListener("click", async event => {
   if (fix) {
     state.fixRow = Number(fix.dataset.fix); render();
     $("#remediation-panel").scrollIntoView({ behavior: "smooth", block: "center" });
-    $("#fix-value").focus({ preventScroll: true });
+    $("#fix-value").focus({ preventScroll: true }); $("#fix-value").select();
     return;
   }
   if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
@@ -719,7 +786,9 @@ document.addEventListener("change", async event => {
 
   if (["accounting-source", "accounting-period", "accounting-indicator"].includes(event.target.id)) {
     const key = { "accounting-source": "sourceId", "accounting-period": "periodId", "accounting-indicator": "coverageIndicator" }[event.target.id];
-    state[key] = event.target.value; state.coverage = null; render(); return;
+    state[key] = event.target.value; state.coverage = null;
+    if (key === "coverageIndicator") state.coverageChosen = true;
+    render(); return;
   }
   if (event.target.id === "measurement-type") {
     for (const id of ["measurement-start", "measurement-end"]) $("#" + id).disabled = event.target.value !== "interval_mass";
@@ -761,7 +830,7 @@ function coreSelect(id,items,selected="",blank=false,multiple=false) {
 function coreRefs(type) {
   if(type==='sources')return state.sources.map(r=>[r.id,r.code+' · '+r.name]);
   if(type==='periods')return state.periods.map(r=>[r.id,r.name+' · '+r.time_zone]);
-  return state.coreRevisions.filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,coreLabel(r.kind)+' · '+r.code+' v'+r.version]);
+  return state.coreRevisions.filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
 }
 function coreScope() { return {source_id:state.sourceId,period_id:state.periodId,catalog_revision_id:state.coreCatalogId}; }
 function coreView() {
@@ -786,15 +855,23 @@ function coreView() {
     coreField('fact_type',coreSelect('core-fact-type',['instantaneous','interval_mass','interval_rate','interval_concentration','cumulative_meter','estimated'].map(k=>[k,coreLabel(k)])))+
     coreField('start',coreInput('core-start','',true))+coreField('end',coreInput('core-end','',true))+
     coreField('method',coreSelect('core-method',coreRefs('method'),'',true))+
-    coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h']))+
+    coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h'].map(u=>[u,unitLabel(u)])))+
     coreField('flowReference',coreInput('core-flow-reference','',true))+coreField('flowHash',coreInput('core-flow-hash','',true))+
     coreField('uncertainty',coreInput('core-uncertainty'))+coreField('reason',coreInput('core-reason'))+
     '<p>'+html(coreLabel('rebindHint'))+'</p><button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
   const revisions='<section class="panel"><h2>'+html(coreLabel('revisions'))+'</h2><p>'+html(coreLabel('limited'))+'</p><ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
-    '<li>'+html(coreLabel(r.kind)+' · '+r.code+' v'+r.version)+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></section>';
+    '<li>'+html(revisionLabel(r))+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></section>';
   const run=state.coreResult, result=run?.result;
-  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p><p>'+html(coreLabel('mass'))+': <strong>'+html(result.accounted_mass_display??coreLabel('unavailable'))+'</strong> kg'+(result.accounted_mass_kg?' · '+html(exactQuantity(result.accounted_mass_kg))+' kg ('+html(reportLabel('exact'))+')':'')+'</p><p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul><h3>'+html(coreLabel('gaps'))+'</h3><ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+html(g.start_utc+' — '+g.end_utc)+'</li>').join('')+'</ul><h3>'+html(coreLabel('limit'))+'</h3><ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+l.revision_id)+'</li>').join('')+'</ul><details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(f.source_sha256)+' · '+html(f.value_text+' '+f.unit)+'</li>').join('')+'</ul></details></section>':'';
-  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(date(r.created_at)+' · '+r.output_sha256.slice(0,12))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,r.id+' · '+r.output_sha256.slice(0,12)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
+  // The result names its source and substance; a missing total carries no unit.
+  const limitName=id=>{const l=state.coreRevisions.find(r=>r.id===id);return l?l.code+' v'+l.version+' · '+formatDecimal(l.payload.value)+' '+unitLabel(l.payload.unit):id;};
+  const none=key=>'<p class="muted">'+html(coreLabel(key))+'</p>';
+  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p>'+
+    '<p>'+html(coreLabel('mass'))+': <strong>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</strong></p>'+
+    '<p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
+    '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
+    '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?'<ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+limitName(l.revision_id))+'</li>').join('')+'</ul>':none('noLimit'))+
+    '<details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+' · <span class="mono">'+html(f.source_sha256)+'</span></li>').join('')+'</ul></details></section>':'';
+  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button> <span class="mono muted">'+html(r.output_sha256.slice(0,12))+'</span></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
 }
 // `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
@@ -817,7 +894,8 @@ document.addEventListener('change',async event=>{
 });
 document.addEventListener('click',async event=>{
   const edit=event.target.closest('[data-core-edit]');if(edit){const r=state.coreRevisions.find(x=>x.id===edit.dataset.coreEdit);state.coreKind=r.kind;state.coreEdit=r.id;render();document.getElementById('core-revision-form').scrollIntoView();}
-  const run=event.target.closest('[data-core-run]');if(run)await coreAction(()=>api.getCoreRun(run.dataset.coreRun),true);
+  const run=event.target.closest('[data-core-run]');
+  if(run){const saved=state.coreRuns.find(r=>r.id===run.dataset.coreRun);if(saved){state.sourceId=saved.source_id;state.coreCatalogId=saved.catalog_revision_id;}await coreAction(()=>api.getCoreRun(run.dataset.coreRun),true);}
   if(event.target.closest('#core-verify-closure'))await coreAction(async()=>{return api.verifyCoreClosure(state.periodId);});
   if(event.target.closest('#core-calculate'))await coreAction(()=>api.calculateCore(coreScope()));
 });
@@ -854,6 +932,13 @@ const financeField = (key, control) =>
   html(financeLabel(key)) +
   control +
   "</label>";
+// A finance finding points at a calculation or an assumption: name it, not its id.
+function financeReference(id, result) {
+  const item = result.input_manifest.items.find((i) => i.run.id === id || i.rule.manifest.id === id);
+  if (item) return item.run.id === id ? runLabel(item.run) : item.rule.manifest.code + " v" + item.rule.manifest.version;
+  const run = state.coreRuns.find((r) => r.id === id), rule = state.financeRules.find((r) => r.id === id);
+  return run ? runLabel(run) : rule ? rule.code + " v" + rule.version : id;
+}
 function financeView() {
   if (!state.facilityId) return empty(t("overview.setup"));
   const replaced = new Set(state.financeRules.map((r) => r.supersedes_id)),
@@ -879,7 +964,9 @@ function financeView() {
   const history =
     '<section class="panel"><h2>' +
     html(financeLabel("history")) +
-    "</h2><ul>" +
+    "</h2>" +
+    (state.financeScenarios.length ? "" : '<p class="muted">' + html(financeLabel("noHistory")) + "</p>") +
+    "<ul>" +
     state.financeScenarios
       .map(
         (r) =>
@@ -889,7 +976,10 @@ function financeView() {
           r.version +
           " · " +
           html(date(r.created_at)) +
-          "</button></li>",
+          "</button> " +
+          '<span class="mono muted">' +
+          html(r.output_sha256.slice(0, 12)) +
+          "</span></li>",
       )
       .join("") +
     "</ul></section>";
@@ -911,18 +1001,15 @@ function financeView() {
       '</p><p class="mono">SHA-256: ' +
       html(draft.output_sha256) +
       "</p><p>" +
-      html(
-        financeLabel("exact") +
-          ": " +
-          exactQuantity(result.scenario_kzt) +
-          " KZT",
-      ) +
+      html(financeLabel("exact") + ": ") +
+      quantity(result.scenario_kzt, "KZT", { minPlaces: 2, missing: financeLabel("missing") }) +
       "</p><p>" +
       html(
         financeLabel("rounded") +
           ": " +
-          (result.rounded_scenario_kzt ?? financeLabel("missing")) +
-          " KZT",
+          (result.rounded_scenario_kzt != null
+            ? formatDecimal(result.rounded_scenario_kzt) + " KZT"
+            : financeLabel("missing")),
       ) +
       "</p><p>" +
       html(financeLabel("paymentBlocked")) +
@@ -930,10 +1017,12 @@ function financeView() {
       html(financeLabel("source")) +
       "</th><th>" +
       html(financeLabel("catalog")) +
-      "</th><th>kg</th><th>" +
+      "</th><th>" +
+      html(unitLabel("kg")) +
+      "</th><th>" +
       html(financeLabel("exact")) +
       " KZT</th><th>" +
-      html(financeLabel("trace")) +
+      html(reportLabel("trace")) +
       "</th></tr></thead><tbody>" +
       result.lines
         .map(
@@ -943,9 +1032,9 @@ function financeView() {
             "</td><td>" +
             html(l.pollutant_code) +
             "</td><td>" +
-            html(exactQuantity(l.mass_kg)) +
+            quantity(l.mass_kg) +
             "</td><td>" +
-            html(exactQuantity(l.scenario_kzt)) +
+            quantity(l.scenario_kzt, "", { minPlaces: 2 }) +
             '</td><td><button type="button" class="link" data-finance-run="' +
             html(l.run_id) +
             '">' +
@@ -959,7 +1048,8 @@ function financeView() {
           (i) =>
             "<li>" +
             html(
-              financeLabel(i.code) + (i.reference ? " · " + i.reference : ""),
+              financeLabel(i.code) +
+                (i.reference ? " · " + financeReference(i.reference, result) : ""),
             ) +
             "</li>",
         )
@@ -977,17 +1067,18 @@ function financeView() {
                 " v" +
                 r.version +
                 " · " +
+                formatDecimal(r.rate) +
+                " " +
                 financeLabel(r.basis) +
-                " · " +
-                r.rate +
-                " · MRP KZT: " +
-                (r.mrp_kzt ?? "—") +
+                (r.mrp_kzt != null
+                  ? " · " + financeLabel("mrpShort") + ": " + formatDecimal(r.mrp_kzt)
+                  : "") +
                 " · × " +
-                r.multiplier +
+                formatDecimal(r.multiplier) +
                 " · " +
-                r.effective_from +
+                date(r.effective_from) +
                 " → " +
-                r.effective_to +
+                date(r.effective_to) +
                 " · " +
                 r.evidence.reference,
             ) +
@@ -1007,8 +1098,9 @@ function financeView() {
       (r) => !state.coreRuns.some((s) => s.id === r.id),
     ),
   ];
+  // A new scenario supersedes the latest version, so it is opened first (as in reports).
   const latest = state.financeScenarios[0],
-    old = m && latest && m.version < latest.version;
+    old = latest && (!m || m.version < latest.version);
   const choose = old
     ? '<section class="panel"><p>' +
       html(financeLabel("chooseLatest")) +
@@ -1046,7 +1138,7 @@ function financeView() {
               '<tr><td><input type="checkbox" data-finance-select="' +
               html(run.id) +
               '" aria-label="' +
-              html(financeLabel("use") + " " + run.id) +
+              html(financeLabel("use") + " " + runLabel(run)) +
               '"' +
               (saved ? " checked" : "") +
               "></td><td>" +
@@ -1071,7 +1163,7 @@ function financeView() {
                     " v" +
                     r.version +
                     " · " +
-                    r.rate +
+                    formatDecimal(r.rate) +
                     " " +
                     financeLabel(r.basis),
                 ]),
@@ -1082,7 +1174,7 @@ function financeView() {
               ).replace(
                 "<select ",
                 '<select aria-label="' +
-                  html(financeLabel("rule") + " " + run.id) +
+                  html(financeLabel("rule") + " " + runLabel(run)) +
                   '" ',
               ) +
               "</td></tr>"
@@ -1136,7 +1228,7 @@ function financeView() {
               " v" +
               r.version +
               " · " +
-              r.rate +
+              formatDecimal(r.rate) +
               " " +
               financeLabel(r.basis) +
               " · " +
@@ -1326,7 +1418,13 @@ document.addEventListener("submit", async (event) => {
   }
 });
 const reportField=(name,control)=>'<label class="input-field">'+html(reportLabel(name))+control+'</label>';
-const exactQuantity=value=>value?value.numerator+(value.denominator==='1'?'':' / '+value.denominator):reportLabel('missing');
+// Report fields and check targets by name: a manual field by its label, a calculation by source and substance.
+const reportFieldLabel=id=>{const key='report.field.'+id,text=t(key);return text===key?id:text;};
+function reportIssueField(field,definition,result){
+ if(definition.manual_fields[field])return reportLabel(field);
+ const run=result.input_manifest.runs.find(item=>item.id===field)||state.coreRuns.find(item=>item.id===field);
+ return run?runLabel(run):field;
+}
 function reportsView(){
  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
  const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),draft=state.reportDraft,m=draft?.manifest,r=m?.result;
@@ -1345,7 +1443,7 @@ function reportsView(){
   reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+
   reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+reportField('reason',coreInput('report-reason'))+
   '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
- const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+m.version+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><p>'+html(date(m.created_at))+' · '+html(reportLabel('actor'))+': '+html(m.actor)+'</p><p class="mono">SHA-256: '+html(draft.output_sha256)+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>kg ('+html(reportLabel('exact'))+')</th><th>t ('+html(reportLabel('exact'))+')</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+html(exactQuantity(l.value_kg))+'</td><td>'+html(exactQuantity(l.value_t))+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': '+exactQuantity(total.value_kg)+' kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(f.field_id+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+html(reportLabel(i.severity)+' · '+reportLabel(i.code)+(i.field?' · '+reportLabel(definition.manual_fields[i.field]?i.field:'reference')+': '+i.field:''))+'</li>').join('')+'</ul><p>'+html(reportLabel('limited'))+'</p><details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details><div class="inline-form"><button type="button" class="btn secondary" data-report-export="xlsx">XLSX · '+html(reportLabel('export'))+'</button><button type="button" class="btn secondary" data-report-export="json">JSON · '+html(reportLabel('export'))+'</button></div>'+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><p>'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</p>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+m.version+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><p>'+html(date(m.created_at))+' · '+html(reportLabel('actor'))+': '+html(m.actor)+'</p><p class="mono">SHA-256: '+html(draft.output_sha256)+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+html(reportLabel(i.severity)+' · '+reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul><p>'+html(reportLabel('limited'))+'</p><details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details><div class="inline-form"><button type="button" class="btn secondary" data-report-export="xlsx">XLSX · '+html(reportLabel('export'))+'</button><button type="button" class="btn secondary" data-report-export="json">JSON · '+html(reportLabel('export'))+'</button></div>'+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><p>'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</p>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
  const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
  return '<p class="disclaimer">'+html(reportLabel('disclaimer'))+'</p>'+context+preview+inputForm+history;
 }
@@ -1379,9 +1477,12 @@ document.addEventListener('click',async event=>{
 document.addEventListener('submit',async event=>{
  if(event.target.id==='report-draft-form'){
   event.preventDefault();const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),old=state.reportDraft?.manifest.result.input_manifest.manual_entries||[];
+  // Unchanged values keep their own evidence, unless new evidence was typed: then it applies to every value.
+  const typed={reason:$('#report-manual-reason').value,evidence:{reference:$('#report-manual-reference').value,sha256:$('#report-manual-hash').value}},first=old[0];
+  const evidenceEdited=!first||typed.reason!==first.reason||typed.evidence.reference!==first.evidence.reference||typed.evidence.sha256!==first.evidence.sha256;
   const entries=Object.keys(definition.manual_fields).filter(field=>$('#report-manual-'+field).value.trim()).map(field=>{
    const value=$('#report-manual-'+field).value,prior=old.find(e=>e.field===field&&e.value===value);
-   return {field,value,reason:prior?.reason||$('#report-manual-reason').value,evidence:prior?.evidence||{reference:$('#report-manual-reference').value,sha256:$('#report-manual-hash').value}};
+   return prior&&!evidenceEdited?{field,value,reason:prior.reason,evidence:prior.evidence}:{field,value,...typed};
   });
   const input={facility_id:state.facilityId,period_id:state.periodId,report_type:state.reportType,run_ids:[...$('#report-runs').selectedOptions].map(o=>o.value),manual_entries:entries,
    supersedes_id:state.reportDraft?.manifest.id||null,approval_state:'DRAFT',reason:$('#report-reason').value};
@@ -1483,16 +1584,16 @@ function forecastView() {
   const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && catalogIds.has(x.payload.catalog_revision_id) && !state.coreRevisions.some(n => n.supersedes_id === x.id));
   const context = '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '<p>' + html(forecastLabel('disclaimer')) + '</p><p>' + html(forecastLabel('policy')) + '</p></section>';
   const form = runs.length ? '<section class="panel"><h2>' + html(forecastLabel('create')) + '</h2><form id="forecast-form">' +
-    field('run', coreSelect('forecast-run', runs.map(x => [x.id, (state.sources.find(s => s.id === x.source_id)?.code || x.source_id) + ' · ' + (state.coreRevisions.find(c => c.id === x.catalog_revision_id)?.code || '') + ' · ' + x.output_sha256.slice(0, 12)]), state.forecastCoreId)) +
-    field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of : '')) +
-    field('limit', coreSelect('forecast-limit', [['', forecastLabel('not_selected')], ...limits.map(x => [x.id, x.code + ' · ' + x.payload.value + ' ' + x.payload.unit])], same ? r.input_manifest.limit_revision_id || '' : '')) +
+    field('run', coreSelect('forecast-run', runs.map(x => [x.id, runLabel(x) + ' · ' + date(x.created_at) + ' · ' + x.output_sha256.slice(0, 8)]), state.forecastCoreId)) +
+    field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of.replace(/\.000Z$/, 'Z') : '')) +
+    field('limit', coreSelect('forecast-limit', [['', forecastLabel('not_selected')], ...limits.map(x => [x.id, x.code + ' · ' + formatDecimal(x.payload.value) + ' ' + unitLabel(x.payload.unit)])], same ? r.input_manifest.limit_revision_id || '' : '')) +
     field('reason', coreInput('forecast-reason', '')) + '<button class="btn primary">' + html(forecastLabel('create')) + '</button></form></section>' : '<section class="panel"><p>' + html(forecastLabel('needRun')) + '</p><button class="link" type="button" data-nav="core">' + html(t('nav.core')) + '</button></section>';
-  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2><ul>' + state.forecastRuns.map(x => '<li><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(date(x.created_at) + ' · ' + x.output_sha256.slice(0, 12)) + '</button></li>').join('') + '</ul></section>';
+  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2>' + (state.forecastRuns.length ? '<ul>' + state.forecastRuns.map(x => '<li><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(runLabel(x) + ' · ' + date(x.created_at)) + '</button> <span class="mono muted">' + html(x.output_sha256.slice(0, 12)) + '</span></li>').join('') + '</ul>' : '<p class="muted">' + html(forecastLabel('noHistory')) + '</p>') + '</section>';
   if (!r) return context + form + history;
-  const value = v => v ? v.numerator + (v.denominator === '1' ? '' : ' / ' + v.denominator) : forecastLabel('unavailable');
+  const value = v => quantity(v, '', { missing: forecastLabel('unavailable') });
   const preview = '<section class="panel" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
-    ['history_mass_kg','baseline_mass_kg','lower_mass_kg','upper_mass_kg','rate_kg_per_hour'].map(k => '<dt>' + html(forecastLabel(k)) + '</dt><dd>' + html(value(r[k])) + '</dd>').join('') +
-    '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p>' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p><p class="mono">SHA-256 · ' + html(draft.output_sha256) + '</p><p class="mono">Core SHA-256 · ' + html(m.core_run_sha256) + '</p><p>' + html(m.actor + ' · ' + date(m.created_at) + ' · ' + m.reason) + '</p><div class="inline-form"><button type="button" class="btn secondary" data-forecast-export="xlsx">XLSX</button><button type="button" class="btn secondary" data-forecast-export="json">JSON</button><button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button></div></section>';
+    ['history_mass_kg','baseline_mass_kg','lower_mass_kg','upper_mass_kg','rate_kg_per_hour'].map(k => '<dt>' + html(forecastLabel(k)) + '</dt><dd>' + value(r[k]) + '</dd>').join('') +
+    '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p>' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p><p class="mono">SHA-256 · ' + html(draft.output_sha256) + '</p><p class="mono">' + html(forecastLabel('coreHash')) + ' · ' + html(m.core_run_sha256) + '</p><p>' + html(m.actor + ' · ' + date(m.created_at) + ' · ' + m.reason) + '</p><div class="inline-form"><button type="button" class="btn secondary" data-forecast-export="xlsx">XLSX</button><button type="button" class="btn secondary" data-forecast-export="json">JSON</button><button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button></div></section>';
   return context + preview + form + history;
 }
 async function forecastAction(action, quiet = false, formId = null) {
