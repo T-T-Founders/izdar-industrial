@@ -27,7 +27,9 @@ const { FinanceStore } = require("./finance-store.cjs");
 const { migrateFinance, verifyFinance } = require("./finance-schema.cjs");
 const { ApprovalStore } = require("./approval-store.cjs");
 const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs");
-const SCHEMA_VERSION = 12;
+const { ForecastStore } = require("./forecast-store.cjs");
+const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
+const SCHEMA_VERSION = 13;
 const intake = require("./intake-v2.cjs");
 const intakeV1 = require("./intake-v1.cjs");
 const NAME_LIMIT = 160;
@@ -93,6 +95,7 @@ class LocalStore {
     this.reports = new ReportStore(this);
     this.finance = new FinanceStore(this);
     this.approvals = new ApprovalStore(this);
+    this.forecasts = new ForecastStore(this);
   }
   static async open(directory) {
     const folder = path.resolve(directory);
@@ -221,6 +224,10 @@ class LocalStore {
       try { migrateApprovals(db); } catch (error) { db.close(); throw error; }
     }
     try { verifyApprovals(db); } catch (error) { db.close(); throw error; }
+    if (version < 13) {
+      try { migrateForecasts(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyForecasts(db); } catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }

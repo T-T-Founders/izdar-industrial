@@ -58,6 +58,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npm run test:approvals-ui
+      - name: Real Windows interval forecast and insufficient-data workflow
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:forecast-ui
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs

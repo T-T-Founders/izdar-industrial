@@ -63,6 +63,13 @@ if (!process.versions.electron) {
       assert.equal(JSON.parse(Buffer.from(approvalExport.bytes).toString()).root_sha256,packet.root_sha256);
       assert.equal(packet.root.report_sha256,approvedReport.output_sha256);
       console.log("Packaged app.asar: exact-report immutable internal approval, decision chain, worker replay/export and disabled EDS passed");
+      const forecastContext=await require("../test/helpers/forecast-fixture.cjs").forecastFixture(store,"FORECAST");
+      const forecast=await store.forecasts.createForecastRun(forecastContext.forecastInput);
+      assert.deepEqual(forecast.manifest.result.baseline_mass_kg,{numerator:"12",denominator:"1"});assert.equal(forecast.manifest.result.actual_period_mass_kg,null);
+      assert.equal((await store.forecasts.getForecastRun(forecast.manifest.id)).output_sha256,forecast.output_sha256);
+      assert.equal(require("node:crypto").createHash("sha256").update((await store.forecasts.buildForecastExport(forecast.manifest.id,"json")).bytes).digest("hex"),forecast.output_sha256);
+      assert.equal(Buffer.from((await store.forecasts.buildForecastExport(forecast.manifest.id,"xlsx")).bytes).subarray(0,2).toString(),"PK");
+      console.log("Packaged app.asar: exact interval forecast, internal threshold time, historical replay and XLSX/JSON workers passed");
       console.log("Packaged app.asar: Industrial Core rate calculation, historical worker replay and closure passed");
       console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
     } finally { await store.close(); }

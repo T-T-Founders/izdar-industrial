@@ -24,7 +24,7 @@ function runCore(filename, input, operation = "calculate") {
       // essential for deterministic Windows backup/restore and worker limits.
       active--; clearTimeout(timer);
       if (reply?.ok) resolve(reply.result);
-      else reject(new Error(/^(?:core|report|finance|approval)\.[A-Za-z]+$/.test(reply?.error) ? reply.error : "core.calculationFailed"));
+      else reject(new Error(/^(?:core|report|finance|approval|forecast)\.[A-Za-z]+$/.test(reply?.error) ? reply.error : "core.calculationFailed"));
     });
   });
 }
@@ -53,6 +53,9 @@ if (!isMainThread) {
       : workerData.operation === "approvalDecide" ? store.approvals.makeDecision(workerData.input)
       : workerData.operation === "approvalReplay" ? store.approvals.inspectPacket(workerData.input)
       : workerData.operation === "approvalExport" ? store.approvals.exportSnapshot(workerData.input)
+      : workerData.operation === "forecastDraft" ? store.forecasts.makeForecast(workerData.input)
+      : workerData.operation === "forecastReplay" ? store.forecasts.readForecast(workerData.input)
+      : workerData.operation === "forecastExport" ? store.forecasts.exportSnapshot(workerData.input)
       : workerData.operation === "closure" ? store.core.prepareClosure(workerData.input)
       : workerData.operation === "verifyClosure" ? store.core.closureStatus(workerData.input)
       : workerData.operation === "replay" ? store.core.readRun(workerData.input)

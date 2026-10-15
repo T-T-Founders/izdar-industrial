@@ -61,5 +61,9 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   getApprovalPacket: id => invoke("getApprovalPacket", id),
   exportApprovalPacket: id => invoke("exportApprovalPacket", id),
   signingStatus: () => invoke("signingStatus"),
+  listForecastRuns: id => invoke("listForecastRuns", id),
+  createForecastRun: input => invoke("createForecastRun", input),
+  getForecastRun: id => invoke("getForecastRun", id),
+  exportForecastRun: (id, format) => invoke("exportForecastRun", id, format),
 
 }));

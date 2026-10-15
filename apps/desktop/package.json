@@ -17,7 +17,8 @@
     "test:core-ui": "node scripts/smoke-core.cjs",
     "test:reports-ui": "node scripts/smoke-reports.cjs",
     "test:finance-ui": "node scripts/smoke-finance.cjs",
-    "test:approvals-ui": "node scripts/smoke-approvals.cjs"
+    "test:approvals-ui": "node scripts/smoke-approvals.cjs",
+    "test:forecast-ui": "node scripts/smoke-forecast.cjs"
   },
   "dependencies": {
     "csv-parse": "7.0.3",
