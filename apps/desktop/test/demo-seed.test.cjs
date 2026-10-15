@@ -34,7 +34,7 @@ test("the demo database is complete, verifiable and only seeded once", async t =
   }
   assert.deepEqual(outcomes, {
     1: { review: false, codes: [], status: "verified" },
-    2: { review: false, codes: ["below_detection_limit", "negative_value", "scale_suspect", "stale_timestamp", "unknown_indicator"], status: "verified" },
+    2: { review: true, codes: ["below_detection_limit", "negative_value", "scale_suspect", "stale_timestamp", "unknown_indicator"], status: "verified" },
     3: { review: true, codes: ["relative_outlier"], status: "verified" },
   });
 });

@@ -29,7 +29,7 @@ const { ApprovalStore } = require("./approval-store.cjs");
 const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs");
 const { ForecastStore } = require("./forecast-store.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 15;
 const intake = require("./intake-v3.cjs");
 // Stored imports replay the converter version that produced them.
 const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), intake].map(c => [c.VERSION, c]));
@@ -52,10 +52,15 @@ function rememberedLayouts(facility) {
   catch { return []; }
 }
 
+// An empty site cell is a row error found by validation, not a different site.
+function foreignFacilities(ids, code) {
+  const foreign = [...new Set(ids.filter(id => id && id !== code))];
+  return foreign.length ? "В файле площадка " + foreign.slice(0, 3).join(", ") + (foreign.length > 3 ? " и другие" : "") +
+    ", а выбрана " + code + ". Выберите нужную площадку или укажите при загрузке, что файл относится к " + code : null;
+}
 function foreignFacilityCheck(report, code) {
-  const foreign = [...new Set(report.records.map(row => row.facility_id).filter(id => id !== code))];
-  if (foreign.length) throw new Error("В файле площадка " + foreign.slice(0, 3).join(", ") + (foreign.length > 3 ? " и другие" : "") +
-    ", а выбрана " + code + ". Выберите нужную площадку или укажите при загрузке, что файл относится к " + code);
+  const message = foreignFacilities(report.records.map(row => row.facility_id), code);
+  if (message) throw new Error(message);
 }
 
 async function atomicWrite(destination, bytes) {
@@ -247,6 +252,14 @@ class LocalStore {
         db.run("PRAGMA user_version=14"); db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
     }
+    if (version < 15) {
+      db.run("BEGIN TRANSACTION");
+      try {
+        // intake-v3 imports keep the plant-file row number of every canonical row.
+        if (!db.exec("PRAGMA table_info(imports)")[0].values.some(v => v[1] === "source_rows_json")) db.run("ALTER TABLE imports ADD COLUMN source_rows_json TEXT");
+        db.run("PRAGMA user_version=15"); db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
+    }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -423,8 +436,11 @@ class LocalStore {
   }
   previewMapping(facilityId, filename, bytes, mapping) {
     const facility = this._facilityForIntake(facilityId);
-    try { return { rows: intake.sample(intake.readSource(bytes, filename), mapping, facility.code) }; }
-    catch (error) { return { rows: [], error: error.message }; }
+    try {
+      const rows = intake.sample(intake.readSource(bytes, filename), mapping, facility.code, Infinity);
+      // The preview must fail exactly where the import would.
+      return { rows: rows.slice(0, 5), error: foreignFacilities(rows.map(r => r.values[1]), facility.code) || undefined };
+    } catch (error) { return { rows: [], error: error.message }; }
   }
   async importMapped(facilityId, filename, originalBytes, mapping) {
     const facility = this._facilityForIntake(facilityId);
@@ -436,16 +452,19 @@ class LocalStore {
     const sha256 = createHash("sha256").update(originalBytes).digest("hex");
     report.dataset.filename = filename; report.dataset.sha256 = sha256;
     const stored = JSON.stringify({ ...mapping, headers: source.sheets[mapping.sheet].rows[mapping.header_row].map(h => String(h).trim()) });
+    const sourceRows = JSON.stringify(intake.sourceRows(source, mapping, facility.code));
+    // The site codes confirmed with this layout: the same codes next time need no question.
+    const facilityValues = intake.suggest(source, facility.code, [], mapping.sheet).facilityValues;
     if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw new Error("Этот файл уже сохранён для выбранной площадки");
     return this._mutate(() => {
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw new Error("Этот файл уже сохранён для выбранной площадки");
       const id = randomUUID();
       this.db.run(
-        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256,intake_mapping_json,screening_options_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256,intake_mapping_json,screening_options_json,source_rows_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [id, facilityId, filename, sha256, originalBytes, JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
           JSON.stringify(report.totals), JSON.stringify(report.timeline), createdAt, profile ? JSON.stringify(profile) : null, RULESET,
-          canonical, createHash("sha256").update(canonical).digest("hex"), source.kind, intake.VERSION, JSON.stringify(CONTRACT), contractHash(CONTRACT), stored, JSON.stringify(screening)]);
-      const layout = JSON.parse(stored), same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
+          canonical, createHash("sha256").update(canonical).digest("hex"), source.kind, intake.VERSION, JSON.stringify(CONTRACT), contractHash(CONTRACT), stored, JSON.stringify(screening), sourceRows]);
+      const layout = { ...JSON.parse(stored), facility_values: facilityValues }, same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
       return this.getImport(id);
@@ -470,7 +489,7 @@ class LocalStore {
     return this.imports(facilityId).flatMap(r=>this.remediationHistory(r.id)).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
   getImport(id) {
-    const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,contract_snapshot_json,screening_options_json,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);
+    const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,contract_snapshot_json,screening_options_json,source_rows_json,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);
     if (!row) throw new Error("Импорт не найден");
     let confirmable = [], reportingDay = null;
     try { confirmable = confirmableCodes(row); reportingDay = importScreening(row)?.reporting_utc_offset_minutes ?? null; } catch { confirmable = []; }
@@ -479,6 +498,7 @@ class LocalStore {
       dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local", canonical_sha256: row.canonical_sha256, source_format: row.source_format || "csv" },
       validation_ruleset: row.validation_ruleset, contract_sha256: row.contract_sha256, limit_profile_snapshot: row.limit_profile_json ? JSON.parse(row.limit_profile_json) : null,
       confirmable_codes: confirmable, reporting_utc_offset_minutes: reportingDay,
+      source_rows: row.source_rows_json ? JSON.parse(row.source_rows_json) : null,
       summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
       issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
       timeline: JSON.parse(row.timeline_json),
@@ -506,9 +526,12 @@ class LocalStore {
     if (CONVERTERS.has(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
       try {
         const converter = CONVERTERS.get(original.conversion_version);
-        const converted = converter.convert(converter.readSource(bytes, original.filename), JSON.parse(original.intake_mapping_json), facility.code);
+        const source = converter.readSource(bytes, original.filename), mapping = JSON.parse(original.intake_mapping_json);
+        const converted = converter.convert(source, mapping, facility.code);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
-          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
+          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256 &&
+          (original.source_rows_json === null ? !converter.sourceRows :
+            Boolean(converter.sourceRows) && JSON.stringify(converter.sourceRows(source, mapping, facility.code)) === original.source_rows_json);
       } catch { canonicalValid = false; }
     }
     const replayBytes = original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes;

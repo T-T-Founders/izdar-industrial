@@ -27,7 +27,9 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^(?:accounting|intake|core|report|finance|approval|forecast)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  // Domain codes may carry a row number: "intake.extraCells:12".
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -184,18 +186,31 @@ function intakeView() {
     if (field === "facility_id") special = option("selected", t("intake.selected") + " · " + r.facility_code, m.facility === "selected");
     if (field === "observation_id") special = option("row", t("intake.generatedId"), m.observation_id === "row");
     if (field === "status") special = option("", t("intake.defaultStatus"), m.columns.status === null);
+    // A file without a unit column can state one unit for every row ("Выброс, т").
+    if (field === "unit") special += [["kg", "кг"], ["t", "т"], ["g", "г"]].map(([code, label]) =>
+      option("unit:" + code, t("intake.unitFixed", { unit: label }), m.columns.unit === null && m.unit_default === code)).join("");
     return '<div class="input-field"><label for="map-' + field + '">' + html(t(label)) + '</label><select class="form-input" id="map-' + field +
       '" data-map="' + field + '">' + special + columnOptions(field) + "</select></div>";
   };
   const statuses = m.columns.status === null ? [] : r.statusValues.filter(s => !["raw", "reviewed", "rejected"].includes(s.value.toLowerCase()));
   const preview = r.preview || { rows: [] };
+  const zones = (r.offsets || TIME_ZONES.map(([v]) => v)).map(v => TIME_ZONES.find(([z]) => z === v) || [v, "UTC" + (v < 0 ? "-" : "+") +
+    String(Math.floor(Math.abs(v) / 60)).padStart(2, "0") + ":" + String(Math.abs(v) % 60).padStart(2, "0")]);
+  const showZone = r.naiveTimes || m.utc_offset_minutes !== null || m.time_column != null || preview.error === "intake.timeZoneRequired";
+  const indicators = r.indicatorValues || [];
   return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
     fmt(r.rows) + "</span></div>" +
     (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
-      r.sheets.map((name, i) => option(i, name, m.sheet === i)).join("") + "</select></div></div>" : "") +
-    '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") + "</div>" +
-    (r.naiveTimes ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
-      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + TIME_ZONES.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
+      r.sheets.map((name, i) => option(i, name + ((r.hiddenSheets || []).includes(i) ? " (" + t("intake.hidden") + ")" : ""), m.sheet === i)).join("") + "</select></div></div>" : "") +
+    '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") +
+    '<div class="input-field"><label for="map-time">' + html(t("intake.timeColumn")) + '</label><select class="form-input" id="map-time">' +
+      option("", t("intake.noTimeColumn"), m.time_column == null) + r.headers.map((label, i) => option(i, label, m.time_column === i)).join("") + "</select></div></div>" +
+    (showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
+      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
+    (indicators.length ? '<h3 class="mt-20">' + html(t("intake.indicators")) + '</h3><div class="mapping-grid">' + indicators.map(s =>
+      '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-indicator="' + html(s.key) + '">' +
+      option("", t("intake.keepUnknown"), !(m.indicator_map || {})[s.key]) + (r.indicators || []).map(code => option(code, code, (m.indicator_map || {})[s.key] === code)).join("") +
+      "</select></div>").join("") + "</div>" : "") +
     (statuses.length ? '<h3 class="mt-20">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
       STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
@@ -354,6 +369,8 @@ function detailsView() {
   if (state.recordPage > maxPage) state.recordPage = maxPage;
   const paged = recs.slice(state.recordPage * limit, (state.recordPage + 1) * limit);
   const fixed = new Set((r.remediations || []).map(e => e.row_number));
+  // Rows are shown with their number in the plant file (title rows and blank lines included).
+  const fileRow = row => r.source_rows?.[row - 2] ?? row;
   const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
   return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" +
     '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) + "</span></div>" +
@@ -363,7 +380,7 @@ function detailsView() {
     '<div id="seal-slot">' + seal(r.dataset.sha256) + "</div>" +
     '<dl class="facts">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
     fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
-    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(state.fixRow) })) + '</h2>' +
+    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
       '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
       (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
       '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" /></label>' +
@@ -373,7 +390,7 @@ function detailsView() {
     // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
     (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(item.row) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
+      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
     }).join("") + "</div>" : empty(t("issues.none"))) +
     (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
     '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count">' + fmt(recs.length) + "</span>" +
@@ -382,7 +399,7 @@ function detailsView() {
     '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">→</button></div>" : "") +
     '</div><div class="table-wrap"><table><thead><tr>' + th("records.row", "num") + th("records.id") + th("records.source") + th("records.time") +
     th("records.indicator") + th("records.value", "num") + th("records.quality") + "<th></th></tr></thead><tbody>" +
-    paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(rec.row) + '</td><td class="mono">' + html(rec.observation_id) +
+    paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(fileRow(rec.row)) + '</td><td class="mono">' + html(rec.observation_id) +
     '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono">' + html(rec.observed_at_utc) + "</td><td>" +
     html(rec.indicator) + '</td><td class="num">' + html(rec.value) + " " + html(rec.unit) +
     "</td><td>" + (rec.quality === "valid" ? "" : '<span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>") +
@@ -599,12 +616,19 @@ document.addEventListener("change", async event => {
   }
   if (r && target.dataset.map) {
     const field = target.dataset.map, value = target.value, m = r.mapping;
+    if (field === "unit") m.unit_default = value.startsWith("unit:") ? value.slice(5) : null;
     if (field === "facility_id") m.facility = value === "selected" ? "selected" : "column";
     if (field === "observation_id") m.observation_id = value === "row" ? "row" : "column";
     m.columns[field] = /^\d+$/.test(value) ? Number(value) : null;
     await refreshIntakePreview(); return;
   }
-  if (r && target.dataset.status) { r.mapping.status_map[target.dataset.status] = target.value; await refreshIntakePreview(); return; }
+  if (r && target.dataset.status !== undefined) { r.mapping.status_map[target.dataset.status] = target.value; await refreshIntakePreview(); return; }
+  if (r && target.dataset.indicator !== undefined) {
+    const map = r.mapping.indicator_map = { ...(r.mapping.indicator_map || {}) };
+    if (target.value) map[target.dataset.indicator] = target.value; else delete map[target.dataset.indicator];
+    await refreshIntakePreview(); return;
+  }
+  if (r && target.id === "map-time") { r.mapping.time_column = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
   if (target.id === "reporting-offset" && state.facilityId) {
     const saved = await run(() => api.setReportingOffset(state.facilityId, Number(target.value)), "msg.reportingDaySaved");
     if (saved) state.reportingOffset = saved.reporting_utc_offset_minutes;

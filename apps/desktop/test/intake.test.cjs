@@ -120,8 +120,9 @@ test("stored intake replays, remembers the layout and detects a tampered mapping
     await store.importMapped(site.id, "other.csv", other, store.previewIntake(site.id, "other.csv", other).mapping);
     const again = store.previewIntake(site.id, "AZF-2.xlsx", plantBook(true));
     assert.equal(again.mapping.utc_offset_minutes, 300);
-    assert.deepEqual(again.reasons, ["facility_code"]);
-    assert.equal(again.needsReview, true);
+    // The same layout with the same confirmed site code (AZF-01 -> selected site) is not asked again.
+    assert.deepEqual(again.reasons, []);
+    assert.equal(again.needsReview, false);
 
     const row = store.db.exec("SELECT intake_mapping_json FROM imports WHERE id='" + report.id + "'")[0].values[0][0];
     const tampered = JSON.stringify({ ...JSON.parse(row), utc_offset_minutes: 0 });
