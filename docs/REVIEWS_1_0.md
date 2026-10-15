@@ -144,3 +144,11 @@ Actions and integration result are the remaining technical merge gate.
 This accepts the internal draft engineering scope, not legal form alignment,
 independent environmental/tax review, real signatures, government filing, Windows
 manual pilot or signed distribution. The source register lists external blockers.
+
+Final #31 exact-head acceptance: `b2f5498284671879c7501afa040a683e13e2ae29`,
+CI run 38697845330 and package run 38697844929 all success, merged ordinarily as
+`344ed79fc150069f2bba13b7824ab5fb6641be0f`. #30 exact-head acceptance similarly
+completed on `2a459eb5a6ab45358333278071927a2acfd2d050` (runs 38693536184 /
+38693536153; merge `0261ea2262470b7caf069bda6a1bf8daba3bcf3a`). Earlier
+pending statements are chronological review notes; current status is accepted for
+the described internal engineering scope. Both retain independent external gates.
