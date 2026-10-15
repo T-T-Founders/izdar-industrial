@@ -7,6 +7,7 @@ const state = {
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false,
+  financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
   reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
   coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
   sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
@@ -24,7 +25,7 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^(?:accounting|intake|core|report)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  return text ? (/^(?:accounting|intake|core|report|finance)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -78,18 +79,19 @@ async function reload() {
     const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
     const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
     const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
-    const [imports,audit,profile,sources,periods,revisions]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId)]):[[],[],{limits:[]},[],[],[]];
+    const [imports,audit,profile,sources,periods,revisions,financeRules]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId)]):[[],[],{limits:[]},[],[],[],[]];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:periods[0]?.id||"";
-    const [coreRuns,corePeriodState,reportRevisions]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId)]):[[],null,[]];
+    const [coreRuns,corePeriodState,reportRevisions,financeScenarios]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId)]):[[],null,[],[]];
     if(sequence!==reloadSequence)return;
     Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,sources,periods,sourceId,periodId,
-      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,
+      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,
+      financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
       coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog")?.id||"",
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
     selectControls();render();
   } finally {
-    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy));}
+    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy));}
   }
 }
 
@@ -122,10 +124,10 @@ function render(animate = false) {
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, intake: intakeView };
-  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.scopeLoading));
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, intake: intakeView };
+  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.financeBusy || state.scopeLoading));
   content.innerHTML = views[state.view]();
-  if(state.scopeLoading||state.coreBusy||state.reportBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
+  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
@@ -710,6 +712,480 @@ document.addEventListener('submit',async event=>{
 });
 
 const reportLabel=key=>t('report.'+key);
+const financeLabel = (key) => t("finance." + key);
+const financeField = (key, control) =>
+  '<label class="input-field">' +
+  html(financeLabel(key)) +
+  control +
+  "</label>";
+function financeView() {
+  if (!state.facilityId) return empty(t("overview.setup"));
+  const replaced = new Set(state.financeRules.map((r) => r.supersedes_id)),
+    rules = state.financeRules.filter((r) => !replaced.has(r.id));
+  const edited = state.financeRules.find((r) => r.id === state.financeEdit),
+    p = state.periods.find((p) => p.id === state.periodId),
+    draft = state.financeDraft,
+    m = draft?.manifest,
+    result = m?.result;
+  const field = (key, value = "", required = true) =>
+    financeField(key, coreInput("finance-" + key, value, !required));
+  const context =
+    '<section class="panel">' +
+    financeField(
+      "period",
+      coreSelect("finance-period", coreRefs("periods"), state.periodId),
+    ) +
+    "<p>" +
+    html(financeLabel("coverageHint")) +
+    '</p><button type="button" class="link" data-nav="core">' +
+    html(t("nav.core")) +
+    "</button></section>";
+  const history =
+    '<section class="panel"><h2>' +
+    html(financeLabel("history")) +
+    "</h2><ul>" +
+    state.financeScenarios
+      .map(
+        (r) =>
+          '<li><button type="button" class="link" data-finance-open="' +
+          html(r.id) +
+          '">v' +
+          r.version +
+          " · " +
+          html(date(r.created_at)) +
+          "</button></li>",
+      )
+      .join("") +
+    "</ul></section>";
+  const preview = result
+    ? '<section class="panel" id="finance-preview" aria-live="polite"><h2>' +
+      html(financeLabel(result.status)) +
+      " · v" +
+      m.version +
+      "</h2><p>" +
+      html(
+        financeLabel("sourceState") +
+          ": " +
+          financeLabel(draft.source_state) +
+          " · " +
+          financeLabel("ruleState") +
+          ": " +
+          financeLabel(draft.rule_state),
+      ) +
+      '</p><p class="mono">SHA-256: ' +
+      html(draft.output_sha256) +
+      "</p><p>" +
+      html(
+        financeLabel("exact") +
+          ": " +
+          exactQuantity(result.scenario_kzt) +
+          " KZT",
+      ) +
+      "</p><p>" +
+      html(
+        financeLabel("rounded") +
+          ": " +
+          (result.rounded_scenario_kzt ?? financeLabel("missing")) +
+          " KZT",
+      ) +
+      "</p><p>" +
+      html(financeLabel("paymentBlocked")) +
+      '</p><div class="table-wrap"><table><thead><tr><th>' +
+      html(financeLabel("source")) +
+      "</th><th>" +
+      html(financeLabel("catalog")) +
+      "</th><th>kg</th><th>" +
+      html(financeLabel("exact")) +
+      " KZT</th><th>" +
+      html(financeLabel("trace")) +
+      "</th></tr></thead><tbody>" +
+      result.lines
+        .map(
+          (l) =>
+            "<tr><td>" +
+            html(l.source_code) +
+            "</td><td>" +
+            html(l.pollutant_code) +
+            "</td><td>" +
+            html(exactQuantity(l.mass_kg)) +
+            "</td><td>" +
+            html(exactQuantity(l.scenario_kzt)) +
+            '</td><td><button type="button" class="link" data-finance-run="' +
+            html(l.run_id) +
+            '">' +
+            html(financeLabel("trace")) +
+            "</button></td></tr>",
+        )
+        .join("") +
+      "</tbody></table></div><ul>" +
+      result.issues
+        .map(
+          (i) =>
+            "<li>" +
+            html(
+              financeLabel(i.code) + (i.reference ? " · " + i.reference : ""),
+            ) +
+            "</li>",
+        )
+        .join("") +
+      "</ul><details><summary>" +
+      html(financeLabel("assumptions")) +
+      "</summary><ul>" +
+      result.input_manifest.items
+        .map((i) => {
+          const r = i.rule.manifest;
+          return (
+            "<li>" +
+            html(
+              r.code +
+                " v" +
+                r.version +
+                " · " +
+                financeLabel(r.basis) +
+                " · " +
+                r.rate +
+                " · MRP KZT: " +
+                (r.mrp_kzt ?? "—") +
+                " · × " +
+                r.multiplier +
+                " · " +
+                r.effective_from +
+                " → " +
+                r.effective_to +
+                " · " +
+                r.evidence.reference,
+            ) +
+            '<p class="mono">SHA-256: ' +
+            html(i.rule.output_sha256) +
+            "</p></li>"
+          );
+        })
+        .join("") +
+      "</ul><p>" +
+      html(m.actor + " · " + date(m.created_at) + " · " + m.reason) +
+      '</p></details><div class="inline-form"><button class="btn secondary" type="button" data-finance-export="xlsx">XLSX</button><button class="btn secondary" type="button" data-finance-export="json">JSON</button></div></section>'
+    : "";
+  const runs = [
+    ...state.coreRuns,
+    ...(result?.input_manifest.items.map((i) => i.run) || []).filter(
+      (r) => !state.coreRuns.some((s) => s.id === r.id),
+    ),
+  ];
+  const latest = state.financeScenarios[0],
+    old = m && latest && m.version < latest.version;
+  const choose = old
+    ? '<section class="panel"><p>' +
+      html(financeLabel("chooseLatest")) +
+      '</p><button type="button" class="link" data-finance-open="' +
+      html(latest.id) +
+      '">v' +
+      latest.version +
+      "</button></section>"
+    : "";
+  const scenarioForm =
+    !p || old
+      ? choose
+      : '<section class="panel"><h2>' +
+        html(financeLabel("newScenario")) +
+        '</h2><form id="finance-scenario-form"><p>' +
+        html(financeLabel("selectHint")) +
+        '</p><div class="table-wrap"><table><thead><tr><th>' +
+        html(financeLabel("use")) +
+        "</th><th>" +
+        html(financeLabel("run")) +
+        "</th><th>" +
+        html(financeLabel("rule")) +
+        "</th></tr></thead><tbody>" +
+        runs
+          .map((run) => {
+            const saved = result?.input_manifest.items.find(
+                (i) => i.run.id === run.id,
+              ),
+              available = rules.filter(
+                (r) =>
+                  r.source_id === run.source_id &&
+                  r.catalog_revision_id === run.catalog_revision_id,
+              );
+            return (
+              '<tr><td><input type="checkbox" data-finance-select="' +
+              html(run.id) +
+              '" aria-label="' +
+              html(financeLabel("use") + " " + run.id) +
+              '"' +
+              (saved ? " checked" : "") +
+              "></td><td>" +
+              html(
+                (state.sources.find((s) => s.id === run.source_id)?.code ||
+                  run.source_id) +
+                  " · " +
+                  (state.coreRevisions.find(
+                    (c) => c.id === run.catalog_revision_id,
+                  )?.code || "") +
+                  " · " +
+                  date(run.created_at),
+              ) +
+              '<p class="mono">' +
+              html(run.output_sha256) +
+              "</p></td><td>" +
+              coreSelect(
+                "finance-rule-" + run.id,
+                available.map((r) => [
+                  r.id,
+                  r.code +
+                    " v" +
+                    r.version +
+                    " · " +
+                    r.rate +
+                    " " +
+                    financeLabel(r.basis),
+                ]),
+                available.some((r) => r.id === saved?.rule.manifest.id)
+                  ? saved.rule.manifest.id
+                  : "",
+                true,
+              ).replace(
+                "<select ",
+                '<select aria-label="' +
+                  html(financeLabel("rule") + " " + run.id) +
+                  '" ',
+              ) +
+              "</td></tr>"
+            );
+          })
+          .join("") +
+        '</tbody></table></div><div class="inline-form">' +
+        financeField(
+          "places",
+          coreSelect(
+            "finance-places",
+            [0, 1, 2, 3, 4, 5, 6].map((n) => [n, n]),
+            result?.input_manifest.rounding.places ?? 2,
+          ),
+        ) +
+        financeField(
+          "mode",
+          coreSelect(
+            "finance-mode",
+            ["HALF_UP", "DOWN"].map((k) => [k, financeLabel(k)]),
+            result?.input_manifest.rounding.mode || "HALF_UP",
+          ),
+        ) +
+        field("scenarioReason") +
+        '<button type="submit" class="btn primary">' +
+        html(financeLabel("saveScenario")) +
+        "</button></div></form></section>";
+  const mrpControl = coreInput(
+    "finance-mrp",
+    edited?.mrp_kzt || "",
+    edited?.basis !== "MRP_per_t",
+  ).replace(
+    "<input ",
+    "<input " +
+      ((edited?.basis || "KZT_per_t") === "KZT_per_t" ? "disabled " : ""),
+  );
+  const rulesPanel =
+    '<section class="panel"><h2>' +
+    html(financeLabel("rules")) +
+    "</h2><p>" +
+    html(financeLabel("rulesHint")) +
+    "</p><ul>" +
+    rules
+      .map(
+        (r) =>
+          '<li><button type="button" class="link" data-finance-rule-edit="' +
+          html(r.id) +
+          '">' +
+          html(
+            r.code +
+              " v" +
+              r.version +
+              " · " +
+              r.rate +
+              " " +
+              financeLabel(r.basis) +
+              " · " +
+              financeLabel("EXAMPLE_ONLY"),
+          ) +
+          "</button></li>",
+      )
+      .join("") +
+    '</ul><form id="finance-rule-form" class="inline-form">' +
+    field("code", edited?.code || "") +
+    financeField(
+      "source",
+      coreSelect(
+        "finance-source",
+        coreRefs("sources"),
+        edited?.source_id || state.sourceId,
+      ),
+    ) +
+    financeField(
+      "catalog",
+      coreSelect(
+        "finance-catalog",
+        state.coreRevisions
+          .filter((r) => r.kind === "catalog")
+          .map((r) => [r.id, r.code + " v" + r.version]),
+        edited?.catalog_revision_id || state.coreCatalogId,
+      ),
+    ) +
+    field("effectiveFrom", edited?.effective_from || p?.start_original || "") +
+    field("effectiveTo", edited?.effective_to || p?.end_original || "") +
+    financeField(
+      "basis",
+      coreSelect(
+        "finance-basis",
+        ["KZT_per_t", "MRP_per_t"].map((k) => [k, financeLabel(k)]),
+        edited?.basis || "KZT_per_t",
+      ),
+    ) +
+    field("rate", edited?.rate || "") +
+    financeField("mrp", mrpControl) +
+    field("multiplier", edited?.multiplier || "") +
+    field("reference", edited?.evidence.reference || "") +
+    field("evidenceHash", edited?.evidence.sha256 || "") +
+    field("ruleReason") +
+    '<button type="submit" class="btn secondary">' +
+    html(financeLabel(edited ? "appendRule" : "saveRule")) +
+    "</button>" +
+    (edited
+      ? '<button type="button" class="btn secondary" id="finance-rule-cancel">' +
+        html(t("fix.cancel")) +
+        "</button>"
+      : "") +
+    "</form></section>";
+  return (
+    '<p class="disclaimer">' +
+    html(financeLabel("disclaimer")) +
+    "</p>" +
+    context +
+    preview +
+    scenarioForm +
+    rulesPanel +
+    history
+  );
+}
+async function financeAction(action) {
+  if (state.financeBusy || state.scopeLoading) return;
+  const site = state.facilityId,
+    period = state.periodId,
+    previous = state.financeDraft;
+  state.financeBusy = true;
+  render();
+  try {
+    const result = await action();
+    if (result === null) return;
+    await reload();
+    const restored = result?.manifest?.result
+      ? result
+      : previous
+        ? await api.getFinanceScenario(previous.manifest.id)
+        : null;
+    if (site === state.facilityId && period === state.periodId) {
+      state.financeDraft = restored;
+      state.financeEdit = "";
+    }
+    notify(financeLabel("saved"));
+  } catch (error) {
+    notify(errorText(error, financeLabel("calculationFailed")), true);
+  } finally {
+    state.financeBusy = false;
+    render();
+  }
+}
+document.addEventListener("change", async (event) => {
+  if (event.target.id === "finance-basis") {
+    const mrp = $("#finance-mrp");
+    mrp.disabled = event.target.value !== "MRP_per_t";
+    mrp.required = !mrp.disabled;
+  }
+  if (event.target.id === "finance-period") {
+    state.periodId = event.target.value;
+    state.financeDraft = null;
+    await reload();
+  }
+});
+document.addEventListener("click", async (event) => {
+  const rule = event.target.closest("[data-finance-rule-edit]");
+  if (rule) {
+    state.financeEdit = rule.dataset.financeRuleEdit;
+    render();
+    $("#finance-rule-form").scrollIntoView();
+  }
+  if (event.target.closest("#finance-rule-cancel")) {
+    state.financeEdit = "";
+    render();
+  }
+  const open = event.target.closest("[data-finance-open]");
+  if (open)
+    await financeAction(() => api.getFinanceScenario(open.dataset.financeOpen));
+  const exportButton = event.target.closest("[data-finance-export]");
+  if (exportButton && state.financeDraft)
+    await financeAction(() =>
+      api.exportFinanceScenario(
+        state.financeDraft.manifest.id,
+        exportButton.dataset.financeExport,
+      ),
+    );
+  const trace = event.target.closest("[data-finance-run]");
+  if (trace && state.financeDraft) {
+    const i = state.financeDraft.manifest.result.input_manifest.items.find(
+      (i) => i.run.id === trace.dataset.financeRun,
+    );
+    state.sourceId = i.run.source_id;
+    state.coreCatalogId = i.run.catalog_revision_id;
+    state.view = "core";
+    await coreAction(() => api.getCoreRun(i.run.id));
+  }
+});
+document.addEventListener("submit", async (event) => {
+  if (event.target.id === "finance-rule-form") {
+    event.preventDefault();
+    const basis = $("#finance-basis").value,
+      input = {
+        facility_id: state.facilityId,
+        code: $("#finance-code").value,
+        source_id: $("#finance-source").value,
+        catalog_revision_id: $("#finance-catalog").value,
+        effective_from: $("#finance-effectiveFrom").value,
+        effective_to: $("#finance-effectiveTo").value,
+        basis,
+        rate: $("#finance-rate").value,
+        mrp_kzt: basis === "MRP_per_t" ? $("#finance-mrp").value : null,
+        multiplier: $("#finance-multiplier").value,
+        jurisdiction: "KZ",
+        evidence: {
+          reference: $("#finance-reference").value,
+          sha256: $("#finance-evidenceHash").value,
+        },
+        reason: $("#finance-ruleReason").value,
+        supersedes_id: state.financeEdit || null,
+      };
+    await financeAction(() => api.createFinanceRule(input));
+  }
+  if (event.target.id === "finance-scenario-form") {
+    event.preventDefault();
+    const input = {
+      facility_id: state.facilityId,
+      period_id: state.periodId,
+      bindings: [
+        ...document.querySelectorAll("[data-finance-select]:checked"),
+      ].map((el) => ({
+        run_id: el.dataset.financeSelect,
+        rule_revision_id: document.getElementById(
+          "finance-rule-" + el.dataset.financeSelect,
+        ).value,
+      })),
+      rounding: {
+        places: Number($("#finance-places").value),
+        mode: $("#finance-mode").value,
+      },
+      reason: $("#finance-scenarioReason").value,
+      supersedes_id: state.financeDraft?.manifest.id || null,
+    };
+    await financeAction(() => api.createFinanceScenario(input));
+  }
+});
 const reportField=(name,control)=>'<label class="input-field">'+html(reportLabel(name))+control+'</label>';
 const exactQuantity=value=>value?value.numerator+(value.denominator==='1'?'':' / '+value.denominator):reportLabel('missing');
 function reportsView(){

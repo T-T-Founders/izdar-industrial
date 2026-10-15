@@ -50,6 +50,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npm run test:reports-ui
+      - name: Real Windows financial scenarios and inactive assumptions
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:finance-ui
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs

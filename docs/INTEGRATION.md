@@ -81,3 +81,13 @@ The primary-source register records the new KNP ISNA notice for 2026 separately
 from unverified tax form fields/rates. Official machine schemas, specialist
 acceptance and real signing identities remain external gates. Web/API edition
 interfaces and all archived import/remediation/replay contracts are unchanged.
+
+## Desktop financial scenarios
+
+The local-only finance IPC exposes six fixed methods: listFinanceRules,
+createFinanceRule, listFinanceScenarios, createFinanceScenario, getFinanceScenario
+and exportFinanceScenario. A source/catalog-bound assumption and complete current
+Core runs are required for an illustrative total. Native dialogs export XLSX/JSON;
+no file path, actor override, rate activation or SQL reaches the renderer. No API
+sync, government filing, verified payment or OT access is introduced. Details:
+[FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).

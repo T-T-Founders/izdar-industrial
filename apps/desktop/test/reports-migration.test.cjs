@@ -45,7 +45,7 @@ for (const collision of [false, true])
     const before = s.getImport(x.importedReport.id),
       run = await s.core.getCoreRun(x.run.id),
       closure = await s.core.verifyCoreClosure(x.period.id);
-    for (const table of ["report_review_decisions", "report_revisions"])
+    for (const table of ["finance_scenarios", "finance_rule_revisions", "report_review_decisions", "report_revisions"])
       s.db.run("DROP TABLE " + table);
     s.db.run("PRAGMA user_version=9");
     if (collision)
@@ -68,7 +68,7 @@ for (const collision of [false, true])
       db.close();
     }
     s = await LocalStore.open(dir);
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 10);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 11);
     assert.deepEqual(s.getImport(x.importedReport.id), before);
     assert.deepEqual(await s.core.getCoreRun(x.run.id), run);
     assert.deepEqual(await s.core.verifyCoreClosure(x.period.id), closure);
@@ -116,6 +116,6 @@ test("missing report append-only guard fails closed without migrations or source
   await s.close();
   await assert.rejects(LocalStore.open(dir), /report.schemaMismatch/);
   const db = new DatabaseSync(path.join(dir, "izdar-data.sqlite"));
-  assert.equal(db.prepare("PRAGMA user_version").get().user_version, 10);
+  assert.equal(db.prepare("PRAGMA user_version").get().user_version, 11);
   db.close();
 });

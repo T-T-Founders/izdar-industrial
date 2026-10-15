@@ -99,3 +99,16 @@ and predecessor snapshots. A queued remediation cannot change inputs between
 verification and save. Current-source changes are shown separately from immutable
 historical artifacts. OS-attributed internal review never grants regulator-aligned,
 signed or submitted status. See REGULATORY_DRAFTS.md and the source-register gates.
+
+## Desktop illustrative finance boundary
+
+SQLite 11 financial assumptions remain EXAMPLE_ONLY; no renderer can activate a
+legal payment/fine rule. Strict decimal DTOs reject floats, paths, actor overrides
+and unknown fields. Immutable revision chains pin Core/rule evidence; live freshness
+checks include full period membership. Worker deadlines/limits, trusted frame/window
+IPC and native export destination guards remain enforced. No dependency, renderer
+network access, archived algorithm or API authentication behavior changes here.
+
+The user is separately implementing services/api hardening in
+feat/api-security-hardening, targeting release/izdar-1.0. It is not included or
+claimed accepted by this Desktop PR; it needs independent exact-head review/CI.

@@ -32,5 +32,8 @@
   "apps/desktop/src/report-export-v1.cjs": "f328ee0d3b6ab08f404664e9acc6221241c7eed5d7516b8a86d5479ca44b431c",
   "apps/desktop/src/report-package-v1.cjs": "c10432bf426130f4c98f876736663c69ba3b85cfdc7eb8bd2b0dd56d246eec93",
   "apps/desktop/src/report-schema.cjs": "17e12e4a7b8ba8b8eae52d93d8653d2966b466fe1c956286a4d8731a32c54d8f",
-  "apps/desktop/src/regulatory-sources-v1.json": "1e4df716a31b9420a529be26874832c68c2dc8188219f33d5938e766beda6fd2"
+  "apps/desktop/src/regulatory-sources-v1.json": "1e4df716a31b9420a529be26874832c68c2dc8188219f33d5938e766beda6fd2",
+  "apps/desktop/src/finance-schema.cjs": "fbab9900cfc7f6f9d11945c9b1b109bc5fd65acdf722f1e998533c05a13c89ac",
+  "apps/desktop/src/finance-scenario-v1.cjs": "86600cf5daf050c46db18443266633d77bc19aaf3ae54b4f9fc99513d83c2312",
+  "apps/desktop/src/finance-export-v1.cjs": "6e65ad763466ac37d277d4b0adb0f3115ea5d8c96032ea24521c7e943bf0320f"
 }
