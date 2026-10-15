@@ -19,7 +19,9 @@ const os = require("node:os");
 const { xlsxCsv } = require("./xlsx.cjs");
 const { ACCOUNTING_SCHEMA_VERSION, migrateAccounting, verifyAccountingSchema } = require("./accounting-schema.cjs");
 const { AccountingStore } = require("./accounting-store.cjs");
-const SCHEMA_VERSION = 8;
+const { CoreStore } = require("./core-store.cjs");
+const { migrateCore, verifyCore } = require("./core-schema.cjs");
+const SCHEMA_VERSION = 9;
 const intake = require("./intake-v2.cjs");
 const intakeV1 = require("./intake-v1.cjs");
 const NAME_LIMIT = 160;
@@ -81,6 +83,7 @@ class LocalStore {
     this.backups = path.join(directory, "backups");
     this.tail = Promise.resolve();
     this.accounting = new AccountingStore(this);
+    this.core = new CoreStore(this);
   }
   static async open(directory) {
     const folder = path.resolve(directory);
@@ -193,6 +196,10 @@ class LocalStore {
         db.run("PRAGMA user_version=8"); db.run("COMMIT");
       } catch(error) { db.run("ROLLBACK"); db.close(); throw error; }
     }
+    if (version < 9) {
+      try { migrateCore(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyCore(db); } catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }

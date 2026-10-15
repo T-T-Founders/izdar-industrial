@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: PR #27–29 technical acceptance/integration; Stage 1 continuation authorized.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 5.
+Current stage: PR #27–29 integrated; Stage 1 industrial foundation under technical acceptance.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 9 (baseline 5).
 
 ## Verified baseline
 
@@ -97,3 +97,45 @@ Changed areas in #29: additive accounting schema/domain/workers; narrow IPC and
 preload; RU/KK/EN screen; migration/security/domain/Electron/ASAR tests; CI gates;
 accounting/architecture/data-contract/security documentation. No dependency added.
 Temporary PostgreSQL used for baseline verification was removed after tests.
+
+## Technical acceptance and integration, 2026-10-15
+
+PR #27 reviewed/fixed head `cbf795c90e5a83c79d7087bbc1bccc09a2555669`:
+[CI 38689999037](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38689999037),
+[Windows/macOS 38689999104](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38689999104),
+all success. Merge `33232fff6ea1474d539f3e607671a60eceda98fa`.
+
+PR #28 reviewed head `fb7a5a0d1e3d0fc9d98c94d14d3e6b1e25f4190b`:
+[CI 38690448270](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38690448270),
+all success; docs-only package workflow not triggered. Merge
+`225b6cf335b639a14c40eea7374eda5ccc74c67a`.
+
+PR #29 composed/reviewed head `9df17c96da9b7873f6bb231331b759720a67d6e5`:
+[CI 38690302862](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38690302862),
+[Windows/macOS 38690302887](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38690302887),
+all success. Merge `5b64237bcfe60b94e0f0b45f9f46e636d512c39a`.
+
+All were Ready for review before ordinary merge commits into release/izdar-1.0,
+with no squash/rebase/history rewrite. Main remains the baseline; no release
+published. Review findings/fixes are in REVIEWS_1_0.md. Earlier pending-review /
+schema-6-refusal notes above are historical first-slice status, superseded here.
+Agent technical acceptance is authorized by the user and is not an independent
+legal/signing/pilot certification or a forged GitHub approval.
+
+### Stage 1 continuation / Task 0C
+
+`feat/1.0-core-foundation`: additive schema 9, versioned catalog/source/permit/
+method/limit/period/internal-review evidence, exact rational physical quantities,
+explicit interval mass/rate/concentration+flow and counter-delta algorithms.
+Worker snapshots retain source/canonical/contract/correction lineage and
+parameter/input/output SHA. Missing/overlapping/ambiguous/stale data cannot
+produce a period total; all limit comparisons stay internal, not legal findings.
+Immutable all-stream closure, separate correction periods and historical replay
+are implemented, with typed RU/KK/EN Windows Desktop forms and trace navigation.
+No archived algorithm or previous migration step changed.
+
+Local reference cases use four synthetic facility/source scenarios, plus malformed,
+rejected/censored/unknown input, overlap/dedup, reset/order, permit revision/expiry,
+stale bindings, correction/closure concurrency and schema 3–8 recovery fixtures.
+Exact-head final CI acceptance is recorded after the new PR checks finish.
+Stage 2 form implementation has not started before Stage 1 technical acceptance.

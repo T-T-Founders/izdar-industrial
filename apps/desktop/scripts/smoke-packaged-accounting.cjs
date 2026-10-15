@@ -31,6 +31,14 @@ if (!process.versions.electron) {
       const result = await store.accounting.getPeriodCoverage({ source_id: source.id, period_id: period.id, indicator: "CO2" });
       assert.equal(result.covered_ms, 3600000); assert.equal(result.missing_ms, 3600000);
       assert.equal(result.accounted_mass, null); assert.equal(store.verifyImport(imported.id).status, "verified");
+      const context=await require("../test/helpers/core-fixture.cjs").setup(store,"CORE","interval-rate-v1","g/s");
+      const rateImport=await context.imported([{value:"1"}]);await context.bind(rateImport,2,{fact_type:"interval_rate"});
+      const coreRun=await store.core.calculateCore(context.scope);
+      assert.equal(coreRun.result.accounted_mass_display,"3.6");
+      assert.equal((await store.core.getCoreRun(coreRun.id)).output_sha256,coreRun.output_sha256);
+      await store.core.closeCorePeriod({period_id:context.period.id,run_ids:[coreRun.id],reason:"Synthetic ASAR closure"});
+      assert.equal((await store.core.verifyCoreClosure(context.period.id)).historical_replay,"verified");
+      console.log("Packaged app.asar: Industrial Core rate calculation, historical worker replay and closure passed");
       console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
     } finally { await store.close(); }
   })().catch(error => { console.error(error); process.exitCode = 1; });

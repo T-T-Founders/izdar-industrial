@@ -13,6 +13,7 @@ for(const version of [6,7])test(`real intake/accounting schema ${version} upgrad
    store.db.run("UPDATE imports SET conversion_version='intake-v1',intake_mapping_json=?",[JSON.stringify(m)]);
    require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
   }else{
+   require("./helpers/legacy-schema.cjs").removeCoreFixture(store.db);
    // Schema 7 is the Task 0B candidate without intake columns: use a plain CSV
    // import for this old path, retaining the same stored source and correction.
    store.db.run("UPDATE imports SET canonical_csv=NULL,canonical_sha256=NULL,source_format=NULL,conversion_version=NULL,intake_mapping_json=NULL");
@@ -23,7 +24,7 @@ for(const version of [6,7])test(`real intake/accounting schema ${version} upgrad
   assert.equal(store.verifyImport(imported.id).status,"verified");
   assert.deepEqual(store.getImport(imported.id),before);assert.deepEqual(store.remediationHistory(imported.id),events);
   assert.equal(store.getImport(imported.id).remediation_head,fixed.remediation_head);
-  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0],8);
+  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0],9);
   assert.ok((await fs.readdir(store.backups)).some(f=>f.startsWith("before-upgrade-v"+version+"-")));
  }finally{if(store)await store.close();await fs.rm(dir,{recursive:true,force:true});}
 });

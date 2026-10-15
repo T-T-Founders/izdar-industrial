@@ -13,7 +13,8 @@
     "test": "node --test test/*.test.cjs",
     "build:win": "electron-builder --win nsis --x64 --publish never",
     "build:mac": "electron-builder --mac dmg zip --universal --publish never",
-    "test:intake-ui": "node scripts/smoke-intake.cjs"
+    "test:intake-ui": "node scripts/smoke-intake.cjs",
+    "test:core-ui": "node scripts/smoke-core.cjs"
   },
   "dependencies": {
     "csv-parse": "7.0.3",

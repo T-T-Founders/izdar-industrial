@@ -151,3 +151,144 @@ pollutant catalog/source validity, reviewed dimensional/interval/counter methods
 immutable period closure, three facility scenarios, wider recovery/performance
 testing. Review this slice and reconcile #27 before dependent implementation.
 Official report, finance, signature, forecast and gateway stages remain pending.
+
+## Stage 1 continuation: industrial-core-v1 / industrial-accounting-v1
+
+Implementation branch `feat/1.0-core-foundation` adds SQLite **9**, independently
+of `period-coverage-v1`. The first slice above describes its original behavior;
+its `accounted_mass:null` and archived imports stay unchanged. New physical
+calculations use `industrial-accounting-v1` + `physical-quantity-v1`, never a
+changed legacy validator or arbitrary file totals.
+
+### Configuration and evidence
+
+`core_revisions` stores append-only, hash-checked, numbered revisions by facility,
+kind and code. Roots and unique successors cannot branch. It reuses existing
+organizations/sites/sources/periods. Kinds: pollutant catalog (names, aliases,
+units, source reference); source validity/category/type/owner; permit revision
+(authority, reference, validity, source, evidence); physical methodology; limit;
+period calendar/regulatory reference; separate internal review decision. Evidence
+contains a reference and document SHA, **not a claim that a document was opened,
+verified externally, or signed**. No sensitive attachments are embedded.
+
+Catalog aliases cannot ambiguously belong to two current substances at one site.
+Facts pin catalog/method revisions. Limits pin a permit revision, source,
+pollutant revision, reporting period, basis/unit, validity and evidence. Explicit
+composite foreign keys protect site boundaries; JSON reference mirrors are
+CHECK-constrained to relational columns. Internal review decisions have their
+own revision chain, OS actor/time and evidence. Latest rejection/pending state
+prevents the earlier review from being used. A superseded applicable permit
+requires an updated limit/review for new comparisons; old runs still replay.
+
+Source validity and reviewed period metadata must cover the calculation. Calendar
+month/quarter/year boundaries are checked in the named timezone, including DST;
+custom periods are explicit. An immutable closure pins all current pollutant /
+source streams, their run IDs and output digests. It rejects partial/stale runs
+and duplicate stream selection. `BEGIN IMMEDIATE` serializes closure against
+writes while the expensive replay runs in a bounded read-only worker. No source
+replay executes on the main thread during closure.
+
+Corrections after closure do not rewrite that snapshot. Create a separate period
+with identical boundaries/timezone, attach reviewed `period_type:correction`
+metadata referring to the closed period, and explicitly supersede the old fact.
+Historical calculations/closures retain their original inputs and hashes.
+`verifyCoreClosure` reports historical replay separately from current source
+changes. It never advertises a stale closed snapshot as current source truth.
+
+### Facts, quantities and algorithms
+
+`core_facts` pins import/row, original and canonical SHA, correction head,
+effective row hash, source quality/status/flags, original observation time,
+normalized UTC, explicit half-open coverage interval, methodology/catalog IDs,
+uncertainty text, reason and actor/time. One current root per import/row globally;
+no duplicate allocation into two current periods. A conflicting old Task 0B
+allocation blocks the calculation. No existing fact/report is silently backfilled.
+
+The new domain may resolve only `unsupported_unit`/`unknown_indicator` screening
+errors using its explicit catalog and dimensional method. All other errors and
+rejected source readings block binding. Original quality reports remain unchanged
+and replayable. `<0.001` remains a censored observation; there is no substitution
+of the detection threshold or zero for an exact quantity. It can still be
+corrected through the existing remediation workflow when appropriate.
+
+Exact bounded decimal parsing uses BigInt rational arithmetic (40 significant
+digits, exponent magnitude <=40). Stored results contain exact numerator /
+denominator strings. Display alone rounds to 12 decimals using half-up; it is
+not an official reporting rounding rule. Normalization supports kg/g/t, g/s,
+kg/h, kg/s, mg/m3 (also mg/m³), g/m3, kg/m3 and evidenced m3/s / m3/h flow.
+Hour/second conversion is exactly 1/3600. Unsupported conversions are blocked.
+
+- `interval-mass-v1`: an explicitly evidenced mass for the stated interval.
+- `interval-rate-v1`: constant/representative mass rate × exact elapsed seconds;
+  the representativeness assumption must be justified in method evidence.
+- `concentration-flow-v1`: concentration × evidenced representative flow ×
+  elapsed seconds. Missing/nonpositive flow blocks the result. This implements a
+  physical identity, not a legally validated industrial sampling methodology.
+- `counter-delta-v1`: differences of consecutive mass-counter readings with a
+  baseline and the same reviewed method. A negative difference is a reset, never
+  inferred consumption. Conflicting timestamp/identity assignments and backwards
+  physical row order require review. No extrapolated start/end readings.
+- Instantaneous observations contribute no period mass; estimates remain visibly
+  excluded from verified interval totals.
+
+Intervals normalize to exact kg before deduplication. Equivalent same-boundary
+intervals count once with retained provenance; conflicting meanings, values and
+transitive overlap clusters are excluded. Exact UTC gaps remain visible. Every
+blocking finding or missing coverage yields `accounted_mass_kg:null`; eligible
+partial mass is a separately named field. A verified zero exists only with
+complete explicit coverage and actual zero-valued inputs. Counter derivations
+retain both endpoint fact IDs.
+
+A comparison uses the limit's dimension: complete-period mass, maximum measured
+mass rate or concentration. An unreviewed/expired/mismatched limit is
+`review_required`; unsupported/incomplete comparison is `insufficient_data`.
+Statuses are **within/above internal limit**, always
+`legal_compliance:NOT_DETERMINED`. These are not the existing import screening
+thresholds and are not certified legal breach findings.
+
+`core_runs` saves immutable full input manifests, algorithm/unit/coverage
+versions, parameter/input/output digests, findings, traces, result and OS
+actor/time. Replaying a run checks hashes and recomputes its original snapshot
+in a worker. Later correction/configuration changes never rewrite it; new runs
+verify current source/canonical/contract/correction integrity first.
+
+### Desktop, bounds, upgrade and verification
+
+Industrial accounting → configure catalog/source/period/method → record internal
+review decisions → bind imported rows → calculate → inspect missing coverage,
+limit review and source trace → select all period runs → close internal snapshot.
+Existing Sources & periods creates stable source/period identities. Typed entity
+forms, version history, supersession and closure state are available in RU/KK/EN;
+Kazakh terms still need independent native specialist review. There is no generic
+JSON/SQL/path/network/rule-execution editor or authenticated employee RBAC.
+
+Core IPC has its own fixed method allowlist, exact single argument and the same
+trusted-window/main-frame/exact-file sender guard. Limits: 2,000 configuration
+revisions per site, 5,000 fact revisions per period, 24 imports/run, 24 streams /
+closure. Calculations, historical replay and closure checks use at most two Core
+workers, 128+16 MiB JS heap each, 15 seconds. The separate original coverage pool
+is unchanged. Overflow/timeouts fail without a successful saved result. UI lists
+100 recent entries and explicitly says so; calculations never truncate inputs.
+
+Migration 9 is additive and transactional with no modifications to steps 1–8 or
+Alembic 0001–0004. Before upgrade, the existing mandatory WAL-inclusive snapshot
+must succeed. A late DDL conflict rolls back step 9 to schema 8; restore/recovery
+uses the documented snapshot procedure above. Binaries not supporting 9 refuse
+it. Tests cover real versions 3–8, original bytes/canonical snapshots/correction
+JSON/heads, WAL/restart, rollback and restore, not invented empty old imports.
+
+Synthetic reference cases: 0.001 t interval = 1 kg; 1 g/s × 3600 s = 3.6 kg;
+5 mg/m3 × 2 m3/s × 3600 s = 0.036 kg; mass counter 1000→3000 g = 2 kg.
+Additional tests cover duplicates across files, overlap, censored/unknown/rejected
+readings, cross-site references, permit expiry/revisions/unreviewed limits,
+stale correction bindings, all-stream closure, concurrent correction, correction
+period, current-vs-historical closure verification and fixed IPC isolation.
+Real Electron QA exercises all seven configuration kinds and their localized
+forms, dimensional binding, worker calculation, trace, closure and a foreign
+window rejection. Windows package CI runs this workflow and native Electron
+regressions; packaged-ASAR checks load Core and its workers from the actual app.
+
+External methodological/legal validation, real measurement uncertainty models,
+independent catalog taxonomy and native Kazakh review remain required before a
+production/regulatory acceptance claim. Physical examples are synthetic. No
+industrial equipment, government submission endpoint or signing identity is used.

@@ -64,3 +64,21 @@ Admin provisioning/reset/deactivation routes require an active tenant admin; oth
 Expired session/failure cleanup has explicit maintenance and opt-in systemd timer templates. Append-only audit/decision records are excluded from cleanup. Retention/deletion obligations must be settled before confidential data intake, with an authorized archival policy, isolated tenant deployments where appropriate and independent backup controls. Do not disable append-only triggers as a routine cleanup mechanism.
 
 Desktop uses native SQLite WAL. Backups must use the application snapshot operation or a properly stopped/checkpointed database; copying only an open main `.sqlite` file can omit recent committed data. Disk encryption and protected backup custody remain operator responsibilities. Preview binaries remain unsigned; Gatekeeper trust requires Developer ID signing plus Apple notarization, and cannot be supplied by a code change alone.
+
+## Industrial Core boundary (SQLite 9)
+
+The fixed Core IPC allowlist accepts strict bounded entity/fact DTOs with no actor,
+SQL, filename, URI-fetch or executable methodology overrides. Existing sender,
+frame, sandbox, CSP and local file restrictions remain intact. Core configuration,
+facts, calculation runs and closures are append-only, with composite site foreign
+keys, mirrored JSON reference CHECKs and revision-chain constraints. An OS database
+owner can still alter privileged state; hashes are not independent notarization.
+
+Core calculation, run replay and closure checks execute in bounded read-only WAL
+snapshot workers. Closing holds a serialized immediate write transaction until
+worker verification completes, so a concurrent correction cannot slip between
+verification and closure. Timeouts/failures roll back without a successful result.
+A closed historical snapshot retains its hashes when later source corrections
+change current evidence. Internal review attribution is not employee RBAC, legal
+expert approval or an electronic signature. No signing keys, real attachments or
+industrial endpoints are introduced.

@@ -3,7 +3,8 @@
 const { spawnSync } = require("node:child_process");
 const electron = require("electron");
 const result = spawnSync(electron, ["--test", "test/storage.test.cjs", "test/hardening.test.cjs", "test/xlsx-export.test.cjs",
-  "test/accounting.test.cjs", "test/accounting-migration.test.cjs", "test/accounting-security.test.cjs"], {
+  "test/accounting.test.cjs", "test/accounting-migration.test.cjs", "test/accounting-security.test.cjs", "test/intake-accounting-bridge.test.cjs",
+  "test/core.test.cjs", "test/core-security.test.cjs", "test/core-migration.test.cjs"], {
   cwd: require("node:path").resolve(__dirname, ".."),
   env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
   stdio: "inherit",

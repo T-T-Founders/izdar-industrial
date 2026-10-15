@@ -62,3 +62,33 @@ Local composed suite: 90 Node tests; real accounting UI passed; frozen validator
 and prior Alembic migrations are unchanged. Exact-head Actions and integration
 commit links are recorded in IZDAR_1_0_PROGRESS.md after completion. Main and
 public releases are excluded from this acceptance.
+
+## Stage 1 foundation: technical review
+
+Reviewed new physical/domain/schema/worker/IPC/UI paths and tested independent
+hand-calculated reference results (four synthetic facilities), not generated
+expected outputs from the implementation. No changes to archived intake/validator
+algorithms, migration blocks 1–8, old correction JSON or source digests.
+
+Findings addressed before acceptance:
+
+- Prevented ambiguous counter baseline identities from bypassing interval dedup.
+- Moved historical replay and all-stream closure source checks to bounded workers;
+  serialized closure against concurrent writes with BEGIN IMMEDIATE.
+- Added relational FKs/reference type/chain triggers and JSON-mirror CHECKs.
+- Superseded/expired/unreviewed permits cannot yield a current approved comparison.
+- Added explicit correction-period lineage, retaining closed snapshot hashes.
+- Added cross-catalog current-row lookup so a revised catalog can explicitly
+  supersede an earlier binding rather than creating a duplicate allocation.
+- Suppressed stale worker results if the user switched site/source/period;
+  exposed current-source change separately from historical closure replay.
+- Lists are bounded with visible notices; computation rejects excess inputs.
+
+Local: 108 Node tests, 68 tests in Electron, real Core UI, existing accounting UI,
+packaged Linux app.asar/native SQLite/Core calculation/replay/closure passed.
+Desktop npm audit reports zero vulnerabilities. 22 cross-engine parity cases and
+all frozen digests pass. Final exact-head Windows/macOS CI remains the merge gate.
+
+External legal/methodology certification, native Kazakh review, signed installers
+and a real-site pilot remain separate blockers; internal arithmetic/review state
+is not presented as an official legal result.
