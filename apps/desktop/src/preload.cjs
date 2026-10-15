@@ -49,5 +49,11 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   createReportRevision: input => invoke("createReportRevision", input),
   getReportRevision: id => invoke("getReportRevision", id),
   exportReportRevision: (id,format) => invoke("exportReportRevision", id,format),
+  listFinanceRules: facilityId => invoke("listFinanceRules", facilityId),
+  createFinanceRule: input => invoke("createFinanceRule", input),
+  listFinanceScenarios: periodId => invoke("listFinanceScenarios", periodId),
+  createFinanceScenario: input => invoke("createFinanceScenario", input),
+  getFinanceScenario: id => invoke("getFinanceScenario", id),
+  exportFinanceScenario: (id,format) => invoke("exportFinanceScenario", id,format),
 
 }));

@@ -8,6 +8,7 @@ function removeAccountingFixture(db) {
   db.run("DROP INDEX ix_imports_id_facility");
 }
 function removeCoreFixture(db) {
+  for(const table of ["finance_scenarios","finance_rule_revisions"])db.run("DROP TABLE IF EXISTS "+table);
   for(const table of ["report_review_decisions","report_revisions"])db.run("DROP TABLE IF EXISTS "+table);
   for(const table of ["period_closures","core_runs","core_facts","core_revisions"]) db.run("DROP TABLE IF EXISTS "+table);
 }

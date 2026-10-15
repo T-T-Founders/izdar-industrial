@@ -15,7 +15,8 @@
     "build:mac": "electron-builder --mac dmg zip --universal --publish never",
     "test:intake-ui": "node scripts/smoke-intake.cjs",
     "test:core-ui": "node scripts/smoke-core.cjs",
-    "test:reports-ui": "node scripts/smoke-reports.cjs"
+    "test:reports-ui": "node scripts/smoke-reports.cjs",
+    "test:finance-ui": "node scripts/smoke-finance.cjs"
   },
   "dependencies": {
     "csv-parse": "7.0.3",

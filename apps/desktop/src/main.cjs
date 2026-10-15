@@ -24,6 +24,18 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
+  require("./finance-ipc.cjs").bindFinanceIpc(ipcMain, guarded, localStore.finance, async (revision, format, bytes) => {
+    const choice=await dialog.showSaveDialog(mainWindow,{
+      title:"IZDAR — Illustrative scenario / Сценарная оценка",
+      defaultPath:path.join(app.getPath("documents"),"IZDAR-SCENARIO-v"+revision.version+"."+format),
+      filters:[{name:"IZDAR scenario",extensions:[format]}],properties:["showOverwriteConfirmation","createDirectory"],
+    });
+    if(choice.canceled||!choice.filePath)return null;
+    const selected=path.resolve(choice.filePath),normalized=value=>process.platform==="win32"?value.toLowerCase():value;
+    if([localStore.path,localStore.path+"-wal",localStore.path+"-shm"].some(file=>normalized(file)===normalized(selected)))throw Error("finance.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected,bytes);
+    return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state,rule_state:revision.rule_state};
+  });
   require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guarded, localStore.accounting);
   require("./core-ipc.cjs").bindCoreIpc(ipcMain, guarded, localStore.core);
   require("./report-ipc.cjs").bindReportIpc(ipcMain, guarded, localStore.reports, async (revision, format, bytes) => {
