@@ -35,5 +35,7 @@
   "apps/desktop/src/regulatory-sources-v1.json": "1e4df716a31b9420a529be26874832c68c2dc8188219f33d5938e766beda6fd2",
   "apps/desktop/src/finance-schema.cjs": "fbab9900cfc7f6f9d11945c9b1b109bc5fd65acdf722f1e998533c05a13c89ac",
   "apps/desktop/src/finance-scenario-v1.cjs": "86600cf5daf050c46db18443266633d77bc19aaf3ae54b4f9fc99513d83c2312",
-  "apps/desktop/src/finance-export-v1.cjs": "6e65ad763466ac37d277d4b0adb0f3115ea5d8c96032ea24521c7e943bf0320f"
+  "apps/desktop/src/finance-export-v1.cjs": "6e65ad763466ac37d277d4b0adb0f3115ea5d8c96032ea24521c7e943bf0320f",
+  "apps/desktop/src/approval-v1.cjs": "20987f5a6e2ed315fe0a612769f5237d70ce0fbda606d90954861d5d9a247562",
+  "apps/desktop/src/approval-schema-v12.cjs": "6c359aedcf5869d6b62899f0b9e42ea94b549c8054bc0a852b5a6975ceba81fe"
 }

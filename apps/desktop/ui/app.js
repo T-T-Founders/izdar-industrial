@@ -7,6 +7,7 @@ const state = {
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false,
+  approvalPackets: [], approvalDraft: null, approvalBusy: false,
   financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
   reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
   coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
@@ -25,7 +26,7 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^(?:accounting|intake|core|report|finance)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  return text ? (/^(?:accounting|intake|core|report|finance|approval)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -82,16 +83,16 @@ async function reload() {
     const [imports,audit,profile,sources,periods,revisions,financeRules]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId)]):[[],[],{limits:[]},[],[],[],[]];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:periods[0]?.id||"";
-    const [coreRuns,corePeriodState,reportRevisions,financeScenarios]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId)]):[[],null,[],[]];
+    const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId)]):[[],null,[],[],[]];
     if(sequence!==reloadSequence)return;
     Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,sources,periods,sourceId,periodId,
-      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,
+      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
       coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog")?.id||"",
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
     selectControls();render();
   } finally {
-    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy));}
+    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy));}
   }
 }
 
@@ -124,10 +125,10 @@ function render(animate = false) {
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, intake: intakeView };
-  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.financeBusy || state.scopeLoading));
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, intake: intakeView };
+  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.scopeLoading));
   content.innerHTML = views[state.view]();
-  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
+  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
@@ -1252,6 +1253,73 @@ document.addEventListener('submit',async event=>{
    reason:$('#report-review-reason').value,evidence:{reference:$('#report-review-reference').value,sha256:$('#report-review-hash').value}};
   await reportAction(()=>api.createReportRevision(input));
  }
+});
+
+const approvalLabel = key => t("approval." + key);
+function approvalsView() {
+  if (!state.facilityId) return empty(t("msg.addFacilityFirst"));
+  const field = (key, control) => '<label class="input-field">' + html(approvalLabel(key)) + control + '</label>';
+  const latest = state.reportRevisions.filter(r => !state.reportRevisions.some(n => n.report_type === r.report_type && n.version > r.version));
+  const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
+  const context = '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
+    '<p>' + html(approvalLabel('disclaimer')) + '</p><p>' + html(approvalLabel('signingBlocked')) + '</p><button type="button" class="btn secondary" id="approval-sign" disabled>' + html(approvalLabel('sign')) + '</button></section>';
+  const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><p>' + html(approvalLabel('currentOnly')) + '</p><form id="approval-create-form">' +
+    field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + r.output_sha256.slice(0, 12)]), choices[0].id)) +
+    field('reason', coreInput('approval-create-reason', '')) + '<button class="btn primary">' + html(approvalLabel('prepare')) + '</button></form></section>' : '';
+  const history = '<section class="panel"><h2>' + html(approvalLabel('packets')) + '</h2><ul>' + state.approvalPackets.map(p => '<li><button type="button" class="link" data-approval-open="' + html(p.id) + '">' + html(date(p.created_at) + ' · ' + approvalLabel(p.state) + ' · ' + p.output_sha256.slice(0, 12)) + '</button></li>').join('') + '</ul><button type="button" class="link" data-nav="reports">' + html(t('nav.reports')) + '</button></section>';
+  const p = state.approvalDraft;
+  if (!p) return context + create + history;
+  const r = p.root, next = ({ PREPARED: ['REQUESTED'], REQUESTED: ['RETURNED', 'REVIEWED_INTERNALLY'], RETURNED: ['REQUESTED'], REVIEWED_INTERNALLY: [] })[p.state];
+  const decision = next.length && p.source_state === 'unchanged' ? '<form id="approval-decision-form">' + field('decision', coreSelect('approval-decision', next.map(k => [k, approvalLabel(k)]), next[0])) +
+    field('reason', coreInput('approval-decision-reason', '')) + '<button class="btn primary">' + html(approvalLabel('append')) + '</button></form>' : '';
+  const preview = '<section class="panel" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p><p>' + html(approvalLabel('osAttribution')) + '</p>' +
+    '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button>' +
+    '<dl><dt>' + html(approvalLabel('rootHash')) + '</dt><dd class="mono">' + html(p.root_sha256) + '</dd><dt>' + html(approvalLabel('headHash')) + '</dt><dd class="mono">' + html(p.head_sha256) + '</dd><dt>JSON SHA-256</dt><dd class="mono">' + html(r.report_json_sha256) + '</dd><dt>XLSX SHA-256</dt><dd class="mono">' + html(r.report_xlsx_sha256) + '</dd></dl><p>' + html(r.actor + ' · ' + date(r.created_at) + ' · ' + r.reason) + '</p><ol>' +
+    p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '<p class="mono">' + html(d.output_sha256) + '</p></li>').join('') +
+    '</ol>' + decision + '<button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></section>';
+  return context + preview + create + history;
+}
+async function approvalAction(action) {
+  if (state.approvalBusy || state.scopeLoading) return;
+  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.approvalDraft;
+  state.approvalBusy = true; render();
+  try {
+    const result = await action();
+    if (result === null) return;
+    await reload();
+    const sequence = reloadSequence;
+    const draft = result?.root ? result : previous ? await api.getApprovalPacket(previous.root.id) : null;
+    if (sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
+      state.approvalDraft = draft;
+      notify(approvalLabel('saved'));
+    }
+  } catch (error) { notify(errorText(error, approvalLabel('failed')), true); }
+  finally { state.approvalBusy = false; render(); }
+}
+document.addEventListener('change', async event => {
+  if (event.target.id === 'approval-period') { state.periodId = event.target.value; await reload(); }
+});
+document.addEventListener('click', async event => {
+  const open = event.target.closest('[data-approval-open]');
+  if (open) await approvalAction(() => api.getApprovalPacket(open.dataset.approvalOpen));
+  if (event.target.closest('#approval-export') && state.approvalDraft) await approvalAction(() => api.exportApprovalPacket(state.approvalDraft.root.id));
+  if (event.target.closest('#approval-open-report') && state.approvalDraft) {
+    const r = state.approvalDraft.root;
+    state.reportType = r.report_manifest.report_type; state.view = 'reports';
+    await reportAction(() => api.getReportRevision(r.report_revision_id));
+  }
+});
+document.addEventListener('submit', async event => {
+  if (event.target.id === 'approval-create-form') {
+    event.preventDefault();
+    const input = { report_revision_id: $('#approval-report').value, reason: $('#approval-create-reason').value };
+    await approvalAction(() => api.createApprovalPacket(input));
+  }
+  if (event.target.id === 'approval-decision-form' && state.approvalDraft) {
+    event.preventDefault(); const p = state.approvalDraft;
+    const input = { packet_id: p.root.id, expected_head_sha256: p.head_sha256, decision: $('#approval-decision').value, reason: $('#approval-decision-reason').value };
+    await approvalAction(() => api.appendApprovalDecision(input));
+  }
 });
 
 async function start() {

@@ -24,6 +24,18 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
+  require("./approval-ipc.cjs").bindApprovalIpc(ipcMain, guarded, localStore.approvals, async (artifact, bytes) => {
+    const choice = await dialog.showSaveDialog(mainWindow, {
+      title: "IZDAR — Internal review / Внутреннее согласование",
+      defaultPath: path.join(app.getPath("documents"), "IZDAR-INTERNAL-" + artifact.id + ".json"),
+      filters: [{ name: "IZDAR internal review package", extensions: ["json"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+    });
+    if (choice.canceled || !choice.filePath) return null;
+    const selected = path.resolve(choice.filePath), normalized = value => process.platform === "win32" ? value.toLowerCase() : value;
+    if ([localStore.path, localStore.path + "-wal", localStore.path + "-shm"].some(file => normalized(file) === normalized(selected))) throw Error("approval.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected, bytes);
+    return { success: true, sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"), head_sha256: artifact.head_sha256, source_state: artifact.source_state };
+  });
   require("./finance-ipc.cjs").bindFinanceIpc(ipcMain, guarded, localStore.finance, async (revision, format, bytes) => {
     const choice=await dialog.showSaveDialog(mainWindow,{
       title:"IZDAR — Illustrative scenario / Сценарная оценка",

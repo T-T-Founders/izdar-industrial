@@ -91,3 +91,9 @@ Core runs are required for an illustrative total. Native dialogs export XLSX/JSO
 no file path, actor override, rate activation or SQL reaches the renderer. No API
 sync, government filing, verified payment or OT access is introduced. Details:
 [FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).
+
+Desktop Stage 4 supplies offline internal review packages through fixed local IPC
+and native canonical JSON export. It exposes no automatic API/Desktop sync,
+external signing port or industrial write path. NCALayer remains unavailable until
+official protocol, test identity, trust/revocation checks and security review are
+provided. See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md).

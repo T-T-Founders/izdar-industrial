@@ -112,3 +112,9 @@ network access, archived algorithm or API authentication behavior changes here.
 The user originally reserved services/api hardening for a separate developer,
 then explicitly reassigned completion of PR #35 to Codex. Its independent
 transaction/lifecycle review and exact-head CI are required. See API_MFA.md.
+
+Stage 4 internal review packages (SQLite 12) attribute an OS account and preserve
+append-only exact-artifact evidence; they do not authenticate employee authority
+or provide a trusted electronic seal. NCALayer is disabled with an explicit
+external blocker, no renderer networking/private key handling added. Export guards
+protect the current database and sidecars. See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md).

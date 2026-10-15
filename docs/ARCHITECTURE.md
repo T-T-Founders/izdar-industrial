@@ -61,3 +61,14 @@ and exact financial scenarios alongside Core and report revisions. Complete Core
 provenance, full period stream membership, assumptions and rounding are pinned.
 Changes append revisions; historical SHA and deterministic exports remain fixed.
 No verified payment/penalty engine is activated. See [FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).
+
+## Stage 4 internal approval evidence
+
+SQLite 12 adds immutable exact-report packages and a reasoned decision SHA chain.
+A separate frozen internal-approval-v1 resolver pins canonical JSON/XLSX artifacts;
+current report/source membership is checked before every append under an IMMEDIATE
+writer reservation and bounded read-only worker snapshot. Historical exports stay
+stable. Narrow IPC/native JSON export and RU/KK/EN Windows UI keep OS attribution
+explicit; no renderer network or signing capability is added. NCALayer remains
+unavailable until official integration/test identity/security acceptance. See
+[INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md). Main/releases remain gated.

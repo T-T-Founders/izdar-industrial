@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 1 and Stage 2 internal-draft engineering accepted; Stage 3 inactive scenarios implemented in PR #34. Official form/payment engines remain gated on source/specialist verification.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 11 on this branch (baseline 5); technical acceptance evidence in PR #34.
+Current stage: Stage 4 internal approval packages implemented; signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 12 on this branch (baseline 5); Stage 4 acceptance evidence recorded in its PR after CI.
 
 ## Verified baseline
 
@@ -63,8 +63,8 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
   accepted in #31; labels accurately state unverified legal mapping.
 - [ ] 2b: regulator-aligned field/template adapters and independent specialist
   acceptance. Primary source gaps and exact applicability/rounding remain open.
-- [ ] 3: exact-decimal finance, effective-date rates, specialist reference cases.
-- [ ] 4: immutable approval revisions; authentic NCALayer or disabled blocker.
+- [ ] 3: inactive exact-decimal scenario engineering accepted in #34; verified legal rates and specialist reference cases remain external.
+- [ ] 4: immutable internal packages/lifecycle implemented; technical CI gate recorded in the Stage 4 PR. Authentic NCALayer acceptance remains externally blocked.
 - [ ] 5: interval-based forecast with safe insufficient-data handling.
 - [ ] 6: durable simulator and genuine read-only adapter, no control commands.
 - [ ] 7: coherent localized workflows, accessibility and native Kazakh review.
@@ -85,12 +85,11 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 - Baseline documentation drift (v2 intake description and stale README v0.6
   heading) is corrected in #29; no historical evaluator was edited.
 
-Next scoped work: resolve Stage 2 consolidated-source/field/effective-date and
-independent specialist gates before enabling an official adapter. Safe internal
-review packages, source trace, immutable revisions and deterministic exports are
-implemented and accepted. Stage 3's effective-date finance registry and separate
-scenario engine need their own branch/review; verified rates/reference cases are
-not yet supplied, and no monetary/legal result is claimed.
+Current scoped work: Stage 4 internal approval engineering and its technical
+acceptance. Official reporting/payment activation and authentic signing remain
+blocked on source/specialist/certificate evidence. The implemented draft, scenario
+and internal review workflows can be tested safely on synthetic data without
+claiming those external gates have passed.
 
 Next required human approvals: independent methodology/legal/certificate/pilot
 evidence and final stable publication. Routine technical acceptance and merge
@@ -268,3 +267,38 @@ activation still requires external normative/specialist evidence. It does not bl
 independent Stage 4 immutable internal approval packages. Authentic NCALayer/test
 identity/certificate verification remain explicit blockers; no fake signing or
 submitted/legal approval state may be enabled. Main/releases remain prohibited.
+
+
+### API #35 accepted and Stage 4 implementation
+
+PR #35 exact head `41bbddb848af176a03a8e669dca3baea4074e330` passed all three
+[CI checks 38773031500](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38773031500).
+Ready then ordinary merge `ff1acb805b3e17e80d896c1df5f2e03bb0d0d1c3` into integration;
+[merge CI 38773358955](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38773358955)
+also success. Local PostgreSQL/SQLite 158 passed / 7 skips, Ruff/format/Pyright
+passed; 37 archive digests unchanged. Disposable PostgreSQL removed after tests.
+The API-only diff did not trigger Desktop packaging; Stage 4 does require it.
+
+Stage 4 independent engineering: exact-report immutable packets, internal decision
+lifecycle/SHA chain, optimistic concurrent append protection, report/Core/full-scope
+currentness, deterministic portable JSON, SQLite 12 with WAL snapshot/rollback/
+restore, bounded read-only workers, guarded native export and localized Windows
+UI. New report revisions require separate packets; historical approvals never
+transfer. NCALayer is explicitly disabled. OS attribution is not employee RBAC or
+EDS. Details and external blockers: [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md).
+
+Local/Windows/macOS current-head results and technical acceptance are recorded in
+the Stage 4 PR after completion. Stage 4 signature gate remains open; Stage 3 legal
+activation remains open. Main and public releases remain untouched. No whole-1.0
+industrial/legal/pilot acceptance is claimed.
+
+Stage 4 final local validation: 155/155 Node tests, 115/115 bundled Electron tests,
+all six actual UI workflows, syntax check, npm audit (zero vulnerabilities), 22
+cross-platform parity cases and 39 frozen archive files passed. This includes the
+37 unchanged prior entries plus two new protocol/migration snapshots. Packaged
+Linux ASAR validation passed; current-head Windows/macOS checks remain the PR gate.
+
+Stage 4 follow-up review fixed delayed export-replay context restoration; the real
+UI deterministically holds replay while switching facilities and verifies the old
+package never appears in the new scope. This follow-up requires fresh current-head
+CI/Windows/macOS evidence in PR #36 before merge.

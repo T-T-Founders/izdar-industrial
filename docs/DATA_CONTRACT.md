@@ -160,3 +160,11 @@ unit, optional MRP, multiplier and evidence. Scenarios pin Core outputs and acti
 period membership. Missing/duplicate/stale/boundary inputs block the total. Legal
 payment/fines remain null. Engine/export versions resolve frozen code; currentness
 is outside the canonical snapshot. See [FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).
+
+Desktop SQLite 12 adds approval_packets and approval_decisions without backfilling
+old report/import data. internal-approval-v1 pins report revision/full manifest,
+canonical JSON/XLSX SHA-256, OS actor, time and reason. Each append pins sequence,
+previous SHA and decision; independent versioning/resolver preserves replay.
+Canonical JSON package exports include root and complete decisions; signed and
+submitted are always false. Live source/head currentness is outside hashed bytes.
+See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md) for constraints and trust limits.
