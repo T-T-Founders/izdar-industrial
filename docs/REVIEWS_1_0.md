@@ -167,3 +167,25 @@ export code or historical digest was changed. Dedicated regressions verify the
 old selected run stays unchanged while report currentness changes, the old export
 is identical, a new incomplete draft is current-but-blocked, and legacy replay is
 preserved. Applicable current-head CI/Windows/macOS remain the follow-up merge gate.
+
+## Stage 3 inactive financial scenarios — review record
+
+Scope: finance-scenario-v1/finance-export-v1, schema 11, inactive source/catalog/
+validity-bound assumptions, exact cumulative arithmetic, evidence/revision chains,
+read-only workers, typed local UI and six guarded IPC methods. This is an agent
+technical review under user authorization, not a tax-specialist/security certificate.
+
+Findings addressed before acceptance: money cannot use binary floats or implicit
+MRP/coefficients; mass cannot be prorated across rate boundaries; duplicate streams
+and incomplete/stale Core input cannot yield totals. Freshness checks include full
+active membership and superseded assumptions. Snapshot pins are checked against
+stored rule/Core hashes; predecessor chains are verified. Historical export ignores
+live freshness when generating bytes, while returning currentness separately.
+
+UI review fixed required/optional money fields and localized rate-unit labels;
+facility/period changes clear old context. Native cancellation has no success,
+database export overwrite and foreign frames/windows are refused. Schema-10 WAL
+witness/report XLSX/closure/remediation fixtures verify additive migration, late
+rollback, snapshot refusal and restore. Services/api work is reserved for the
+separate developer, not modified here. Exact-head checks are recorded in the PR
+after they actually finish; no whole-Stage-3 legal acceptance is claimed.

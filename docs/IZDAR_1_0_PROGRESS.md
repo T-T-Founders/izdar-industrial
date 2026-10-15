@@ -3,7 +3,7 @@
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
 Current stage: Stage 1 accepted; Stage 2 internal-draft engineering accepted. Official form adapters remain gated on source/specialist verification.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 10 integrated (baseline 5).
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 10 integrated (baseline 5); additive 11 under Stage 3 review.
 
 ## Verified baseline
 
@@ -229,3 +229,19 @@ current verification checks it, while old scope-less snapshots keep their origin
 bytes/hashes and require explicit scope review. This is live provenance validation,
 not an edited archived arithmetic/export algorithm. See the follow-up PR linked
 from this branch and REVIEWS_1_0.md for current-head technical acceptance.
+
+### Stage 3 safe independent implementation
+
+Branch feat/1.0-finance-scenarios actually starts Stage 3's inactive effective-date
+assumption registry, exact KZT scenarios, full Core/rule provenance, immutable
+revisions, deterministic XLSX/canonical JSON, narrow IPC and RU/KK/EN Desktop UI.
+SQLite 11 is additive; archive files and all old ledgers remain unchanged.
+No assumed statutory rates/MRP ship, no official payment/fine or FNO amount is
+activated. Stage 3 remains incomplete until current legal applicability, regional
+rates/methodology and named specialist reference cases are independently accepted.
+Technical acceptance/current-head CI evidence is recorded in the feature PR.
+See FINANCIAL_SCENARIOS.md for exact bounds, reproducibility and external gates.
+
+Coordination: the user reserved services/api hardening for a separate developer
+branch feat/api-security-hardening. This Desktop branch changes no services/api
+files and does not certify that separate work. Main and releases stay untouched.

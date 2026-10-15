@@ -149,3 +149,14 @@ JSON v1 has a direct SHA-256; integer metadata/exact quantity strings only.
 Revisions pin predecessor SHA and never mutate old content. Core input boundary
 v2 records its version and prevents future coverage being entered as actual mass.
 See REGULATORY_DRAFTS.md for bounds, states, replay/export and external gates.
+
+## Financial scenario snapshots
+
+Desktop SQLite 11 adds append-only finance rule/scenario revisions, without changing
+source CSV/XLSX contracts, migration steps or remediation hashes. Monetary inputs
+are bounded decimal strings; exact outputs use numerator/denominator strings.
+Every rule is EXAMPLE_ONLY, with explicit validity, source/catalog revision, rate
+unit, optional MRP, multiplier and evidence. Scenarios pin Core outputs and active
+period membership. Missing/duplicate/stale/boundary inputs block the total. Legal
+payment/fines remain null. Engine/export versions resolve frozen code; currentness
+is outside the canonical snapshot. See [FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).

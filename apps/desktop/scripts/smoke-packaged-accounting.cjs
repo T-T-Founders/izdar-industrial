@@ -44,6 +44,16 @@ if (!process.versions.electron) {
       assert.equal(require("node:crypto").createHash("sha256").update(jsonExport.bytes).digest("hex"),draft.output_sha256);
       assert.equal(Buffer.from(xlsxExport.bytes).subarray(0,2).toString(),"PK");
       console.log("Packaged app.asar: regulatory source registry, draft replay, canonical JSON and XLSX worker export passed");
+      const rule=await store.finance.createFinanceRule({facility_id:context.facility.id,code:"EXAMPLE",source_id:context.source.id,catalog_revision_id:context.catalog.id,
+        jurisdiction:"KZ",effective_from:context.period.start_original,effective_to:context.period.end_original,basis:"KZT_per_t",rate:"1000",mrp_kzt:null,multiplier:"1",
+        evidence:{reference:"Synthetic ASAR assumption",sha256:"a".repeat(64)},reason:"Synthetic example only"});
+      const scenario=await store.finance.createFinanceScenario({facility_id:context.facility.id,period_id:context.period.id,bindings:[{run_id:coreRun.id,rule_revision_id:rule.manifest.id}],
+        rounding:{places:2,mode:"HALF_UP"},reason:"Synthetic ASAR scenario"});
+      assert.deepEqual(scenario.manifest.result.scenario_kzt,{numerator:"18",denominator:"5"});assert.equal(scenario.manifest.result.payment_kzt,null);
+      assert.equal((await store.finance.getFinanceScenario(scenario.manifest.id)).output_sha256,scenario.output_sha256);
+      assert.equal(require("node:crypto").createHash("sha256").update((await store.finance.buildFinanceExport(scenario.manifest.id,"json")).bytes).digest("hex"),scenario.output_sha256);
+      assert.equal(Buffer.from((await store.finance.buildFinanceExport(scenario.manifest.id,"xlsx")).bytes).subarray(0,2).toString(),"PK");
+      console.log("Packaged app.asar: exact inactive-rule financial scenario, historical worker replay and native export passed");
       console.log("Packaged app.asar: Industrial Core rate calculation, historical worker replay and closure passed");
       console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
     } finally { await store.close(); }

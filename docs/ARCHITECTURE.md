@@ -53,3 +53,11 @@ and versioned XLSX exports are deterministic and generated in bounded workers;
 manual evidence and current-source verification are separate from old snapshots.
 No official template mapping, filing or legal signature is implied. See
 [REGULATORY_DRAFTS.md](REGULATORY_DRAFTS.md) and the primary-source register.
+
+## Stage 3 illustrative finance increment
+
+SQLite 11 and a bounded read-only worker add inactive effective-date assumptions
+and exact financial scenarios alongside Core and report revisions. Complete Core
+provenance, full period stream membership, assumptions and rounding are pinned.
+Changes append revisions; historical SHA and deterministic exports remain fixed.
+No verified payment/penalty engine is activated. See [FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).
