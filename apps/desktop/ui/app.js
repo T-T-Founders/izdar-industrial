@@ -48,6 +48,8 @@ const rowInput = (id, importId) => {
   return '<input class="form-input" id="' + id + '" required type="number" min="1" step="1" inputmode="numeric" value="' + first + '" data-auto="' + first + '" />';
 };
 document.addEventListener("change", event => {
+  // A period chosen by hand is kept when the forecast screen is left.
+  if (/^(?:accounting|core|report|finance|approval|forecast)-period$/.test(event.target.id)) state.periodBeforeForecast = null;
   const input = { "measurement-import": $("#measurement-row"), "core-import": $("#core-row") }[event.target.id];
   if (input && input.value === input.dataset.auto) input.value = input.dataset.auto = String(fileRowOf(event.target.value, 2));
 });
@@ -225,10 +227,15 @@ function setPage(view) {
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
   if (view === "forecast") openForecastScreen().catch(() => {});
+  // Leaving the forecast puts back the period it switched away from (unless one was chosen there).
+  else if (state.periodBeforeForecast) {
+    state.periodId = state.periodBeforeForecast; state.periodBeforeForecast = null;
+    reload().catch(error => notify(errorText(error, t("msg.localError")), true));
+  }
 }
 // Scenarios belong to a period in progress, not to the last finished one that other screens open:
 // the forecast screen moves to the latest period with saved scenarios (else the current period)
-// and opens the newest scenario.
+// and opens the newest scenario. Other screens keep their period.
 async function openForecastScreen() {
   if (!state.forecastRuns.length && state.periods.length > 1) {
     const sequence = reloadSequence, now = new Date().toISOString();
@@ -238,7 +245,7 @@ async function openForecastScreen() {
     }
     target ||= state.periods.find(p => p.start_utc <= now && now < p.end_utc);
     if (sequence !== reloadSequence || state.view !== "forecast") return;
-    if (target && target.id !== state.periodId) { state.periodId = target.id; await reload(); }
+    if (target && target.id !== state.periodId) { state.periodBeforeForecast = state.periodId; state.periodId = target.id; await reload(); }
   }
   if (state.view === "forecast" && !state.forecastDraft && state.forecastRuns[0]) {
     await forecastAction(() => api.getForecastRun(state.forecastRuns[0].id), true);
@@ -802,11 +809,11 @@ document.addEventListener("change", async event => {
 });
 $("#org-picker").addEventListener("change", async event => {
   if (state.intake) setPage("imports");
-  state.orgId = event.target.value; state.facilityId = ""; await reload();
+  state.orgId = event.target.value; state.facilityId = ""; state.periodBeforeForecast = null; await reload();
 });
 $("#facility-picker").addEventListener("change", async event => {
   if (state.intake) setPage("imports");
-  state.facilityId = event.target.value; await reload();
+  state.facilityId = event.target.value; state.periodBeforeForecast = null; await reload();
 });
 
 // Typed configuration forms. No JSON editor, arbitrary paths or executable rules.
@@ -1613,7 +1620,7 @@ async function forecastAction(action, quiet = false, formId = null) {
   finally { state.forecastBusy = false; render(); if (failure) showFailure(failure, formId, kept); }
 }
 document.addEventListener('change', async event => {
-  if (event.target.id === 'forecast-period') { state.periodId = event.target.value; await reload(); }
+  if (event.target.id === 'forecast-period') { state.periodId = event.target.value; state.periodBeforeForecast = null; await reload(); }
   if (event.target.id === 'forecast-run') { state.forecastCoreId = event.target.value; render(); }
 });
 document.addEventListener('submit', async event => {
