@@ -8,8 +8,13 @@ function object(v, keys, required = keys) {
   if (!v || Object.getPrototypeOf(v) !== Object.prototype || Object.keys(v).some(k=>!keys.includes(k)) || required.some(k=>!Object.hasOwn(v,k))) fail();
   return v;
 }
+// Free text reaches XLSX/XML exports. Reject C0/C1 controls, the XML-invalid
+// noncharacters U+FFFE/U+FFFF and lone surrogates on entry, so an export can
+// never fail or produce invalid XML later. Stored records are never re-checked.
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\uFFFE\uFFFF]/;
+const safeText = v => typeof v==="string" && !UNSAFE_TEXT.test(v) && v.isWellFormed();
 function text(v,max=160) {
-  if (typeof v!=="string" || !v.trim() || v.length>max || /[\x00-\x1f\x7f]/.test(v)) fail();
+  if (typeof v!=="string" || !v.trim() || v.length>max || !safeText(v)) fail();
   return v.trim();
 }
 const id = v => { try { return accounting.id(v); } catch { fail(); } };
@@ -91,4 +96,4 @@ function fact(input) {
     method_revision_id:input.method_revision_id==null?null:id(input.method_revision_id),flow,uncertainty:text(input.uncertainty,500)};
 }
 function scope(input) { object(input,["source_id","period_id","catalog_revision_id"]); return {source_id:id(input.source_id),period_id:id(input.period_id),catalog_revision_id:id(input.catalog_revision_id)}; }
-module.exports = {VERSION,METHODS,KINDS,fail,object,text,id,code,time,hash,evidence,revision,fact,scope};
+module.exports = {VERSION,METHODS,KINDS,fail,object,text,safeText,id,code,time,hash,evidence,revision,fact,scope};

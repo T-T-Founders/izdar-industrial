@@ -2,6 +2,7 @@
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const domain = require("./accounting.cjs");
+const { safeText } = require("./core-domain.cjs");
 
 function all(db, sql, args = []) {
   const statement = db.prepare(sql);
@@ -19,6 +20,12 @@ function insert(db, table, entry) {
   db.run(`INSERT INTO ${table}(${keys.join(",")}) VALUES(${keys.map(() => "?").join(",")})`, Object.values(entry));
 }
 function limited(rows) { if (rows.length > 1000) domain.fail("tooMuchData"); return rows; }
+// The archived accounting domain rejects only C0/DEL. Names and reasons also reach
+// XLSX/XML exports, so C1 controls, U+FFFE/U+FFFF and lone surrogates are refused here.
+function checkedText(value, keys) {
+  for (const key of keys) if (!safeText(value[key])) domain.fail();
+  return value;
+}
 
 class AccountingStore {
   constructor(store) { this.store = store; this.db = store.db; }
@@ -45,7 +52,7 @@ class AccountingStore {
     return limited(all(this.db, "SELECT * FROM emission_sources WHERE facility_id=? ORDER BY code,id LIMIT 1001", [facilityId]));
   }
   createEmissionSource(input) {
-    const value = domain.sourceInput(input);
+    const value = checkedText(domain.sourceInput(input), ["name"]);
     return this.store._mutate(() => {
       this.facility(value.facility_id);
       if (this.listEmissionSources(value.facility_id).length >= 1000) domain.fail("tooMuchData");
@@ -60,7 +67,7 @@ class AccountingStore {
     return limited(all(this.db, "SELECT * FROM reporting_periods WHERE facility_id=? ORDER BY start_utc DESC,id LIMIT 1001", [facilityId]));
   }
   createReportingPeriod(input) {
-    const value = domain.periodInput(input);
+    const value = checkedText(domain.periodInput(input), ["name", "time_zone"]);
     return this.store._mutate(() => {
       this.facility(value.facility_id);
       if (this.listReportingPeriods(value.facility_id).length >= 1000) domain.fail("tooMuchData");
@@ -76,7 +83,7 @@ class AccountingStore {
     return { source, period };
   }
   async createPeriodMeasurement(input) {
-    const value = domain.measurementInput(input);
+    const value = checkedText(domain.measurementInput(input), ["reason"]);
     return this.store._mutate(() => {
       const { source, period } = this.context(value);
       // A closed period is evidence; new bindings belong to a correction period.
