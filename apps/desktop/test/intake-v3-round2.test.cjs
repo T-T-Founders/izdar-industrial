@@ -221,6 +221,7 @@ test("damaged stored replay inputs give the friendly message; an invisible reaso
   await assert.rejects(store.remediateRow(report.id, 2, "replace", "1", "­"), /непустая причина/);
   await assert.rejects(store.remediateRow(report.id, 2, "replace", "1", "ok￾"), /непустая причина/);
   await assert.rejects(store.remediateRow(report.id, 2, "replace", "1", "ok\ud83d"), /непустая причина/);
+  for (const name of ["\u00ad", "Name\u0085", "Name\ud83d", "Name\u202e"]) await assert.rejects(store.addOrganization(name), /служебных знаков/);
   for (const column of ["source_rows_json", "limit_profile_json"]) {
     const original = store.db.exec("SELECT " + column + " FROM imports WHERE id='" + report.id + "'")[0].values[0][0];
     store.db.run("UPDATE imports SET " + column + "='{oops' WHERE id=?", [report.id]);

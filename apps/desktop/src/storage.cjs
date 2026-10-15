@@ -88,8 +88,10 @@ async function atomicWrite(destination, bytes) {
 }
 
 function validateLabel(value, field) {
-  // Control characters and U+FFFE/U+FFFF cannot be stored in spreadsheet exports.
-  if (typeof value !== "string" || !value.trim() || value.trim().length > NAME_LIMIT || /[\u0000-\u001f\u007f\ufffe\uffff]/.test(value)) {
+  // Control characters, U+FFFE/U+FFFF and broken surrogate pairs cannot be stored in spreadsheet exports;
+  // a name of invisible format marks only is no name.
+  if (typeof value !== "string" || !value.replace(/[\s\p{Cf}]/gu, "") || value.trim().length > NAME_LIMIT ||
+    /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufffe\uffff]/.test(value) || !value.isWellFormed()) {
     throw new Error(field + ": необходимо от 1 до " + NAME_LIMIT + " символов без служебных знаков");
   }
   return value.trim();
