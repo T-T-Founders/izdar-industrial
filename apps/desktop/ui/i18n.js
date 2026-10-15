@@ -474,9 +474,9 @@ const SERVER_ERRORS = [
 ];
 
 const LOCALES = { ru: "ru-RU", kk: "kk-KZ", en: "en-GB" };
-// Some ICU builds lack kk-KZ data; Kazakhstan uses the same number/date conventions as ru-RU.
-const supported = locale => Intl.DateTimeFormat.supportedLocalesOf([locale]).length > 0;
-const FORMAT_LOCALES = { ...LOCALES, kk: supported("kk-KZ") ? "kk-KZ" : "ru-RU" };
+// Kazakhstan uses the same number/date conventions as ru-RU. Chromium reports kk-KZ as supported
+// but formats it like English ("12,138.68", "2026-10-15"), so ru-RU formats numbers and dates in KK.
+const FORMAT_LOCALES = { ...LOCALES, kk: "ru-RU" };
 const LANGUAGES = Object.keys(LOCALES);
 let language = "ru";
 
@@ -505,14 +505,12 @@ function formatDecimal(text) {
   const separator = new Intl.NumberFormat(locale).formatToParts(1.5).find(part => part.type === "decimal")?.value || ".";
   return match[1] + BigInt(match[2]).toLocaleString(locale) + (match[3] ? separator + match[3] : "");
 }
-// Dates read day.month.year in Kazakh as in Russian; some ICU builds print kk-KZ dates ISO-like.
-const DATE_LOCALES = { ...LOCALES, kk: "ru-RU" };
 // `timeZone` (e.g. "UTC") shows the instant in that zone instead of the computer's.
 function formatDate(value, timeZone) {
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ?
     // Local time always carries its zone, so it cannot be confused with UTC values nearby.
-    parsed.toLocaleString(DATE_LOCALES[language], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+    parsed.toLocaleString(FORMAT_LOCALES[language], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
       ...(typeof timeZone === "string" ? { timeZone } : {}) }) : String(value || "");
 }
 const issueText = (code, fallback) => (language === "ru" ? fallback : ISSUES[language]?.[code]) || fallback;

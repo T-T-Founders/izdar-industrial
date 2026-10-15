@@ -59,6 +59,7 @@ test("decimals keep every digit in the UI locale and Kazakh dates read day.month
   i18n.setLanguage("en");
   assert.equal(i18n.formatDecimal("28949.73"), "28,949.73");
   i18n.setLanguage("kk");
+  assert.equal(nbsp(i18n.formatDecimal("12138.68")), "12 138,68");
   assert.match(i18n.formatDate("2026-10-15T12:00:00Z", "UTC"), /^15\.10\.2026/);
 });
 
