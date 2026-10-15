@@ -189,3 +189,15 @@ witness/report XLSX/closure/remediation fixtures verify additive migration, late
 rollback, snapshot refusal and restore. Services/api work is reserved for the
 separate developer, not modified here. Exact-head checks are recorded in the PR
 after they actually finish; no whole-Stage-3 legal acceptance is claimed.
+
+## API hardening takeover / PR #35
+
+The user authorized Codex to finish the API branch after the separate author's
+R1–R7 candidate. Review cd7f0be reproduced R8 lock-order deadlock (PG 40P01/HTTP500),
+R9 concurrent duplicate OTP acceptance from cached User identities, and R10 missing
+dummy hashing. The follow-up establishes rate guards -> fresh User -> Challenge,
+revalidates revoked sessions after waiting, keeps failure updates inside the MFA
+transaction, restores dummy verification and adds deterministic PG regressions.
+No old migration, import/remediation/contract hash or Desktop code is rewritten.
+Exact-head CI and merge evidence are recorded in PR #35 after checks finish.
+See API_MFA.md for key/proxy/client limitations; legal certification is not claimed.

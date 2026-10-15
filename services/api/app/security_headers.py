@@ -35,6 +35,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         if is_https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
+        if request.url.path.startswith("/api/v1/auth/"):
+            response.headers["Cache-Control"] = "no-store"
+
         # Content-Security-Policy (CSP)
         path = request.url.path
         if path in ("/docs", "/redoc", "/openapi.json"):

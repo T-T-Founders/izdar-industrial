@@ -108,6 +108,7 @@ def scoped_user(db, actor, identifier):
         select(User)
         .where(User.id == identifier, User.tenant_id == actor.tenant_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if user is None:
         raise HTTPException(404, "User not found")

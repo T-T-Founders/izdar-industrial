@@ -219,6 +219,8 @@ def register_login_failure(
     digest: str,
     client_ip: str | None = None,
     email: str | None = None,
+    *,
+    commit: bool = True,
 ) -> None:
     ip_h = ip_digest(client_ip) if client_ip else None
     account_ip_h = account_ip_digest(email, client_ip) if (email and client_ip) else None
@@ -229,7 +231,10 @@ def register_login_failure(
             account_ip_hash=account_ip_h,
         )
     )
-    db.commit()
+    # The caller may own a larger MFA transaction and its row/advisory locks.
+    db.flush()
+    if commit:
+        db.commit()
 
 
 def clear_login_failures(

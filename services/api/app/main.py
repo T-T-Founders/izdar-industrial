@@ -72,7 +72,15 @@ from .models import (
     RowRemediation,
     utcnow,
 )
-from .security import BEARER, auth_user, new_session, permitted_roles, token_digest, verify_password
+from .security import (
+    BEARER,
+    auth_user,
+    new_session,
+    permitted_roles,
+    token_digest,
+    verify_password,
+    locked_auth_user,
+)
 from .security_headers import SecurityHeadersMiddleware
 from .contracts import batch_contract, contract_hash
 from .validation import (
@@ -279,9 +287,12 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
     client_ip = resolve_client_ip(req)
     subject = enforce_login_limit(db, email, client_ip)
     user = db.scalar(select(User).where(User.email == email).with_for_update())
-    if user is None or not user.active or not verify_password(user.password_hash, payload.password):
-        register_login_failure(db, subject, client_ip=client_ip, email=email)
-        if check_distributed_spray(db, email):
+    password_valid = verify_password(user.password_hash if user else None, payload.password)
+    if user is None or not user.active or not password_valid:
+        register_login_failure(db, subject, client_ip=client_ip, email=email, commit=False)
+        distributed = check_distributed_spray(db, email)
+        db.commit()
+        if distributed:
             raise HTTPException(
                 status_code=429,
                 detail="Account under security review. Try again later.",
@@ -333,28 +344,41 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
 def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_db)) -> dict:
     client_ip = resolve_client_ip(req)
     challenge_hash = token_digest(payload.mfa_token)
+    # Resolve identity without locking. All authentication paths then acquire
+    # rate guards -> fresh User -> Challenge, including after a concurrent reset.
+    identity = db.execute(
+        select(User.id, User.tenant_id, User.email)
+        .join(
+            MfaChallenge,
+            (MfaChallenge.user_id == User.id) & (MfaChallenge.tenant_id == User.tenant_id),
+        )
+        .where(MfaChallenge.challenge_hash == challenge_hash)
+    ).one_or_none()
+    if identity is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
+    subject = enforce_mfa_limit(db, identity.email, client_ip)
+    user = db.scalar(
+        select(User)
+        .where(User.id == identity.id, User.tenant_id == identity.tenant_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     challenge = db.scalar(
-        select(MfaChallenge).where(MfaChallenge.challenge_hash == challenge_hash).with_for_update()
+        select(MfaChallenge)
+        .where(
+            MfaChallenge.challenge_hash == challenge_hash,
+            MfaChallenge.user_id == identity.id,
+            MfaChallenge.tenant_id == identity.tenant_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if challenge is None:
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
-
-    user = db.scalar(
-        select(User)
-        .where(
-            User.id == challenge.user_id,
-            User.tenant_id == challenge.tenant_id,
-            User.active.is_(True),
-        )
-        .with_for_update()
-    )
-    if user is None or not user.totp_enabled or not user.totp_secret_enc:
+    if user is None or not user.active or not user.totp_enabled or not user.totp_secret_enc:
         db.delete(challenge)
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid credentials")
-
-    # Enforce failure limits on MFA verification
-    subject = enforce_mfa_limit(db, user.email, client_ip)
 
     expiry = challenge.expires_at
     if expiry.tzinfo is None:
@@ -401,7 +425,7 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
             method = "recovery_code"
 
     if not verified:
-        register_login_failure(db, subject, client_ip=client_ip, email=user.email)
+        register_login_failure(db, subject, client_ip=client_ip, email=user.email, commit=False)
         if challenge.attempts >= 3:
             db.delete(challenge)
         db.commit()
@@ -426,7 +450,7 @@ def setup_mfa(
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    u = db.scalar(select(User).where(User.id == user.id).with_for_update())
+    u = locked_auth_user(db, user)
     if u is None:
         raise HTTPException(status_code=404, detail="User not found")
 
@@ -485,7 +509,7 @@ def enable_mfa(
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    u = db.scalar(select(User).where(User.id == user.id).with_for_update())
+    u = locked_auth_user(db, user)
     if u is None or not u.pending_totp_secret_enc or not u.pending_recovery_codes_json:
         raise HTTPException(status_code=400, detail="MFA setup has not been initiated")
 
@@ -530,7 +554,7 @@ def disable_mfa(
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    u = db.scalar(select(User).where(User.id == user.id).with_for_update())
+    u = locked_auth_user(db, user)
     if u is None or not u.totp_enabled or not u.totp_secret_enc:
         raise HTTPException(status_code=400, detail="MFA is not enabled")
 
@@ -587,7 +611,7 @@ def regenerate_recovery_codes(
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    u = db.scalar(select(User).where(User.id == user.id).with_for_update())
+    u = locked_auth_user(db, user)
     if u is None or not u.totp_enabled or not u.totp_secret_enc:
         raise HTTPException(status_code=400, detail="MFA is not enabled")
 
@@ -624,6 +648,7 @@ def logout(
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    user = locked_auth_user(db, user)
     # Explicit opt-in for logout on all devices.
     tokens = db.scalars(
         select(SessionToken).where(
@@ -636,6 +661,12 @@ def logout(
     ).all()
     for item in tokens:
         db.delete(item)
+    if all_sessions:
+        db.execute(
+            delete(MfaChallenge).where(
+                MfaChallenge.user_id == user.id, MfaChallenge.tenant_id == user.tenant_id
+            )
+        )
     store_audit(db, user, "auth.logout", "user", user.id, {"all_sessions": all_sessions})
     db.commit()
     return {"success": True}

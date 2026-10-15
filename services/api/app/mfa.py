@@ -102,7 +102,7 @@ def verify_totp_code(
 ) -> tuple[bool, int | None]:
     """Verify 6-digit TOTP code within [-1, +1] step window. Replayed steps are rejected."""
     code_clean = code.strip()
-    if not code_clean.isdigit() or len(code_clean) != TOTP_DIGITS:
+    if not code_clean.isascii() or not code_clean.isdigit() or len(code_clean) != TOTP_DIGITS:
         return False, None
     now_step = current_time_step()
     for delta in (0, -1, 1):
