@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 1 accepted; Stage 2 internal-draft engineering accepted. Official form adapters remain gated on source/specialist verification.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 10 integrated (baseline 5); additive 11 under Stage 3 review.
+Current stage: Stage 1 and Stage 2 internal-draft engineering accepted; Stage 3 inactive scenarios implemented in PR #34. Official form/payment engines remain gated on source/specialist verification.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 11 on this branch (baseline 5); technical acceptance evidence in PR #34.
 
 ## Verified baseline
 
@@ -239,9 +239,18 @@ SQLite 11 is additive; archive files and all old ledgers remain unchanged.
 No assumed statutory rates/MRP ship, no official payment/fine or FNO amount is
 activated. Stage 3 remains incomplete until current legal applicability, regional
 rates/methodology and named specialist reference cases are independently accepted.
-Technical acceptance/current-head CI evidence is recorded in the feature PR.
+Technical acceptance/current-head CI evidence is recorded in [PR #34](https://github.com/kandykbayevtagir-wq/izdar-industrial/pull/34).
 See FINANCIAL_SCENARIOS.md for exact bounds, reproducibility and external gates.
 
 Coordination: the user reserved services/api hardening for a separate developer
 branch feat/api-security-hardening. This Desktop branch changes no services/api
 files and does not certify that separate work. Main and releases stay untouched.
+
+Stage 3 local review evidence: full Node suite 139/139 and bundled Electron
+99/99 passed before two additional pinned-Core/rule tampering regressions; both
+new regressions also pass. All five actual UI workflows passed, including appending
+a repriced scenario while retaining the old hash. Linux packaged ASAR exercises
+the real finance/Core/report worker resolvers and XLSX/JSON exports. Final complete
+counts, Windows/macOS builds and integration SHA are recorded in PR #34 after CI.
+22 shared validator cases and all 37 archived files passed; the original 34 archive
+entries and bytes are unchanged. No services/api source changes were made.

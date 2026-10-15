@@ -368,3 +368,40 @@ test("strict DTO rejects activation, paths, actor injection, floats, exponents, 
       /finance.invalidRequest/,
     );
 });
+
+test("rehashed scenario cannot substitute a different mass under a pinned Core digest", async (t) => {
+  const s = await open(t),
+    x = await financeFixture(s),
+    saved = await s.finance.createFinanceScenario(x.scenarioInput),
+    m = structuredClone(saved.manifest);
+  m.result.input_manifest.items[0].run.result.accounted_mass_kg = {
+    numerator: "7",
+    denominator: "1",
+  };
+  m.result = engine.build(m.result.input_manifest);
+  s.db.run("DROP TRIGGER finance_scenarios_no_update");
+  s.db.run(
+    "UPDATE finance_scenarios SET manifest_json=?,output_sha256=? WHERE id=?",
+    [JSON.stringify(m), canonical.sha(m), m.id],
+  );
+  await assert.rejects(
+    s.finance.getFinanceScenario(m.id),
+    /finance.integrityMismatch/,
+  );
+});
+test("scenario evidence detects a rewritten historical rule even if its own digest is recomputed", async (t) => {
+  const s = await open(t),
+    x = await financeFixture(s),
+    saved = await s.finance.createFinanceScenario(x.scenarioInput),
+    m = structuredClone(x.rule.manifest);
+  m.rate = "999";
+  s.db.run("DROP TRIGGER finance_rule_revisions_no_update");
+  s.db.run(
+    "UPDATE finance_rule_revisions SET manifest_json=?,output_sha256=? WHERE id=?",
+    [JSON.stringify(m), canonical.sha(m), m.id],
+  );
+  await assert.rejects(
+    s.finance.getFinanceScenario(saved.manifest.id),
+    /finance.integrityMismatch/,
+  );
+});
