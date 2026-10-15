@@ -20,5 +20,11 @@
   "services/api/app/validation_v1.py": "7a55a972a6eab96c860d0b61cbe8b854a948d486507ddf745aeab11735fa749a",
   "services/api/app/validation_v2.py": "faf65fe39aa7c4d7fde78af724a009cb3f6b9283a738374e43e60f728c3f31a3",
   "services/api/app/validation_v3.py": "815c1fe91f06826aa5c92dd17c4a996abd08768ddb49b44dd4e2cdc59db4d6ff",
-  "apps/desktop/src/intake-v2.cjs": "cdf2339b77d6c6d668e3ca8874bc36d8ecfbce436de88af8080160f04b257d8a"
+  "apps/desktop/src/intake-v2.cjs": "cdf2339b77d6c6d668e3ca8874bc36d8ecfbce436de88af8080160f04b257d8a",
+  "apps/desktop/src/accounting.cjs": "60a06206053ddde6e2bca66716379e22a91bb738f9e3a3df4f6415eb3aee63af",
+  "apps/desktop/src/accounting-schema.cjs": "4dc0893b63a4d213deea83a7430269f701808cfb17c199b8fedd48a658dc8ab0",
+  "apps/desktop/src/core-schema.cjs": "9225d847e143bdb89e419903ea26f0faeef75b5da6b69d26c311fc13453e0422",
+  "apps/desktop/src/quantity-v1.cjs": "0f1eb5177bbe303d9ec2323c04af767e41864fcc2dad6ddebefcef91ec962122",
+  "apps/desktop/src/industrial-accounting-v1.cjs": "e4a3c6a52c20563bebcca57d9c5481e6d40d84d7f23fa63644c428199c898e68",
+  "apps/desktop/src/industrial-accounting-v2.cjs": "f6fcfded8a2f036f57842b718f4f3ee70b82120aad3b60618ddb75e77a0736a1"
 }

@@ -42,6 +42,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npm run test:intake-ui
+      - name: Real Windows industrial core configuration, calculation and closure
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:core-ui
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs

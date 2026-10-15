@@ -6,6 +6,7 @@ const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
+  coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
   sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
 };
 const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status"].map(f => [f, "intake."+f]);
@@ -21,7 +22,7 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^(?:accounting|intake)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  return text ? (/^(?:accounting|intake|core)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -81,6 +82,12 @@ async function reload() {
   if (!state.sources.some(s => s.id === state.sourceId)) state.sourceId = state.sources[0]?.id || "";
   if (!state.periods.some(p => p.id === state.periodId)) state.periodId = state.periods[0]?.id || "";
   state.coverage = null;
+  state.coreRevisions = state.facilityId ? await api.listCoreRevisions(state.facilityId) : [];
+  if (!state.coreRevisions.some(r => r.id === state.coreCatalogId)) state.coreCatalogId = state.coreRevisions.find(r => r.kind === "catalog")?.id || "";
+  if (!state.coreRevisions.some(r => r.id === state.coreEdit)) state.coreEdit = "";
+  state.corePeriodState = state.periodId ? await api.getCorePeriodState(state.periodId) : null;
+  state.coreRuns = state.periodId ? await api.listCoreRuns(state.periodId) : [];
+  state.coreResult = null;
   selectControls();
   render();
 }
@@ -114,7 +121,8 @@ function render(animate = false) {
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, intake: intakeView };
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, intake: intakeView };
+  content.setAttribute("aria-busy", String(state.coreBusy));
   content.innerHTML = views[state.view]();
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
@@ -593,6 +601,108 @@ $("#org-picker").addEventListener("change", async event => {
 $("#facility-picker").addEventListener("change", async event => {
   if (state.intake) setPage("imports");
   state.facilityId = event.target.value; await reload();
+});
+
+// Typed configuration forms. No JSON editor, arbitrary paths or executable rules.
+const CORE_FORMS = {
+  catalog: { name:"text", aliases:"list", units:"list", reference:"text" },
+  source: { source_id:"sources", category:["I","II","III","IV","unclassified"], source_type:["stationary","fugitive","mobile"], owner:"text", valid_from:"time", valid_to:"time" },
+  permit: { source_id:"sources", authority:"text", reference:"text", valid_from:"time", valid_to:"time" },
+  method: { algorithm:["interval-mass-v1","interval-rate-v1","concentration-flow-v1","counter-delta-v1"], reference:"text" },
+  limit: { permit_revision_id:"permit", source_id:"sources", catalog_revision_id:"catalog", basis:["period_mass","mass_rate","concentration"], value:"text", unit:["kg","g","t","g/s","kg/h","kg/s","mg/m3","g/m3","kg/m3"], period_id:"periods", valid_from:"time", valid_to:"time" },
+  period: { period_id:"periods", period_type:["custom","month","quarter","year","correction"], correction_of_period_id:"optional-periods", calendar:["gregorian"], regulatory_version:"text" },
+  review: { target_id:"targets", decision:["pending","internally_reviewed","rejected"], reason:"text" },
+};
+const coreLabel = key => t("core."+key);
+const coreField = (name,control) => '<label class="input-field">'+html(coreLabel(name))+control+'</label>';
+const coreInput = (id,value="",optional=false) => '<input class="form-input" id="'+id+'" maxlength="1000" value="'+html(value)+'"'+(optional?'':' required')+'>';
+function coreSelect(id,items,selected="",blank=false,multiple=false) {
+  return '<select class="form-input" id="'+id+'"'+(multiple?' multiple':'')+'>'+(blank?'<option value="">—</option>':'')+items.map(x=>{
+    const [value,label]=Array.isArray(x)?x:[x,x];return '<option value="'+html(value)+'"'+(value===selected?' selected':'')+'>'+html(label)+'</option>';
+  }).join('')+'</select>';
+}
+function coreRefs(type) {
+  if(type==='sources')return state.sources.map(r=>[r.id,r.code+' · '+r.name]);
+  if(type==='periods')return state.periods.map(r=>[r.id,r.name+' · '+r.time_zone]);
+  return state.coreRevisions.filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,coreLabel(r.kind)+' · '+r.code+' v'+r.version]);
+}
+function coreScope() { return {source_id:state.sourceId,period_id:state.periodId,catalog_revision_id:state.coreCatalogId}; }
+function coreView() {
+  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+  const kind=state.coreKind,edit=state.coreRevisions.find(r=>r.id===state.coreEdit),p=edit?.payload||{};
+  const fields=Object.entries(CORE_FORMS[kind]).map(([name,type])=>{
+    let value=p[name]??(name==='source_id'?state.sourceId:name==='period_id'?state.periodId:'');
+    if(Array.isArray(value))value=value.join('; ');
+    return coreField(name,Array.isArray(type)?coreSelect('core-f-'+name,type.map(v=>[v,coreLabel(v)]),value):
+      ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value)+
+      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':type==='time'?'<small>ISO 8601 · 2026-10-01T00:00:00Z</small>':''));
+  }).join('');
+  const configuration='<section class="panel"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',coreSelect('core-kind',Object.keys(CORE_FORMS).map(k=>[k,coreLabel(k)]),kind))+
+    '<form id="core-revision-form" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
+    (kind==='catalog'?'':coreField('evidenceReference',coreInput('core-evidence-reference',p.evidence?.reference||''))+coreField('evidenceHash',coreInput('core-evidence-hash',p.evidence?.sha256||'')))+
+    '<p>'+html(edit?coreLabel('appendRevision')+' '+edit.code+' v'+edit.version:coreLabel('newRevision'))+'</p><button class="btn secondary" type="submit">'+html(coreLabel('save'))+'</button></form></section>';
+  const context='<section class="panel"><div class="inline-form">'+coreField('source_id',coreSelect('core-source',coreRefs('sources'),state.sourceId))+
+    coreField('period_id',coreSelect('core-period',coreRefs('periods'),state.periodId))+coreField('catalog_revision_id',coreSelect('core-catalog',coreRefs('catalog'),state.coreCatalogId))+
+    '<button type="button" class="btn primary" id="core-calculate"'+(!state.sourceId||!state.periodId||!state.coreCatalogId||state.coreBusy?' disabled':'')+'>'+html(coreLabel('calculate'))+'</button></div></section>';
+  const bind=state.sourceId&&state.periodId&&state.coreCatalogId&&state.imports.length?'<section class="panel"><h2>'+html(coreLabel('binding'))+'</h2><form class="inline-form" id="core-fact-form">'+
+    coreField('file',coreSelect('core-import',state.imports.map(r=>[r.id,r.dataset.filename])))+coreField('row',coreInput('core-row','2'))+
+    coreField('fact_type',coreSelect('core-fact-type',['instantaneous','interval_mass','interval_rate','interval_concentration','cumulative_meter','estimated'].map(k=>[k,coreLabel(k)])))+
+    coreField('start',coreInput('core-start','',true))+coreField('end',coreInput('core-end','',true))+
+    coreField('method',coreSelect('core-method',coreRefs('method'),'',true))+
+    coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h']))+
+    coreField('flowReference',coreInput('core-flow-reference','',true))+coreField('flowHash',coreInput('core-flow-hash','',true))+
+    coreField('uncertainty',coreInput('core-uncertainty'))+coreField('reason',coreInput('core-reason'))+
+    '<p>'+html(coreLabel('rebindHint'))+'</p><button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
+  const revisions='<section class="panel"><h2>'+html(coreLabel('revisions'))+'</h2><p>'+html(coreLabel('limited'))+'</p><ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
+    '<li>'+html(coreLabel(r.kind)+' · '+r.code+' v'+r.version)+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></section>';
+  const run=state.coreResult, result=run?.result;
+  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p><p>'+html(coreLabel('mass'))+': <strong>'+html(result.accounted_mass_display??coreLabel('unavailable'))+'</strong> kg</p><p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul><h3>'+html(coreLabel('gaps'))+'</h3><ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+html(g.start_utc+' — '+g.end_utc)+'</li>').join('')+'</ul><h3>'+html(coreLabel('limit'))+'</h3><ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+l.revision_id)+'</li>').join('')+'</ul><details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(f.import_id+':'+f.row_number)+'</button> · '+html(f.source_sha256)+' · '+html(f.value_text+' '+f.unit)+'</li>').join('')+'</ul></details></section>':'';
+  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(date(r.created_at)+' · '+r.output_sha256.slice(0,12))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,r.id+' · '+r.output_sha256.slice(0,12)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
+  return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
+}
+async function coreAction(action) {
+  if(state.coreBusy)return;
+  const facility=state.facilityId,source=state.sourceId,period=state.periodId;state.coreBusy=true;
+  $("#content").setAttribute("aria-busy","true");
+  for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
+  try {const result=await action();if(facility!==state.facilityId)return;await reload();if(result?.result && facility===state.facilityId && source===state.sourceId && period===state.periodId)state.coreResult=result;if(result?.source_state && facility===state.facilityId && period===state.periodId)state.corePeriodState=result;notify(coreLabel(result?.source_state||'saved'));}
+  catch(error){notify(errorText(error,coreLabel('calculationFailed')),true);}
+  finally{state.coreBusy=false;render();}
+}
+document.addEventListener('change',async event=>{
+  const id=event.target.id;
+  if(id==='core-kind'){state.coreKind=event.target.value;state.coreEdit='';render();}
+  if(['core-source','core-period','core-catalog'].includes(id)){
+    state[{'core-source':'sourceId','core-period':'periodId','core-catalog':'coreCatalogId'}[id]]=event.target.value;state.coreResult=null;await reload();
+  }
+});
+document.addEventListener('click',async event=>{
+  const edit=event.target.closest('[data-core-edit]');if(edit){const r=state.coreRevisions.find(x=>x.id===edit.dataset.coreEdit);state.coreKind=r.kind;state.coreEdit=r.id;render();document.getElementById('core-revision-form').scrollIntoView();}
+  const run=event.target.closest('[data-core-run]');if(run)await coreAction(()=>api.getCoreRun(run.dataset.coreRun));
+  if(event.target.closest('#core-verify-closure'))await coreAction(async()=>{return api.verifyCoreClosure(state.periodId);});
+  if(event.target.closest('#core-calculate'))await coreAction(()=>api.calculateCore(coreScope()));
+});
+document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(form.id==='core-revision-form'){
+    event.preventDefault();const kind=state.coreKind,payload={};
+    for(const [name,type]of Object.entries(CORE_FORMS[kind])){const value=$('#core-f-'+name).value;payload[name]=type==='list'?value.split(';').map(x=>x.trim()).filter(Boolean):type==='optional-periods'?value||null:value;}
+    if(kind!=='catalog')payload.evidence={reference:$('#core-evidence-reference').value,sha256:$('#core-evidence-hash').value};
+    const code=kind==='source'?payload.source_id:kind==='period'?payload.period_id:kind==='review'?payload.target_id:$('#core-code').value;
+    const input={facility_id:state.facilityId,kind,code,payload,supersedes_id:state.coreEdit||null};
+    await coreAction(async()=>{const r=await api.createCoreRevision(input);state.coreEdit='';return r;});
+  }
+  if(form.id==='core-fact-form'){
+    event.preventDefault();const input={...coreScope(),import_id:$('#core-import').value,row_number:Number($('#core-row').value),fact_type:$('#core-fact-type').value,
+      method_revision_id:$('#core-method').value||null,reason:$('#core-reason').value,uncertainty:$('#core-uncertainty').value};
+    if(input.fact_type.startsWith('interval_')){input.start=$('#core-start').value;input.end=$('#core-end').value;}
+    if($('#core-flow-value').value)input.flow={value:$('#core-flow-value').value,unit:$('#core-flow-unit').value,evidence:{reference:$('#core-flow-reference').value,sha256:$('#core-flow-hash').value}};
+    await coreAction(async()=>{const prior=await api.getCoreBinding({facility_id:state.facilityId,import_id:input.import_id,row_number:input.row_number});input.supersedes_id=prior?.id||null;return api.createCoreFact(input);});
+  }
+  if(form.id==='core-close-form'){
+    event.preventDefault();const input={period_id:state.periodId,run_ids:[...$('#core-close-runs').selectedOptions].map(o=>o.value),reason:$('#core-close-reason').value};
+    await coreAction(()=>api.closeCorePeriod(input));
+  }
 });
 
 async function start() {

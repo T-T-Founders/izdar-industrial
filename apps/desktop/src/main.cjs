@@ -25,6 +25,7 @@ function runtimeConfig() {
 
 function bindDesktopApi() {
   require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guarded, localStore.accounting);
+  require("./core-ipc.cjs").bindCoreIpc(ipcMain, guarded, localStore.core);
   ipcMain.handle("izdar:status", guarded(async () => ({
     ...localStore.getLocation(),
     version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,

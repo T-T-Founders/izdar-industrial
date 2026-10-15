@@ -124,3 +124,17 @@ CSV is a UTF-8 BOM, semicolon-delimited summary with the same aggregates and two
 Every sheet/CSV contains: **«Производственная сводная ведомость контроля качества данных ПЭК (сформировано в IZDAR Industrial)»**. This is not a state form, an electronically signed declaration, a permit-compliance assessment, or a certified reporting-period mass calculation. Summing imported per-observation masses does not establish nonoverlapping measurement coverage.
 
 API persistence additionally bounds filenames to 255 characters and observation text to the existing database widths (IDs/value 128, timestamp 64, indicator/unit/status 32). Oversized text returns a file-level 422 instead of an unhandled PostgreSQL error; ordinary malformed/laboratory readings remain recoverable row findings.
+
+## IZDAR 1.0 physical fact boundary
+
+Desktop SQLite 9 adds `industrial-core-v1` / `physical-quantity-v1` metadata, not
+a new archived CSV schema. Original rows, screening flags, source/canonical SHA,
+contract and correction heads remain unchanged. Versioned catalog/method facts
+can interpret supported rate/concentration units only through the new explicit
+dimensional domain; they never rewrite the old quality report. Censored values
+remain censored. Period intervals and observation timestamps are distinct.
+
+Exact mass results use numerator/denominator strings, with null for missing or
+blocked full-period results. Permit limits and internal review evidence are
+separate from quality thresholds. See ENVIRONMENTAL_ACCOUNTING.md for DTOs,
+units, calculation versions, bounds and correction-period/closure semantics.

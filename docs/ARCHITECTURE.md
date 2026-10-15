@@ -26,7 +26,7 @@ Audit/decision tables are append-only, with PostgreSQL and Desktop triggers. Sou
 
 ## Delivery and verification
 
-### IZDAR 1.0 first accounting slice (integration work, not released)
+### IZDAR 1.0 industrial foundation (integration work, not released)
 
 Sources, timezone-aware periods and explicitly typed row bindings are separate
 append-only domain entities in SQLite schema 8 (introduced in 7). Coverage uses replay-verified
@@ -35,7 +35,11 @@ immutable manifests/results. It never derives period mass from file totals.
 Existing imports, contracts, source hashes and correction histories are unchanged.
 Schemas 6 and 7 upgrade additively through bridge 8; intake-v1/v2 retain separate resolvers.
 See [ENVIRONMENTAL_ACCOUNTING.md](ENVIRONMENTAL_ACCOUNTING.md) for limits,
-upgrade/restore semantics and remaining Stage 1 work. Electron remains offline;
+upgrade/restore semantics. SQLite 9 adds separately versioned physical facts,
+permit/catalog/method/limit/review revisions and immutable period closure. New
+industrial-accounting-v1 uses exact rational dimensions, coverage/dedup, pinned
+provenance and bounded workers; old coverage-v1 and all archived rules are intact.
+Internal review does not establish legal compliance or external certification. Electron remains offline;
 the separate Web/API edition is not expanded.
 
 CI uses hashed Python dependency locks, Ruff, Pyright, migrated PostgreSQL HTTP tests, parallel-request tests, cross-engine parity, Web tests/type generation/build, npm audits, Desktop persistence/security tests and unsigned Windows/macOS installer builds. Desktop packaging checks the SQLite runtime inside Electron itself. Preview installers are public at the main repository's Releases page and keep updates disabled. A trusted macOS release still requires Apple Developer ID signing and notarization; passing CI does not replace those credentials or field validation.
