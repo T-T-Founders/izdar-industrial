@@ -66,3 +66,10 @@ test("closure serializes a concurrent correction and worker concurrency is bound
  const {runCore}=require("../src/core-worker.cjs"),one=runCore(s.path,x.scope),two=runCore(s.path,x.scope);
  await assert.rejects(runCore(s.path,x.scope),/core.busy/);await Promise.all([one,two]);
 });
+test("Core boundary v2 refuses future interval coverage as actual mass",async t=>{
+ const s=await open(t),x=await setup(s,"A","interval-mass-v1"),now=new Date(),start=new Date(+now-3600000).toISOString(),end=new Date(+now+3600000).toISOString();
+ const period=await s.accounting.createReportingPeriod({facility_id:x.facility.id,name:"Synthetic ongoing period",start,end,time_zone:"UTC"});
+ const r=await x.imported([{id:"current",value:"1",time:now.toISOString()}]);
+ await assert.rejects(x.bind(r,2,{period_id:period.id,start,end}),/futureCoverage/);
+ assert.equal(s.verifyImport(r.id).status,"verified");
+});

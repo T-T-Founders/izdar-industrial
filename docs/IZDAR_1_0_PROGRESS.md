@@ -3,7 +3,7 @@
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
 Current stage: Stage 1 technically accepted/integrated; Stage 2 source capture and internal drafts.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 9 (baseline 5).
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 10 on Stage 2 branch / 9 integrated (baseline 5).
 
 ## Verified baseline
 
@@ -54,8 +54,8 @@ continuous technical review, repairs and integration without per-stage user
 confirmation. See REVIEWS_1_0.md for concrete findings and fixes. Do not call
 Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 
-- [ ] 0: baseline/scope PR reviewed and accepted.
-- [ ] 1: environmental foundation. First slice: sources, timezone-aware periods,
+- [x] 0: baseline/scope PR reviewed and accepted; #27–29 integrated.
+- [x] 1: environmental foundation engineering/synthetic gate accepted in #30. First slice: sources, timezone-aware periods,
   explicit typed row mappings, dedup/coverage, safe schema upgrade, guarded IPC,
   RU/KK/EN UI. Permits, normative limits, catalog and full accounting remain next.
 - [ ] 2: versioned ПЭК, ФНО 870.00, 2-ТП (воздух) draft workflows and source register.
@@ -68,9 +68,11 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 
 ## Blockers and limitations
 
-- Reviewer: baseline and each feature PR need actual review; no self-approved merge.
-- Integration owner: PR #27 schema-6/intake changes need reconciliation before a
-  combined release. Accounting version 7 will reject unintegrated schema 6.
+- Technical review/current-head CI precede every integration. User-authorized agent
+  technical acceptance is recorded; independent legal/signing/pilot acceptance
+  remains external.
+- Intake/accounting schema reconciliation completed in #27/#29 with bridge 8;
+  subsequent schemas are additive. No existing hash chain was rewritten.
 - Domain specialists: official current Kazakhstan sources and methodology/rates
   need independent capture and review; existing ПЭК export is a quality workbook.
 - Operator: no NCALayer test identity, signing certificates, approved plant access
@@ -156,3 +158,26 @@ Kazakh, signed installer and manual Windows pilot gates are not certified.
 Stage 2 actually started on feat/1.0-regulatory-drafts: primary official-source
 register captured before draft code. The source gaps/specialist gates are in
 regulatory/KZ_REPORTING_SOURCE_REGISTER.md; no official form mapping enabled.
+
+### Stage 2 internal draft implementation
+
+Separate branch feat/1.0-regulatory-drafts. Source-register commit `aa388c5`
+precedes engine code. SQLite 10 report revisions/decisions, frozen definitions
+and source snapshots, exact per-source/pollutant Core provenance, explicit manual
+fields/missing values, native XLSX/canonical JSON export and honest draft/internal
+review lifecycle are implemented. No SIGNED/SUBMITTED/regulator-aligned state.
+
+Local final: 124 Node tests / 84 bundled Electron tests; three real synthetic
+ПЭК/ФНО/2-ТП workflows with native export, immutable review revisions, current-vs-
+historical source checks and RU/KK/EN passed. Existing intake/accounting/Core UI
+regressions passed; Linux app.asar registry/draft/replay/export verified.
+22 validator parity cases and 34 frozen file hashes are the replay gate.
+See REGULATORY_DRAFTS.md and REVIEWS_1_0.md for scope/review/fixes/bounds.
+Final-head Actions acceptance and merge are recorded after the PR runs finish.
+
+Regulatory form alignment remains blocked on consolidated primary-field/source
+verification and independent specialist acceptance. Internal review packages are
+functional safe work on synthetic data. No tax rate, signature identity, real
+equipment access or government filing authorization has been invented. Stage 3
+verified payment calculations require a separately reviewed effective-date rate
+registry and named specialist reference cases; these are not claimed implemented.

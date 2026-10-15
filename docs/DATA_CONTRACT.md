@@ -138,3 +138,14 @@ Exact mass results use numerator/denominator strings, with null for missing or
 blocked full-period results. Permit limits and internal review evidence are
 separate from quality thresholds. See ENVIRONMENTAL_ACCOUNTING.md for DTOs,
 units, calculation versions, bounds and correction-period/closure semantics.
+
+## Regulatory draft package v1
+
+`izdar-review-package-v1` binds saved Core runs, facility/period, manual field
+attribution, definition/source snapshots and versioned validation issues. Exact
+kg/t quantities are fractions; absent fields and blocked totals are null. IDs are
+IZDAR internal fields, not approved government cell IDs. Sorted-key UTF-8 canonical
+JSON v1 has a direct SHA-256; integer metadata/exact quantity strings only.
+Revisions pin predecessor SHA and never mutate old content. Core input boundary
+v2 records its version and prevents future coverage being entered as actual mass.
+See REGULATORY_DRAFTS.md for bounds, states, replay/export and external gates.

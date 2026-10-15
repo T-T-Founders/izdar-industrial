@@ -99,3 +99,48 @@ found that blocked ambiguous intervals also need to invalidate partial eligible
 mass/coverage of overlapping neighbors. Implemented separate accounting-v2 and
 frozen-v1 resolver (no archive rewrite), plus independent regression and v1 replay
 tests. New final-head Actions are required; the earlier green head is insufficient.
+
+## Stage 2 internal draft packages: technical review
+
+Official primary-source register committed before engine implementation. Captured
+2-ТП form/instruction hashes, ПЭК amendment metadata and KGD 2026 channel notice;
+unverified fields/effective dates/tax rules and specialist gates are explicit.
+No official blank or electronic filing schema is imitated by the review package.
+
+Reviewed/fixed before acceptance:
+
+- New additive SQLite 10 only; pinned predecessor SHA and site/period/type/version
+  FK/chain guards; separate append-only review decisions; full old Core snapshots
+  and actual NULL/corrected source heads survive upgrade/rollback/restart/restore.
+- Draft/review holds a serialized immediate transaction while the read-only worker
+  verifies current sources and predecessor. Queued correction cannot create a
+  falsely current review snapshot. Attribution/reference time starts inside the
+  serialized operation, not before waiting for earlier work.
+- No actor/path/SQL/executable overrides. Fixed trusted sender/frame/file/arity
+  IPC; historical replay, JSON/XLSX generation and source checks are worker-bound.
+- Manual Unicode validation and frozen OpenXML literal string cells prevent
+  formula injection or silent malformed-text conversion. Database/WAL/SHM export
+  destinations include Windows case-insensitive protection. Canonical JSON has
+  no nonfinite/undefined values and preserves exact quantity strings.
+- Local civil year is taken from the pinned, timezone-validated original boundary
+  (not UTC year or a later OS timezone database). Canonical field/order rules do
+  not depend on OS collation. Snapshot export bytes stay repeatable.
+- Duplicate source/pollutant runs, partial/stale/missing streams, mismatched
+  period/year/category and source/mobile scope cannot silently become totals.
+  Tax payment and unapproved official field mapping remain unavailable.
+- New Core input boundary v2 blocks future coverage as actual mass; archived
+  physical algorithms/facts/hashes remain unchanged. Exact fractions remain
+  visible alongside Core display rounding.
+- Scope reloads commit UI data atomically and discard stale async responses;
+  report preview/run choices retain pinned historical IDs beyond the recent list.
+  Earlier report versions stay view/export-only, with a clear latest-revision path.
+
+Local: 124 Node tests / 84 bundled Electron tests; existing intake/accounting/Core
+UI plus three real report UI workflows with native XLSX/JSON export, review and
+RU/KK/EN passed. Actual Linux app.asar loads registry/draft/replay/export workers.
+Visual review of the synthetic report screen completed. Exact-head Windows/macOS
+Actions and integration result are the remaining technical merge gate.
+
+This accepts the internal draft engineering scope, not legal form alignment,
+independent environmental/tax review, real signatures, government filing, Windows
+manual pilot or signed distribution. The source register lists external blockers.

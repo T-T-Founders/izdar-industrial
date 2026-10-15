@@ -127,6 +127,7 @@ class CoreStore {
       // they cannot silently become exact quantities in the new domain.
       q.normalize(row.value,row.unit);
       const observed=d.time(row.observed_at_utc);
+      if(v.fact_type!=="estimated" && (observed>new Date().toISOString() || v.end_utc>new Date().toISOString()))d.fail("futureCoverage");
       if(observed<period.start_utc || observed>period.end_utc || (observed===period.end_utc && v.fact_type!=="cumulative_meter" && v.end_utc!==period.end_utc) ||
         (v.start_utc && (v.start_utc<period.start_utc || v.end_utc>period.end_utc)))d.fail("outsidePeriod");
       const prior=one(this.db,`SELECT f.* FROM core_facts f WHERE import_id=? AND row_number=? AND NOT EXISTS(SELECT 1 FROM core_facts n WHERE n.supersedes_id=f.id)`,[v.import_id,v.row_number]);
@@ -139,7 +140,7 @@ class CoreStore {
       const entry={...stamp(),...v,facility_id:source.facility_id,indicator:row.indicator,observation_id:row.observation_id,
         observed_at_utc:observed,observed_at_original:row.observed_at_utc,value_text:row.value,unit:row.unit,
         quality:row.quality,source_status:row.status,quality_flags:report.issues.filter(i=>i.row===row.row),
-        normalization_version:q.VERSION,source_sha256:report.dataset.sha256,canonical_sha256:report.dataset.canonical_sha256||null,
+        domain_version:d.VERSION,normalization_version:q.VERSION,source_sha256:report.dataset.sha256,canonical_sha256:report.dataset.canonical_sha256||null,
         remediation_head:report.remediation_head,record_sha256:a.recordHash(row)};
       const fields=Object.fromEntries(["id","facility_id","source_id","period_id","import_id","row_number","supersedes_id","catalog_revision_id","method_revision_id","actor","created_at"].map(k=>[k,entry[k]]));
       insert(this.db,"core_facts",{...fields,payload_json:JSON.stringify(entry),payload_sha256:a.recordHash(entry)});

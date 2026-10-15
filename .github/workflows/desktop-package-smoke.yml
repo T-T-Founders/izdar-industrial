@@ -46,6 +46,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npm run test:core-ui
+      - name: Real Windows regulatory draft workflows and native export
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:reports-ui
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs

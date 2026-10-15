@@ -70,3 +70,14 @@ Tenant admins use `GET/POST /api/v1/admin/users`, `POST /api/v1/admin/users/{id}
 Run `PYTHONPATH=services/api python -m app.prune_login_attempts` daily in a trusted configured environment. It removes expired sessions and login failures older than one day; audit/history is untouched. `ops/systemd/izdar-auth-prune.{service,timer}` are opt-in templates: adapt paths, create the service account, protect the environment file and enable the timer on an authorized server. No production deployment is performed by CI.
 
 Install reproducibly with `pip install --require-hashes -r services/api/requirements-dev.lock` (production runtime: `requirements.lock`). Check Python using `ruff check`, `ruff format --check` and `pyright`. Web `npm run typecheck` first generates Next declarations; generated files are not tracked. Desktop tests require Node 22.16+ or the packaged Electron runtime.
+
+## IZDAR 1.0 draft reporting integration
+
+Desktop's internal ПЭК/ФНО 870.00/2-ТП review packages consume pinned Core runs,
+not file summaries or live government APIs. XLSX and canonical JSON are produced
+offline through the native save picker. Primary-source URLs are evidence links;
+there are no stored filing credentials or government submission requests.
+The primary-source register records the new KNP ISNA notice for 2026 separately
+from unverified tax form fields/rates. Official machine schemas, specialist
+acceptance and real signing identities remain external gates. Web/API edition
+interfaces and all archived import/remediation/replay contracts are unchanged.

@@ -24,7 +24,7 @@ function runCore(filename, input, operation = "calculate") {
       // essential for deterministic Windows backup/restore and worker limits.
       active--; clearTimeout(timer);
       if (reply?.ok) resolve(reply.result);
-      else reject(new Error(/^core\.[A-Za-z]+$/.test(reply?.error) ? reply.error : "core.calculationFailed"));
+      else reject(new Error(/^(?:core|report)\.[A-Za-z]+$/.test(reply?.error) ? reply.error : "core.calculationFailed"));
     });
   });
 }
@@ -37,8 +37,15 @@ if (!isMainThread) {
     db = new DiskDatabase(workerData.filename, { readOnly: true });
     db.run("PRAGMA query_only=ON; BEGIN");
     const store = new LocalStore(db, path.dirname(workerData.filename));
+    // All replays in this worker use the same read transaction. Cache repeated
+    // source verification across report lines, without crossing snapshot bounds.
+    const verified=new Map(),verify=store.verifyImport.bind(store);
+    store.verifyImport=id=>{if(!verified.has(id))verified.set(id,verify(id));return verified.get(id);};
     const result = workerData.operation === "calculate"
       ? require("./industrial-accounting-v2.cjs").calculate(store.core.snapshot(workerData.input))
+      : workerData.operation === "reportDraft" ? store.reports.makeDraft(workerData.input)
+      : workerData.operation === "reportExport" ? store.reports.exportSnapshot(workerData.input)
+      : workerData.operation === "reportReplay" ? store.reports.inspectReport(workerData.input)
       : workerData.operation === "closure" ? store.core.prepareClosure(workerData.input)
       : workerData.operation === "verifyClosure" ? store.core.closureStatus(workerData.input)
       : workerData.operation === "replay" ? store.core.readRun(workerData.input)
