@@ -302,6 +302,8 @@ function overviewView() {
     }).join("") + "</div>" : empty(t("overview.noData"))) + "</div></section>";
 }
 
+// Unit and status codes of the canonical row are shown in the interface language.
+const previewCell = (index, value) => index === 6 ? unitLabel(value) : index === 7 ? t(STATUS_LABELS.find(([code]) => code === value)?.[1] ?? "") || value : value;
 const NOTE_KEYS = { hidden_rows: "intake.note.hidden_rows", hidden_columns: "intake.note.hidden_columns", several_sheets: "intake.note.several_sheets" };
 function intakeView() {
   const r = state.intake;
@@ -315,8 +317,8 @@ function intakeView() {
     if (field === "observation_id") special = option("row", t("intake.generatedId"), m.observation_id === "row");
     if (field === "status") special = option("", t("intake.defaultStatus"), m.columns.status === null);
     // A file without a unit column can state one unit for every row ("Выброс, т").
-    if (field === "unit") special += [["kg", "кг"], ["t", "т"], ["g", "г"]].map(([code, label]) =>
-      option("unit:" + code, t("intake.unitFixed", { unit: label }), m.columns.unit === null && m.unit_default === code)).join("");
+    if (field === "unit") special += ["kg", "t", "g"].map(code =>
+      option("unit:" + code, t("intake.unitFixed", { unit: unitLabel(code) }), m.columns.unit === null && m.unit_default === code)).join("");
     return '<div class="input-field"><label for="map-' + field + '">' + html(t(label)) + '</label><select class="form-input" id="map-' + field +
       '" data-map="' + field + '">' + special + columnOptions(field) + "</select></div>";
   };
@@ -351,7 +353,7 @@ function intakeView() {
       STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
     '<h3 class="mt-20">' + html(t("intake.preview")) + '</h3>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
-      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map(v => "<td>" + html(v) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
+      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
     '<div class="actions mt-20"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
 }
 async function refreshIntakePreview() {
