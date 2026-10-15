@@ -2,7 +2,7 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: PR #27–29 integrated; Stage 1 industrial foundation under technical acceptance.
+Current stage: Stage 1 technically accepted/integrated; Stage 2 source capture and internal drafts.
 Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 9 (baseline 5).
 
 ## Verified baseline
@@ -139,3 +139,20 @@ rejected/censored/unknown input, overlap/dedup, reset/order, permit revision/exp
 stale bindings, correction/closure concurrency and schema 3–8 recovery fixtures.
 Exact-head final CI acceptance is recorded after the new PR checks finish.
 Stage 2 form implementation has not started before Stage 1 technical acceptance.
+
+### Stage 1 technical exit accepted
+
+PR #30 final head `2a459eb5a6ab45358333278071927a2acfd2d050`:
+[CI](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38693536184),
+[Windows/macOS](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38693536153),
+all five checks success on that exact head. Ready before ordinary merge
+`0261ea2` into release/izdar-1.0. Local final: 110 Node / 70 bundled Electron
+tests, real UI and packaged Core worker checks; 22 cross-engine cases and 28
+frozen file hashes. Accounting-v2 conservatively propagates ambiguous barriers;
+v1 remains byte-frozen and has an explicit historical replay regression.
+
+Stage 1 engineering/synthetic exit is met; external industrial/methodology/legal,
+Kazakh, signed installer and manual Windows pilot gates are not certified.
+Stage 2 actually started on feat/1.0-regulatory-drafts: primary official-source
+register captured before draft code. The source gaps/specialist gates are in
+regulatory/KZ_REPORTING_SOURCE_REGISTER.md; no official form mapping enabled.
