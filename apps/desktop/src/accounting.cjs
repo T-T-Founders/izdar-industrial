@@ -96,7 +96,10 @@ function calculateCoverage(period, facts, inputManifest, excludedFindings = []) 
   const findings = [...excludedFindings], groups = new Map();
   const identities = new Map(), ambiguous = new Set(), emitted = new Set();
   for (const fact of facts) {
-    for (const key of ["id:" + fact.observation_id, "time:" + fact.observed_at_utc]) {
+    // Legacy rows preserve Z/+00:00 and fractional spelling. Normalize only the
+    // comparison key, leaving their recorded values and replay digests intact.
+    const observedKey = new Date(fact.observed_at_utc).toISOString();
+    for (const key of ["id:" + fact.observation_id, "time:" + observedKey]) {
       if (!identities.has(key)) identities.set(key, []);
       identities.get(key).push(fact);
     }

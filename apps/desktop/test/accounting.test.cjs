@@ -59,6 +59,15 @@ test("repeated observation identity cannot be relabelled into two disjoint inter
   assert.ok(result.findings.some(f => f.code === "conflicting_observation"));
 });
 
+test("legacy UTC timestamp spellings cannot hide conflicting assignments", () => {
+  const result = calculateCoverage(period, [
+    makeFact("a", 0, 1, "1", { observed_at_utc: "2026-10-01T01:00:00.1Z" }),
+    makeFact("b", 2, 3, "1", { observed_at_utc: "2026-10-01T01:00:00.100+00:00" }),
+  ], {});
+  assert.equal(result.covered_ms, 0);
+  assert.ok(result.findings.some(f => f.code === "conflicting_observation"));
+});
+
 test("instantaneous, estimated and cumulative readings never imply period coverage", () => {
   const result = calculateCoverage(period, ["instantaneous", "estimated", "cumulative_meter"].map((fact_type, i) =>
     makeFact(String(i), 0, 4, "100", { fact_type, observed_at_utc: time(i + 1) })), {});
