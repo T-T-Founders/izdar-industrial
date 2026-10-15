@@ -6,57 +6,54 @@ import { Shell } from "@/components/Shell";
 import { EmptyState, ErrorBanner, RowsSkeleton, StatsSkeleton } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
 import { dateTime, number } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { useRequest } from "@/lib/use-request";
 
 export default function WorkspacePage() {
   const { facility, facilities, facilitiesState, withToken, user } = useSession();
+  const { t } = useI18n();
   const facilityId = facility?.id || null;
   const canImport = user?.role !== "auditor";
 
   const list = useRequest(async () => {
     if (!facilityId) return null;
-    return withToken(t => dataSource.listImports(t, 5, 0, facilityId));
+    return withToken(tk => dataSource.listImports(tk, 5, 0, facilityId));
   }, [facilityId]);
 
   const latestId = list.status === "ready" && list.data?.items.length ? list.data.items[0].id : null;
-  const latest = useRequest(async () => (latestId ? withToken(t => dataSource.getImport(t, latestId)) : null), [latestId]);
-
-  const actions = canImport ? <Link href="/imports/new" className="btn primary">↑ Импорт CSV</Link> : null;
+  const latest = useRequest(async () => (latestId ? withToken(tk => dataSource.getImport(tk, latestId)) : null), [latestId]);
+  const upload = canImport ? <Link href="/imports/new" className="btn primary">{t("nav.upload")}</Link> : null;
 
   return (
-    <Shell title="Обзор" crumb={["КАБИНЕТ", "ОБЗОР"]} actions={actions}>
-      {facilitiesState === "ready" && facilities.length === 0 && <EmptyState title="Площадки не назначены" text="Обратитесь к администратору предприятия." />}
-      {facilitiesState === "error" && <ErrorBanner message="Не удалось загрузить площадки" />}
+    <Shell title={t("workspace.title")} actions={upload}>
+      {facilitiesState === "ready" && facilities.length === 0 && <EmptyState title={t("nav.noFacilities")} text={t("workspace.askAdmin")} />}
+      {facilitiesState === "error" && <ErrorBanner message={t("workspace.facilitiesFailed")} />}
       {facilityId && (
         <>
           {list.status === "error" && <ErrorBanner message={list.message} onRetry={list.reload} />}
           {(list.status === "loading" || (latestId && latest.status === "loading")) && <StatsSkeleton />}
           {list.status === "ready" && list.data?.items.length === 0 && (
-            <section className="panel"><EmptyState title="Загрузок нет" text="Для этой площадки ещё не импортирован ни один файл." action={canImport ? <Link href="/imports/new" className="btn primary">Импортировать CSV</Link> : undefined} /></section>
+            <section className="panel"><EmptyState title={t("workspace.noFiles")} action={upload ?? undefined} /></section>
           )}
           {latest.status === "error" && <ErrorBanner message={latest.message} onRetry={latest.reload} />}
           {latest.status === "ready" && latest.data && (
-            <>
-              <section className="stats">
-                <article className="stat"><div>ЗАГРУЗОК</div><strong>{number(list.status === "ready" ? list.data!.total : 0)}</strong><small>по площадке</small></article>
-                <article className="stat accent"><div>ПОСЛЕДНИЙ ФАЙЛ · СТРОК</div><strong>{number(latest.data.summary.rows)}</strong><small>{dateTime(latest.data.created_at)}</small></article>
-                <article className="stat"><div>ПРИНЯТО</div><strong>{number(latest.data.summary.accepted_rows)}</strong><small>{latest.data.summary.rows ? Math.round(latest.data.summary.accepted_rows * 100 / latest.data.summary.rows) : 0}%</small></article>
-                <article className="stat"><div>ОШИБКИ / ПРЕДУПРЕЖДЕНИЯ</div><strong>{number(latest.data.summary.errors)} / {number(latest.data.summary.warnings)}</strong><small><Link href={`/imports/${latest.data.id}?tab=issues`} className="link-button" style={{ padding: 0 }}>Журнал ошибок</Link></small></article>
-              </section>
-              <section className="panel">
-                <div className="section-head"><div><div className="overline">ПОСЛЕДНИЙ ФАЙЛ</div><h3>{latest.data.dataset.filename}</h3></div><Link href={`/imports/${latest.data.id}`} className="btn small">Открыть отчёт</Link></div>
-                <dl className="kv">
-                  <dt>SHA-256</dt><dd className="mono">{latest.data.dataset.sha256}</dd>
-                  <dt>Схема</dt><dd>{latest.data.dataset.schema}</dd>
-                  <dt>Показатели</dt><dd>{latest.data.totals.length ? latest.data.totals.map(t => `${t.indicator} · ${number(t.total_kg, 1)} кг (${t.count})`).join(" · ") : "—"}</dd>
-                </dl>
-              </section>
-            </>
+            <section className="panel latest">
+              <div className="section-head">
+                <div><h3>{latest.data.dataset.filename}</h3><span className="note">{dateTime(latest.data.created_at)}</span></div>
+                <Link href={`/imports/${latest.data.id}`} className="btn small">{t("common.open")}</Link>
+              </div>
+              <dl className="facts">
+                <div><dt>{t("stat.accepted")}</dt><dd>{number(latest.data.summary.accepted_rows)} / {number(latest.data.summary.rows)}</dd></div>
+                <div><dt>{t("stat.errors")}</dt><dd className={latest.data.summary.errors ? "danger" : ""}>
+                  {latest.data.summary.errors ? <Link href={`/imports/${latest.data.id}?tab=issues`}>{number(latest.data.summary.errors)}</Link> : "0"}</dd></div>
+                <div><dt>{t("stat.warnings")}</dt><dd>{number(latest.data.summary.warnings)}</dd></div>
+              </dl>
+            </section>
           )}
           {list.status === "ready" && list.data && list.data.items.length > 0 && (
             <section className="panel">
-              <div className="section-head"><div><div className="overline">ИСТОРИЯ</div><h3>Последние загрузки</h3></div><Link href="/imports" className="btn small">Все · {list.data.total}</Link></div>
+              <div className="section-head"><h3>{t("workspace.recent")}</h3><Link href="/imports" className="link-button">{t("workspace.allFiles")}</Link></div>
               {latest.status === "loading" ? <RowsSkeleton rows={3} /> : <HistoryTable items={list.data.items.slice(0, 5)} codeOf={() => facility?.code || ""} showFacility={false} />}
             </section>
           )}

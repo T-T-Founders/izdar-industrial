@@ -1,48 +1,49 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="booting">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; media-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
-  <title>IZDAR Industrial — локальный кабинет</title>
+  <title>IZDAR Industrial</title>
   <link rel="stylesheet" href="./styles.css">
+  <script defer src="./i18n.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
 <div class="layout">
-  <aside class="sidebar" aria-label="Боковая панель">
-    <div class="brand"><div class="monogram">IZ<span>.</span></div><div><strong>IZDAR</strong><small>INDUSTRIAL</small></div></div>
-    <div class="nav-caption">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-    <nav class="nav" aria-label="Навигация">
-      <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon">▦</span> Обзор</button>
-      <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon">▤</span> Импорты и измерения</button>
-      <button type="button" class="nav-item" data-nav="audit"><span class="nav-icon">≡</span> Журнал исправлений</button>
-      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon">▥</span> Предприятия</button>
+  <aside class="sidebar">
+    <div class="brand"><span class="monogram" aria-hidden="true">IZ</span><strong>IZDAR</strong></div>
+    <nav class="nav" data-i18n-aria="nav.label">
+      <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" aria-hidden="true">▦</span><span data-i18n="nav.overview"></span></button>
+      <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" aria-hidden="true">▤</span><span data-i18n="nav.imports"></span></button>
+      <button type="button" class="nav-item" data-nav="audit"><span class="nav-icon" aria-hidden="true">≡</span><span data-i18n="nav.audit"></span></button>
+      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" aria-hidden="true">▥</span><span data-i18n="nav.organizations"></span></button>
     </nav>
-    <div class="sidebar-bottom">
-      <div class="privacy-box"><span class="privacy-icon">◉</span><strong>LOCAL WORKSTATION</strong><p>Данные хранятся на этом компьютере. Интернет не требуется.</p></div>
-      <div class="build-meta" id="build-meta">IZDAR · Загрузка…</div>
+    <div class="sidebar-foot">
+      <div class="segmented" role="group" data-i18n-aria="ui.language">
+        <button type="button" data-lang="ru">RU</button><button type="button" data-lang="kk">KK</button><button type="button" data-lang="en">EN</button>
+      </div>
+      <div class="segmented icons" role="group" data-i18n-aria="ui.theme">
+        <button type="button" data-theme-choice="system" data-i18n-title="theme.system" data-i18n-aria="theme.system"><span class="theme-icon system"></span></button><button type="button" data-theme-choice="light" data-i18n-title="theme.light" data-i18n-aria="theme.light"><span class="theme-icon light"></span></button><button type="button" data-theme-choice="dark" data-i18n-title="theme.dark" data-i18n-aria="theme.dark"><span class="theme-icon dark"></span></button>
+      </div>
+      <button id="backup-button" type="button" class="btn ghost block" data-i18n="ui.backup"></button>
     </div>
   </aside>
-  <div class="workspace">
-    <header class="topbar">
-      <div class="breadcrumb">IZDAR <span>/</span> LOCAL DATA <span>/</span> <b id="breadcrumb-view">OVERVIEW</b></div>
-      <div class="top-right"><span class="pill offline"><i></i> БЕЗ ОБЛАКА</span><button id="backup-top" type="button" class="small-button">↧ Резервная копия</button><div class="avatar">IZ</div></div>
-    </header>
-    <main class="main">
-      <div class="heading-row"><div><div class="eyebrow">INDUSTRIAL DATA INTEGRITY / LOCAL EDITION</div><h1 id="page-title">Обзор предприятия</h1><p id="page-subtitle" class="muted">Контроль данных и доказательная история импортов без сервера.</p></div>
-        <div class="page-actions"><button class="btn secondary" type="button" id="template-button">↓ Образец CSV</button><button class="btn primary" type="button" id="import-button">↑ Импорт CSV / XLSX</button></div>
-      </div>
+  <main class="main">
+    <header class="page-head">
+      <h1 id="page-title"></h1>
       <div class="scope">
-        <div><label for="org-picker">ПРЕДПРИЯТИЕ</label><select id="org-picker" aria-label="Предприятие"></select></div>
-        <div><label for="facility-picker">ПЛОЩАДКА</label><select id="facility-picker" aria-label="Площадка"></select></div>
-        <span class="scope-notice">◈ Локальная SQLite · данные не синхронизируются</span>
+        <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
+        <label class="scope-field"><span data-i18n="scope.facility"></span><select id="facility-picker"></select></label>
       </div>
-      <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
-      <div id="content" aria-live="polite"></div>
-      <footer><span>© IZDAR Industrial · Local-first alpha</span><span>Не предназначено для сертифицированной экологической отчётности</span></footer>
-    </main>
-  </div>
+      <div class="page-actions">
+        <button class="btn secondary" type="button" id="template-button" data-i18n="action.template"></button>
+        <button class="btn primary" type="button" id="import-button" data-i18n="action.import"></button>
+      </div>
+    </header>
+    <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
+    <div id="content"></div>
+  </main>
 </div>
 </body>
 </html>

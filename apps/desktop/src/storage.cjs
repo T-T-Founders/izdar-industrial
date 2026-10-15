@@ -17,7 +17,8 @@ const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
 const { xlsxCsv } = require("./xlsx.cjs");
-const intake = require("./intake-v1.cjs");
+const intake = require("./intake-v2.cjs");
+const intakeV1 = require("./intake-v1.cjs");
 const SCHEMA_VERSION = 6;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -99,8 +100,10 @@ class LocalStore {
       throw new Error("Данные созданы более новой версией IZDAR. Установите актуальное обновление.");
     }
     if (existed && version < SCHEMA_VERSION) {
-      await fsp.mkdir(store.backups, { recursive: true, mode: 0o700 });
-      await store._snapshot(path.join(store.backups, "before-upgrade-v" + version + "-" + randomUUID() + ".sqlite"));
+      try {
+        await fsp.mkdir(store.backups, { recursive: true, mode: 0o700 });
+        await store._snapshot(path.join(store.backups, "before-upgrade-v" + version + "-" + randomUUID() + ".sqlite"));
+      } catch (error) { db.close(); throw error; }
     }
     if (version < 1) {
       db.run("BEGIN TRANSACTION;");
@@ -381,9 +384,10 @@ class LocalStore {
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
       } catch { canonicalValid = false; }
     }
-    if (original.conversion_version === intake.VERSION && original.canonical_csv && original.intake_mapping_json) {
+    if ([intake.VERSION, intakeV1.VERSION].includes(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
       try {
-        const converted = intake.convert(intake.readSource(bytes, original.filename), JSON.parse(original.intake_mapping_json), facility.code);
+        const converter = original.conversion_version === intakeV1.VERSION ? intakeV1 : intake;
+        const converted = converter.convert(converter.readSource(bytes, original.filename), JSON.parse(original.intake_mapping_json), facility.code);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
       } catch { canonicalValid = false; }

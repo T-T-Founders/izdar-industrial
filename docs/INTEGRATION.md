@@ -1,6 +1,6 @@
 # Integration and QA — current preview
 
-Desktop is offline; Web uses real FastAPI by default and explicit synthetic mock mode for demonstrations. API/Web 0.4.1-alpha and Desktop 0.6.0 are separate products without database synchronization.
+Desktop is offline; Web uses real FastAPI by default and explicit synthetic mock mode for demonstrations. Web 0.5.0-alpha with API 0.4.1-alpha and Desktop 0.7.0 are separate products without database synchronization.
 
 ## Contract summary
 

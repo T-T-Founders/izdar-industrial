@@ -1,6 +1,6 @@
-# IZDAR development roadmap (updated for v0.6.0-preview)
+# IZDAR development roadmap (updated for v0.7.0-preview)
 
-**Status:** Desktop 0.6.0-preview is the pilot candidate. The main current stage is a controlled pilot at 1–2 industrial sites. Web/API 0.4.1-alpha is frozen: CI stays green, no new features until a buyer needs multi-user access.
+**Status:** Desktop 0.7.0-preview is the pilot candidate. The main current stage is a controlled pilot at 1–2 industrial sites. Web 0.5.0-alpha (UI only) / API 0.4.1-alpha are frozen: CI stays green, no new features until a buyer needs multi-user access.
 
 ## Completed technical stages (development only)
 
@@ -11,6 +11,7 @@
 - v0.4: authenticated Next.js workspace, values-only XLSX intake, telemetry gateway and unsigned ПЭК XLSX/CSV export.
 - v0.5: standalone offline Desktop on disk SQLite (WAL, consistent backups, pre-upgrade snapshots), append-only hash-linked corrections, per-import contract snapshots, frozen replay archives, Python/Desktop/Web parity corpus in CI, tenant-scoped admin API, hashed Python locks, Ruff/Pyright.
 - v0.6.0-preview: validation ruleset v3 (Russian finding texts from the contract, `future_timestamp` rule bound to the import time) and fixes for the seven UI defects from the 0.5.0 manual QA pass (chart heights under CSP, scroll/focus to the correction form, errors next to forms, clean IPC errors, Russian plurals, anomaly confirmation only where an anomaly exists).
+- v0.7.0-preview (Desktop) / Web 0.5.0-alpha: UI redesign on shared design tokens (docs/design), interface text cut to what a plant worker needs, Russian/Kazakh/English, light/dark/system themes, motion only on state changes. No changes to validation, storage or the API.
 
 ## Current stage: pilot at 1–2 enterprises
 
@@ -24,8 +25,10 @@ Goal: prove one measurable workflow with a real sponsor before any further produ
 
 ## Blockers to clear before real data reaches a pilot site
 
+- Native-speaker review of the Kazakh UI text (ПЭК/ӨЭБ terminology, finding messages).
+
 - Signed installers: Apple Developer ID/notarization and a Windows code-signing certificate.
-- Install/upgrade test 0.5.x → 0.6.0 on clean Windows and macOS machines, including the pre-update backup.
+- Install/upgrade test 0.5.x/0.6.0 → 0.7.0 on clean Windows and macOS machines, including the pre-update backup.
 - Restore drill: recover a working database from an application backup, then verify import integrity.
 - Supply-chain hygiene: Dependabot, SBOM generation and static analysis (CodeQL) in CI.
 
