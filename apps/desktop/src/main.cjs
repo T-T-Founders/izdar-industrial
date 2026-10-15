@@ -4,24 +4,15 @@ const path = require("node:path");
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
-const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
+const { validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
 const { LIMIT_BYTES, FIELDS, INDICATORS } = require("./validation.cjs");
 const { readPreferences, writePreferences } = require("./preferences.cjs");
 
 let mainWindow = null;
 let localStore = null;
 
-function isTrustedSender(event) {
-  return !!mainWindow && !mainWindow.isDestroyed() &&
-    event.sender === mainWindow.webContents &&
-    event.senderFrame === mainWindow.webContents.mainFrame &&
-    isLocalPage(event.sender.getURL(), path.join(__dirname, "..", "ui", "index.html"));
-}
 function guarded(handler) {
-  return async (event, ...args) => {
-    if (!isTrustedSender(event)) throw new Error("Недоверенный источник вызова");
-    return handler(...args);
-  };
+  return guardIpc(handler, () => mainWindow, path.join(__dirname, "..", "ui", "index.html"));
 }
 function runtimeConfig() {
   if (!app.isPackaged) return { storageMode: "local-only", updatesEnabled: false };
@@ -32,6 +23,7 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
+  require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guarded, localStore.accounting);
   ipcMain.handle("izdar:status", guarded(async () => ({
     ...localStore.getLocation(),
     version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,
@@ -153,7 +145,11 @@ if (!app.requestSingleInstanceLock()) {
       config = runtimeConfig();
       localStore = await LocalStore.open(app.getPath("userData"));
     } catch (error) {
-      dialog.showErrorBox("IZDAR: данные", String(error?.message || error) +
+      const message = String(error?.message || error);
+      const display = message === "accounting.unintegratedSchema"
+        ? "Эта база создана сборкой с другим форматом импорта. Откройте её в исходной версии IZDAR; согласование со сборкой 1.0 ещё не завершено."
+        : message === "accounting.schemaMismatch" ? "Структура учёта не прошла проверку. Откройте доверенную резервную копию в отдельной папке." : message;
+      dialog.showErrorBox("IZDAR: данные", display +
         "\nФайлы на диске не удалены. Проверьте резервные копии.");
       app.quit();
       return;

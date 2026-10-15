@@ -17,7 +17,9 @@ const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
 const { xlsxCsv } = require("./xlsx.cjs");
-const SCHEMA_VERSION = 5;
+const { ACCOUNTING_SCHEMA_VERSION, migrateAccounting, verifyAccountingSchema } = require("./accounting-schema.cjs");
+const { AccountingStore } = require("./accounting-store.cjs");
+const SCHEMA_VERSION = ACCOUNTING_SCHEMA_VERSION;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
@@ -64,6 +66,7 @@ class LocalStore {
     this.path = path.join(directory, "izdar-data.sqlite");
     this.backups = path.join(directory, "backups");
     this.tail = Promise.resolve();
+    this.accounting = new AccountingStore(this);
   }
   static async open(directory) {
     const folder = path.resolve(directory);
@@ -85,9 +88,15 @@ class LocalStore {
       db.close();
       throw new Error("Данные созданы более новой версией IZDAR. Установите актуальное обновление.");
     }
+    if (version === 6) {
+      db.close();
+      throw new Error("accounting.unintegratedSchema");
+    }
     if (existed && version < SCHEMA_VERSION) {
-      await fsp.mkdir(store.backups, { recursive: true, mode: 0o700 });
-      await store._snapshot(path.join(store.backups, "before-upgrade-v" + version + "-" + randomUUID() + ".sqlite"));
+      try {
+        await fsp.mkdir(store.backups, { recursive: true, mode: 0o700 });
+        await store._snapshot(path.join(store.backups, "before-upgrade-v" + version + "-" + randomUUID() + ".sqlite"));
+      } catch (error) { db.close(); throw error; }
     }
     if (version < 1) {
       db.run("BEGIN TRANSACTION;");
@@ -147,6 +156,12 @@ class LocalStore {
         db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
     }
+    if (version < SCHEMA_VERSION) {
+      try { migrateAccounting(db); }
+      catch (error) { db.close(); throw error; }
+    }
+    try { verifyAccountingSchema(db); }
+    catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }

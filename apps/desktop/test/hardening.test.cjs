@@ -20,6 +20,7 @@ test("v4 import, original event digest and fractional timestamps survive disk up
     const frozen=v1(csv,"before.csv","PLANTA");
     store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14', summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
       [JSON.stringify(frozen.summary),JSON.stringify(frozen.records),JSON.stringify(frozen.issues),JSON.stringify(frozen.totals),JSON.stringify(frozen.timeline),report.id]);
+    require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
     for(const name of ["contract_snapshot_json","contract_sha256"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
     store.db.run("PRAGMA user_version=4");await store.close();
     store=await LocalStore.open(folder);

@@ -34,6 +34,10 @@ jobs:
       - name: Test SQLite inside the bundled Electron runtime
         working-directory: apps/desktop
         run: node scripts/smoke-sqlite.cjs
+      - name: Real Windows accounting workflow and IPC isolation
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:ui
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs
@@ -45,6 +49,10 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: apps/desktop
         run: npx electron-builder --mac dmg zip --universal --publish never -c.mac.identity=null -c.mac.notarize=false
+      - name: Verify accounting workers inside the packaged Windows app.asar
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"
       - name: Check packaged installers exist
         shell: bash
         working-directory: apps/desktop

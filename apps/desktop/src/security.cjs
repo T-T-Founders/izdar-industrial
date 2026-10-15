@@ -49,6 +49,19 @@ function rendererWebPreferences(preloadPath) {
   });
 }
 
+function isTrustedIpcSender(event, window, entrypoint) {
+  return !!window && !window.isDestroyed() && event?.sender === window.webContents &&
+    event.senderFrame === window.webContents.mainFrame &&
+    isLocalPage(event.sender.getURL(), entrypoint);
+}
+
+function guardIpc(handler, getWindow, entrypoint) {
+  return async (event, ...args) => {
+    if (!isTrustedIpcSender(event, getWindow(), entrypoint)) throw new Error("Недоверенный источник вызова");
+    return handler(...args);
+  };
+}
+
 function validateConfig(config) {
   if (!config || typeof config !== "object" || typeof config.updatesEnabled !== "boolean") {
     throw new Error("Invalid desktop runtime configuration");
@@ -59,4 +72,4 @@ function validateConfig(config) {
   if (config.storageMode !== "local-only") throw new Error("Desktop must use local-only storage");
   return { storageMode: "local-only", updatesEnabled: config.updatesEnabled };
 }
-module.exports = { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences };
+module.exports = { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences, isTrustedIpcSender, guardIpc };

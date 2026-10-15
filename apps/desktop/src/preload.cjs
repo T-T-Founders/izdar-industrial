@@ -22,4 +22,11 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   template: facilityId => invoke("template", facilityId),
   getPreferences: () => invoke("getPreferences"),
   setPreferences: preferences => invoke("setPreferences", preferences),
+  listEmissionSources: facilityId => invoke("listEmissionSources", facilityId),
+  createEmissionSource: input => invoke("createEmissionSource", input),
+  listReportingPeriods: facilityId => invoke("listReportingPeriods", facilityId),
+  createReportingPeriod: input => invoke("createReportingPeriod", input),
+  listPeriodMeasurements: input => invoke("listPeriodMeasurements", input),
+  createPeriodMeasurement: input => invoke("createPeriodMeasurement", input),
+  getPeriodCoverage: input => invoke("getPeriodCoverage", input),
 }));

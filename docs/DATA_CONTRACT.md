@@ -90,6 +90,12 @@ Profile unit handling and defaults are checked against the Python reference in a
 
 ## Existing response contract
 
+The first IZDAR 1.0 accounting slice introduces separate, explicit source/period/
+typed-row metadata; it does not change these CSV columns or frozen validators.
+Observation time never implies a coverage interval. New coverage output supplies
+duration/gaps and provenance, with `accounted_mass=null` until a reviewed method
+exists. See [ENVIRONMENTAL_ACCOUNTING.md](ENVIRONMENTAL_ACCOUNTING.md).
+
 Validation returns `dataset` (filename, raw SHA-256, schema, mode), `summary`, `totals`, `timeline`, `records`, `issues` and `disclaimer`. Accepted rows are valid or warning, excluding `status=rejected`. All aggregates are per-file data-quality visualizations, **not reporting-period emissions**.
 
 Unchanged safety boundaries: no real customer data without permission, no certified emission factors, no automatic control-system integrations or legal compliance claims. Existing HTTP 422 schema failures and soft-failed problematic rows continue to work.
