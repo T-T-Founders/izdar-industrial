@@ -71,8 +71,14 @@ def main() -> None:
     big.save(OUT / "icon.png")
     ico_sizes = [16, 24, 32, 48, 64, 128, 256]
     frames = [render(n) for n in ico_sizes]
-    frames[-1].save(OUT / "icon.ico", format="ICO", sizes=[(n, n) for n in ico_sizes], append_images=frames[:-1])
-    big.save(OUT / "icon.icns", format="ICNS", append_images=[render(n) for n in (16, 32, 64, 128, 256, 512)])
+    frames[-1].save(
+        OUT / "icon.ico", format="ICO", sizes=[(n, n) for n in ico_sizes], append_images=frames[:-1]
+    )
+    big.save(
+        OUT / "icon.icns",
+        format="ICNS",
+        append_images=[render(n) for n in (16, 32, 64, 128, 256, 512)],
+    )
     print("Wrote", ", ".join(p.name for p in sorted(OUT.glob("icon.*"))))
 
 
