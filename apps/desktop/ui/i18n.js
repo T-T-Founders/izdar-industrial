@@ -1820,18 +1820,21 @@ for(const lang of Object.keys(NCALAYER_COPY))Object.assign(DICTIONARIES[lang],NC
 // File row numbers, readable quantities and labels that replaced internal ids on screen.
 const DISPLAY_COPY = {
   ru: {
+    "ui.close": "Закрыть",
     "audit.confirmed": "подтверждено без изменения: {value}",
     "accounting.row": "Строка в файле", "core.row": "Строка в файле", "core.file": "Файл",
     "accounting.rowNotInFile": "В файле нет измерения в строке {n}. Номер строки — как на экране «Файлы».",
     "core.rowNotInFile": "В файле нет измерения в строке {n}. Номер строки — как на экране «Файлы».",
   },
   kk: {
+    "ui.close": "Жабу",
     "audit.confirmed": "өзгеріссіз расталды: {value}",
     "accounting.row": "Файлдағы жол", "core.row": "Файлдағы жол", "core.file": "Файл",
     "accounting.rowNotInFile": "Файлдың {n}-жолында өлшем жоқ. Жол нөмірі «Файлдар» экранындағыдай.",
     "core.rowNotInFile": "Файлдың {n}-жолында өлшем жоқ. Жол нөмірі «Файлдар» экранындағыдай.",
   },
   en: {
+    "ui.close": "Close",
     "audit.confirmed": "confirmed unchanged: {value}",
     "accounting.row": "Row in the file", "core.row": "Row in the file", "core.file": "File",
     "accounting.rowNotInFile": "The file has no measurement in row {n}. Use the row number shown on the Files screen.",

@@ -15,6 +15,7 @@
   --font: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(.2, .7, .2, 1);
+  --shadow: 0 6px 18px oklch(25% .045 262 / .14);
   color-scheme: light;
 }
 :root[data-theme=dark] {
@@ -29,6 +30,7 @@
   --ok: oklch(76% .13 155);
   --warn: oklch(81% .12 80);
   --danger: oklch(71% .16 25);
+  --shadow: 0 6px 18px oklch(0% 0 0 / .45);
   color-scheme: dark;
 }
 
@@ -148,11 +150,16 @@ select, .form-input {
 .empty strong { color: var(--fg); font-size: 15px; }
 .empty .btn { margin-top: 6px; }
 
+/* Sticks to the top of the window, so a result is seen however far the page is scrolled. */
 .notice {
-  padding: 10px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
-  background: var(--accent-soft); color: var(--fg); font-weight: 600;
+  position: sticky; top: 12px; z-index: 20; display: flex; align-items: flex-start; gap: 12px;
+  padding: 10px 10px 10px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
+  background: var(--accent-soft); color: var(--fg); font-weight: 600; box-shadow: var(--shadow);
   animation: notice .18s var(--ease);
 }
+.notice > span { flex: 1; min-width: 0; }
+.notice-close { border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; padding: 0 4px; opacity: .65; }
+.notice-close:hover { opacity: 1; }
 .notice.error { background: var(--surface); border-color: var(--danger); color: var(--danger); }
 @keyframes notice { from { opacity: 0; transform: translateY(-6px); } }
 

@@ -53,14 +53,41 @@ document.addEventListener("change", event => {
 });
 
 let noticeTimer = 0;
+// The notice sticks to the top of the window, so it is seen however far the page is scrolled.
 function notify(message, error = false) {
   const el = $("#notice");
   window.clearTimeout(noticeTimer);
-  el.textContent = String(message || "");
+  $("#notice-text").textContent = String(message || "");
   // Re-trigger the arrival animation for consecutive notices.
   el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden");
   el.classList.toggle("error", error);
   if (!error) noticeTimer = window.setTimeout(() => el.classList.add("hidden"), 6500);
+}
+function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden"); }
+
+// A failed save keeps what was typed: the screen is drawn again and the values are put back.
+function keepInputs() {
+  return [...$("#content").querySelectorAll("input, select, textarea")].map(el => {
+    const key = el.id ? "#" + CSS.escape(el.id) : el.dataset.financeSelect ? '[data-finance-select="' + CSS.escape(el.dataset.financeSelect) + '"]' : null;
+    return key && [key, el.type === "checkbox" ? el.checked : el.multiple ? [...el.selectedOptions].map(o => o.value) : el.value];
+  }).filter(Boolean);
+}
+function restoreInputs(kept) {
+  for (const [key, value] of kept) {
+    const el = $("#content").querySelector(key);
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = value;
+    else if (el.multiple) for (const option of el.options) option.selected = value.includes(option.value);
+    else if (el.tagName !== "SELECT" || [...el.options].some(option => option.value === value)) el.value = value;
+  }
+  const basis = $("#finance-basis"), mrp = $("#finance-mrp");
+  if (basis && mrp) { mrp.disabled = basis.value !== "MRP_per_t"; mrp.required = !mrp.disabled; }
+}
+/** After a failed action: typed values back, and the message next to the form's button when there is one. */
+function showFailure(message, formId, kept) {
+  restoreInputs(kept);
+  const form = formId ? document.getElementById(formId) : null;
+  if (form) formError(form, message); else notify(message, true);
 }
 
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -91,7 +118,7 @@ let preferenceSequence = 0;
 async function savePreferences(change) {
   state.preferences = { ...state.preferences, ...change };
   applyPreferences();
-  if ("language" in change) { window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden"); }
+  if ("language" in change) clearNotice();
   if (state.status && "language" in change) { selectControls(); render(true); }
   const sequence = ++preferenceSequence;
   // Only the reply to the latest click may replace what the screen shows.
@@ -147,7 +174,7 @@ function selectControls() {
 function setPage(view) {
   if (state.intake) { api.cancelImport(state.intake.token).catch(() => {}); state.intake = null; }
   // A message about the previous screen must not stay on the next one.
-  window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden");
+  clearNotice();
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
 }
@@ -502,6 +529,7 @@ async function importFile() {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
   if (importing) return;
   importing = true;
+  clearNotice();
   const facility = state.facilityId;
   try {
     const picked = await api.pickImport(facility);
@@ -537,6 +565,7 @@ async function verifyIntegrity() {
 }
 
 document.addEventListener("click", async event => {
+  if (event.target.closest("#notice-close")) { clearNotice(); return; }
   const lang = event.target.closest("[data-lang]");
   if (lang) { await savePreferences({ language: lang.dataset.lang }); return; }
   const theme = event.target.closest("[data-theme-choice]");
@@ -544,7 +573,7 @@ document.addEventListener("click", async event => {
   const nav = event.target.closest("[data-nav]");
   if (nav) { setPage(nav.dataset.nav); return; }
   const open = event.target.closest("[data-open]");
-  if (open) { await openDetails(open.dataset.open); return; }
+  if (open) { clearNotice(); await openDetails(open.dataset.open); return; }
   const paginate = event.target.closest("[data-record]");
   if (paginate) { state.recordPage += paginate.dataset.record === "next" ? 1 : -1; render(); return; }
   const removed = event.target.closest("[data-limit-remove]");
@@ -769,14 +798,15 @@ function coreView() {
   return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
 }
 // `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
-async function coreAction(action, quiet = false) {
+// `formId`: a failure is shown next to that form's button and the typed values are kept.
+async function coreAction(action, quiet = false, formId = null) {
   if(state.coreBusy || state.scopeLoading)return;
-  const facility=state.facilityId,source=state.sourceId,period=state.periodId;state.coreBusy=true;
+  const facility=state.facilityId,source=state.sourceId,period=state.periodId,kept=keepInputs();let failure=null;state.coreBusy=true;
   $("#content").setAttribute("aria-busy","true");
   for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
   try {const result=await action();if(facility!==state.facilityId)return;await reload();if(result?.result && facility===state.facilityId && source===state.sourceId && period===state.periodId)state.coreResult=result;if(result?.source_state && facility===state.facilityId && period===state.periodId)state.corePeriodState=result;if(!quiet||result?.source_state)notify(coreLabel(result?.source_state||'saved'));}
-  catch(error){notify(errorText(error,coreLabel('calculationFailed')),true);}
-  finally{state.coreBusy=false;render();}
+  catch(error){failure=errorText(error,coreLabel('calculationFailed'));}
+  finally{state.coreBusy=false;render();if(failure)showFailure(failure,formId,kept);}
 }
 document.addEventListener('change',async event=>{
   const id=event.target.id;
@@ -799,7 +829,7 @@ document.addEventListener('submit',async event=>{
     if(kind!=='catalog')payload.evidence={reference:$('#core-evidence-reference').value,sha256:$('#core-evidence-hash').value};
     const code=kind==='source'?payload.source_id:kind==='period'?payload.period_id:kind==='review'?payload.target_id:$('#core-code').value;
     const input={facility_id:state.facilityId,kind,code,payload,supersedes_id:state.coreEdit||null};
-    await coreAction(async()=>{const r=await api.createCoreRevision(input);state.coreEdit='';return r;});
+    await coreAction(async()=>{const r=await api.createCoreRevision(input);state.coreEdit='';return r;},false,'core-revision-form');
   }
   if(form.id==='core-fact-form'){
     event.preventDefault();const fileRow=Number($('#core-row').value);const input={...coreScope(),import_id:$('#core-import').value,row_number:null,fact_type:$('#core-fact-type').value,
@@ -809,11 +839,11 @@ document.addEventListener('submit',async event=>{
     // The form takes the row number shown in the file; the store binds the canonical row behind it.
     await coreAction(async()=>{const imported=await api.importDetails(input.import_id);input.row_number=canonicalRowOf(imported,fileRow);
       if(input.row_number===null)throw new Error('core.rowNotInFile:'+(Number.isSafeInteger(fileRow)?fileRow:0));
-      const prior=await api.getCoreBinding({facility_id:state.facilityId,import_id:input.import_id,row_number:input.row_number});input.supersedes_id=prior?.id||null;return api.createCoreFact(input);});
+      const prior=await api.getCoreBinding({facility_id:state.facilityId,import_id:input.import_id,row_number:input.row_number});input.supersedes_id=prior?.id||null;return api.createCoreFact(input);},false,'core-fact-form');
   }
   if(form.id==='core-close-form'){
     event.preventDefault();const input={period_id:state.periodId,run_ids:[...$('#core-close-runs').selectedOptions].map(o=>o.value),reason:$('#core-close-reason').value};
-    await coreAction(()=>api.closeCorePeriod(input));
+    await coreAction(()=>api.closeCorePeriod(input),false,'core-close-form');
   }
 });
 
@@ -1171,11 +1201,13 @@ function financeView() {
     history
   );
 }
-async function financeAction(action, quiet = false) {
+async function financeAction(action, quiet = false, formId = null) {
   if (state.financeBusy || state.scopeLoading) return;
   const site = state.facilityId,
     period = state.periodId,
-    previous = state.financeDraft;
+    previous = state.financeDraft,
+    kept = keepInputs();
+  let failure = null;
   state.financeBusy = true;
   render();
   try {
@@ -1193,10 +1225,11 @@ async function financeAction(action, quiet = false) {
     }
     if (!quiet) notify(financeLabel("saved"));
   } catch (error) {
-    notify(errorText(error, financeLabel("calculationFailed")), true);
+    failure = errorText(error, financeLabel("calculationFailed"));
   } finally {
     state.financeBusy = false;
     render();
+    if (failure) showFailure(failure, formId, kept);
   }
 }
 document.addEventListener("change", async (event) => {
@@ -1267,7 +1300,7 @@ document.addEventListener("submit", async (event) => {
         reason: $("#finance-ruleReason").value,
         supersedes_id: state.financeEdit || null,
       };
-    await financeAction(() => api.createFinanceRule(input));
+    await financeAction(() => api.createFinanceRule(input), false, "finance-rule-form");
   }
   if (event.target.id === "finance-scenario-form") {
     event.preventDefault();
@@ -1289,7 +1322,7 @@ document.addEventListener("submit", async (event) => {
       reason: $("#finance-scenarioReason").value,
       supersedes_id: state.financeDraft?.manifest.id || null,
     };
-    await financeAction(() => api.createFinanceScenario(input));
+    await financeAction(() => api.createFinanceScenario(input), false, "finance-scenario-form");
   }
 });
 const reportField=(name,control)=>'<label class="input-field">'+html(reportLabel(name))+control+'</label>';
@@ -1316,17 +1349,17 @@ function reportsView(){
  const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
  return '<p class="disclaimer">'+html(reportLabel('disclaimer'))+'</p>'+context+preview+inputForm+history;
 }
-async function reportAction(action, quiet = false){
+async function reportAction(action, quiet = false, formId = null){
  if(state.reportBusy || state.scopeLoading)return;
- const site=state.facilityId,period=state.periodId,type=state.reportType,previous=state.reportDraft;state.reportBusy=true;$('#content').setAttribute('aria-busy','true');
+ const site=state.facilityId,period=state.periodId,type=state.reportType,previous=state.reportDraft,kept=keepInputs();let failure=null;state.reportBusy=true;$('#content').setAttribute('aria-busy','true');
  for(const el of $('#content').querySelectorAll('button,input,select'))el.disabled=true;
  try{
   const result=await action();if(result===null)return;await reload();
   if(site===state.facilityId&&period===state.periodId&&type===state.reportType)state.reportDraft=result?.manifest?result:previous?{...previous,source_state:result?.source_state||previous.source_state}:null;
   const stale=['changed_since_snapshot','requires_scope_review'].includes(result?.source_state);
   if(stale||!quiet)notify(reportLabel(stale?result.source_state:'saved'));
- }catch(error){notify(errorText(error,reportLabel('calculationFailed')),true);}
- finally{state.reportBusy=false;render();}
+ }catch(error){failure=errorText(error,reportLabel('calculationFailed'));}
+ finally{state.reportBusy=false;render();if(failure)showFailure(failure,formId,kept);}
 }
 function reportInputFromSaved(m){return {facility_id:m.facility_id,period_id:m.period_id,report_type:m.report_type,run_ids:m.result.input_manifest.runs.map(r=>r.id),
  manual_entries:m.result.input_manifest.manual_entries.map(({field,value,reason,evidence})=>({field,value,reason,evidence})),supersedes_id:m.id};}
@@ -1352,12 +1385,12 @@ document.addEventListener('submit',async event=>{
   });
   const input={facility_id:state.facilityId,period_id:state.periodId,report_type:state.reportType,run_ids:[...$('#report-runs').selectedOptions].map(o=>o.value),manual_entries:entries,
    supersedes_id:state.reportDraft?.manifest.id||null,approval_state:'DRAFT',reason:$('#report-reason').value};
-  await reportAction(()=>api.createReportRevision(input));
+  await reportAction(()=>api.createReportRevision(input),false,'report-draft-form');
  }
  if(event.target.id==='report-review-form'&&state.reportDraft){
   event.preventDefault();const m=state.reportDraft.manifest,input={...reportInputFromSaved(m),approval_state:m.approval_state==='DRAFT'?'READY_FOR_SPECIALIST_REVIEW':'REVIEWED_INTERNALLY',
    reason:$('#report-review-reason').value,evidence:{reference:$('#report-review-reference').value,sha256:$('#report-review-hash').value}};
-  await reportAction(()=>api.createReportRevision(input));
+  await reportAction(()=>api.createReportRevision(input),false,'report-review-form');
  }
 });
 
@@ -1387,9 +1420,10 @@ function approvalsView() {
     '</ol>' + decision + '<button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></section>';
   return context + preview + create + history;
 }
-async function approvalAction(action, quiet = false) {
+async function approvalAction(action, quiet = false, formId = null) {
   if (state.approvalBusy || state.scopeLoading) return;
-  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.approvalDraft;
+  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.approvalDraft, kept = keepInputs();
+  let failure = null;
   state.approvalBusy = true; render();
   try {
     const result = await action();
@@ -1401,8 +1435,8 @@ async function approvalAction(action, quiet = false) {
       state.approvalDraft = draft;
       if (!quiet) notify(approvalLabel('saved'));
     }
-  } catch (error) { notify(errorText(error, approvalLabel('failed')), true); }
-  finally { state.approvalBusy = false; render(); }
+  } catch (error) { failure = errorText(error, approvalLabel('failed')); }
+  finally { state.approvalBusy = false; render(); if (failure) showFailure(failure, formId, kept); }
 }
 document.addEventListener('change', async event => {
   if (event.target.id === 'approval-period') { state.periodId = event.target.value; await reload(); }
@@ -1428,12 +1462,12 @@ document.addEventListener('submit', async event => {
   if (event.target.id === 'approval-create-form') {
     event.preventDefault();
     const input = { report_revision_id: $('#approval-report').value, reason: $('#approval-create-reason').value };
-    await approvalAction(() => api.createApprovalPacket(input));
+    await approvalAction(() => api.createApprovalPacket(input), false, 'approval-create-form');
   }
   if (event.target.id === 'approval-decision-form' && state.approvalDraft) {
     event.preventDefault(); const p = state.approvalDraft;
     const input = { packet_id: p.root.id, expected_head_sha256: p.head_sha256, decision: $('#approval-decision').value, reason: $('#approval-decision-reason').value };
-    await approvalAction(() => api.appendApprovalDecision(input));
+    await approvalAction(() => api.appendApprovalDecision(input), false, 'approval-decision-form');
   }
 });
 
@@ -1461,9 +1495,10 @@ function forecastView() {
     '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p>' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p><p class="mono">SHA-256 · ' + html(draft.output_sha256) + '</p><p class="mono">Core SHA-256 · ' + html(m.core_run_sha256) + '</p><p>' + html(m.actor + ' · ' + date(m.created_at) + ' · ' + m.reason) + '</p><div class="inline-form"><button type="button" class="btn secondary" data-forecast-export="xlsx">XLSX</button><button type="button" class="btn secondary" data-forecast-export="json">JSON</button><button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button></div></section>';
   return context + preview + form + history;
 }
-async function forecastAction(action, quiet = false) {
+async function forecastAction(action, quiet = false, formId = null) {
   if (state.forecastBusy || state.scopeLoading) return;
-  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.forecastDraft;
+  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.forecastDraft, kept = keepInputs();
+  let failure = null;
   state.forecastBusy = true; render();
   try {
     const result = await action(); if (result === null) return;
@@ -1473,8 +1508,8 @@ async function forecastAction(action, quiet = false) {
       state.forecastDraft = draft; if (draft) state.forecastCoreId = draft.manifest.core_run_id;
       if (!quiet) notify(forecastLabel('saved'));
     }
-  } catch (error) { notify(errorText(error, forecastLabel('failed')), true); }
-  finally { state.forecastBusy = false; render(); }
+  } catch (error) { failure = errorText(error, forecastLabel('failed')); }
+  finally { state.forecastBusy = false; render(); if (failure) showFailure(failure, formId, kept); }
 }
 document.addEventListener('change', async event => {
   if (event.target.id === 'forecast-period') { state.periodId = event.target.value; await reload(); }
@@ -1484,7 +1519,7 @@ document.addEventListener('submit', async event => {
   if (event.target.id !== 'forecast-form') return;
   event.preventDefault();
   const input = { core_run_id: $('#forecast-run').value, as_of: $('#forecast-cutoff').value, limit_revision_id: $('#forecast-limit').value || null, reason: $('#forecast-reason').value };
-  await forecastAction(() => api.createForecastRun(input));
+  await forecastAction(() => api.createForecastRun(input), false, 'forecast-form');
 });
 document.addEventListener('click', async event => {
   const open = event.target.closest('[data-forecast-open]'); if (open) await forecastAction(() => api.getForecastRun(open.dataset.forecastOpen), true);
