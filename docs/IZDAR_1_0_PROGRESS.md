@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 4 internal approval packages implemented; signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 12 on this branch (baseline 5); Stage 4 acceptance evidence recorded in its PR after CI.
+Current stage: Stage 4 internal approval engineering technically accepted in #36; signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 12 on this branch (baseline 5); Stage 4 exact-head acceptance recorded below and in PR #36.
 
 ## Verified baseline
 
@@ -64,7 +64,7 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 - [ ] 2b: regulator-aligned field/template adapters and independent specialist
   acceptance. Primary source gaps and exact applicability/rounding remain open.
 - [ ] 3: inactive exact-decimal scenario engineering accepted in #34; verified legal rates and specialist reference cases remain external.
-- [ ] 4: immutable internal packages/lifecycle implemented; technical CI gate recorded in the Stage 4 PR. Authentic NCALayer acceptance remains externally blocked.
+- [ ] 4: internal packages/lifecycle technical gate accepted in #36. Authentic NCALayer/identity acceptance remains externally blocked.
 - [ ] 5: interval-based forecast with safe insufficient-data handling.
 - [ ] 6: durable simulator and genuine read-only adapter, no control commands.
 - [ ] 7: coherent localized workflows, accessibility and native Kazakh review.
@@ -302,3 +302,30 @@ Stage 4 follow-up review fixed delayed export-replay context restoration; the re
 UI deterministically holds replay while switching facilities and verifies the old
 package never appears in the new scope. This follow-up requires fresh current-head
 CI/Windows/macOS evidence in PR #36 before merge.
+
+
+### Final acceptance: API #35 and Stage 4 #36
+
+- API #35: head `41bbddb848af176a03a8e669dca3baea4074e330`,
+  [CI 38773031500](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38773031500)
+  all three jobs success. Ready then ordinary merge
+  `ff1acb805b3e17e80d896c1df5f2e03bb0d0d1c3`; merge CI 38773358955 success.
+- Stage 4 [#36](https://github.com/kandykbayevtagir-wq/izdar-industrial/pull/36):
+  head `a9f14f55813c318d132389dbc8830e700856ff84`,
+  [CI 38776255235](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38776255235)
+  and [Windows/macOS 38776255166](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38776255166)
+  all five jobs success, including six real Windows UI workflows and actual ASAR
+  approval workers. Ready then ordinary merge
+  `bceda2caa6a1192c29640899354715d11a934bce` into release/izdar-1.0.
+- Node 155/155, bundled Electron 115/115, 22 parity cases, 39 archive files and
+  audit (0 vulnerabilities) accepted. The delayed-scope UI regression fails on
+  pre-fix 9eb0f71 in an isolated worktree and passes on the accepted head.
+- Old 37 archived values/bytes, import source hashes, remediation chains and old
+  migrations remain unchanged. The two new archives freeze only the new approval
+  protocol and schema-12 step. No dependency or synchronization feature was added.
+
+Earlier pending CI/merge notes are chronological, superseded by this evidence.
+This accepts the internal engineering increment, not authentic EDS/employee/legal/
+methodology/pilot approval or installer signing. Main remains
+`206a0e604acd791565f9eeecb7f00a9e7974a1a1`; no tag or public release was published.
+Stage 4 external gates and Stage 2/3 legal activation remain explicitly open.

@@ -245,3 +245,13 @@ checks organization, facility, period, reload sequence and loading state before
 restoring a preview. The real UI regression pauses actual IPC replay, completes a
 foreign-site reload, resumes it and asserts no old preview appears; export bytes
 remain exact. Scheduling hooks exist only in the QA script, never the product.
+
+
+Final Stage 4 acceptance: `a9f14f55813c318d132389dbc8830e700856ff84`, runs
+38776255235 and 38776255166 all five jobs success. Actual Windows Node/Electron/UI,
+installer and packaged-ASAR proof passed; macOS universal DMG/ZIP passed. #36 was
+Ready before ordinary merge `bceda2caa6a1192c29640899354715d11a934bce` into integration.
+The delayed replay regression was also run against pre-fix 9eb0f71 and failed on
+the intended scope leak, while the accepted UI passes. Earlier pending statements
+are superseded; external signature/employee/legal/pilot gates remain open. API #35
+acceptance and integration evidence are recorded in IZDAR_1_0_PROGRESS.md.
