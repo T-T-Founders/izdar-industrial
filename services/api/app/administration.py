@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import AuditEvent, Facility, SessionToken, Tenant, User
+from .models import AuditEvent, Facility, MfaChallenge, SessionToken, Tenant, User
 from .security import hash_password, permitted_roles
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -118,6 +118,11 @@ def revoke_sessions(db, user):
     db.execute(
         delete(SessionToken).where(
             SessionToken.user_id == user.id, SessionToken.tenant_id == user.tenant_id
+        )
+    )
+    db.execute(
+        delete(MfaChallenge).where(
+            MfaChallenge.user_id == user.id, MfaChallenge.tenant_id == user.tenant_id
         )
     )
 

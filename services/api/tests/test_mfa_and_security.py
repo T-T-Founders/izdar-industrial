@@ -256,14 +256,33 @@ def test_mfa_disable_requires_reauthentication(workspace):
     token_header = auth(client, "engineer-a@test.invalid")
     setup_data = client.post("/api/v1/auth/mfa/setup", headers=token_header).json()
     code = compute_totp(setup_data["secret"], current_time_step())
-    client.post("/api/v1/auth/mfa/enable", headers=token_header, json={"code": code})
+    enable_res = client.post("/api/v1/auth/mfa/enable", headers=token_header, json={"code": code})
+    assert enable_res.status_code == 200
+
+    # Old single-factor session is revoked upon MFA enablement
+    assert client.get("/api/v1/auth/me", headers=token_header).status_code == 401
+
+    # Log in with 2FA to obtain a valid session using recovery code
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+    )
+    assert login_res.status_code == 200
+    mfa_challenge = login_res.json()["mfa_token"]
+    rec_code = setup_data["recovery_codes"][0]
+    verify_res = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"mfa_token": mfa_challenge, "code": rec_code},
+    )
+    assert verify_res.status_code == 200
+    mfa_session_header = {"Authorization": "Bearer " + verify_res.json()["access_token"]}
 
     # Wrong password fails
     assert (
         client.post(
             "/api/v1/auth/mfa/disable",
-            headers=token_header,
-            json={"password": "wrong_password", "code": code},
+            headers=mfa_session_header,
+            json={"password": "wrong_password", "code": rec_code},
         ).status_code
         == 401
     )
@@ -272,7 +291,7 @@ def test_mfa_disable_requires_reauthentication(workspace):
     assert (
         client.post(
             "/api/v1/auth/mfa/disable",
-            headers=token_header,
+            headers=mfa_session_header,
             json={"password": PASSWORD, "code": "000000"},
         ).status_code
         == 401
@@ -282,7 +301,7 @@ def test_mfa_disable_requires_reauthentication(workspace):
     valid_code = compute_totp(setup_data["secret"], current_time_step() + 1)
     res = client.post(
         "/api/v1/auth/mfa/disable",
-        headers=token_header,
+        headers=mfa_session_header,
         json={"password": PASSWORD, "code": valid_code},
     )
     assert res.status_code == 200
@@ -420,3 +439,245 @@ def test_security_headers_and_swagger_csp(workspace):
     assert docs_res.status_code == 200
     csp = docs_res.headers["Content-Security-Policy"]
     assert "https://cdn.jsdelivr.net" in csp
+
+
+def test_r1_factor_replacement_without_reauth_rejected(workspace):
+    """R1: Reconfiguring or rotating MFA requires current password and current factor verification."""
+    client, _, _, _ = workspace
+    token_header = auth(client, "engineer-a@test.invalid")
+
+    # Initial enrollment
+    setup_data = client.post("/api/v1/auth/mfa/setup", headers=token_header).json()
+    code = compute_totp(setup_data["secret"], current_time_step())
+    assert (
+        client.post(
+            "/api/v1/auth/mfa/enable", headers=token_header, json={"code": code}
+        ).status_code
+        == 200
+    )
+
+    # Obtain 2FA session
+    login_res = client.post(
+        "/api/v1/auth/login", json={"email": "engineer-a@test.invalid", "password": PASSWORD}
+    )
+    challenge = login_res.json()["mfa_token"]
+    verify_res = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"mfa_token": challenge, "code": setup_data["recovery_codes"][0]},
+    )
+    mfa_header = {"Authorization": "Bearer " + verify_res.json()["access_token"]}
+
+    # Attempting setup without password or old factor returns 400
+    res_no_creds = client.post("/api/v1/auth/mfa/setup", headers=mfa_header)
+    assert res_no_creds.status_code == 400
+
+    # Attempting setup with wrong password returns 401
+    res_wrong_pw = client.post(
+        "/api/v1/auth/mfa/setup",
+        headers=mfa_header,
+        json={
+            "password": "wrong_password",
+            "code": compute_totp(setup_data["secret"], current_time_step() + 1),
+        },
+    )
+    assert res_wrong_pw.status_code == 401
+
+    # Valid rotation with current password and current TOTP succeeds
+    step = current_time_step() + 1
+    valid_old_otp = compute_totp(setup_data["secret"], step)
+    res_rotate = client.post(
+        "/api/v1/auth/mfa/setup",
+        headers=mfa_header,
+        json={"password": PASSWORD, "code": valid_old_otp},
+    )
+    assert res_rotate.status_code == 200
+    assert "secret" in res_rotate.json()
+
+
+def test_r2_mfa_enable_revokes_old_sessions(workspace):
+    """R2: Enabling MFA immediately revokes previous single-factor session tokens."""
+    client, _, _, _ = workspace
+    old_bearer = auth(client, "engineer-a@test.invalid")
+
+    # Verify old token works before MFA
+    assert client.get("/api/v1/auth/me", headers=old_bearer).status_code == 200
+
+    setup_data = client.post("/api/v1/auth/mfa/setup", headers=old_bearer).json()
+    code = compute_totp(setup_data["secret"], current_time_step())
+    enable_res = client.post("/api/v1/auth/mfa/enable", headers=old_bearer, json={"code": code})
+    assert enable_res.status_code == 200
+
+    # Old bearer is now completely revoked (returns 401)
+    assert client.get("/api/v1/auth/me", headers=old_bearer).status_code == 401
+
+
+def test_r3_challenge_invalidated_on_password_reset(workspace):
+    """R3: Outstanding MFA challenges are revoked when an administrator resets the password."""
+    client, factory, _, _ = workspace
+    header = auth(client, "engineer-a@test.invalid")
+    admin_header = auth(client, "admin-a@test.invalid")
+
+    # Enable MFA
+    setup = client.post("/api/v1/auth/mfa/setup", headers=header).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    assert (
+        client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
+        == 200
+    )
+
+    # User issues challenge with old password
+    challenge = client.post(
+        "/api/v1/auth/login",
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+    ).json()["mfa_token"]
+
+    with factory() as db:
+        user_id = db.scalar(select(User).where(User.email == "engineer-a@test.invalid")).id
+
+    # Admin resets user's password
+    reset_res = client.post(
+        f"/api/v1/admin/users/{user_id}/password",
+        headers=admin_header,
+        json={"password": "NewSecretPassword_987654321"},
+    )
+    assert reset_res.status_code == 200
+
+    # Attempting to verify the old challenge with TOTP fails with 401
+    next_step = current_time_step() + 1
+    verify_res = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"mfa_token": challenge, "code": compute_totp(setup["secret"], next_step)},
+    )
+    assert verify_res.status_code == 401
+
+
+def test_r4_distributed_spray_does_not_lockout_legitimate_owner(workspace, monkeypatch):
+    """R4: 15 distributed wrong attempts from 3 IPs do not lock out the legitimate owner logging in from a 4th IP."""
+    client, _, _, _ = workspace
+    monkeypatch.setenv("IZDAR_TRUSTED_PROXIES", "testclient")
+
+    statuses = []
+    for ip in ["198.51.100.1", "198.51.100.2", "198.51.100.3"]:
+        for _ in range(5):
+            res = client.post(
+                "/api/v1/auth/login",
+                json={"email": "engineer-a@test.invalid", "password": "wrong_password"},
+                headers={"X-Forwarded-For": ip},
+            )
+            statuses.append(res.status_code)
+
+    assert len(statuses) == 15
+    # The 15th wrong attempt triggers 429
+    assert statuses[-1] == 429
+
+    # Legitimate owner logs in from 4th IP with CORRECT password
+    owner = client.post(
+        "/api/v1/auth/login",
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+        headers={"X-Forwarded-For": "203.0.113.1"},
+    )
+    # Owner is NOT locked out!
+    assert owner.status_code == 200
+    assert "access_token" in owner.json()
+
+
+def test_r5_renewed_challenges_capped_by_mfa_rate_limit(workspace):
+    """R5: An attacker with stolen password cannot bypass OTP limits by continuously generating new challenges."""
+    client, _, _, _ = workspace
+    token_header = auth(client, "engineer-a@test.invalid")
+    setup = client.post("/api/v1/auth/mfa/setup", headers=token_header).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    assert (
+        client.post(
+            "/api/v1/auth/mfa/enable", headers=token_header, json={"code": code}
+        ).status_code
+        == 200
+    )
+
+    bad_code = "999999"
+    failed_attempts = 0
+    got_429 = False
+
+    for _ in range(10):
+        login_res = client.post(
+            "/api/v1/auth/login",
+            json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+        )
+        if login_res.status_code == 429:
+            got_429 = True
+            break
+        assert login_res.status_code == 200
+        token = login_res.json()["mfa_token"]
+
+        for _ in range(3):
+            v = client.post("/api/v1/auth/mfa/verify", json={"mfa_token": token, "code": bad_code})
+            if v.status_code == 429:
+                got_429 = True
+                break
+            assert v.status_code == 401
+            failed_attempts += 1
+        if got_429:
+            break
+
+    # Attacker gets 429 rate limit after at most 5 failed attempts
+    assert got_429 is True
+    assert failed_attempts <= 5
+
+
+def test_r6_anti_replay_on_recovery_code_regeneration(workspace):
+    """R6: Recovery code regeneration cannot be replayed using the same OTP code."""
+    client, _, _, _ = workspace
+    header = auth(client, "engineer-a@test.invalid")
+    setup = client.post("/api/v1/auth/mfa/setup", headers=header).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    assert (
+        client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
+        == 200
+    )
+
+    # Obtain 2FA session
+    login_res = client.post(
+        "/api/v1/auth/login", json={"email": "engineer-a@test.invalid", "password": PASSWORD}
+    )
+    challenge = login_res.json()["mfa_token"]
+    verify_res = client.post(
+        "/api/v1/auth/mfa/verify", json={"mfa_token": challenge, "code": setup["recovery_codes"][0]}
+    )
+    mfa_header = {"Authorization": "Bearer " + verify_res.json()["access_token"]}
+
+    step = current_time_step() + 1
+    otp = compute_totp(setup["secret"], step)
+    req = {"password": PASSWORD, "code": otp}
+
+    first = client.post("/api/v1/auth/mfa/recovery-codes", headers=mfa_header, json=req)
+    assert first.status_code == 200
+    assert len(first.json()["recovery_codes"]) == 8
+
+    # Second call with identical OTP is rejected
+    second = client.post("/api/v1/auth/mfa/recovery-codes", headers=mfa_header, json=req)
+    assert second.status_code == 401
+
+
+def test_r7_recovery_code_entropy_and_hmac_storage(workspace):
+    """R7: Recovery codes have 128-bit CSPRNG entropy and are hashed with HMAC-SHA256."""
+    client, factory, _, _ = workspace
+    header = auth(client, "engineer-a@test.invalid")
+    setup = client.post("/api/v1/auth/mfa/setup", headers=header).json()
+    codes = setup["recovery_codes"]
+    assert len(codes) == 8
+
+    # Each code is 32 hex characters in 4 groups of 8 (128 bits of entropy)
+    for c in codes:
+        parts = c.split("-")
+        assert len(parts) == 4
+        assert all(len(p) == 8 for p in parts)
+        assert len(c.replace("-", "")) == 32
+
+    # In database, codes are stored as 64-char HMAC digests
+    with factory() as db:
+        user = db.scalar(select(User).where(User.email == "engineer-a@test.invalid"))
+        pending_hashes = user.pending_recovery_codes_json
+        assert pending_hashes is not None
+        assert len(pending_hashes) == 8
+        for h in pending_hashes:
+            assert len(h) == 64

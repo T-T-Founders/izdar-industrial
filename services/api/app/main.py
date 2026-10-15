@@ -25,15 +25,17 @@ from fastapi import (
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
-from sqlalchemy import func, select, true
+from sqlalchemy import delete, func, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
 
 from .administration import router as administration_router
 from .database import get_db
 from .login_guard import (
+    check_distributed_spray,
     clear_login_failures,
     enforce_login_limit,
+    enforce_mfa_limit,
     register_login_failure,
     resolve_client_ip,
 )
@@ -112,24 +114,30 @@ class LoginInput(BaseModel):
 class MfaVerifyInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mfa_token: str = Field(min_length=20, max_length=256)
-    code: str = Field(min_length=6, max_length=32)
+    code: str = Field(min_length=6, max_length=64)
 
 
 class MfaCodeInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    code: str = Field(min_length=6, max_length=16)
+    code: str = Field(min_length=6, max_length=64)
+
+
+class MfaSetupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+    code: str | None = Field(default=None, min_length=6, max_length=64)
 
 
 class MfaDisableInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: str = Field(min_length=1, max_length=256)
-    code: str = Field(min_length=6, max_length=32)
+    code: str = Field(min_length=6, max_length=64)
 
 
 class MfaRecoveryInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: str = Field(min_length=1, max_length=256)
-    code: str = Field(min_length=6, max_length=32)
+    code: str = Field(min_length=6, max_length=64)
 
 
 def user_payload(user: User) -> dict:
@@ -271,16 +279,23 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
     client_ip = resolve_client_ip(req)
     subject = enforce_login_limit(db, email, client_ip)
     user = db.scalar(select(User).where(User.email == email).with_for_update())
-    if (
-        not verify_password(user.password_hash if user else None, payload.password)
-        or not user
-        or not user.active
-    ):
+    if user is None or not user.active or not verify_password(user.password_hash, payload.password):
         register_login_failure(db, subject, client_ip=client_ip, email=email)
+        if check_distributed_spray(db, email):
+            raise HTTPException(
+                status_code=429,
+                detail="Account under security review. Try again later.",
+                headers={"Retry-After": "60"},
+            )
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    clear_login_failures(db, subject, client_ip=client_ip, email=email)
 
     if user.totp_enabled:
+        # Invalidate any previous unresolved challenge for this account (bounded challenges)
+        db.execute(
+            delete(MfaChallenge).where(
+                MfaChallenge.user_id == user.id, MfaChallenge.tenant_id == user.tenant_id
+            )
+        )
         raw_challenge = secrets.token_urlsafe(32)
         challenge_hash = token_digest(raw_challenge)
         expires = datetime.now(timezone.utc) + timedelta(minutes=5)
@@ -302,6 +317,7 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
             "user": user_payload(user),
         }
 
+    clear_login_failures(db, subject, client_ip=client_ip, email=email)
     raw_token, expiration = new_session(db, user)
     store_audit(db, user, "auth.login", "user", user.id)
     db.commit()
@@ -314,13 +330,31 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
 
 
 @app.post("/api/v1/auth/mfa/verify", tags=["auth"])
-def verify_mfa(payload: MfaVerifyInput, db: Session = Depends(get_db)) -> dict:
+def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_db)) -> dict:
+    client_ip = resolve_client_ip(req)
     challenge_hash = token_digest(payload.mfa_token)
     challenge = db.scalar(
         select(MfaChallenge).where(MfaChallenge.challenge_hash == challenge_hash).with_for_update()
     )
     if challenge is None:
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
+
+    user = db.scalar(
+        select(User)
+        .where(
+            User.id == challenge.user_id,
+            User.tenant_id == challenge.tenant_id,
+            User.active.is_(True),
+        )
+        .with_for_update()
+    )
+    if user is None or not user.totp_enabled or not user.totp_secret_enc:
+        db.delete(challenge)
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    # Enforce failure limits on MFA verification
+    subject = enforce_mfa_limit(db, user.email, client_ip)
 
     expiry = challenge.expires_at
     if expiry.tzinfo is None:
@@ -339,19 +373,6 @@ def verify_mfa(payload: MfaVerifyInput, db: Session = Depends(get_db)) -> dict:
         )
 
     challenge.attempts += 1
-
-    user = db.scalar(
-        select(User)
-        .where(
-            User.id == challenge.user_id,
-            User.tenant_id == challenge.tenant_id,
-            User.active.is_(True),
-        )
-        .with_for_update()
-    )
-    if user is None or not user.totp_enabled or not user.totp_secret_enc:
-        db.commit()
-        raise HTTPException(status_code=401, detail="Invalid credentials")
 
     code = payload.code.strip()
     verified = False
@@ -380,9 +401,13 @@ def verify_mfa(payload: MfaVerifyInput, db: Session = Depends(get_db)) -> dict:
             method = "recovery_code"
 
     if not verified:
+        register_login_failure(db, subject, client_ip=client_ip, email=user.email)
+        if challenge.attempts >= 3:
+            db.delete(challenge)
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
+    clear_login_failures(db, subject, client_ip=client_ip, email=user.email)
     db.delete(challenge)
     raw_token, expiration = new_session(db, user)
     store_audit(db, user, "auth.mfa_login", "user", user.id, {"method": method})
@@ -396,10 +421,46 @@ def verify_mfa(payload: MfaVerifyInput, db: Session = Depends(get_db)) -> dict:
 
 
 @app.post("/api/v1/auth/mfa/setup", tags=["auth"])
-def setup_mfa(user: User = Depends(auth_user), db: Session = Depends(get_db)) -> dict:
+def setup_mfa(
+    payload: MfaSetupInput | None = None,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
     u = db.scalar(select(User).where(User.id == user.id).with_for_update())
     if u is None:
         raise HTTPException(status_code=404, detail="User not found")
+
+    # If MFA is already enabled, re-authentication is mandatory to initiate factor rotation (R1)
+    if u.totp_enabled:
+        if not payload or not payload.password or not payload.code:
+            raise HTTPException(
+                status_code=400,
+                detail="Password and current MFA code required to reconfigure MFA",
+            )
+        if not verify_password(u.password_hash, payload.password):
+            raise HTTPException(status_code=401, detail="Invalid credentials")
+
+        code = payload.code.strip()
+        verified = False
+        try:
+            secret = decrypt_totp_secret(
+                u.totp_secret_enc or "", u.tenant_id, u.id, u.totp_key_version
+            )
+            is_valid, step = verify_totp_code(secret, code, last_used_step=u.totp_last_used_step)
+            if is_valid and step is not None:
+                u.totp_last_used_step = step
+                verified = True
+        except Exception:
+            pass
+
+        if not verified and u.recovery_codes_json:
+            is_rec, remaining = verify_and_consume_recovery_code(code, u.recovery_codes_json)
+            if is_rec:
+                u.recovery_codes_json = remaining
+                verified = True
+
+        if not verified:
+            raise HTTPException(status_code=401, detail="Invalid verification code")
 
     secret = generate_totp_secret()
     plain_recovery, hashed_recovery = generate_recovery_codes()
@@ -446,6 +507,18 @@ def enable_mfa(
     u.pending_totp_secret_enc = None
     u.pending_recovery_codes_json = None
 
+    # Revoke all existing sessions and active challenges (R2)
+    db.execute(
+        delete(SessionToken).where(
+            SessionToken.user_id == u.id, SessionToken.tenant_id == u.tenant_id
+        )
+    )
+    db.execute(
+        delete(MfaChallenge).where(
+            MfaChallenge.user_id == u.id, MfaChallenge.tenant_id == u.tenant_id
+        )
+    )
+
     store_audit(db, u, "auth.mfa_enabled", "user", u.id)
     db.commit()
     return {"success": True, "totp_enabled": True}
@@ -469,14 +542,16 @@ def disable_mfa(
     try:
         secret = decrypt_totp_secret(u.totp_secret_enc, u.tenant_id, u.id, u.totp_key_version)
         is_valid, step = verify_totp_code(secret, code, last_used_step=u.totp_last_used_step)
-        if is_valid:
+        if is_valid and step is not None:
             verified = True
+            u.totp_last_used_step = step
     except Exception:
         pass
 
     if not verified and u.recovery_codes_json:
         is_rec, remaining = verify_and_consume_recovery_code(code, u.recovery_codes_json)
         if is_rec:
+            u.recovery_codes_json = remaining
             verified = True
 
     if not verified:
@@ -488,6 +563,18 @@ def disable_mfa(
     u.totp_last_used_step = None
     u.pending_totp_secret_enc = None
     u.pending_recovery_codes_json = None
+
+    # Revoke all sessions and active challenges
+    db.execute(
+        delete(SessionToken).where(
+            SessionToken.user_id == u.id, SessionToken.tenant_id == u.tenant_id
+        )
+    )
+    db.execute(
+        delete(MfaChallenge).where(
+            MfaChallenge.user_id == u.id, MfaChallenge.tenant_id == u.tenant_id
+        )
+    )
 
     store_audit(db, u, "auth.mfa_disabled", "user", u.id)
     db.commit()
@@ -512,11 +599,12 @@ def regenerate_recovery_codes(
         is_valid, step = verify_totp_code(
             secret, payload.code, last_used_step=u.totp_last_used_step
         )
-        if not is_valid:
+        if not is_valid or step is None:
             raise HTTPException(status_code=401, detail="Invalid verification code")
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid verification code") from exc
 
+    u.totp_last_used_step = step
     plain_recovery, hashed_recovery = generate_recovery_codes()
     u.recovery_codes_json = hashed_recovery
     store_audit(db, u, "auth.mfa_recovery_codes_regenerated", "user", u.id)

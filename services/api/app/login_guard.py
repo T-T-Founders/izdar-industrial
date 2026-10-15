@@ -124,11 +124,25 @@ def account_ip_digest(email: str, ip: str) -> str:
     return hmac.new(secret, payload, hashlib.sha256).hexdigest()
 
 
-def _pg_serialize(db: Session, digest: str) -> None:
-    """On PostgreSQL, serialize all login attempts for a single identifier or account-IP."""
+def _pg_serialize_digests(db: Session, digests: list[str]) -> None:
+    """On PostgreSQL, serialize across all relevant digests in strict deterministic order to prevent deadlocks."""
     if db.get_bind().dialect.name == "postgresql":
-        key = int.from_bytes(bytes.fromhex(digest[:16]), "big", signed=True)
-        db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+        keys = [int.from_bytes(bytes.fromhex(d[:16]), "big", signed=True) for d in digests]
+        for key in sorted(set(keys)):
+            db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
+
+def check_distributed_spray(db: Session, email: str) -> bool:
+    """Detect if an account is currently subject to distributed password spraying across multiple IPs."""
+    subject_digest = identifier_hash(email)
+    earliest_allowed = datetime.now(timezone.utc) - WINDOW
+    total_subject_failures = db.scalar(
+        select(func.count(LoginAttempt.id)).where(
+            LoginAttempt.subject_hash == subject_digest,
+            LoginAttempt.attempted_at >= earliest_allowed,
+        )
+    )
+    return bool(total_subject_failures and total_subject_failures >= DISTRIBUTED_SPRAY_THRESHOLD)
 
 
 def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -> str:
@@ -136,13 +150,13 @@ def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -
     ip_hash_val = ip_digest(client_ip)
     account_ip_hash_val = account_ip_digest(email, client_ip)
 
-    # Serialize on account+IP hash so concurrent brute-force against one account from one IP is serialized.
-    _pg_serialize(db, account_ip_hash_val)
+    # Serialize on both IP and account+IP hash in strict sorted order to avoid races and deadlocks.
+    _pg_serialize_digests(db, [account_ip_hash_val, ip_hash_val])
 
     earliest_allowed = datetime.now(timezone.utc) - WINDOW
 
     # 1. Check account + IP pair limit (5 failures in 15 min).
-    # This ensures a stranger's IP does NOT lock out the legitimate account owner from their IP.
+    # This ensures an attacker's IP does NOT lock out the legitimate account owner from their IP.
     account_ip_failures = db.scalars(
         select(LoginAttempt)
         .where(
@@ -192,21 +206,12 @@ def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -
             headers={"Retry-After": str(min(remaining, 900))},
         )
 
-    # 3. Distributed password spray detection on account across multiple IPs (>=15 attempts in 15 min).
-    total_subject_failures = db.scalar(
-        select(func.count(LoginAttempt.id)).where(
-            LoginAttempt.subject_hash == subject_digest,
-            LoginAttempt.attempted_at >= earliest_allowed,
-        )
-    )
-    if total_subject_failures and total_subject_failures >= DISTRIBUTED_SPRAY_THRESHOLD:
-        raise HTTPException(
-            status_code=429,
-            detail="Account under security review. Try again in 60 seconds.",
-            headers={"Retry-After": "60"},
-        )
-
     return subject_digest
+
+
+def enforce_mfa_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -> str:
+    """Enforce brute-force rate limits on second-factor challenge verifications."""
+    return enforce_login_limit(db, email, client_ip)
 
 
 def register_login_failure(

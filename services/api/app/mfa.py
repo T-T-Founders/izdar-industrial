@@ -121,17 +121,17 @@ def normalize_recovery_code(code: str) -> str:
 
 def hash_recovery_code(code: str) -> str:
     norm = normalize_recovery_code(code)
-    return hashlib.sha256(norm.encode("utf-8")).hexdigest()
+    key = get_mfa_encryption_key()
+    return hmac.new(key, norm.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def generate_recovery_codes() -> tuple[list[str], list[str]]:
-    """Generate single-use recovery codes formatted as XXXX-XXXX and their digests."""
+    """Generate 128-bit CSPRNG single-use recovery codes and their HMAC-SHA256 digests."""
     plain = []
     hashed = []
     for _ in range(NUM_RECOVERY_CODES):
-        part1 = secrets.token_hex(2).upper()
-        part2 = secrets.token_hex(2).upper()
-        code = f"{part1}-{part2}"
+        token = secrets.token_hex(16).upper()
+        code = f"{token[0:8]}-{token[8:16]}-{token[16:24]}-{token[24:32]}"
         plain.append(code)
         hashed.append(hash_recovery_code(code))
     return plain, hashed
