@@ -98,6 +98,7 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:indicators", guarded(() => INDICATORS));
   ipcMain.handle("izdar:facilityLimits", guarded(id => localStore.facilityLimits(id)));
   ipcMain.handle("izdar:setFacilityLimits", guarded((id, limits) => localStore.setFacilityLimits(id, limits)));
+  ipcMain.handle("izdar:setReportingOffset", guarded((id, minutes) => localStore.setReportingOffset(id, minutes)));
   ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
   ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
   ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));

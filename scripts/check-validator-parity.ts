@@ -3,7 +3,9 @@ import fs from "node:fs";
 import { createValidator } from "../apps/web/lib/validate-csv";
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-const desktop = require("../apps/desktop/src/validation.cjs");
+// The web edition and the server stay on v3; Desktop v3 remains the frozen replay engine.
+const desktop = require("../apps/desktop/src/validation-v3.cjs");
+const desktopV4 = require("../apps/desktop/src/validation-v4.cjs");
 const { contractHash } = require("../apps/desktop/src/contracts.cjs");
 const { payloadHash, verifyChain } = require("../apps/desktop/src/remediation.cjs");
 function semantic(report: any) {
@@ -11,7 +13,7 @@ function semantic(report: any) {
     issues:report.issues.map(({row,field,code,severity,message}:any) => ({row,field,code,severity,message}))};
 }
 async function main() {
-  const {cases,event} = JSON.parse(fs.readFileSync(0, "utf8"));
+  const {cases,event,v4,contract} = JSON.parse(fs.readFileSync(0, "utf8"));
   for (const input of cases) {
     const bytes = Buffer.from(input.bytes, "base64");
     const site = input.facility || "PLANTA";
@@ -30,8 +32,18 @@ async function main() {
     assert.deepEqual(semantic(web),input.expected,`Web: ${input.name}`);
     assert.equal(contractHash(input.contract),input.contract_hash);
   }
+  const engineV4 = desktopV4.createValidator(contract);
+  for (const input of v4) {
+    const bytes = Buffer.from(input.bytes, "base64"), site = input.facility || "PLANTA";
+    const run = () => engineV4.validateCsv(bytes,input.filename,site,input.profile,input.reference,input.options ?? {});
+    if (input.error) { assert.throws(run, `v4 should reject: ${input.name}`); continue; }
+    const local = run();
+    const {summary,records,totals,timeline,issues} = local;
+    assert.deepEqual({summary,records,totals,timeline,issues},input.expected,`Desktop v4: ${input.name}`);
+  }
   assert.equal(payloadHash(event), event.hash, "Cross-platform remediation digest");
   assert.ok(verifyChain([event], event.hash, event.source_sha256));
   console.log(`Python/Desktop/Web parity: ${cases.length} cases and shared event hash`);
+  console.log(`Python/Desktop v4 parity: ${v4.length} cases`);
 }
 main().catch(error => {console.error(error); process.exitCode=1;});

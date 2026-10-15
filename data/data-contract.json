@@ -133,9 +133,12 @@
     "wrong_facility": "error",
     "duplicate_observation": "error",
     "duplicate_measurement": "error",
+    "duplicate_import": "warning",
+    "conflicting_import": "warning",
     "column_count": "error",
     "invalid_timestamp": "error",
     "future_timestamp": "error",
+    "stale_timestamp": "error",
     "unknown_indicator": "error",
     "unsupported_unit": "error",
     "unsupported_status": "error",
@@ -147,22 +150,29 @@
     "facility_offline": "error",
     "source_rejected": "warning",
     "relative_outlier": "warning",
+    "relative_drop": "warning",
+    "scale_suspect": "error",
+    "flatline": "warning",
     "approaching_limit": "warning",
     "limit_exceeded": "warning"
   },
   "timestamps": {
     "reference": "import_created_at_utc",
     "max_future_seconds": 50400,
-    "description": "Observation time may not be later than the import reference time plus max_future_seconds (14 h, the widest real UTC offset)."
+    "description": "Observation time may not be later than the import reference time plus max_future_seconds (14 h, the widest real UTC offset).",
+    "min_utc": "2000-01-01T00:00:00Z"
   },
   "messages": {
     "invalid_identifier": "Идентификатор: от 1 до 64 символов — латинские буквы, цифры, «_» или «-»",
     "wrong_facility": "Строка принадлежит другой площадке",
     "duplicate_observation": "Повтор ID наблюдения для этого источника",
     "duplicate_measurement": "Повтор измерения: совпадают площадка, источник, показатель и время",
+    "duplicate_import": "Тот же замер уже загружен из другого файла этой площадки: итоги этих файлов пересекаются",
+    "conflicting_import": "Тот же замер уже загружен из другого файла с другим значением: проверьте, какое верное",
     "column_count": "В строке больше или меньше столбцов, чем в заголовке",
     "invalid_timestamp": "Нужны дата и время в UTC по ISO 8601, например 2026-10-01T10:00:00Z",
     "future_timestamp": "Время измерения позже момента импорта: проверьте год и часовой пояс",
+    "stale_timestamp": "Дата измерения раньше 2000 года: вероятно, пустая или ошибочная дата в источнике",
     "unknown_indicator": "Неизвестный показатель (вещество)",
     "unsupported_unit": "Неподдерживаемая единица: используйте kg, g или t",
     "unsupported_status": "Статус должен быть raw, reviewed или rejected",
@@ -174,7 +184,28 @@
     "facility_offline": "Площадка в простое или на ремонте: требуется проверка",
     "source_rejected": "Источник пометил измерение как отклонённое",
     "relative_outlier": "Статистическая аномалия относительно медианы источника; не юридический сигнал",
+    "relative_drop": "Резкое падение относительно обычных значений источника: проверьте датчик или пропуск данных",
+    "scale_suspect": "Значение отличается от обычного для источника в сотни раз: вероятно, перепутаны единицы (кг/т/г). В итоги не входит, пока не исправлено или не подтверждено",
+    "flatline": "Одно и то же значение много раз подряд: датчик мог зависнуть или отключиться",
     "approaching_limit": "Значение близко к порогу оператора; не нормативное нарушение",
     "limit_exceeded": "Превышен порог оператора на одно измерение; не нормативное нарушение"
+  },
+  "screening": {
+    "description": "v4 per-source screening: robust median/MAD against the import-time source history (when available) or the file itself, unit/scale jumps, flat-lined sensors and measurements already stored in earlier imports of the same facility.",
+    "min_samples": 5,
+    "spike_ratio": 2,
+    "drop_ratio": 3,
+    "robust_z": 5,
+    "scale_ratio": 500,
+    "scale_min_samples": 3,
+    "flatline_min_run": 8,
+    "history_max_values": 500,
+    "default_reporting_utc_offset_minutes": 300,
+    "confirmable": [
+      "relative_outlier",
+      "relative_drop",
+      "scale_suspect",
+      "flatline"
+    ]
   }
 }

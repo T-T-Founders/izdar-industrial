@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   indicators: () => invoke("indicators"),
   facilityLimits: facilityId => invoke("facilityLimits", facilityId),
   setFacilityLimits: (facilityId, limits) => invoke("setFacilityLimits", facilityId, limits),
+  setReportingOffset: (facilityId, minutes) => invoke("setReportingOffset", facilityId, minutes),
   imports: facilityId => invoke("imports", facilityId),
   importDetails: id => invoke("importDetails", id),
   verifyImport: id => invoke("verifyImport", id),

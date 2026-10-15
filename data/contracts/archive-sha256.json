@@ -40,5 +40,7 @@
   "apps/desktop/src/approval-schema-v12.cjs": "6c359aedcf5869d6b62899f0b9e42ea94b549c8054bc0a852b5a6975ceba81fe",
   "apps/desktop/src/forecast-v1.cjs": "9ae391a9f635df89fa407f6a131393d86d45b488a4e78f3fa09eab6ae6f48236",
   "apps/desktop/src/forecast-export-v1.cjs": "ce2671240dd62cbfbb101e87efad6eb7497f867a7ae88025b71e1b7f60bbf319",
-  "apps/desktop/src/forecast-schema-v13.cjs": "f337a892d7c086b7a49366075b40a59b209e2b4daadee378093b9d6e4c0dcba6"
+  "apps/desktop/src/forecast-schema-v13.cjs": "f337a892d7c086b7a49366075b40a59b209e2b4daadee378093b9d6e4c0dcba6",
+  "apps/desktop/src/validation-v4.cjs": "166f40f6aabe5e1ec67571d860a97cce66d56b8a7cd21ca719105363c5c3b5ba",
+  "services/api/app/validation_v4.py": "87270930fa07be623b0d23a69eb9e493b8be4f29cb1686f2adddf4509336fb0b"
 }

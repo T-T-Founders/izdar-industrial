@@ -86,7 +86,7 @@ async function reload() {
     const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:periods[0]?.id||"";
     const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
     if(sequence!==reloadSequence)return;
-    Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,sources,periods,sourceId,periodId,
+    Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
       coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
@@ -228,6 +228,10 @@ function organizationsView() {
       sites.map(site => '<tr><td class="mono">' + html(site.code) + "</td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") +
       "</tbody></table></div>" : "") :
     empty(t("org.first"))) + "</div>" +
+    (state.facilityId ? '<div class="panel"><form id="reporting-form" class="inline-form">' +
+    label("limits.reportingDay", '<select class="form-input" id="reporting-offset">' +
+      TIME_ZONES.filter(([v]) => v >= -720).map(([v, l]) => '<option value="' + v + '"' + (v === state.reportingOffset ? " selected" : "") + ">" + html(l) + "</option>").join("") + "</select>") +
+    "</form></div>" : "") +
     (state.facilityId ? '<div class="panel"><h2>' + html(t("limits.title")) + "</h2>" +
     '<form id="limit-form" class="inline-form">' +
     label("limits.indicator", '<select class="form-input" id="limit-indicator">' +
@@ -363,9 +367,10 @@ function detailsView() {
       '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
       '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : "") +
     '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count">' + fmt(r.issues.length) + "</span></div>" +
-    (r.issues.length ? '<div class="issues">' + r.issues.slice(0, 150).map(item => {
+    // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
+    (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(item.row) })) + "</span><span>" + html(issueText(item.code, item.message)) + "</span></div>";
+      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(item.row) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
     }).join("") + "</div>" : empty(t("issues.none"))) +
     (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
     '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count">' + fmt(recs.length) + "</span>" +
@@ -382,8 +387,18 @@ function detailsView() {
     '</td><td class="num"><button class="link" data-fix="' + rec.row + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
 }
 
+// Confirmable codes come from the import's own ruleset (v3: relative_outlier only).
 function hasOutlier(report, row) {
-  return report.issues.some(issue => issue.row === row && issue.code === "relative_outlier");
+  const codes = report.confirmable_codes || ["relative_outlier"];
+  return report.issues.some(issue => issue.row === row && codes.includes(issue.code));
+}
+function issueEvidence(item) {
+  const parts = [];
+  if (item.related_file) parts.push(t("issues.relatedFile", { file: item.related_file }));
+  // Small typical masses keep three significant digits instead of rounding to 0.
+  if (Number.isFinite(item.expected_kg)) parts.push(t("issues.expected", { kg: item.expected_kg >= 0.01 ? fmt(item.expected_kg) : String(Number(item.expected_kg.toPrecision(3))) }));
+  if (Number.isFinite(item.run_length)) parts.push(t("issues.run", { n: fmt(item.run_length) }));
+  return parts.length ? ' <span class="muted">(' + html(parts.join("; ")) + ")</span>" : "";
 }
 
 // Form errors are shown next to the submit button, not only in the page header.
@@ -587,6 +602,11 @@ document.addEventListener("change", async event => {
     await refreshIntakePreview(); return;
   }
   if (r && target.dataset.status) { r.mapping.status_map[target.dataset.status] = target.value; await refreshIntakePreview(); return; }
+  if (target.id === "reporting-offset" && state.facilityId) {
+    const saved = await run(() => api.setReportingOffset(state.facilityId, Number(target.value)), "msg.reportingDaySaved");
+    if (saved) state.reportingOffset = saved.reporting_utc_offset_minutes;
+    return;
+  }
   if (r && target.id === "map-zone") { r.mapping.utc_offset_minutes = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
 
   if (["accounting-source", "accounting-period", "accounting-indicator"].includes(event.target.id)) {
