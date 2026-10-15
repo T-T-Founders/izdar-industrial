@@ -1,4 +1,5 @@
 {
+  "apps/desktop/src/intake-v1.cjs": "d7598fa4481056e0e3b756ee8718cea06d00ace72b5735c9e4e82bf775e6a8f3",
   "apps/desktop/src/openxml-v1.cjs": "6b32fc44d4344f6730387c326fd08787e0eae5cafd68a9b2f0d3bd8a3540a569",
   "apps/desktop/src/openxml-v1.d.cts": "68321df8d379f0b54f9c3628347dd78d4204af0673d445abd43ddbebd36b1f1d",
   "apps/desktop/src/validation-legacy.cjs": "6e6b1bec5f32685c8958781bf449bc7642e5ea0498eb7b69e97c49a584bff102",
@@ -18,5 +19,6 @@
   "services/api/app/validation_legacy.py": "d16887aac76fa2a3a9512f7b4fa1494e13614052a6811ca3d7173f441dea7487",
   "services/api/app/validation_v1.py": "7a55a972a6eab96c860d0b61cbe8b854a948d486507ddf745aeab11735fa749a",
   "services/api/app/validation_v2.py": "faf65fe39aa7c4d7fde78af724a009cb3f6b9283a738374e43e60f728c3f31a3",
-  "services/api/app/validation_v3.py": "815c1fe91f06826aa5c92dd17c4a996abd08768ddb49b44dd4e2cdc59db4d6ff"
+  "services/api/app/validation_v3.py": "815c1fe91f06826aa5c92dd17c4a996abd08768ddb49b44dd4e2cdc59db4d6ff",
+  "apps/desktop/src/intake-v2.cjs": "cdf2339b77d6c6d668e3ca8874bc36d8ecfbce436de88af8080160f04b257d8a"
 }

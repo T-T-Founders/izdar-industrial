@@ -1,6 +1,7 @@
 "use strict";
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
@@ -54,18 +55,45 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
   ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => localStore.remediateRow(id,row,action,value,reason)));
   ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
-  ipcMain.handle("izdar:importCsv", guarded(async facilityId => {
+  // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
+  const pending = new Map();
+  const reviewOf = (token, entry, sheet = null) => ({ token, ...localStore.previewIntake(entry.facilityId, entry.filename, entry.bytes, sheet) });
+  ipcMain.handle("izdar:pickImport", guarded(async facilityId => {
+    localStore._facilityForIntake(facilityId); pending.clear();
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "Загрузить CSV или XLSX в локальную базу IZDAR",
       properties: ["openFile"],
-      filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx"] }],
+      filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
     });
     if (selected.canceled || !selected.filePaths[0]) return null;
     const file = selected.filePaths[0];
-    const stat = await fs.stat(file);
-    if (!stat.isFile() || stat.size > LIMIT_BYTES) throw new Error("Файл должен быть CSV/XLSX размером до 2 МиБ");
-    return localStore.importCsv(facilityId, path.basename(file), await fs.readFile(file));
+    const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
+    const review = reviewOf(randomUUID(), entry);
+    if (!review.needsReview) return { imported: await localStore.importMapped(facilityId, entry.filename, entry.bytes, review.mapping) };
+    pending.clear(); pending.set(review.token, entry);
+    return { review };
   }));
+  const pendingEntry = token => {
+    if (typeof token !== "string" || !/^[0-9a-f-]{36}$/.test(token)) throw new Error("intake.invalidMapping");
+    const entry = pending.get(token);
+    if (!entry || entry.expires < Date.now()) { pending.delete(token); throw new Error("Выберите файл заново"); }
+    return entry;
+  };
+  ipcMain.handle("izdar:reviewSheet", guarded((token, sheet) => {
+    if (!Number.isInteger(sheet)) throw new Error("Неверный лист");
+    return reviewOf(token, pendingEntry(token), sheet);
+  }));
+  ipcMain.handle("izdar:previewMapping", guarded((token, mapping) => {
+    const entry = pendingEntry(token);
+    return localStore.previewMapping(entry.facilityId, entry.filename, entry.bytes, mapping);
+  }));
+  ipcMain.handle("izdar:commitImport", guarded(async (token, mapping) => {
+    const entry = pendingEntry(token);
+    const imported = await localStore.importMapped(entry.facilityId, entry.filename, entry.bytes, mapping);
+    pending.delete(token);
+    return imported;
+  }));
+  ipcMain.handle("izdar:cancelImport", guarded(token => { pending.delete(token); return true; }));
   ipcMain.handle("izdar:exportPek", guarded(async (id,format) => {
     if(!["xlsx","csv"].includes(format))throw new Error("Неверный формат экспорта");
     const artifact=localStore.exportPek(id,format);

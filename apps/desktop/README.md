@@ -31,3 +31,11 @@ Permanent downloads: [IZDAR Industrial Releases](https://github.com/kandykbayevt
 **IZDAR Desktop Signed Release** retains Windows signing/Apple notarization requirements, the `desktop-release` environment and exact version/tag/main match. It stages only a draft after checking signatures and both updater manifests. Credentials and manual installation/update QA are required before publishing a signed stable version. No credentials are bundled in the app or committed to source.
 
 Both workflows use `npm ci` and the committed lockfile. See [docs/DESKTOP_RELEASES.md](../../docs/DESKTOP_RELEASES.md) for the instructions, signatures, provenance, limitations and local-data retention.
+
+
+Integration intake uses versioned `intake-v2` for new plant layouts. The archived
+`intake-v1` stays readable. Unknown local timestamps need an explicit UTC offset;
+foreign facility names require review on every file and mixed sites cannot be
+collapsed. Generated observation IDs include a source-file hash, not just row
+numbers. File bytes remain in a bounded main-process token session. No release
+version bump or production certification is included.
