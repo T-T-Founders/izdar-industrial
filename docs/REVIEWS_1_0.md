@@ -201,3 +201,40 @@ transaction, restores dummy verification and adds deterministic PG regressions.
 No old migration, import/remediation/contract hash or Desktop code is rewritten.
 Exact-head CI and merge evidence are recorded in PR #35 after checks finish.
 See API_MFA.md for key/proxy/client limitations; legal certification is not claimed.
+
+## Stage 4 internal approval engineering — technical review
+
+Separate branch follows accepted API #35, not the API author's old reservation.
+Scope: SQLite 12 exact-report packet roots and append-only lifecycle decisions,
+internal-approval-v1 resolver, fixed sender-guarded IPC, bounded read-only workers,
+native canonical JSON and localized Windows UI. No signing provider is simulated.
+
+Review checks require latest report plus full active period membership and current
+Core snapshots, not only unchanged selected values. Writes reserve BEGIN IMMEDIATE
+before worker snapshot/insert; expected-head SHA prevents stale concurrent append.
+A new report gets a separate package, never an inherited approval. Root pins exact
+JSON/XLSX bytes and full report manifest; archived report result is rebuilt during
+replay. Currentness stays outside historical export bytes. Root size is bounded
+before artifact regeneration. Unknown protocols, fabricated signature states and
+invalid/skipped/cross-facility decisions fail closed. OS actor/time are explicitly
+not employee authentication/independence or trusted timestamp.
+
+Migration tests preserve corrected original imports, ledgers, Core closure, report
+XLSX and finance JSON through real schema-11 WAL snapshot, late DDL rollback/retry
+and restoration; failed snapshot prevents upgrade and missing guards refuse open.
+Older fixtures remove only empty newer objects before manufacturing old schemas;
+old production migration steps and all 37 prior archived hashes stay untouched.
+The new protocol and migration receive their own additional archive entries.
+
+Local UI evidence includes complete lifecycle, unchanged historical package after
+report successor, RU/KK/EN, facility isolation, blocked EDS, native cancellation,
+database protection and actual foreign-window denial. All five older UI workflows
+pass. Packaged Linux app.asar exercises actual approval replay/export workers.
+Final complete counts and exact-head Windows/macOS CI are recorded in the Stage 4
+PR after completion. This review is agent technical acceptance under the user's
+mandate; external NCALayer/legal/specialist/identity/pilot gates remain open.
+
+Final local counts: Node 155/155, bundled Electron 115/115, six real UI workflows,
+syntax, audit (0 vulnerabilities), parity 22 and archive 39 passed. Visual review
+of the synthetic approval preview completed. Windows/macOS acceptance remains
+conditional on the PR's successful current-head Actions, not inferred from Linux.

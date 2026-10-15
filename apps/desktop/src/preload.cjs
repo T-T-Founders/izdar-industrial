@@ -55,5 +55,11 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   createFinanceScenario: input => invoke("createFinanceScenario", input),
   getFinanceScenario: id => invoke("getFinanceScenario", id),
   exportFinanceScenario: (id,format) => invoke("exportFinanceScenario", id,format),
+  listApprovalPackets: id => invoke("listApprovalPackets", id),
+  createApprovalPacket: input => invoke("createApprovalPacket", input),
+  appendApprovalDecision: input => invoke("appendApprovalDecision", input),
+  getApprovalPacket: id => invoke("getApprovalPacket", id),
+  exportApprovalPacket: id => invoke("exportApprovalPacket", id),
+  signingStatus: () => invoke("signingStatus"),
 
 }));

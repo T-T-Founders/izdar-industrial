@@ -54,6 +54,15 @@ if (!process.versions.electron) {
       assert.equal(require("node:crypto").createHash("sha256").update((await store.finance.buildFinanceExport(scenario.manifest.id,"json")).bytes).digest("hex"),scenario.output_sha256);
       assert.equal(Buffer.from((await store.finance.buildFinanceExport(scenario.manifest.id,"xlsx")).bytes).subarray(0,2).toString(),"PK");
       console.log("Packaged app.asar: exact inactive-rule financial scenario, historical worker replay and native export passed");
+      const approvalContext=await require("../test/helpers/report-fixture.cjs").reportFixture(store,"APPROVAL");
+      const approvedReport=await store.reports.createReportRevision(approvalContext.input("pek"));
+      let packet=await store.approvals.createApprovalPacket({report_revision_id:approvedReport.manifest.id,reason:"Synthetic ASAR internal review"});
+      packet=await store.approvals.appendApprovalDecision({packet_id:packet.root.id,expected_head_sha256:packet.head_sha256,decision:"REQUESTED",reason:"Synthetic ASAR request"});
+      const replayed=await store.approvals.getApprovalPacket(packet.root.id),approvalExport=await store.approvals.buildApprovalExport(packet.root.id);
+      assert.equal(replayed.head_sha256,packet.head_sha256);assert.equal(replayed.signing.available,false);
+      assert.equal(JSON.parse(Buffer.from(approvalExport.bytes).toString()).root_sha256,packet.root_sha256);
+      assert.equal(packet.root.report_sha256,approvedReport.output_sha256);
+      console.log("Packaged app.asar: exact-report immutable internal approval, decision chain, worker replay/export and disabled EDS passed");
       console.log("Packaged app.asar: Industrial Core rate calculation, historical worker replay and closure passed");
       console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
     } finally { await store.close(); }
