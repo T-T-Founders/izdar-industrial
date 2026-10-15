@@ -423,7 +423,8 @@ never reads today's database. Cross-import findings are warnings so Core/account
 keeps collapsing exact duplicates and blocking conflicting overlaps.
 Server API and web stay on v3; v3/v2/v1/legacy Desktop imports replay unchanged.
 
-Local evidence: 191/191 Desktop Node tests, syntax, Desktop and web audit
+Local evidence: 186/186 Desktop Node tests (`node --test test/*.test.cjs`; an earlier
+count of 191 included five helper files picked up without the pattern), syntax, Desktop and web audit
 (0 vulnerabilities), web typecheck/25 tests/build, Ruff, Pyright 0 errors,
 158 API tests (7 skipped) on ephemeral PostgreSQL 16, parity 22 v3 cases
 (Python/Desktop/Web) plus 59 v4 cases (Python/Desktop) and 44 archive hashes.

@@ -197,3 +197,15 @@ stores exact rational scenario masses and optional internal threshold time; actu
 period mass remains null. Insufficient-data scenarios contain null estimates.
 Canonical JSON and XLSX replay the pinned version; currentness is separate.
 See INTERVAL_FORECAST.md for eligibility, horizon and precision rules.
+
+## Desktop plant-file intake (intake-v3)
+
+Desktop reads plant CSV/XLSX files through an operator-confirmed column mapping and converts them to the canonical eight columns above; the conversion is stored and replayed exactly.
+
+- **Identifiers.** Source, observation and site identifiers written in Cyrillic are transliterated with one fixed Russian/Kazakh table (`ИЗА-1` → `IZA-1`, `ИЗА №0001` → `IZA-0001`); valid Latin codes stay unchanged. Two different source names that would produce the same code stop the import. A bare row counter (`№`, `№ п/п`) is not a measurement ID: monthly journals restart it, so such files get per-file row IDs (`R12-1a2b3c4d`).
+- **Nothing is reshaped silently.** In CSV files a row with more filled cells than the header (typically a decimal comma in a comma-separated file) and an unclosed quote that pulls following lines into one cell stop the import with the plant-file row number. LF rows after a CRLF header are read as rows.
+- **Matching.** Text is NFKC-normalized (`CO₂` → `CO2`) with Kazakh letters kept; Russian, Kazakh and English names for headers, substances, units and statuses are recognized. Unknown substance names can be mapped by the operator during review (`indicator_map`); otherwise they stay `unknown_indicator`. Nitrogen dioxide is not mapped to NOX automatically.
+- **Layouts.** Separate date and time columns are combined (`time_column`); a unit stated only in the value header ("Выброс, т") applies to every row (`unit_default`); totals rows ("Итого", "Всего", "Барлығы") and repeated header rows are skipped; XLSX merged cells are filled; hidden sheets are used only when no visible sheet has a table; an unusable extra sheet does not block the file.
+- **Row numbers.** Findings and records are shown with the row number of the plant file (`source_rows_json`).
+- **Integrity.** Each import stores an `input_seal` over the stored inputs a replay depends on (history snapshot, contract digest, reporting offset, mapping, file rows, created_at); verification reports `mismatch` when any of them changes, even if today's result would not.
+
