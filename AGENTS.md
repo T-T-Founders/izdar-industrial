@@ -29,3 +29,12 @@ New configuration changes bind per-import contract snapshots. Algorithm changes 
 
 ## Immediate next work
 Follow docs/ROADMAP.md and linked GitHub issues. Start with customer discovery and a read-only, testable CSV validation pipeline.
+
+## Authorized IZDAR 1.0 development
+
+The user-supplied master implementation plan (2026-10-15) authorizes staged,
+Windows-first offline environmental accounting beyond the narrow MVP. Follow
+docs/IZDAR_1_0_PROGRESS.md and docs/adr/0001-izdar-1.0-windows-first.md. Keep main
+stable; feature PRs target release/izdar-1.0 and require review plus green CI.
+No ERP, industrial writes, invented regulatory rules or public stable release
+without the explicit publication gate. Preserve Electron and macOS compatibility.
