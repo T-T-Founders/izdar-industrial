@@ -83,7 +83,34 @@ def auth_user(
     )
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    db.info["authenticated_token_hash"] = session.token_hash
     return user
+
+
+def locked_auth_user(db: Session, user: User) -> User:
+    """Fresh authorization under the same User lock used by credential revocation.
+
+    auth_user may have loaded this ORM identity before waiting on another writer.
+    FOR UPDATE alone does not refresh its attributes. Never lock SessionToken
+    first: reset/disable follow User -> sessions/challenges.
+    """
+    current = db.scalar(
+        select(User)
+        .where(User.id == user.id, User.tenant_id == user.tenant_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    token = db.scalar(
+        select(SessionToken.id).where(
+            SessionToken.token_hash == db.info.get("authenticated_token_hash"),
+            SessionToken.user_id == user.id,
+            SessionToken.tenant_id == user.tenant_id,
+            SessionToken.expires_at > datetime.now(timezone.utc),
+        )
+    )
+    if current is None or not current.active or token is None:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    return current
 
 
 def permitted_roles(*roles: str):

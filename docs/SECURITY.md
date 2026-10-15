@@ -109,6 +109,6 @@ checks include full period membership. Worker deadlines/limits, trusted frame/wi
 IPC and native export destination guards remain enforced. No dependency, renderer
 network access, archived algorithm or API authentication behavior changes here.
 
-The user is separately implementing services/api hardening in
-feat/api-security-hardening, targeting release/izdar-1.0. It is not included or
-claimed accepted by this Desktop PR; it needs independent exact-head review/CI.
+The user originally reserved services/api hardening for a separate developer,
+then explicitly reassigned completion of PR #35 to Codex. Its independent
+transaction/lifecycle review and exact-head CI are required. See API_MFA.md.

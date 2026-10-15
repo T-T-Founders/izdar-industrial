@@ -21,6 +21,7 @@ PASSWORD = "SampleOnlyPassword_12345"
 )
 def workspace(tmp_path, monkeypatch, request):
     monkeypatch.setenv("IZDAR_LOGIN_HMAC_SECRET", "local-tests-only-secret-000000000000000000")
+    monkeypatch.setenv("IZDAR_MFA_ENCRYPTION_KEY", "local-tests-only-mfa-key-000000000000000000")
     administrator = None
     if request.param == "postgresql":
         schema = "qa_" + uuid.uuid4().hex

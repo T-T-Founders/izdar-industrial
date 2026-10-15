@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .database import get_db
-from .models import AuditEvent, Facility, SessionToken, Tenant, User
+from .models import AuditEvent, Facility, MfaChallenge, SessionToken, Tenant, User
 from .security import hash_password, permitted_roles
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
@@ -44,6 +44,7 @@ def public_user(user):
         "email": user.email,
         "role": user.role,
         "active": user.active,
+        "totp_enabled": user.totp_enabled,
     }
 
 
@@ -107,6 +108,7 @@ def scoped_user(db, actor, identifier):
         select(User)
         .where(User.id == identifier, User.tenant_id == actor.tenant_id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if user is None:
         raise HTTPException(404, "User not found")
@@ -117,6 +119,11 @@ def revoke_sessions(db, user):
     db.execute(
         delete(SessionToken).where(
             SessionToken.user_id == user.id, SessionToken.tenant_id == user.tenant_id
+        )
+    )
+    db.execute(
+        delete(MfaChallenge).where(
+            MfaChallenge.user_id == user.id, MfaChallenge.tenant_id == user.tenant_id
         )
     )
 
@@ -132,6 +139,25 @@ def reset_password(
     user.password_hash = hash_password(request.password)
     revoke_sessions(db, user)
     audit(db, actor, "user.password_reset", "user", user.id)
+    commit(db)
+    return {"success": True}
+
+
+@router.post("/users/{user_id}/mfa/reset")
+def admin_reset_mfa(
+    user_id: str,
+    actor: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    user = scoped_user(db, actor, user_id)
+    user.totp_enabled = False
+    user.totp_secret_enc = None
+    user.recovery_codes_json = None
+    user.totp_last_used_step = None
+    user.pending_totp_secret_enc = None
+    user.pending_recovery_codes_json = None
+    revoke_sessions(db, user)
+    audit(db, actor, "user.mfa_admin_reset", "user", user.id)
     commit(db)
     return {"success": True}
 

@@ -254,3 +254,17 @@ the real finance/Core/report worker resolvers and XLSX/JSON exports. Final compl
 counts, Windows/macOS builds and integration SHA are recorded in PR #34 after CI.
 22 shared validator cases and all 37 archived files passed; the original 34 archive
 entries and bytes are unchanged. No services/api source changes were made.
+
+### API security takeover and Stage 4 authorization
+
+The user explicitly reassigned completion of PR #35 to Codex and authorized Stage 4
+safe independent work after API acceptance. The prior reservation of services/api
+for a separate author is superseded. PR #35 fixes PG lock-order/cached-state/dummy
+hashing defects with actual concurrent regressions; no Desktop/schema/archive code
+changes belong to that PR. Technical acceptance evidence is in PR #35.
+
+Stage 3's inactive scenario engineering remains accepted; verified legal payment
+activation still requires external normative/specialist evidence. It does not block
+independent Stage 4 immutable internal approval packages. Authentic NCALayer/test
+identity/certificate verification remain explicit blockers; no fake signing or
+submitted/legal approval state may be enabled. Main/releases remain prohibited.
