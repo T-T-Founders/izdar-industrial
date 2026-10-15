@@ -319,3 +319,21 @@ test("the FNO candidate year uses pinned local civil time at a UTC year boundary
  assert.equal(draft.manifest.result.input_manifest.period.start_utc,"2025-12-31T19:00:00.000Z");
  assert.ok(!draft.manifest.result.validation_issues.some(i=>i.code==="candidate_year_mismatch"));
 });
+test("adding a previously absent pollutant marks an old report stale even when all its selected runs are unchanged",async t=>{
+ const s=await open(t),x=await reportFixture(s,"A"),draft=await s.reports.createReportRevision(x.input("pek")),bytes=exportRevision(draft,"xlsx");
+ const catalog=await x.revision("catalog","NO2",{name:"Synthetic NO2",aliases:["NO2"],units:["kg"],reference:"Synthetic scope evidence"});
+ const other=await x.imported([{id:"new-stream",value:"1",indicator:"NO2",time:"2026-08-02T00:00:00Z"}]);
+ await x.bind(other,2,{period_id:x.period.id,start:x.period.start_original,end:x.period.end_original,catalog_revision_id:catalog.id});
+ // The original SO2 run itself has not changed. Only the full-period membership did.
+ assert.equal(require("../src/accounting.cjs").recordHash(s.core.snapshot(x.scope)),x.run.input_sha256);
+ const previous=await s.reports.getReportRevision(draft.manifest.id);assert.equal(previous.current_sources[0].source_state,"unchanged");assert.equal(previous.source_state,"changed_since_snapshot");assert.equal(previous.source_scope_state,"changed_since_snapshot");assert.deepEqual(exportRevision(previous,"xlsx"),bytes);
+ const next=await s.reports.createReportRevision({...x.input("pek"),supersedes_id:draft.manifest.id});assert.ok(next.manifest.result.validation_issues.some(i=>i.code==="missing_streams"));assert.equal(next.manifest.result.totals[0].value_kg,null);assert.equal((await s.reports.getReportRevision(next.manifest.id)).source_state,"unchanged");
+});
+test("legacy scope-less report manifests retain canonical bytes and require explicit scope review",async t=>{
+ const s=await open(t),x=await reportFixture(s,"A"),draft=await s.reports.createReportRevision(x.input("pek"));
+ const legacy=structuredClone(draft.manifest);delete legacy.result.input_manifest.active_streams;delete legacy.result.input_manifest.provenance_version;
+ legacy.result=require("../src/report-package-v1.cjs").build(legacy.result.input_manifest);
+ const sha=canonical.sha(legacy),before=canonical.bytes(legacy);
+ s.db.run("DROP TRIGGER report_revisions_no_update");s.db.run("UPDATE report_revisions SET manifest_json=?,output_sha256=? WHERE id=?",[JSON.stringify(legacy),sha,legacy.id]);
+ const replay=await s.reports.getReportRevision(legacy.id);assert.equal(replay.source_state,"requires_scope_review");assert.equal(replay.output_sha256,sha);assert.deepEqual(exportRevision(replay,"json"),before);
+});

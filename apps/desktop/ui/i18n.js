@@ -1200,6 +1200,9 @@ DICTIONARIES.en["core.futureCoverage"]="Future coverage or observations cannot b
 REPORT_COPY.ru["report.chooseLatest"]="Откройте последнюю сохранённую версию для добавления новой. Предыдущие версии доступны для просмотра и экспорта.";
 REPORT_COPY.kk["report.chooseLatest"]="Жаңасын қосу үшін соңғы сақталған нұсқаны ашыңыз. Алдыңғы нұсқаларды көруге және экспорттауға болады.";
 REPORT_COPY.en["report.chooseLatest"]="Open the latest saved revision to append a successor. Earlier revisions remain available for viewing and export.";
+REPORT_COPY.ru["report.requires_scope_review"]="Состав потоков не записан в этой старой версии. Создайте новую версию для проверки полного состава периода.";
+REPORT_COPY.kk["report.requires_scope_review"]="Осы ескі нұсқада ағындар құрамы жазылмаған. Кезеңнің толық құрамын тексеру үшін жаңа нұсқа жасаңыз.";
+REPORT_COPY.en["report.requires_scope_review"]="This legacy revision did not record stream membership. Create a successor to verify the full period scope.";
 for(const lang of Object.keys(REPORT_COPY))Object.assign(DICTIONARIES[lang],REPORT_COPY[lang]);
 
 window.I18N = Object.freeze({

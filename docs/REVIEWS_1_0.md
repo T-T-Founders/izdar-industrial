@@ -152,3 +152,18 @@ completed on `2a459eb5a6ab45358333278071927a2acfd2d050` (runs 38693536184 /
 38693536153; merge `0261ea2262470b7caf069bda6a1bf8daba3bcf3a`). Earlier
 pending statements are chronological review notes; current status is accepted for
 the described internal engineering scope. Both retain independent external gates.
+
+## Reporting follow-up: complete scope membership
+
+Further review after #31 identified a currentness gap: selected SO2 runs can remain
+byte-identical when a previously absent NO2 stream is mapped into the same period.
+Checking only the selected runs did not detect the changed full report scope.
+Fixed in the separate reporting-scope branch by pinning and comparing all active
+streams under `report-provenance-v2`, in the same bounded read-only transaction.
+Legacy scope-less snapshots retain exact JSON/XLSX and require explicit scope
+review instead of an invented membership backfill. The UI disables review for
+that state and permits creating a current successor. No frozen rule/migration/
+export code or historical digest was changed. Dedicated regressions verify the
+old selected run stays unchanged while report currentness changes, the old export
+is identical, a new incomplete draft is current-but-blocked, and legacy replay is
+preserved. Applicable current-head CI/Windows/macOS remain the follow-up merge gate.

@@ -219,3 +219,13 @@ its functional internal draft scope is integrated and its official adapters stay
 disabled pending the register's blockers. No per-PR user permission is required
 for authorized technical work; specialist evidence cannot be replaced by agent
 self-attestation.
+
+### Current-scope verification follow-up
+
+A separate fix/1.0-report-scope-verification branch addresses a review finding:
+a new pollutant/source stream can change the complete reporting scope without
+changing any selected old run. `report-provenance-v2` pins full active membership;
+current verification checks it, while old scope-less snapshots keep their original
+bytes/hashes and require explicit scope review. This is live provenance validation,
+not an edited archived arithmetic/export algorithm. See the follow-up PR linked
+from this branch and REVIEWS_1_0.md for current-head technical acceptance.
