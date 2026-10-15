@@ -297,3 +297,8 @@ all six actual UI workflows, syntax check, npm audit (zero vulnerabilities), 22
 cross-platform parity cases and 39 frozen archive files passed. This includes the
 37 unchanged prior entries plus two new protocol/migration snapshots. Packaged
 Linux ASAR validation passed; current-head Windows/macOS checks remain the PR gate.
+
+Stage 4 follow-up review fixed delayed export-replay context restoration; the real
+UI deterministically holds replay while switching facilities and verifies the old
+package never appears in the new scope. This follow-up requires fresh current-head
+CI/Windows/macOS evidence in PR #36 before merge.

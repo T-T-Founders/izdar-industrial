@@ -1281,14 +1281,16 @@ function approvalsView() {
 }
 async function approvalAction(action) {
   if (state.approvalBusy || state.scopeLoading) return;
-  const facility = state.facilityId, period = state.periodId, previous = state.approvalDraft;
+  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.approvalDraft;
   state.approvalBusy = true; render();
   try {
     const result = await action();
     if (result === null) return;
     await reload();
-    if (facility === state.facilityId && period === state.periodId) {
-      state.approvalDraft = result?.root ? result : previous ? await api.getApprovalPacket(previous.root.id) : null;
+    const sequence = reloadSequence;
+    const draft = result?.root ? result : previous ? await api.getApprovalPacket(previous.root.id) : null;
+    if (sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
+      state.approvalDraft = draft;
       notify(approvalLabel('saved'));
     }
   } catch (error) { notify(errorText(error, approvalLabel('failed')), true); }

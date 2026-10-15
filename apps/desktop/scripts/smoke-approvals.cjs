@@ -61,6 +61,25 @@ if (!process.versions.electron) {
       input,
     };
     await store.close();
+    // QA-only scheduling hook: pause the real IPC replay after native export.
+    // Production code exposes no delay, test origin or alternate storage API.
+    const { ApprovalStore } = require("../src/approval-store.cjs");
+    const getPacket = ApprovalStore.prototype.getApprovalPacket;
+    let holdNextReplay = false,
+      replayReached = () => {},
+      resumeReplay;
+    ApprovalStore.prototype.getApprovalPacket = function (...args) {
+      const pending = getPacket.apply(this, args);
+      if (!holdNextReplay) return pending;
+      holdNextReplay = false;
+      return pending.then(
+        (result) =>
+          new Promise((resolve) => {
+            resumeReplay = () => resolve(result);
+            replayReached();
+          }),
+      );
+    };
     let saveMode = "save";
     dialog.showSaveDialog = async (_win, options) =>
       saveMode === "cancel"
@@ -115,6 +134,44 @@ if (!process.versions.electron) {
             ),
             bytes,
           );
+          holdNextReplay = true;
+          const held = new Promise((resolve) => {
+            replayReached = resolve;
+          });
+          await win.webContents.executeJavaScript(
+            "document.getElementById('approval-export').click();void 0",
+          );
+          await held;
+          try {
+            await win.webContents.executeJavaScript(`(async()=>{
+              const picker=document.getElementById('org-picker');picker.value=${JSON.stringify(ctx.otherOrganization)};picker.dispatchEvent(new Event('change',{bubbles:true}));
+              for(let i=0;i<500;i++){
+                if(document.getElementById('facility-picker').value===${JSON.stringify(ctx.otherFacility)}&&!document.querySelector('[data-approval-open]'))return;
+                await new Promise(r=>setTimeout(r,25));
+              }
+              throw Error('Scope change did not finish while replay was held');
+            })()`);
+          } finally {
+            resumeReplay();
+          }
+          await win.webContents.executeJavaScript(`(async()=>{
+            for(let i=0;i<500;i++){
+              if(document.getElementById('content').getAttribute('aria-busy')==='false'){
+                if(document.getElementById('approval-preview'))throw Error('Delayed replay exposed old-site package');
+                return;
+              }
+              await new Promise(r=>setTimeout(r,25));
+            }
+            throw Error('Delayed replay did not finish');
+          })()`);
+          await win.webContents.executeJavaScript(`(async()=>{
+            const wait=async fn=>{for(let i=0;i<500;i++){if(fn())return;await new Promise(r=>setTimeout(r,25));}throw Error('Scope restore timeout');};
+            const change=(id,value)=>{const el=document.getElementById(id);el.value=value;el.dispatchEvent(new Event('change',{bubbles:true}));},ready=()=>document.getElementById('content').getAttribute('aria-busy')==='false';
+            change('org-picker',${JSON.stringify(ctx.organization)});await wait(()=>document.getElementById('facility-picker').value===${JSON.stringify(ctx.facility)}&&ready());
+            change('approval-period',${JSON.stringify(ctx.period)});await wait(()=>ready()&&document.querySelector('[data-approval-open="'+${JSON.stringify(saved.id)}+'"]'));
+            document.querySelector('[data-approval-open="'+${JSON.stringify(saved.id)}+'"]').click();await wait(()=>ready()&&document.getElementById('approval-preview'));
+          })()`);
+          assert.deepEqual(fs.readFileSync(file), bytes);
           saveMode = "cancel";
           assert.equal(
             await win.webContents.executeJavaScript(
@@ -153,7 +210,7 @@ if (!process.versions.electron) {
               (await win.webContents.capturePage()).toPNG(),
             );
           console.log(
-            "Approval UI: exact-report pin, immutable lifecycle/export, stale successor, blocked EDS, RU/KK/EN, scope, cancellation/protected DB/foreign-window guards passed",
+            "Approval UI: exact-report pin, immutable lifecycle/export, stale successor, blocked EDS, RU/KK/EN, delayed-replay scope isolation, cancellation/protected DB/foreign-window guards passed",
           );
           clearTimeout(timer);
           app.exit(0);

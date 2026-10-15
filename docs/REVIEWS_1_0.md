@@ -238,3 +238,10 @@ Final local counts: Node 155/155, bundled Electron 115/115, six real UI workflow
 syntax, audit (0 vulnerabilities), parity 22 and archive 39 passed. Visual review
 of the synthetic approval preview completed. Windows/macOS acceptance remains
 conditional on the PR's successful current-head Actions, not inferred from Linux.
+
+Final review also found an export-refresh UI race: context could change after the
+scope comparison but before awaited replay returned. The post-await guard now
+checks organization, facility, period, reload sequence and loading state before
+restoring a preview. The real UI regression pauses actual IPC replay, completes a
+foreign-site reload, resumes it and asserts no old preview appears; export bytes
+remain exact. Scheduling hooks exist only in the QA script, never the product.
