@@ -133,7 +133,7 @@ class LocalStore {
         db.run("CREATE INDEX IF NOT EXISTS ix_imports_facility_created ON imports(facility_id, created_at DESC)");
         db.run("PRAGMA user_version = 1");
         db.run("COMMIT");
-      } catch (error) { db.run("ROLLBACK"); throw error; }
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
       await store._persist();
     }
     if (version < 2) {
@@ -144,7 +144,7 @@ class LocalStore {
         db.run("ALTER TABLE imports ADD COLUMN validation_ruleset TEXT;");
         db.run("PRAGMA user_version = 2;");
         db.run("COMMIT");
-      } catch (error) { db.run("ROLLBACK"); throw error; }
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
       await store._persist();
     }
     if (version < 3) {
@@ -157,7 +157,7 @@ class LocalStore {
         db.run("CREATE TRIGGER row_remediations_no_delete BEFORE DELETE ON row_remediations BEGIN SELECT RAISE(ABORT,'remediation ledger is append-only'); END;");
         db.run("PRAGMA user_version = 3");
         db.run("COMMIT");
-      } catch (error) { db.run("ROLLBACK"); throw error; }
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
       await store._persist();
     }
     if (version < 4) {
@@ -169,7 +169,7 @@ class LocalStore {
         db.run("ALTER TABLE imports ADD COLUMN conversion_version TEXT");
         db.run("PRAGMA user_version = 4");
         db.run("COMMIT");
-      } catch (error) { db.run("ROLLBACK"); throw error; }
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
       await store._persist();
     }
     if (version < 5) {
@@ -521,8 +521,9 @@ class LocalStore {
   }
   async backupTo(destination) {
     await this.flush();
-    if (path.resolve(destination) === this.path) throw new Error("Нельзя перезаписать рабочую базу");
-    await this._snapshot(destination);
+    const resolved = path.resolve(destination), normalized = value => process.platform === "win32" ? value.toLowerCase() : value;
+    if ([this.path, this.path + "-wal", this.path + "-shm"].some(file => normalized(file) === normalized(resolved))) throw new Error("Нельзя перезаписать рабочую базу");
+    await this._snapshot(resolved);
     return { success: true, destination };
   }
 }

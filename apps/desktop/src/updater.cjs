@@ -7,7 +7,12 @@ const { dialog } = require("electron");
 const { autoUpdater } = require("electron-updater");
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK = 30 * 1000;
+let scheduled = false;
 function scheduleUpdates(windowRef, beforeInstall) {
+  // macOS recreates the window on dock activation; the checker, its interval
+  // and the update-downloaded listener must exist once per process.
+  if (scheduled) return false;
+  scheduled = true;
   autoUpdater.autoDownload = true;
   // Never install on quit until a durable pre-update backup has been saved.
   autoUpdater.autoInstallOnAppQuit = false;
@@ -42,7 +47,8 @@ function scheduleUpdates(windowRef, beforeInstall) {
     } catch { /* The updater remains staged for application exit. */ }
   });
   const check = () => { autoUpdater.checkForUpdates().catch(() => {}); };
-  setTimeout(check, FIRST_CHECK);
-  setInterval(check, SIX_HOURS);
+  setTimeout(check, FIRST_CHECK).unref?.();
+  setInterval(check, SIX_HOURS).unref?.();
+  return true;
 }
 module.exports = { scheduleUpdates };

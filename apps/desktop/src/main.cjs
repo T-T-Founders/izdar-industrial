@@ -1,5 +1,4 @@
 "use strict";
-const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require("electron");
@@ -14,6 +13,12 @@ let localStore = null;
 
 function guarded(handler) {
   return guardIpc(handler, () => mainWindow, path.join(__dirname, "..", "ui", "index.html"));
+}
+/** A save dialog must never point at the working database or its WAL/SHM siblings. */
+function assertNotProtected(selected, code) {
+  const resolved = path.resolve(selected), normalized = value => process.platform === "win32" ? value.toLowerCase() : value;
+  if ([localStore.path, localStore.path + "-wal", localStore.path + "-shm"].some(file => normalized(file) === normalized(resolved))) throw new Error(code);
+  return resolved;
 }
 function runtimeConfig() {
   if (!app.isPackaged) return { storageMode: "local-only", updatesEnabled: false };
@@ -153,8 +158,7 @@ function bindDesktopApi() {
     });
     if(choice.canceled||!choice.filePath)return null;
     // No path or write primitive is exposed to the renderer.
-    if(path.resolve(choice.filePath)===localStore.path)throw new Error("Нельзя перезаписать рабочую базу");
-    await require("./storage.cjs").atomicWrite(choice.filePath,artifact);
+    await require("./storage.cjs").atomicWrite(assertNotProtected(choice.filePath,"Нельзя перезаписать рабочую базу"),artifact);
     return {success:true};
   }));
   ipcMain.handle("izdar:backup", guarded(async () => {
@@ -178,7 +182,7 @@ function bindDesktopApi() {
     if (selection.canceled || !selection.filePath) return null;
     const template = FIELDS.join(",") + "\n" +
       "reading-001," + site.code + ",sensor-01,2026-10-01T10:00:00Z,CO2,125.5,kg,raw\n";
-    await fs.writeFile(selection.filePath, template, { flag: "w" });
+    await require("./storage.cjs").atomicWrite(assertNotProtected(selection.filePath, "Нельзя перезаписать рабочую базу"), template);
     return { success: true };
   }));
 }
