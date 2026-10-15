@@ -271,7 +271,16 @@ const INTAKE_COPY = {
     "intake.sheetTooLong": "На листе больше 20 000 строк: оставьте не больше 5000 строк данных",
     "intake.sheetTooWide": "На листе есть данные правее 128-го столбца: удалите лишние столбцы",
     "intake.invalidMapping": "Проверьте сопоставление столбцов",
-    "intake.timeZoneRequired": "Для локального времени требуется явное смещение UTC"
+    "intake.timeZoneRequired": "Для локального времени требуется явное смещение UTC",
+    "intake.decimalComma": "Строка {n}: похоже, число с десятичной запятой разделилось на две ячейки (разделитель в файле — «,»). Сохраните файл с разделителем «;» или возьмите такие числа в кавычки",
+    "intake.mergedValue": "Строка {n}: значение объединено с ячейками следующих строк. Разъедините ячейки и укажите значение в каждой строке",
+    "intake.damagedText": "Строка {n}: текст повреждён (неизвестные символы). Сохраните файл в кодировке UTF-8 и загрузите снова",
+    "intake.otherSheet": "Из этого файла уже загружен другой лист. Сохраните нужный лист отдельным файлом XLSX и загрузите его",
+    "intake.note.skipped_rows": "Не загружаются строки итогов и повторы заголовка: {rows}",
+    "intake.note.hidden_rows": "В файле скрыты строки {rows}. Они будут загружены, как видимые: если они не нужны, удалите их в файле",
+    "intake.note.hidden_columns": "Выбраны скрытые столбцы {columns}: проверьте, что это нужные данные",
+    "intake.note.several_sheets": "В книге несколько листов с данными: {sheets}. Загружается только выбранный лист; остальные сохраните отдельными файлами",
+    "intake.andMore": "{list} и ещё {n}"
   },
   "kk": {
     "title.intake": "Файлды жүктеу",
@@ -312,7 +321,16 @@ const INTAKE_COPY = {
     "intake.sheetTooLong": "Парақта 20 000-нан көп жол бар: 5000 жолдан аспайтын деректер қалдырыңыз",
     "intake.sheetTooWide": "Парақта 128-бағаннан оң жақта деректер бар: артық бағандарды жойыңыз",
     "intake.invalidMapping": "Бағандардың сәйкестігін тексеріңіз",
-    "intake.timeZoneRequired": "Жергілікті уақытқа нақты UTC ығысуы қажет"
+    "intake.timeZoneRequired": "Жергілікті уақытқа нақты UTC ығысуы қажет",
+    "intake.decimalComma": "{n}-жол: ондық үтірі бар сан екі ұяшыққа бөлінген сияқты (файлдағы бөлгіш — «,»). Файлды «;» бөлгішпен сақтаңыз немесе сандарды тырнақшаға алыңыз",
+    "intake.mergedValue": "{n}-жол: мән келесі жолдардың ұяшықтарымен біріктірілген. Ұяшықтарды бөліп, әр жолға мән жазыңыз",
+    "intake.damagedText": "{n}-жол: мәтін бүлінген (белгісіз таңбалар). Файлды UTF-8 кодтауында сақтап, қайта жүктеңіз",
+    "intake.otherSheet": "Бұл файлдан басқа парақ жүктелген. Қажетті парақты бөлек XLSX файлы ретінде сақтап, жүктеңіз",
+    "intake.note.skipped_rows": "Қорытынды жолдар мен қайталанған тақырыптар жүктелмейді: {rows}",
+    "intake.note.hidden_rows": "Файлда {rows} жолдары жасырылған. Олар көрінетін жолдар сияқты жүктеледі: қажет болмаса, файлдан жойыңыз",
+    "intake.note.hidden_columns": "Жасырын бағандар таңдалды: {columns}. Бұл қажетті деректер екенін тексеріңіз",
+    "intake.note.several_sheets": "Кітапта деректері бар бірнеше парақ бар: {sheets}. Тек таңдалған парақ жүктеледі; қалғанын бөлек файл ретінде сақтаңыз",
+    "intake.andMore": "{list} және тағы {n}"
   },
   "en": {
     "title.intake": "Load file",
@@ -353,7 +371,16 @@ const INTAKE_COPY = {
     "intake.sheetTooLong": "The sheet has more than 20,000 rows: keep at most 5,000 data rows",
     "intake.sheetTooWide": "The sheet has data beyond column 128: delete the extra columns",
     "intake.invalidMapping": "Check column mapping",
-    "intake.timeZoneRequired": "Local timestamps require an explicit UTC offset"
+    "intake.timeZoneRequired": "Local timestamps require an explicit UTC offset",
+    "intake.decimalComma": "Row {n}: a number with a decimal comma seems split into two cells (the file uses «,» as separator). Save the file with a «;» separator or quote such numbers",
+    "intake.mergedValue": "Row {n}: the value is merged with cells of the following rows. Unmerge the cells and give each row its value",
+    "intake.damagedText": "Row {n}: the text is damaged (unknown characters). Save the file as UTF-8 and load it again",
+    "intake.otherSheet": "Another sheet of this file is already loaded. Save the sheet you need as a separate XLSX file and load it",
+    "intake.note.skipped_rows": "Totals rows and repeated headers are not loaded: {rows}",
+    "intake.note.hidden_rows": "Rows {rows} are hidden in the file. They are loaded like visible rows; delete them in the file if they are not needed",
+    "intake.note.hidden_columns": "Hidden columns are selected: {columns}. Check that this is the right data",
+    "intake.note.several_sheets": "The workbook has several data sheets: {sheets}. Only the selected sheet is loaded; save the others as separate files",
+    "intake.andMore": "{list} and {n} more"
   }
 };
 for (const lang of Object.keys(INTAKE_COPY)) Object.assign(DICTIONARIES[lang], INTAKE_COPY[lang]);

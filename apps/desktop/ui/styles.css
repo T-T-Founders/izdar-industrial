@@ -229,6 +229,9 @@ tr.flash td { animation: flash 1.4s var(--ease); }
 .mapping-grid select { width: 100%; min-width: 0; }
 
 /* Shared helpers used by the 1.0 screens and the file mapping step. */
+.intake-notes { margin: 0 0 16px; padding: 10px 14px 10px 30px; border-radius: var(--r-md); border: 1px solid var(--warn);
+  background: color-mix(in oklch, var(--warn) 10%, var(--surface)); font-size: 13px; line-height: 1.5; }
+.intake-notes li + li { margin-top: 4px; }
 .disclaimer { margin: 0 0 12px; font-size: 12.5px; line-height: 1.45; color: var(--mute); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .mt-20 { margin-top: 20px; }

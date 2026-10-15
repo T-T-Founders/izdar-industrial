@@ -463,10 +463,10 @@ class LocalStore {
   previewMapping(facilityId, filename, bytes, mapping) {
     const facility = this._facilityForIntake(facilityId);
     try {
-      const rows = intake.sample(intake.readSource(bytes, filename), mapping, facility.code, Infinity);
+      const { rows, skipped } = intake.inspect(intake.readSource(bytes, filename), mapping, facility.code);
       // The preview must fail exactly where the import would.
-      return { rows: rows.slice(0, 5), error: foreignFacilities(rows.map(r => r.values[1]), facility.code) || undefined };
-    } catch (error) { return { rows: [], error: error.message }; }
+      return { rows: rows.slice(0, 5), skipped, error: foreignFacilities(rows.map(r => r.values[1]), facility.code) || undefined };
+    } catch (error) { return { rows: [], skipped: [], error: error.message }; }
   }
   async importMapped(facilityId, filename, originalBytes, mapping) {
     const code = this._facilityForIntake(facilityId).code;
@@ -476,14 +476,17 @@ class LocalStore {
     const stored = JSON.stringify({ ...mapping, headers: source.sheets[mapping.sheet].rows[mapping.header_row].map(h => String(h).trim()) });
     const sourceRows = JSON.stringify(intake.sourceRows(source, mapping, code));
     // The site codes confirmed with this layout: the same codes next time need no question.
-    const facilityValues = intake.suggest(source, code, [], mapping.sheet).facilityValues;
+    const facilityValues = intake.facilityValues(source, mapping);
     return this._mutate(() => {
       // Settings and history are read inside the serialized write (see importCsv).
       const facility = this._facilityForIntake(facilityId);
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       const createdAt = now();
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
-      if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw new Error("Этот файл уже сохранён для выбранной площадки");
+      const prior = selectOne(this.db, "SELECT intake_mapping_json FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256]);
+      // One stored copy per file: another sheet of the same workbook is saved as its own file.
+      if (prior) throw new Error(parsed(prior.intake_mapping_json)?.sheet !== undefined && parsed(prior.intake_mapping_json).sheet !== mapping.sheet
+        ? "intake.otherSheet" : "Этот файл уже сохранён для выбранной площадки");
       const id = randomUUID();
       this._insertImport({ id, facility_id: facilityId, filename, sha256, original_csv: originalBytes, summary_json: JSON.stringify(report.summary),
         records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues), totals_json: JSON.stringify(report.totals),
@@ -491,7 +494,8 @@ class LocalStore {
         validation_ruleset: RULESET, canonical_csv: canonical, canonical_sha256: createHash("sha256").update(canonical).digest("hex"),
         source_format: source.kind, conversion_version: intake.VERSION, contract_snapshot_json: JSON.stringify(CONTRACT), contract_sha256: contractHash(CONTRACT),
         intake_mapping_json: stored, screening_options_json: JSON.stringify(screening), source_rows_json: sourceRows });
-      const layout = { ...JSON.parse(stored), facility_values: facilityValues }, same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
+      const layout = { ...JSON.parse(stored), facility_values: facilityValues, sheet_name: source.sheets[mapping.sheet].name, source_kind: source.kind };
+      const same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
       return this.getImport(id);
@@ -519,8 +523,8 @@ class LocalStore {
   getImport(id) {
     const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,contract_snapshot_json,screening_options_json,source_rows_json,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);
     if (!row) throw new Error("Импорт не найден");
-    for (const key of ["summary_json", "records_json", "issues_json", "totals_json", "timeline_json"])
-      if (parsed(row[key]) === undefined) throw new Error("Данные импорта повреждены: восстановите базу из резервной копии");
+    for (const key of ["summary_json", "records_json", "issues_json", "totals_json", "timeline_json", "source_rows_json", "limit_profile_json"])
+      if (row[key] !== null && parsed(row[key]) === undefined) throw new Error("Данные импорта повреждены: восстановите базу из резервной копии");
     let confirmable = [], reportingDay = null;
     try { confirmable = confirmableCodes(row); reportingDay = importScreening(row)?.reporting_utc_offset_minutes ?? null; } catch { confirmable = []; }
     return {
@@ -592,8 +596,11 @@ class LocalStore {
   async remediateRow(importId,rowNumber,action,newValue,reason) {
     if (!Number.isInteger(rowNumber) || rowNumber<2) throw Error("Строка не найдена");
     if (!["replace","confirm"].includes(action)) throw Error("Неизвестное действие исправления");
-    // Invisible characters alone are not a reason; control characters are never stored.
-    if (typeof reason!=="string" || !reason.replace(/[\s\u200b-\u200d\u2060\ufeff]/g,"") || reason.trim().length>1000 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(reason))
+    // Invisible characters alone (spaces, zero-width and format marks such as a soft hyphen) are not
+    // a reason; control characters, text-direction overrides, non-characters and broken surrogate
+    // pairs are never stored.
+    if (typeof reason!=="string" || !reason.replace(/[\s\p{Cf}]/gu,"") || reason.trim().length>1000 ||
+      /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(reason))
       throw Error("Требуется непустая причина исправления (до 1000 символов)");
     return this._mutate(() => {
       const row=selectOne(this.db,"SELECT * FROM imports WHERE id=?",[importId]);

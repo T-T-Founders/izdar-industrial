@@ -7,16 +7,21 @@
  *
  * v3 over v2:
  * - plant identifiers written in Cyrillic (ИЗА-1, Источник №0001) become stable Latin
- *   codes; two different source names that would share a code are rejected;
+ *   codes; Cyrillic look-alikes typed in the wrong keyboard layout (РС-1) give the Latin
+ *   code (PC-1); two different source names that would share a code are rejected;
  * - a bare row counter ("№", "№ п/п") is not a measurement ID (it restarts every month);
- * - nothing is dropped or reshaped silently: rows wider than the header (a decimal comma
- *   in a comma-separated file) and quotes that swallow following lines stop the import;
+ * - nothing is dropped or reshaped silently: rows wider than the header, decimal commas
+ *   split into two cells, quotes that swallow following lines, values merged over rows
+ *   and damaged text stop the import; skipped totals rows, hidden rows and several data
+ *   sheets are listed for review even with a remembered layout;
  * - Kazakh letters, sub/superscript digits (CO₂) and Cyrillic look-alikes are normalized
- *   before matching; Kazakh/English names for headers, substances, units and statuses;
+ *   before matching; text in brackets keeps its meaning ("Углерода оксид (IV)" is CO2);
+ *   Kazakh/English names for headers, substances, units and statuses;
  * - separate date and time columns, a unit given only in the value header, operator
  *   mapping of unknown substance names, totals/sub-header rows skipped;
  * - XLSX: hidden and unusable sheets do not block the file, merged cells are filled,
- *   rows/cells without references, relationship-based part paths, Excel escapes;
+ *   rows/cells without references, relationship-based part paths, Excel escapes,
+ *   identifiers read as their number format shows them;
  * - every canonical row keeps the row number it had in the plant file.
  */
 const { createHash } = require("node:crypto");
@@ -34,10 +39,17 @@ const MAX_BYTES = 2 * 1024 * 1024, MAX_ROWS = 5000, MAX_COLUMNS = 128, HEADER_SC
 const MAX_SCAN_ROWS = 4 * MAX_ROWS, SHEET_NODES = 800000;
 
 // One normal form for every text comparison: CO₂ -> co2, Kazakh letters kept, ё -> е.
+// Text in brackets is kept: "Углерода оксид (IV)" is not "Углерода оксид".
 const norm = text => String(text ?? "").replace(/№/g, " номер ").normalize("NFKC").trim().toLowerCase().replace(/ё/g, "е")
-  .replace(/\([^)]*\)/g, " ").replace(/[^a-zа-яәіңғүұқөһ0-9]+/g, " ").trim();
+  .replace(/[^a-zа-яәіңғүұқөһ0-9]+/g, " ").trim();
+// Headers often carry a remark in brackets ("Дата (местное время)"); only header matching drops it.
+const unbracketed = text => String(text ?? "").replace(/\([^()]*\)/g, " ");
 // Status cells such as "+", "-", "✓" have no letters; keep them distinct instead of "".
-const statusKey = value => norm(value) || "symbol " + String(value).trim().normalize("NFKC");
+// A question mark is doubt ("OK?"), never the plain status.
+const statusKey = value => {
+  const raw = String(value).trim().normalize("NFKC"), key = norm(raw);
+  return !key ? "symbol " + raw : raw.includes("?") ? key + " ?" : key;
+};
 const HEADERS = {
   // A bare row counter ("№", "№ п/п") restarts in every monthly journal, so it is not
   // a measurement identity across files; such files get generated per-file row IDs.
@@ -65,21 +77,52 @@ const DATE_HEADERS = ["date", "дата", "дата замера", "дата о�
 const TIME_HEADERS = ["time", "время", "время замера", "время отбора", "время измерения", "уақыты", "уақыт"];
 const HEADER_INDEX = new Map(Object.entries(HEADERS).flatMap(([field, names]) => names.map(name => [norm(name), field])));
 const DATE_ONLY = new Set(DATE_HEADERS.map(norm)), TIME_ONLY = new Set(TIME_HEADERS.map(norm));
+const headerKeys = cell => [...new Set([norm(cell), norm(unbracketed(cell))])].filter(Boolean);
+/** "date" / "time" for a date-only or time-only header, else null. */
+const dateOrTime = cell => headerKeys(cell).map(k => DATE_ONLY.has(k) ? "date" : TIME_ONLY.has(k) ? "time" : null).find(Boolean) || null;
+const fieldOf = cell => headerKeys(cell).map(k => HEADER_INDEX.get(k)).find(Boolean) || (dateOrTime(cell) ? "observed_at_utc" : null);
 const INDICATORS = new Map(Object.entries({
   SO2: ["so2", "диоксид серы", "сернистый ангидрид", "ангидрид сернистый", "серы диоксид", "сера диоксид", "двуокись серы",
-    "сернистый газ", "sulfur dioxide", "sulphur dioxide", "күкірт диоксиді", "күкірт қос тотығы"],
+    "сернистый газ", "sulfur dioxide", "sulphur dioxide", "күкірт диоксиді", "күкірт қос тотығы", "сера iv оксид", "серы iv оксид"],
   NOX: ["nox", "no x", "оксиды азота", "азота оксиды", "nitrogen oxides", "азот оксидтері", "азот тотықтары"],
   CO: ["co", "со", "оксид углерода", "углерода оксид", "углерод оксид", "окись углерода", "угарный газ", "carbon monoxide",
-    "көміртек оксиді", "көміртегі оксиді", "көміртек тотығы"],
+    "көміртек оксиді", "көміртегі оксиді", "көміртек тотығы", "углерода оксид ii", "углерод оксид ii", "оксид углерода ii",
+    "углерода ii оксид", "углерод ii оксид"],
   CO2: ["co2", "со2", "диоксид углерода", "углерода диоксид", "углерод диоксид", "двуокись углерода", "углекислый газ",
-    "carbon dioxide", "көміртек диоксиді", "көміртегі диоксиді", "көмірқышқыл газы"],
+    "carbon dioxide", "көміртек диоксиді", "көміртегі диоксиді", "көмірқышқыл газы", "углерода оксид iv", "углерод оксид iv",
+    "оксид углерода iv", "углерода iv оксид", "углерод iv оксид"],
   H2S: ["h2s", "сероводород", "hydrogen sulfide", "hydrogen sulphide", "күкіртсутек"],
   PM10: ["pm10", "pm 10", "рм10", "рм 10", "взвешенные частицы pm10", "взвешенные частицы рм10", "particulate matter pm10"],
   "PM2.5": ["pm2 5", "pm 2 5", "рм2 5", "рм 2 5", "взвешенные частицы pm2 5", "взвешенные частицы рм2 5", "particulate matter pm2 5"],
   DUST: ["dust", "пыль", "пыль неорганическая", "взвешенные вещества", "шаң", "бейорганикалық шаң"],
 }).flatMap(([code, names]) => names.map(name => [norm(name), code])));
+/** Top-level bracket groups of a text and the text without them; null when brackets do not pair. */
+function brackets(text) {
+  let depth = 0, base = "", group = "";
+  const groups = [];
+  for (const ch of String(text ?? "")) {
+    if (ch === "(") { if (depth++) group += ch; else group = ""; continue; }
+    if (ch === ")") { if (!depth) return null; if (--depth) group += ch; else { groups.push(group); base += " "; } continue; }
+    if (depth) group += ch; else base += ch;
+  }
+  return depth ? null : { base, groups };
+}
+// A name in brackets is accepted only when every part names the same substance:
+// "Сера диоксид (Ангидрид сернистый)" is SO2, but "(IV)" or "(PM10)" changes the substance.
 // Inorganic dust is often written with its silica content; the class is still DUST.
-const indicatorOf = raw => INDICATORS.get(norm(raw)) || (/^пыль неорганическая(?: |$)/.test(norm(raw)) ? "DUST" : null);
+function indicatorOf(raw) {
+  const key = norm(raw);
+  if (INDICATORS.has(key)) return INDICATORS.get(key);
+  const parts = brackets(raw);
+  if (!parts) return null;
+  const pieces = parts.groups.flatMap(g => g.split(/[,;]/)).filter(p => norm(p));
+  const others = pieces.map(indicatorOf);
+  const dust = /^пыль неорганическая(?: |$)/.test(norm(parts.base));
+  if (dust) return others.every(code => !code || code === "DUST") ? "DUST" : null;
+  if (!parts.groups.length) return null;
+  const code = indicatorOf(parts.base);
+  return code && others.every(other => other === code) ? code : null;
+}
 const UNITS = new Map(Object.entries({
   kg: ["kg", "кг", "килограмм", "килограмма", "килограммов", "kilogram", "kilograms"],
   g: ["g", "г", "гр", "грамм", "грамма", "граммов", "gram", "grams"],
@@ -96,8 +139,9 @@ const STATUS_GUESS = new Map(Object.entries({
 }).flatMap(([status, names]) => names.map(name => [norm(name), status])));
 const OFFSETS = [-720, -660, -600, -540, -480, -420, -360, -300, -240, -180, -120, -60, 0, 60, 120, 180, 210, 240, 270,
   300, 330, 345, 360, 390, 420, 480, 540, 570, 600, 660, 720, 780, 840];
-// JavaScript \b only knows Latin letters, so the word end is spelled out.
-const TOTALS = /^(итого|итог|всего|барлығы|жиыны|жалпы|total|sum)(?=$|[\s:.,;()-])/i;
+// JavaScript \b only knows Latin letters, so the word end is spelled out. A hyphen continues
+// a name ("Итого-1", "SUM-1" are source codes, not totals).
+const TOTALS = /^(итого|итог|всего|барлығы|жиыны|жалпы|total|sum)(?=$|[\s:.,;()])/i;
 
 const fail = message => { throw new Error(message); };
 const children = (node, tag) => node?.children.filter(n => n.tag === tag) || [];
@@ -117,17 +161,22 @@ function excelWallClock(raw, date1904) {
   return new Date(stamp).toISOString().replace(/Z$/, "");
 }
 
-function readSheet(text, shared, dates, date1904) {
-  const rows = [], formulas = new Set(), seen = new Set();
+const truthy = value => ["1", "true"].includes(value);
+function readSheet(text, shared, styles, date1904) {
+  const rows = [], formulas = new Set(), seen = new Set(), shown = new Map(), hiddenRows = new Set(), hiddenColumns = new Set(), merges = [];
   const root = xml(text, SHEET_NODES);
+  for (const col of children(child(root, "cols"), "col")) {
+    const min = Number(col.attrs.min), max = Number(col.attrs.max);
+    if (!truthy(col.attrs.hidden) || !Number.isInteger(min) || !Number.isInteger(max) || min < 1 || max < min) continue;
+    for (let c = min - 1; c < Math.min(max, MAX_COLUMNS); c++) hiddenColumns.add(c);
+  }
   let rn = 0;
   for (const row of children(child(root, "sheetData"), "row")) {
     // Row and cell references are optional in the format; count on when they are missing.
     rn = row.attrs.r === undefined ? rn + 1 : Number(row.attrs.r);
     if (!Number.isInteger(rn) || rn < 1 || seen.has(rn)) fail("bad row");
-    if (rn > MAX_SCAN_ROWS) fail("intake.sheetTooLong");
     seen.add(rn);
-    const cells = [];
+    const cells = [], rowFormulas = [], rowShown = [];
     let col = -1;
     for (const c of children(row, "c")) {
       if (c.attrs.r === undefined) col++;
@@ -137,20 +186,27 @@ function readSheet(text, shared, dates, date1904) {
         col = columnIndex(ref[1]);
       }
       if (Object.hasOwn(cells, col)) fail("bad cell");
-      const raw = child(c, "v")?.text || "", kind = c.attrs.t || "n", styleId = Number(c.attrs.s || 0);
+      const raw = child(c, "v")?.text || "", kind = c.attrs.t || "n", style = styles[Number(c.attrs.s || 0)] || {};
       let value;
       if (kind === "s") {
         if (!/^\d+$/.test(raw) || Number(raw) >= shared.length) fail("bad shared string");
         value = shared[Number(raw)];
       } else if (kind === "inlineStr") value = excelText(texts(c));
-      else if (kind === "n") value = raw && dates[styleId] ? excelWallClock(raw, date1904) : raw;
+      else if (kind === "n") value = raw && style.date ? excelWallClock(raw, date1904) : raw;
       else value = raw;
       if (String(value).includes("\x00") || String(value).length > 32767) fail("bad cell");
       // Empty styled cells far to the right are formatting only; data must stay within the limit.
       if (col >= MAX_COLUMNS) { if (String(value).trim() || child(c, "f")) fail("intake.sheetTooWide"); continue; }
-      if (child(c, "f")) formulas.add((rn - 1) + ":" + col);
+      if (child(c, "f")) rowFormulas.push(col);
       cells[col] = String(value);
+      // An identifier shown as 0001 or ИЗА-0002 by its number format is read as shown.
+      if (kind === "n" && style.padded && /^\d+$/.test(raw)) rowShown.push([col, style.padded.prefix + raw.padStart(style.padded.zeros, "0") + style.padded.suffix]);
     }
+    // Empty formatted rows far below the table (a height set on row 1048576) are not content.
+    if (rn > MAX_SCAN_ROWS) { if (rowFormulas.length || cells.some(v => String(v ?? "").trim())) fail("intake.sheetTooLong"); continue; }
+    for (const c of rowFormulas) formulas.add((rn - 1) + ":" + c);
+    for (const [c, text] of rowShown) shown.set((rn - 1) + ":" + c, text);
+    if (truthy(row.attrs.hidden)) hiddenRows.add(rn - 1);
     rows[rn - 1] = Array.from({ length: cells.length }, (_, i) => cells[i] || "");
   }
   const grid = Array.from({ length: rows.length }, (_, i) => rows[i] || []);
@@ -162,13 +218,21 @@ function readSheet(text, shared, dates, date1904) {
     if (r2 < r1 || c2 < c1 || c2 >= MAX_COLUMNS || r2 >= grid.length || (r2 - r1 + 1) * (c2 - c1 + 1) > 100000) continue;
     const value = grid[r1]?.[c1] || "";
     if (!value) continue;
+    merges.push([r1, c1, r2, c2]);
     for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) {
       if (r === r1 && c === c1) continue;
       while (grid[r].length <= c) grid[r].push("");
       if (!grid[r][c]) grid[r][c] = value;
     }
   }
-  return { rows: grid, formulas };
+  return { rows: grid, formulas, shown, hiddenRows, hiddenColumns, merges };
+}
+// "0000", "\"ИЗА-\"0000", "\\N0000": literal text around a run of zeros pads an integer for display.
+function paddedFormat(code) {
+  const m = /^((?:"[^"]*"|\\.)*)(0+)((?:"[^"]*"|\\.)*)$/.exec(String(code || ""));
+  if (!m || (m[2].length < 2 && !m[1] && !m[3])) return null;
+  const literal = part => part.replace(/"([^"]*)"|\\(.)/g, (_, quoted, escaped) => quoted ?? escaped);
+  return { prefix: literal(m[1]), zeros: m[2].length, suffix: literal(m[3]) };
 }
 
 function readXlsx(bytes) {
@@ -188,13 +252,14 @@ function readXlsx(bytes) {
   const related = type => { const rel = relations.find(n => String(n.attrs.Type || "").endsWith("/" + type)); return rel ? partOf(rel.attrs.Target) : null; };
   const sharedPart = related("sharedStrings") || "xl/sharedStrings.xml", stylePart = related("styles") || "xl/styles.xml";
   const shared = parts.has(sharedPart) ? children(xml(parts.get(sharedPart), SHEET_NODES), "si").map(n => excelText(texts(n))) : [];
-  const dates = [];
+  const styles = [];
   if (parts.has(stylePart)) {
     const style = get(stylePart);
     const formats = new Map(children(child(style, "numFmts"), "numFmt").map(n => [Number(n.attrs.numFmtId), n.attrs.formatCode]));
     for (const n of children(child(style, "cellXfs"), "xf")) {
-      const id = Number(n.attrs.numFmtId || 0), fmt = (formats.get(id) || "").replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "");
-      dates.push((id >= 14 && id <= 22) || [45, 46, 47].includes(id) || /[ydhs]/i.test(fmt));
+      const id = Number(n.attrs.numFmtId || 0), code = formats.get(id) || "", fmt = code.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, "");
+      const date = (id >= 14 && id <= 22) || [45, 46, 47].includes(id) || /[ydhs]/i.test(fmt);
+      styles.push({ date, padded: date ? null : paddedFormat(code) });
     }
   }
   const date1904 = ["1", "true"].includes(child(book, "workbookPr")?.attrs.date1904), sheets = [];
@@ -206,7 +271,7 @@ function readXlsx(bytes) {
     const part = partOf(rel.Target);
     if (part.split("/").includes("..") || !parts.has(part)) continue;
     // One unusable sheet (a long reference list, a broken chart sheet) must not block the file.
-    try { sheets.push({ name, hidden, ...readSheet(parts.get(part), shared, dates, date1904) }); }
+    try { sheets.push({ name, hidden, ...readSheet(parts.get(part), shared, styles, date1904) }); }
     catch (error) {
       const reason = /^intake\.sheetToo(Long|Wide)$/.test(error.message) ? error.message
         : error.message === "XLSX XML complexity limit" ? "intake.sheetTooLong" : "intake.invalidWorkbook";
@@ -217,26 +282,42 @@ function readXlsx(bytes) {
   return sheets;
 }
 
+/** UTF-16 without a byte order mark: Latin, Cyrillic and Kazakh text has a zero high byte in many characters and a zero low byte in none. */
+function utf16Order(bytes) {
+  const n = Math.min(bytes.length - (bytes.length % 2), 8192);
+  if (n < 4) return null;
+  let even = 0, odd = 0;
+  for (let i = 0; i < n; i += 2) { if (bytes[i] === 0) even++; if (bytes[i + 1] === 0) odd++; }
+  if (odd >= n / 10 && even === 0) return "utf-16le";
+  if (even >= n / 10 && odd === 0) return "utf-16be";
+  return null;
+}
 function decodeText(bytes) {
   // Excel "Unicode text" is UTF-16 with a byte order mark.
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return [new TextDecoder("utf-16le").decode(bytes)];
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return [new TextDecoder("utf-16be").decode(bytes)];
-  if (bytes.length > 3 && bytes[1] === 0 && bytes[3] === 0 && bytes[0] !== 0) return [new TextDecoder("utf-16le").decode(bytes)];
+  const order = utf16Order(bytes);
+  if (order) { try { return [new TextDecoder(order, { fatal: true }).decode(bytes)]; } catch { fail("Бинарные данные или NUL не поддерживаются"); } }
   if (bytes.includes(0)) fail("Бинарные данные или NUL не поддерживаются");
   try { return [new TextDecoder("utf-8", { fatal: true }).decode(bytes)]; }
-  // A single damaged byte must not turn a UTF-8 file into Windows-1251; the parse that finds a header wins.
-  catch { return [new TextDecoder("utf-8").decode(bytes), new TextDecoder("windows-1251").decode(bytes)]; }
+  catch {
+    // A UTF-8 file with a damaged byte still decodes mostly to real characters; a Windows-1251
+    // file mostly to replacement marks. The likelier decoding goes first and wins a tie.
+    const lossy = new TextDecoder("utf-8").decode(bytes), cp1251 = new TextDecoder("windows-1251").decode(bytes);
+    const bad = (lossy.match(/�/g) || []).length, good = (lossy.match(/[^\x00-\x7f�]/g) || []).length;
+    return good > bad ? [lossy, cp1251] : [cp1251, lossy];
+  }
 }
 function readCsv(bytes) {
-  let best = null;
+  let best = null, quote = null;
   for (const decoded of decodeText(bytes)) {
     // A logger appending LF rows to a CRLF template must not merge rows into one record.
-    const text = decoded.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    const text = decoded.replace(/^﻿/, "").replace(/\r\n?/g, "\n");
     if (!text.trim()) fail("В файле нет данных");
     for (const delimiter of [";", "\t", ","]) {
       let rows;
       try { rows = parse(text, { delimiter, relax_column_count: true, relax_quotes: true, skip_empty_lines: false, max_record_size: 262144, to: MAX_SCAN_ROWS + 1 }); }
-      catch { continue; }
+      catch (error) { if (error.code === "CSV_QUOTE_NOT_CLOSED" && quote === null) quote = (Number(error.records) || 0) + 1; continue; }
       if (rows.length > MAX_SCAN_ROWS) fail("Максимум 5000 строк на один импорт");
       if (rows.some(r => r.length > MAX_COLUMNS)) fail("intake.sheetTooWide");
       while (rows.length && rows.at(-1).every(c => !String(c ?? "").trim())) rows.pop();
@@ -244,9 +325,11 @@ function readCsv(bytes) {
       const found = detectHeader([sheet]);
       const width = Math.max(0, ...rows.slice(0, 20).map(r => r.length));
       const score = (found?.score || 0) * 1000 + width;
-      if (!best || score > best.score) best = { score, sheet };
+      if (!best || score > best.score) best = { score, sheet, header: (found?.score || 0) >= 2 };
     }
   }
+  // A quote that never closes swallows the rest of the file: say so instead of "no table".
+  if (quote !== null && !best?.header) fail("intake.unclosedQuote:" + quote);
   if (!best) fail("Не удалось разобрать CSV: проверьте кавычки");
   if (best.sheet.rows.filter(r => r.some(c => c.trim())).length > MAX_ROWS + HEADER_SCAN + 1) fail("Максимум 5000 строк на один импорт");
   return [best.sheet];
@@ -268,7 +351,7 @@ function readSource(bytes, filename) {
   fail("Поддерживаются файлы CSV и XLSX");
 }
 
-const headerFields = row => row.map(cell => HEADER_INDEX.get(norm(cell)) || (DATE_ONLY.has(norm(cell)) || TIME_ONLY.has(norm(cell)) ? "observed_at_utc" : null));
+const headerFields = row => row.map(fieldOf);
 function detectHeader(sheets, only = null) {
   let best = null;
   const candidates = sheets.map((sheet, index) => ({ sheet, index })).filter(({ sheet, index }) =>
@@ -316,12 +399,19 @@ function normalizeTime(raw, offset) {
   if (check.getUTCFullYear() !== +y || check.getUTCMonth() !== +mo - 1 || check.getUTCDate() !== +d || +h > 23 || +mi > 59 || +s > 59) return String(raw).trim();
   return new Date(local - minutes * 60000).toISOString().replace(".000Z", "Z");
 }
+// Day zero of an Excel time-only value in the 1900 and 1904 date systems.
+const EXCEL_DAY_ZERO = ["1899-12-31", "1904-01-01"];
+const isoDay = day => /^\d{4}-/.test(day) ? day : day.split(".").reverse().map((p, i) => i ? p.padStart(2, "0") : p).join("-");
 /** A date cell plus a separate time cell (text "08:00" or an Excel time) -> one wall-clock text. */
 function joinDateTime(date, time) {
   const d = String(date).trim(), t = String(time).trim();
-  if (!t) return d;
-  const clock = /(?:^|[T ])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/.exec(t);
+  // An empty cell in a mapped time column is a missing time, not midnight.
+  if (!t) return d ? d + " ??:??" : d;
   const day = /^(\d{4}-\d{2}-\d{2})(?:T00:00:00(?:\.000)?)?$/.exec(d) || /^(\d{1,2}\.\d{1,2}\.\d{4})(?:\s*г\.?)?$/i.exec(d);
+  // A duration of a day or more ([h]:mm 24:00, 30:00) or a datetime of another day is not a time of this day.
+  const full = /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?$/.exec(t);
+  if (full && !EXCEL_DAY_ZERO.includes(full[1]) && !(day && isoDay(day[1]) === full[1])) return d + " " + t;
+  const clock = /(?:^|[T ])(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?$/.exec(t);
   return clock && day ? day[1] + " " + clock[1].padStart(2, "0") + ":" + clock[2] + (clock[3] ? ":" + clock[3] : "") : d + " " + t;
 }
 const hasZone = raw => /(Z|UTC|[+-]\d{2}:?\d{2})$/i.test(String(raw).trim());
@@ -337,21 +427,43 @@ const LATIN = Object.fromEntries(Object.entries({
   н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "kh", ц: "ts", ч: "ch", ш: "sh", щ: "shch",
   ъ: "", ы: "y", ь: "", э: "e", ю: "yu", я: "ya", ә: "a", ғ: "g", қ: "q", ң: "n", ө: "o", ұ: "u", ү: "u", һ: "h", і: "i",
 }));
+// Cyrillic letters drawn like Latin ones. A code typed in the wrong keyboard layout (РС-1 for
+// PC-1, СО-1 for CO-1) is the same code; a word with any other Cyrillic letter is transliterated.
+const LOOKALIKE = { А: "A", В: "B", Е: "E", К: "K", М: "M", Н: "H", О: "O", Р: "P", С: "C", Т: "T", Х: "X", У: "Y", І: "I",
+  а: "a", е: "e", о: "o", р: "p", с: "c", у: "y", х: "x", і: "i" };
 const CODE = /^[A-Za-z0-9_-]{1,64}$/;
-/** Plant identifier -> canonical code. Valid Latin codes are kept unchanged. */
+// Replacement marks, non-characters and broken surrogate pairs mean the file text is damaged.
+const DAMAGED = /[�￾￿\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const words = text => text.match(/\p{L}+|\P{L}+/gu) || [];
+const lookalikeWord = word => { const cyrillic = [...word].filter(ch => /\p{Script=Cyrillic}/u.test(ch)); return cyrillic.length > 0 && cyrillic.every(ch => Object.hasOwn(LOOKALIKE, ch)); };
+/** The name with keyboard-layout look-alikes in Latin: "РС-1" and "PC-1" are one name. */
+const sameName = raw => words(normalizeId(raw).replace(/№/g, "-").normalize("NFKC")).map(w => lookalikeWord(w) ? [...w].map(ch => LOOKALIKE[ch] ?? ch).join("") : w).join("");
+/** Plant identifier -> canonical code. Valid Latin codes are kept unchanged; text that cannot be spelled in Latin is kept as is (validation reports it). */
 function identifier(raw) {
   const text = normalizeId(raw);
   if (!text || CODE.test(text)) return text;
-  const chars = [...text.normalize("NFC")];
   let out = "";
-  chars.forEach((ch, i) => {
-    const lower = ch.toLowerCase(), latin = LATIN[lower];
-    if (latin !== undefined) {
-      if (ch === lower) out += latin;
-      else out += /\p{Ll}/u.test(chars[i + 1] || "") ? latin.charAt(0).toUpperCase() + latin.slice(1) : latin.toUpperCase();
-    } else if (/[A-Za-z0-9_-]/.test(ch)) out += ch;
-    else out += "-";
-  });
+  // NFKC folds CO₂ and full-width digits; "№" would become "No", so it is a separator first.
+  for (const word of words(text.replace(/№/g, "-").normalize("NFKC"))) {
+    const chars = [...word];
+    if (!/\p{L}/u.test(word)) {
+      for (const ch of chars) { if (/[A-Za-z0-9_-]/.test(ch)) out += ch; else if (/\p{N}/u.test(ch)) return text; else out += "-"; }
+      continue;
+    }
+    const lookalike = lookalikeWord(word);
+    for (let i = 0; i < chars.length; i++) {
+      const ch = chars[i], lower = ch.toLowerCase(), latin = LATIN[lower];
+      if (/[A-Za-z]/.test(ch)) out += ch;
+      else if (lookalike && Object.hasOwn(LOOKALIKE, ch)) out += LOOKALIKE[ch];
+      else if (latin !== undefined) out += ch === lower ? latin : /\p{Ll}/u.test(chars[i + 1] || "") ? latin.charAt(0).toUpperCase() + latin.slice(1) : latin.toUpperCase();
+      else {
+        // Ü -> U; a letter of another script has no fixed spelling here.
+        const plain = ch.normalize("NFD").replace(/\p{M}/gu, "");
+        if (!/^[A-Za-z]+$/.test(plain)) return text;
+        out += plain;
+      }
+    }
+  }
   out = out.replace(/-+/g, "-").replace(/^-|-$/g, "");
   if (!out) return text;
   return out.length > 64 ? out.slice(0, 55) + "-" + createHash("sha256").update(text).digest("hex").slice(0, 8) : out;
@@ -410,30 +522,63 @@ const LABELS = { observation_id: "ID измерения", facility_id: "Площ
   indicator: "Вещество", value: "Значение", unit: "Единица", status: "Статус" };
 
 const escapeCsv = v => /[",\r\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-/** Deterministic conversion: (source bytes, stored mapping, facility code) -> canonical CSV rows with their file rows. */
-function convertRows(source, mapping, facilityCode) {
+const COUNTER = /^(?:номер|номер п п|п п|no|nr|n)?$/;
+/** Why a data row is not a measurement: "totals", "header" or null. */
+function skipReason(row, columns, timeColumn) {
+  const cell = field => columns[field] === null || columns[field] === undefined ? "" : String(row[columns[field]] ?? "").trim();
+  const when = timeColumn === null ? cell("observed_at_utc") : joinDateTime(cell("observed_at_utc"), row[timeColumn] ?? "");
+  const timed = looksLikeTime(when), first = row.map(c => String(c ?? "").trim()).find(Boolean) || "";
+  const totals = text => TOTALS.test(text);
+  // A totals line names itself in a label cell and lacks a measurement identity (a source or a time).
+  // A comment such as "Итог проверки: превышение" never makes a measurement a totals line.
+  if (totals(cell("source_id"))) return "totals";
+  if (!timed && [first, cell("indicator"), cell("observation_id"), cell("facility_id")].some(totals)) return "totals";
+  if (!cell("source_id") && [first, cell("indicator")].some(totals)) return "totals";
+  // A header repeated on a continuation page.
+  if (!timed && row.filter(c => fieldOf(c)).length >= 2) return "header";
+  return null;
+}
+const displayed = (sheet, index, col, raw) => col === null ? raw : sheet.shown?.get(index + ":" + col) ?? raw;
+/** Deterministic conversion: (source bytes, stored mapping, facility code) -> canonical rows with their file rows, and the rows skipped. */
+function convertDetailed(source, mapping, facilityCode) {
   validateMapping(mapping, source);
-  const sheet = source.sheets[mapping.sheet], columns = mapping.columns, out = [], sources = new Map();
+  const sheet = source.sheets[mapping.sheet], columns = mapping.columns, out = [], skipped = [], sources = new Map();
   const timeColumn = mapping.time_column ?? null, header = sheet.rows[mapping.header_row];
-  const headerWidth = header.length;
+  const headerWidth = header.length, comma = source.kind === "csv" && sheet.delimiter === ",";
+  const mapped = [...FIELDS.map(f => columns[f]), timeColumn].filter(c => c !== null);
   if (mapping.facility === "selected" && columns.facility_id !== null) {
     const sites = new Set(dataRows(sheet, mapping.header_row).map(r => String(r.row[columns.facility_id] || "").trim()).filter(Boolean));
     if (sites.size > 1) fail("intake.mixedFacilities");
   }
+  // A value merged over several rows is one number on screen, not one number per row.
+  for (const [r1, c1, r2, c2] of sheet.merges || []) {
+    if (r2 > r1 && c1 <= columns.value && columns.value <= c2 && r2 > mapping.header_row)
+      fail("intake.mergedValue:" + (Math.max(r1 + 1, mapping.header_row + 1) + 1));
+  }
+  const swallowed = line => {
+    const parts = line.split(sheet.delimiter);
+    return parts.length - 1 >= Math.max(2, headerWidth - 1) || (parts.length >= 3 && parts.some(p => looksLikeTime(p.trim())));
+  };
   for (const { row, index } of dataRows(sheet, mapping.header_row)) {
     const cell = field => columns[field] === null ? "" : String(row[columns[field]] ?? "");
     if (FIELDS.every(f => !cell(f).trim())) continue;
-    // Totals and repeated (sub-)header rows are not measurements.
-    if (row.some(c => TOTALS.test(String(c).trim()))) continue;
-    if (headerFields(row).filter(Boolean).length >= 2) continue;
-    // A comma-separated file with decimal commas splits values into extra cells.
-    if (source.kind === "csv" && row.length > headerWidth && row.slice(headerWidth).some(c => String(c).trim()))
-      fail("intake.extraCells:" + (index + 1));
-    if (source.kind === "csv" && row.some(c => /[\r\n]/.test(c) && String(c).split(/\r?\n/).slice(1)
-      .some(line => line.split(sheet.delimiter).length - 1 >= Math.max(2, headerWidth - 2))))
-      fail("intake.unclosedQuote:" + (index + 1));
-    for (const col of [...FIELDS.map(f => columns[f]), timeColumn]) {
-      if (col !== null && sheet.formulas.has(index + ":" + col))
+    const reason = skipReason(row, columns, timeColumn);
+    if (reason) { skipped.push({ row: index + 1, reason }); continue; }
+    if (source.kind === "csv") {
+      // A comma-separated file with decimal commas splits a value into extra cells: past the
+      // header, into a column without a name, or into an unused column right after the value
+      // (a shift into a used column breaks that column and is reported by validation).
+      const value = cell("value").trim(), next = String(row[columns.value + 1] ?? "").trim();
+      const wider = row.slice(headerWidth).some(c => String(c).trim());
+      const unnamed = comma && row.some((c, col) => col > columns.value && String(c).trim() && !String(header[col] ?? "").trim());
+      const split = comma && /^[+-]?\d+$/.test(value) && /^\d+$/.test(next) && !mapped.includes(columns.value + 1);
+      if (wider) fail("intake.extraCells:" + (index + 1));
+      if (unnamed || split) fail("intake.decimalComma:" + (index + 1));
+      if (row.some(c => c.includes("\n") && c.split("\n").slice(1).some(swallowed))) fail("intake.unclosedQuote:" + (index + 1));
+    }
+    for (const col of mapped) {
+      if (DAMAGED.test(String(row[col] ?? ""))) fail("intake.damagedText:" + (index + 1));
+      if (sheet.formulas.has(index + ":" + col))
         fail("Ячейка " + columnName(col) + (index + 1) + " на листе «" + sheet.name + "» содержит формулу. Сохраните в ней значение и загрузите файл снова");
     }
     const when = timeColumn === null ? cell("observed_at_utc") : joinDateTime(cell("observed_at_utc"), row[timeColumn] ?? "");
@@ -443,16 +588,17 @@ function convertRows(source, mapping, facilityCode) {
       : Object.hasOwn(mapping.status_map, key) ? mapping.status_map[key]
       : STATUSES.includes(statusRaw.toLowerCase()) ? statusRaw.toLowerCase() : statusRaw;
     // Two different source names must never merge into one code.
-    const sourceName = cell("source_id").trim(), sourceCode = identifier(sourceName);
-    if (sources.has(sourceCode) && sources.get(sourceCode) !== sourceName)
-      fail("Источники «" + sources.get(sourceCode) + "» и «" + sourceName + "» дают одинаковый код " + sourceCode + ". Переименуйте один из них в файле");
-    sources.set(sourceCode, sourceName);
-    const site = identifier(cell("facility_id"));
+    const sourceName = displayed(sheet, index, columns.source_id, cell("source_id")).trim(), sourceCode = identifier(sourceName);
+    const known = sources.get(sourceCode);
+    if (known && known.key !== sameName(sourceName))
+      fail("Источники «" + known.name + "» и «" + sourceName + "» дают одинаковый код " + sourceCode + ". Переименуйте один из них в файле");
+    if (!known) sources.set(sourceCode, { key: sameName(sourceName), name: sourceName });
+    const site = identifier(displayed(sheet, index, columns.facility_id, cell("facility_id")));
     const indicatorRaw = cell("indicator").trim(), indicatorKey = norm(indicatorRaw);
     const indicator = (mapping.indicator_map && Object.hasOwn(mapping.indicator_map, indicatorKey) ? mapping.indicator_map[indicatorKey] : null) ||
       indicatorOf(indicatorRaw) || indicatorRaw;
     out.push({ source_row: index + 1, values: [
-      mapping.observation_id === "row" ? "R" + (index + 1) + "-" + source.identity.slice(0, 8) : identifier(cell("observation_id")),
+      mapping.observation_id === "row" ? "R" + (index + 1) + "-" + source.identity.slice(0, 8) : identifier(displayed(sheet, index, columns.observation_id, cell("observation_id"))),
       mapping.facility === "selected" ? facilityCode : site.toUpperCase() === String(facilityCode).toUpperCase() ? facilityCode : site,
       sourceCode,
       normalizeTime(when, mapping.utc_offset_minutes),
@@ -464,8 +610,9 @@ function convertRows(source, mapping, facilityCode) {
   }
   if (!out.length) fail("Под строкой заголовков нет данных");
   if (out.length > MAX_ROWS) fail("Максимум 5000 строк на один импорт");
-  return out;
+  return { rows: out, skipped };
 }
+const convertRows = (source, mapping, facilityCode) => convertDetailed(source, mapping, facilityCode).rows;
 function canonicalCsv(rows) {
   const csv = Buffer.from([FIELDS, ...rows.map(r => r.values)].map(r => r.map(v => escapeCsv(String(v))).join(",")).join("\n") + "\n");
   if (csv.length > MAX_BYTES) fail("Таблица после преобразования превышает 2 МиБ");
@@ -478,42 +625,57 @@ function convert(source, mapping, facilityCode) {
 function sourceRows(source, mapping, facilityCode) {
   return convertRows(source, mapping, facilityCode).map(r => r.source_row);
 }
+/** Site codes in the operator's site column, as the conversion spells them. */
+function facilityValues(source, mapping) {
+  const sheet = source.sheets[mapping.sheet], col = mapping.columns?.facility_id ?? null;
+  if (!sheet || col === null) return [];
+  return [...new Set(dataRows(sheet, mapping.header_row).map(r => identifier(displayed(sheet, r.index, col, String(r.row[col] ?? "")).trim())).filter(Boolean))];
+}
 
 /** Suggested mapping plus everything the review screen needs. Never throws on unknown layouts. */
 function suggest(source, facilityCode, remembered = [], sheetIndex = null) {
   const found = detectHeader(source.sheets, sheetIndex);
   if (!found) fail(sheetIndex !== null && source.sheets[sheetIndex]?.unusable || "В файле не найдена таблица с данными");
   const sheet = source.sheets[found.sheet], headers = sheet.rows[found.header_row].map(h => String(h).trim());
-  const saved = (Array.isArray(remembered) ? remembered : []).find(m => m && [VERSION, PREVIOUS].includes(m.v) &&
-    JSON.stringify(m.headers) === JSON.stringify(headers) && m.sheet === found.sheet && source.sheets[m.sheet]?.name === sheet.name);
+  // A layout is reused only for the same headers on a sheet of the same name in the same kind of file.
+  const saved = (Array.isArray(remembered) ? remembered : []).find(m => m && JSON.stringify(m.headers) === JSON.stringify(headers) && m.sheet === found.sheet &&
+    (m.v === VERSION ? m.sheet_name === sheet.name && m.source_kind === source.kind : m.v === PREVIOUS));
   const reuse = Boolean(saved);
   const columns = Object.fromEntries(FIELDS.map(f => [f, null]));
-  let timeColumn = null, unitDefault = null;
-  if (reuse) { Object.assign(columns, saved.columns); timeColumn = saved.time_column ?? null; unitDefault = saved.unit_default ?? null; }
-  else {
-    const keys = headers.map(norm);
-    headerFields(headers).forEach((field, col) => {
-      if (field && columns[field] === null && !DATE_ONLY.has(keys[col]) && !TIME_ONLY.has(keys[col])) columns[field] = col;
+  let timeColumn = null, unitDefault = null, observation = null;
+  if (reuse) {
+    Object.assign(columns, saved.columns); timeColumn = saved.time_column ?? null; unitDefault = saved.unit_default ?? null; observation = saved.observation_id;
+    // intake-v2 took a bare row counter ("№") as the measurement ID; it restarts in every monthly file.
+    if (saved.v === PREVIOUS && observation === "column" && COUNTER.test(norm(headers[columns.observation_id] ?? ""))) { columns.observation_id = null; observation = "row"; }
+  } else {
+    const hidden = sheet.hiddenColumns || new Set();
+    // Visible columns first: a hidden copy of a column is not what the operator sees.
+    for (const pass of [false, true]) headers.forEach((h, col) => {
+      if (hidden.has(col) !== pass) return;
+      const field = fieldOf(h);
+      if (field && columns[field] === null && !dateOrTime(h)) columns[field] = col;
     });
     if (columns.observed_at_utc === null) {
-      const date = keys.findIndex(k => DATE_ONLY.has(k)), time = keys.findIndex(k => TIME_ONLY.has(k));
+      const kinds = headers.map(dateOrTime), date = kinds.indexOf("date"), time = kinds.indexOf("time");
       if (date >= 0) { columns.observed_at_utc = date; if (time >= 0) timeColumn = time; }
       else if (time >= 0) columns.observed_at_utc = time;
     }
-    // "Выброс, кг" with no unit column: the unit is part of the value header.
-    if (columns.value === null) {
-      headers.forEach((h, col) => {
-        const m = /^(.*\S)\s+(кг|т|г|kg|t|g|тонн|тонна|тонны|грамм|килограмм)$/.exec(norm(h));
-        if (columns.value === null && m && HEADER_INDEX.get(m[1]) === "value" && !Object.values(columns).includes(col)) {
-          columns.value = col; if (columns.unit === null) unitDefault = unitOf(m[2]);
-        }
-      });
-    }
+    // "Выброс, кг" or "Значение (кг)" with no unit column: the unit is part of the value header.
+    const unitIn = h => { const m = /^(.*\S)\s+(кг|т|тн|г|kg|t|g|тонн|тонна|тонны|грамм|килограмм)$/.exec(norm(h)); return m && HEADER_INDEX.get(m[1]) === "value" ? unitOf(m[2]) : null; };
+    if (columns.value === null) headers.forEach((h, col) => { if (columns.value === null && unitIn(h) && !Object.values(columns).includes(col)) columns.value = col; });
+    if (columns.value !== null && columns.unit === null) unitDefault = unitIn(headers[columns.value]);
   }
   const rows = dataRows(sheet, found.header_row);
   if (rows.length > MAX_ROWS + 20) fail("Максимум 5000 строк на один импорт");
-  const values = field => columns[field] === null ? [] : [...new Set(rows.map(r => String(r.row[columns[field]] ?? "").trim()).filter(Boolean))];
-  const facilityValues = [...new Set(values("facility_id").map(identifier))];
+  const skipped = [], measured = [];
+  for (const r of rows) {
+    if (FIELDS.every(f => columns[f] === null || !String(r.row[columns[f]] ?? "").trim())) continue;
+    const reason = skipReason(r.row, columns, timeColumn);
+    if (reason) skipped.push({ row: r.index + 1, reason }); else measured.push(r);
+  }
+  const values = field => columns[field] === null ? [] :
+    [...new Set(measured.map(r => displayed(sheet, r.index, columns[field], String(r.row[columns[field]] ?? "")).trim()).filter(Boolean))];
+  const facilityCodes = [...new Set(values("facility_id").map(identifier))];
   const statusValues = values("status").slice(0, 50);
   const status_map = Object.create(null), unknownStatuses = [];
   for (const value of statusValues) {
@@ -523,26 +685,26 @@ function suggest(source, facilityCode, remembered = [], sheetIndex = null) {
     if (guess) status_map[key] = guess; else { status_map[key] = "raw"; unknownStatuses.push(value); }
   }
   const indicator_map = Object.create(null), unknownIndicators = [];
-  for (const value of values("indicator").filter(v => !TOTALS.test(v)).slice(0, 50)) {
+  for (const value of values("indicator").slice(0, 50)) {
     const key = norm(value);
     if (indicatorOf(value) || !key) continue;
     if (reuse && saved.indicator_map && Object.hasOwn(saved.indicator_map, key)) indicator_map[key] = saved.indicator_map[key];
     else unknownIndicators.push(value);
   }
-  const times = timeColumn === null ? values("observed_at_utc") : rows.slice(0, 200).map(r =>
+  const times = timeColumn === null ? values("observed_at_utc") : measured.slice(0, 200).map(r =>
     joinDateTime(r.row[columns.observed_at_utc] ?? "", r.row[timeColumn] ?? ""));
   const naiveTimes = times.some(t => looksLikeTime(t) && !hasZone(t));
-  const facility = reuse ? saved.facility : columns.facility_id === null || (facilityValues.length === 1 &&
-    facilityValues[0].toUpperCase() !== String(facilityCode).toUpperCase()) ? "selected" : "column";
+  const facility = reuse ? saved.facility : columns.facility_id === null || (facilityCodes.length === 1 &&
+    facilityCodes[0].toUpperCase() !== String(facilityCode).toUpperCase()) ? "selected" : "column";
   const mapping = {
     v: VERSION, sheet: found.sheet, header_row: found.header_row, headers, columns, facility,
-    observation_id: reuse ? saved.observation_id : columns.observation_id === null ? "row" : "column",
+    observation_id: reuse ? observation : columns.observation_id === null ? "row" : "column",
     status_map, status_default: "raw", indicator_map, time_column: timeColumn, unit_default: unitDefault,
     utc_offset_minutes: reuse ? saved.utc_offset_minutes : null,
   };
   // A file whose every column is recognized (no extras, nothing missing) imports without a review step.
   const named = headers.filter(h => h);
-  const exact = named.length === FIELDS.length && FIELDS.every(f => columns[f] !== null) && headerFields(named).every(Boolean) && timeColumn === null;
+  const exact = named.length === FIELDS.length && FIELDS.every(f => columns[f] !== null) && named.every(h => fieldOf(h)) && timeColumn === null;
   const reasons = [];
   for (const field of ["source_id", "observed_at_utc", "indicator", "value"]) if (columns[field] === null) reasons.push("missing_column");
   if (columns.unit === null && !unitDefault) reasons.push("missing_column");
@@ -550,18 +712,28 @@ function suggest(source, facilityCode, remembered = [], sheetIndex = null) {
   if (Object.keys(status_map).length && !reuse) reasons.push("status_mapping");
   if (unknownIndicators.length) reasons.push("unknown_indicator");
   if (naiveTimes && mapping.utc_offset_minutes === null) reasons.push("time_zone");
-  const foreign = facilityValues.some(v => v.toUpperCase() !== String(facilityCode).toUpperCase());
+  const foreign = facilityCodes.some(v => v.toUpperCase() !== String(facilityCode).toUpperCase());
   // A remembered "the file belongs to the selected site" choice is not asked again for the same codes.
   if (foreign && !(reuse && saved.facility === "selected" && Array.isArray(saved.facility_values) &&
-      facilityValues.every(v => saved.facility_values.includes(v)))) reasons.push("facility_code");
+      facilityCodes.every(v => saved.facility_values.includes(v)))) reasons.push("facility_code");
   if (!exact && !reuse) reasons.push("new_layout");
+  // What the operator must see before anything is stored, even for a remembered layout.
+  const notes = [];
+  if (skipped.length) notes.push({ code: "skipped_rows", rows: skipped.slice(0, 20).map(s => s.row), count: skipped.length });
+  const hiddenRows = measured.filter(r => sheet.hiddenRows?.has(r.index)).map(r => r.index + 1);
+  if (hiddenRows.length) notes.push({ code: "hidden_rows", rows: hiddenRows.slice(0, 20), count: hiddenRows.length });
+  const hiddenColumns = [...FIELDS.map(f => columns[f]), timeColumn].filter(c => c !== null && sheet.hiddenColumns?.has(c));
+  if (hiddenColumns.length) notes.push({ code: "hidden_columns", columns: hiddenColumns.map(columnName) });
+  const dataSheets = source.sheets.flatMap((s, i) => !s.unusable && !s.hidden && (detectHeader(source.sheets, i)?.score || 0) >= 2 ? [s.name] : []);
+  if (dataSheets.length > 1) notes.push({ code: "several_sheets", sheets: dataSheets.slice(0, 10) });
+  reasons.push(...notes.map(n => n.code));
   return {
-    mapping, needsReview: reasons.length > 0, reasons: [...new Set(reasons)],
+    mapping, needsReview: reasons.length > 0, reasons: [...new Set(reasons)], notes,
     sheets: source.sheets.map(s => s.name), hiddenSheets: source.sheets.flatMap((s, i) => s.hidden ? [i] : []),
     headers: headers.map((h, i) => columnName(i) + (h ? " · " + h : "")),
-    facilityValues: facilityValues.slice(0, 10), statusValues: statusValues.map(value => ({ value, key: statusKey(value) })),
+    facilityValues: facilityCodes.slice(0, 10), statusValues: statusValues.map(value => ({ value, key: statusKey(value) })),
     unknownStatuses, indicatorValues: unknownIndicators.map(value => ({ value, key: norm(value) })), indicators: INDICATOR_CODES,
-    naiveTimes, rows: rows.length, offsets: OFFSETS,
+    naiveTimes, rows: measured.length, offsets: OFFSETS,
   };
 }
 
@@ -570,5 +742,11 @@ function sample(source, mapping, facilityCode, limit = 5) {
   canonicalCsv(rows);
   return rows.slice(0, limit);
 }
+/** The rows the import would store and the file rows it would skip, for the review screen. */
+function inspect(source, mapping, facilityCode) {
+  const result = convertDetailed(source, mapping, facilityCode);
+  canonicalCsv(result.rows);
+  return result;
+}
 
-module.exports = { VERSION, FIELDS, LABELS, OFFSETS, readSource, suggest, convert, sample, sourceRows, validateMapping, normalizeTime, identifier };
+module.exports = { VERSION, FIELDS, LABELS, OFFSETS, readSource, suggest, convert, sample, inspect, sourceRows, facilityValues, validateMapping, normalizeTime, identifier };

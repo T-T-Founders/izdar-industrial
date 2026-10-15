@@ -182,6 +182,7 @@ function overviewView() {
     }).join("") + "</div>" : empty(t("overview.noData"))) + "</div></section>";
 }
 
+const NOTE_KEYS = { hidden_rows: "intake.note.hidden_rows", hidden_columns: "intake.note.hidden_columns", several_sheets: "intake.note.several_sheets" };
 function intakeView() {
   const r = state.intake;
   if (!r) return empty(t("intake.empty"), importAction());
@@ -205,8 +206,15 @@ function intakeView() {
     String(Math.floor(Math.abs(v) / 60)).padStart(2, "0") + ":" + String(Math.abs(v) % 60).padStart(2, "0")]);
   const showZone = r.naiveTimes || m.utc_offset_minutes !== null || m.time_column != null || preview.error === "intake.timeZoneRequired";
   const indicators = r.indicatorValues || [];
+  // What the operator must see before loading: skipped rows follow the current mapping (preview).
+  const list = (items, count) => count > items.length ? t("intake.andMore", { list: items.join(", "), n: fmt(count - items.length) }) : items.join(", ");
+  const skipped = preview.skipped && !preview.error ? { rows: preview.skipped.slice(0, 20).map(s => s.row), count: preview.skipped.length } : (r.notes || []).find(n => n.code === "skipped_rows");
+  const notes = [...(skipped?.count ? [t("intake.note.skipped_rows", { rows: list(skipped.rows.map(fmt), skipped.count) })] : []),
+    ...(r.notes || []).filter(n => NOTE_KEYS[n.code]).map(n => t(NOTE_KEYS[n.code], {
+      rows: list((n.rows || []).map(fmt), n.count || 0), columns: (n.columns || []).join(", "), sheets: (n.sheets || []).map(s => "«" + s + "»").join(", ") }))];
   return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
     fmt(r.rows) + "</span></div>" +
+    (notes.length ? '<ul class="intake-notes">' + notes.map(text => "<li>" + html(text) + "</li>").join("") + "</ul>" : "") +
     (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
       r.sheets.map((name, i) => option(i, name + ((r.hiddenSheets || []).includes(i) ? " (" + t("intake.hidden") + ")" : ""), m.sheet === i)).join("") + "</select></div></div>" : "") +
     '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") +
