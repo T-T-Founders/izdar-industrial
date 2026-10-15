@@ -14,6 +14,8 @@ function removeCoreFixture(db) {
   for(const table of ["period_closures","core_runs","core_facts","core_revisions"]) db.run("DROP TABLE IF EXISTS "+table);
 }
 function removeApprovalFixture(db) {
+  removeForecastFixture(db);
   for(const table of ["approval_decisions","approval_packets"])db.run("DROP TABLE IF EXISTS "+table);
 }
-module.exports = { removeAccountingFixture, removeCoreFixture, removeApprovalFixture };
+function removeForecastFixture(db) { db.run("DROP TABLE IF EXISTS forecast_runs"); }
+module.exports = { removeAccountingFixture, removeCoreFixture, removeApprovalFixture, removeForecastFixture };

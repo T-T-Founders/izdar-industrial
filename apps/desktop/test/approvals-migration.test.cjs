@@ -87,7 +87,7 @@ for (const collision of [false, true])
     s = await LocalStore.open(dir);
     writer.close();
     writer = null;
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 12);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 13);
     async function check(store) {
       assert.deepEqual(store.getImport(x.importedReport.id), before.original);
       assert.deepEqual(
@@ -163,7 +163,7 @@ test("missing approval guard refuses open; failed WAL snapshot refuses schema-11
   await assert.rejects(LocalStore.open(dir), /approval.schemaMismatch/);
   const db = new DatabaseSync(path.join(dir, "izdar-data.sqlite"));
   db.exec(
-    "DROP TABLE approval_decisions;DROP TABLE approval_packets;PRAGMA user_version=11",
+    "DROP TABLE forecast_runs;DROP TABLE approval_decisions;DROP TABLE approval_packets;PRAGMA user_version=11",
   );
   db.close();
   const snapshot = LocalStore.prototype._snapshot;

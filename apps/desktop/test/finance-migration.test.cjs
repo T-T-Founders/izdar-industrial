@@ -45,7 +45,7 @@ for (const collision of [false, true])
       original = s.getImport(x.importedReport.id),
       history = s.remediationHistory(x.importedReport.id),
       closure = await s.core.verifyCoreClosure(x.period.id);
-    for (const table of ["approval_decisions", "approval_packets", "finance_scenarios", "finance_rule_revisions"])
+    for (const table of ["forecast_runs", "approval_decisions", "approval_packets", "finance_scenarios", "finance_rule_revisions"])
       s.db.run("DROP TABLE " + table);
     s.db.run("PRAGMA user_version=10");
     if (collision) s.db.run("CREATE TABLE finance_scenarios(conflict TEXT)");
@@ -78,7 +78,7 @@ for (const collision of [false, true])
     }
     s = await LocalStore.open(dir);
     writer.close();
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 12);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 13);
     assert.deepEqual(s.getImport(x.importedReport.id), original);
     assert.deepEqual(s.remediationHistory(x.importedReport.id), history);
     assert.deepEqual(await s.core.verifyCoreClosure(x.period.id), closure);
@@ -149,7 +149,7 @@ test("missing financial guards fail closed; snapshot failure refuses a schema-10
   await assert.rejects(LocalStore.open(dir), /finance.schemaMismatch/);
   const db = new DatabaseSync(path.join(dir, "izdar-data.sqlite"));
   db.exec(
-    "DROP TABLE approval_decisions;DROP TABLE approval_packets;DROP TABLE finance_scenarios;DROP TABLE finance_rule_revisions;PRAGMA user_version=10",
+    "DROP TABLE forecast_runs;DROP TABLE approval_decisions;DROP TABLE approval_packets;DROP TABLE finance_scenarios;DROP TABLE finance_rule_revisions;PRAGMA user_version=10",
   );
   db.close();
   const snapshot = LocalStore.prototype._snapshot;

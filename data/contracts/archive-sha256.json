@@ -37,5 +37,8 @@
   "apps/desktop/src/finance-scenario-v1.cjs": "86600cf5daf050c46db18443266633d77bc19aaf3ae54b4f9fc99513d83c2312",
   "apps/desktop/src/finance-export-v1.cjs": "6e65ad763466ac37d277d4b0adb0f3115ea5d8c96032ea24521c7e943bf0320f",
   "apps/desktop/src/approval-v1.cjs": "20987f5a6e2ed315fe0a612769f5237d70ce0fbda606d90954861d5d9a247562",
-  "apps/desktop/src/approval-schema-v12.cjs": "6c359aedcf5869d6b62899f0b9e42ea94b549c8054bc0a852b5a6975ceba81fe"
+  "apps/desktop/src/approval-schema-v12.cjs": "6c359aedcf5869d6b62899f0b9e42ea94b549c8054bc0a852b5a6975ceba81fe",
+  "apps/desktop/src/forecast-v1.cjs": "9ae391a9f635df89fa407f6a131393d86d45b488a4e78f3fa09eab6ae6f48236",
+  "apps/desktop/src/forecast-export-v1.cjs": "ce2671240dd62cbfbb101e87efad6eb7497f867a7ae88025b71e1b7f60bbf319",
+  "apps/desktop/src/forecast-schema-v13.cjs": "f337a892d7c086b7a49366075b40a59b209e2b4daadee378093b9d6e4c0dcba6"
 }

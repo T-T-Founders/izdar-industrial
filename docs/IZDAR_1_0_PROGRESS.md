@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 4 internal approval engineering technically accepted in #36; signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 12 on this branch (baseline 5); Stage 4 exact-head acceptance recorded below and in PR #36.
+Current stage: Stage 5 interval rate scenarios implemented for technical acceptance; Stage 4 internal engineering accepted and NCALayer diagnostics integrated in #38. Signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 13 on this branch (baseline 5); Stage 5 current-head acceptance recorded in its PR after CI.
 
 ## Verified baseline
 
@@ -85,7 +85,7 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 - Baseline documentation drift (v2 intake description and stale README v0.6
   heading) is corrected in #29; no historical evaluator was edited.
 
-Current scoped work: Stage 4 internal approval engineering and its technical
+Current scoped work: Stage 5 interval forecast engineering and its technical
 acceptance. Official reporting/payment activation and authentic signing remain
 blocked on source/specialist/certificate evidence. The implemented draft, scenario
 and internal review workflows can be tested safely on synthetic data without
@@ -339,3 +339,32 @@ NCA sources and transport threat model are recorded in NCALAYER.md. Service repl
 never enables verified signing; test identity/GOST/CMS trust cases remain external.
 No old packet, import, algorithm, migration or hash changes. Stage 5 interval-based
 forecast development continues independently of the missing test certificate.
+
+
+### NCALayer #38 acceptance and Stage 5 implementation
+
+The user confirmed only NCALayer is installed, without a test certificate.
+PR #38 head `90381a7d2dbe189cb0508989155109721f0e9ea6` passed all five jobs:
+CI 38779441966, Windows/macOS 38779441930. Ready then ordinary merge
+`0fee9a323433db0b76b8e0b8c6425e04f6e7efe7`; integration CI 38780445850 success.
+Local Node 160/160 and bundled Electron 120/120 passed. This accepts real read-only
+connectivity diagnostics, not a real-device certificate/signature test. Official
+sources, strict TLS boundary and external EDS gates are recorded in NCALAYER.md.
+
+Stage 5 independent engineering now implements immutable exact per-stream rate
+scenarios, minimum contiguous history/horizon rules, insufficient-data nulls,
+conditional internally reviewed threshold crossing, provenance/version resolvers,
+native XLSX/canonical JSON, SQLite 13 with WAL snapshot/rollback/restore, bounded
+workers and localized Windows UI. Predictions never become Core observations or
+legal totals. Source correction marks currentness stale but retains old bytes.
+See INTERVAL_FORECAST.md. Agent technical review/current-head CI evidence is in
+the Stage 5 PR after it completes; no legal/statistical/industrial certification.
+
+Stage 5 local acceptance evidence: 174/174 Node tests, 134/134 bundled Electron,
+all seven real UI workflows, syntax, npm audit (0 vulnerabilities), 22 shared
+validator parity cases and all 42 archived files passed. The 39 prior archived
+entries remain byte-exact; only the new forecast evaluator/exporter/schema-13 are
+added. A clean dependency installation/unpacked Linux ASAR resolves production
+updater dependencies and executes genuine forecast/Core/report/finance/approval
+workers and deterministic exports. Exact-head Windows/macOS and merge evidence
+are recorded in the Stage 5 PR after they actually finish.

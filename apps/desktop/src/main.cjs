@@ -24,6 +24,19 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
+  require("./forecast-ipc.cjs").bindForecastIpc(ipcMain, guarded, localStore.forecasts, async (revision, format, bytes) => {
+    const choice = await dialog.showSaveDialog(mainWindow, {
+      title: "IZDAR — Rate scenario / Сценарный прогноз",
+      defaultPath: path.join(app.getPath("documents"), "IZDAR-FORECAST-" + revision.id + "." + format),
+      filters: [{ name: "IZDAR rate scenario", extensions: [format] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+    });
+    if (choice.canceled || !choice.filePath) return null;
+    const selected = path.resolve(choice.filePath), normalized = value => process.platform === "win32" ? value.toLowerCase() : value;
+    if ([localStore.path, localStore.path + "-wal", localStore.path + "-shm"].some(file => normalized(file) === normalized(selected))) throw Error("forecast.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected, bytes);
+    return { success: true, sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"), source_state: revision.source_state };
+  });
+
   ipcMain.handle("izdar:probeNCALayer", guarded((...args) => {
     if (args.length) throw Error("approval.invalidRequest");
     return require("./ncalayer-probe.cjs").probeNCALayer();

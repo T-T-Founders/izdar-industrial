@@ -7,6 +7,7 @@ const state = {
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false,
+  forecastRuns: [], forecastDraft: null, forecastBusy: false, forecastCoreId: "",
   approvalPackets: [], approvalDraft: null, approvalBusy: false, ncalayerStatus: null,
   financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
   reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
@@ -26,7 +27,7 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^(?:accounting|intake|core|report|finance|approval)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  return text ? (/^(?:accounting|intake|core|report|finance|approval|forecast)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -83,16 +84,17 @@ async function reload() {
     const [imports,audit,profile,sources,periods,revisions,financeRules]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId)]):[[],[],{limits:[]},[],[],[],[]];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:periods[0]?.id||"";
-    const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId)]):[[],null,[],[],[]];
+    const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
     if(sequence!==reloadSequence)return;
     Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,sources,periods,sourceId,periodId,
-      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,
+      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
+      forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
       coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog")?.id||"",
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
     selectControls();render();
   } finally {
-    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy));}
+    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy));}
   }
 }
 
@@ -125,10 +127,10 @@ function render(animate = false) {
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, intake: intakeView };
-  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.scopeLoading));
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, intake: intakeView };
+  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.scopeLoading));
   content.innerHTML = views[state.view]();
-  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
+  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
@@ -1328,6 +1330,64 @@ document.addEventListener('submit', async event => {
     event.preventDefault(); const p = state.approvalDraft;
     const input = { packet_id: p.root.id, expected_head_sha256: p.head_sha256, decision: $('#approval-decision').value, reason: $('#approval-decision-reason').value };
     await approvalAction(() => api.appendApprovalDecision(input));
+  }
+});
+
+const forecastLabel = key => t('forecast.' + key);
+function forecastView() {
+  if (!state.facilityId) return empty(t('msg.addFacilityFirst'));
+  const field = (key, control) => '<label class="input-field">' + html(forecastLabel(key)) + control + '</label>';
+  const draft = state.forecastDraft, m = draft?.manifest, r = m?.result, saved = r?.input_manifest.run;
+  const runs = [...state.coreRuns, ...(saved && !state.coreRuns.some(x => x.id === saved.id) ? [saved] : [])];
+  const selected = runs.find(x => x.id === state.forecastCoreId), same = saved?.id === selected?.id;
+  const catalogCode = state.coreRevisions.find(x => x.id === selected?.catalog_revision_id)?.code;
+  const catalogIds = new Set(state.coreRevisions.filter(x => x.kind === 'catalog' && x.code === catalogCode).map(x => x.id));
+  const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && catalogIds.has(x.payload.catalog_revision_id) && !state.coreRevisions.some(n => n.supersedes_id === x.id));
+  const context = '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '<p>' + html(forecastLabel('disclaimer')) + '</p><p>' + html(forecastLabel('policy')) + '</p></section>';
+  const form = runs.length ? '<section class="panel"><h2>' + html(forecastLabel('create')) + '</h2><form id="forecast-form">' +
+    field('run', coreSelect('forecast-run', runs.map(x => [x.id, (state.sources.find(s => s.id === x.source_id)?.code || x.source_id) + ' · ' + (state.coreRevisions.find(c => c.id === x.catalog_revision_id)?.code || '') + ' · ' + x.output_sha256.slice(0, 12)]), state.forecastCoreId)) +
+    field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of : '')) +
+    field('limit', coreSelect('forecast-limit', [['', forecastLabel('not_selected')], ...limits.map(x => [x.id, x.code + ' · ' + x.payload.value + ' ' + x.payload.unit])], same ? r.input_manifest.limit_revision_id || '' : '')) +
+    field('reason', coreInput('forecast-reason', '')) + '<button class="btn primary">' + html(forecastLabel('create')) + '</button></form></section>' : '<section class="panel"><p>' + html(forecastLabel('needRun')) + '</p><button class="link" type="button" data-nav="core">' + html(t('nav.core')) + '</button></section>';
+  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2><ul>' + state.forecastRuns.map(x => '<li><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(date(x.created_at) + ' · ' + x.output_sha256.slice(0, 12)) + '</button></li>').join('') + '</ul></section>';
+  if (!r) return context + form + history;
+  const value = v => v ? v.numerator + (v.denominator === '1' ? '' : ' / ' + v.denominator) : forecastLabel('unavailable');
+  const preview = '<section class="panel" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
+    ['history_mass_kg','baseline_mass_kg','lower_mass_kg','upper_mass_kg','rate_kg_per_hour'].map(k => '<dt>' + html(forecastLabel(k)) + '</dt><dd>' + html(value(r[k])) + '</dd>').join('') +
+    '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p>' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p><p class="mono">SHA-256 · ' + html(draft.output_sha256) + '</p><p class="mono">Core SHA-256 · ' + html(m.core_run_sha256) + '</p><p>' + html(m.actor + ' · ' + date(m.created_at) + ' · ' + m.reason) + '</p><div class="inline-form"><button type="button" class="btn secondary" data-forecast-export="xlsx">XLSX</button><button type="button" class="btn secondary" data-forecast-export="json">JSON</button><button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button></div></section>';
+  return context + preview + form + history;
+}
+async function forecastAction(action) {
+  if (state.forecastBusy || state.scopeLoading) return;
+  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.forecastDraft;
+  state.forecastBusy = true; render();
+  try {
+    const result = await action(); if (result === null) return;
+    await reload(); const sequence = reloadSequence;
+    const draft = result?.manifest ? result : previous ? await api.getForecastRun(previous.manifest.id) : null;
+    if (sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
+      state.forecastDraft = draft; if (draft) state.forecastCoreId = draft.manifest.core_run_id;
+      notify(forecastLabel('saved'));
+    }
+  } catch (error) { notify(errorText(error, forecastLabel('failed')), true); }
+  finally { state.forecastBusy = false; render(); }
+}
+document.addEventListener('change', async event => {
+  if (event.target.id === 'forecast-period') { state.periodId = event.target.value; await reload(); }
+  if (event.target.id === 'forecast-run') { state.forecastCoreId = event.target.value; render(); }
+});
+document.addEventListener('submit', async event => {
+  if (event.target.id !== 'forecast-form') return;
+  event.preventDefault();
+  const input = { core_run_id: $('#forecast-run').value, as_of: $('#forecast-cutoff').value, limit_revision_id: $('#forecast-limit').value || null, reason: $('#forecast-reason').value };
+  await forecastAction(() => api.createForecastRun(input));
+});
+document.addEventListener('click', async event => {
+  const open = event.target.closest('[data-forecast-open]'); if (open) await forecastAction(() => api.getForecastRun(open.dataset.forecastOpen));
+  const exportButton = event.target.closest('[data-forecast-export]'); if (exportButton && state.forecastDraft) await forecastAction(() => api.exportForecastRun(state.forecastDraft.manifest.id, exportButton.dataset.forecastExport));
+  if (event.target.closest('#forecast-trace') && state.forecastDraft) {
+    const m = state.forecastDraft.manifest; state.sourceId = m.source_id; state.coreCatalogId = m.catalog_revision_id; state.view = 'core';
+    await coreAction(() => api.getCoreRun(m.core_run_id));
   }
 });
 
