@@ -70,7 +70,7 @@ if (!process.versions.electron) {
             document.querySelector('[data-action="coverage"]').click();
             await wait(() => document.querySelector('section[aria-live="polite"]'));
             assert(document.querySelector('section[aria-live="polite"] dl').textContent.includes('2'), "Coverage hours absent");
-            assert(document.querySelector('section[aria-live="polite"]').textContent.includes('2026-10-01T02:00:00.000Z'), "Gap not shown in UTC");
+            assert(document.querySelector('section[aria-live="polite"] time[datetime="2026-10-01T02:00:00.000Z"]'), "Gap start not shown");
             assert(document.querySelector('[data-open="'+importId+'"]'), "Source trace unavailable");
             for (const lang of ['kk','en','ru']) {
               document.querySelector('[data-lang="'+lang+'"]').click();

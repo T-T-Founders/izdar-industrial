@@ -53,7 +53,7 @@ if(!process.versions.electron){
      const scope={source_id:source,period_id:period,catalog_revision_id:catalog.id};
      await wait(async()=>(await window.izdar.listCoreFacts(scope)).length===1 && !document.getElementById('core-reason').value);
      document.getElementById('core-calculate').click();await wait(()=>document.getElementById('core-result'));
-     assert(document.getElementById('core-result').textContent.includes('3.6'),'Physical mass is missing');
+     assert(document.getElementById('core-result').textContent.includes('3,6 кг'),'Physical mass is missing');
      assert(document.getElementById('core-result').textContent.includes('не проверено'),'Unreviewed limit was treated as approved');
      assert(document.querySelector('[data-open="'+importId+'"]'),'Source trace is missing');
      for(const language of ['kk','en','ru']){

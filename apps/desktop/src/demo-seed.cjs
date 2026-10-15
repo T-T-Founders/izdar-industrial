@@ -4,6 +4,10 @@
  * empty database that lives in its own folder, so it can never mix with plant data.
  * Every value is invented; nothing here is a real plant, permit, rate or methodology.
  */
+const fs = require("node:fs");
+const fsp = require("node:fs/promises");
+const path = require("node:path");
+
 const ZONE = "Asia/Almaty";
 const HEAD = "№;Источник;Дата;Вещество;Значение;Ед. изм.;Статус";
 const EVIDENCE = { reference: "Демо: синтетические данные, не методика и не разрешение", sha256: "d".repeat(64) };
@@ -74,17 +78,29 @@ async function importJournal(store, facility, name, bytes) {
   return store.importMapped(facility.id, name, bytes, { ...proposal.mapping, utc_offset_minutes: 300 });
 }
 
-async function seedDemo(store) {
+// Report header values: plainly invented, readable on screen.
+const REPORT_VALUES = {
+  legal_name: "ТОО «Демо Металл» (вымышленное предприятие)", taxpayer_id: "000000000000", kato: "000000000",
+  location: "Демо-город, промышленная зона 1 (вымышленный адрес)", monitoring_program: "Демо-программа ПЭК, не утверждена",
+};
+const SEED_STEPS = 9;
+
+/** `progress(step, total)` reports how far the seed is; the demo start shows it on screen. */
+async function seedDemo(store, progress = () => {}) {
   if (store.organizations().length) return null;
+  const step = n => { try { progress(n, SEED_STEPS); } catch { /* display only */ } };
+  step(1);
   const org = await store.addOrganization("ТОО «Демо Металл» — синтетические данные");
   const site = await store.addFacility(org.id, "DEMO-01", "Демо-площадка №1");
-  await store.addFacility(org.id, "DEMO-02", "Демо-площадка №2 (пустая, для загрузки)");
+  await store.addFacility(org.id, "DEMO-02", "Демо-площадка №2 (без данных)");
   await store.setFacilityLimits(site.id, [{ indicator: "SO2", source_id: "IZA-0001", max_kg_per_observation: 1200 }]);
 
   // Q3 history: three monthly journals; September carries typical problems and an overlap with August.
+  step(2);
   const july = await importJournal(store, site, "Журнал ПЭК июль 2026.csv", csv("Журнал ПЭК, июль 2026 (ДЕМО)", journal(7, 1, 31)));
   const augustRows = journal(8, 1, 31), lastAugustDay = augustRows.filter(r => r[2].startsWith("31.08"));
   const august = await importJournal(store, site, "Журнал ПЭК август 2026.csv", csv("Журнал ПЭК, август 2026 (ДЕМО)", augustRows));
+  step(3);
   const september = await importJournal(store, site, "Журнал ПЭК сентябрь 2026.csv", csv("Журнал ПЭК, сентябрь 2026 (ДЕМО)", [
     ...lastAugustDay,
     ...journal(9, 1, 30, {
@@ -100,6 +116,7 @@ async function seedDemo(store) {
     "Единица: в журнале тонны, значение пересчитано по суточному отчёту котельной (демо)");
   await store.remediateRow(september.id, row(september, "IZA-0001", "NOX", 25), "confirm", "",
     "Пуск котла после ремонта, подтверждено начальником смены (демо)");
+  step(4);
   const october = await importJournal(store, site, "Журнал ПЭК 1–14 октября 2026.csv", csv("Журнал ПЭК, 1–14 октября 2026 (ДЕМО)", journal(10, 1, 14)));
 
   // Industrial accounting for the main stack: catalog, reviewed metadata and daily mass facts.
@@ -136,11 +153,13 @@ async function seedDemo(store) {
     }
   }
   const runs = [];
+  step(5);
   for (const indicator of ["SO2", "NOX"]) {
     await bind(july, quarter, indicator);
     await bind(august, quarter, indicator);
     await bind(september, quarter, indicator, null, r => r.observed_at_utc >= "2026-09");
     runs.push(await store.core.calculateCore({ source_id: stack.id, period_id: quarter.id, catalog_revision_id: catalogs[indicator].id }));
+    step(indicator === "SO2" ? 6 : 7);
   }
 
   // Internal report draft, cost scenario and approval packet for the quarter.
@@ -148,7 +167,7 @@ async function seedDemo(store) {
   const report = await store.reports.createReportRevision({ facility_id: site.id, period_id: quarter.id, report_type: "pek",
     run_ids: runs.map(r => r.id), reason: "Черновик ПЭК за III квартал для внутренней проверки (демо)",
     manual_entries: Object.keys(fields).map(field => ({ field,
-      value: { taxpayer_id: "000000000000", kato: "000000000" }[field] || "Демо: " + field,
+      value: REPORT_VALUES[field] || "Демо-значение (вымышлено)",
       reason: "Демо-значение", evidence: EVIDENCE })) });
   const rules = [];
   for (const [indicator, rate] of [["SO2", "20"], ["NOX", "20"]]) rules.push(await store.finance.createFinanceRule({ facility_id: site.id,
@@ -163,6 +182,7 @@ async function seedDemo(store) {
     reason: "Передано начальнику экологической службы (демо)" });
 
   // October so far against an internal monthly threshold: the forecast shows the trend.
+  step(8);
   await bind(october, month, "SO2");
   const permit = await revision("permit", "DEMO-PERMIT", { source_id: stack.id, authority: "Демо-орган", reference: "Не разрешение: демо", ...validity, evidence: EVIDENCE });
   await review(permit);
@@ -172,7 +192,43 @@ async function seedDemo(store) {
   const octoberRun = await store.core.calculateCore({ source_id: stack.id, period_id: month.id, catalog_revision_id: catalogs.SO2.id });
   await store.forecasts.createForecastRun({ core_run_id: octoberRun.id, as_of: "2026-10-15T00:00:00+05:00", limit_revision_id: limit.id,
     reason: "Сценарий до конца октября при текущей интенсивности (демо)" });
+  step(9);
   return { organization: org, facility: site };
 }
 
-module.exports = { seedDemo, demoFiles };
+// The demo profile lives in its own folder; nothing outside it is ever opened or removed.
+const DEMO_PROFILE = "IZDAR Industrial Demo";
+const DATABASE = "izdar-data.sqlite";
+const SEED_MARKER = "demo-seed-complete";
+function demoPaths(directory) {
+  const folder = path.resolve(directory);
+  if (path.basename(folder) !== DEMO_PROFILE) throw new Error("Демо-база открывается только из папки «" + DEMO_PROFILE + "»");
+  return { folder, database: path.join(folder, DATABASE), marker: path.join(folder, SEED_MARKER) };
+}
+/** True when the next demo start has to create the database (first start or an interrupted seed). */
+function demoSeedPending(directory) {
+  const { database, marker } = demoPaths(directory);
+  return !fs.existsSync(database) || !fs.existsSync(marker);
+}
+/**
+ * Opens the demo database and finishes its seed. The marker file is written only after
+ * the whole seed: a database without it (a first start that was closed or killed while
+ * seeding) is discarded and seeded again. Only the demo database files are removed.
+ */
+async function openDemoProfile(directory, LocalStore, progress = () => {}) {
+  const { folder, database, marker } = demoPaths(directory);
+  if (!fs.existsSync(database)) await fsp.rm(marker, { force: true });
+  else if (!fs.existsSync(marker)) for (const suffix of ["", "-wal", "-shm", "-journal"]) await fsp.rm(database + suffix, { force: true });
+  const pending = !fs.existsSync(marker);
+  const store = await LocalStore.open(folder);
+  if (pending) {
+    try {
+      await seedDemo(store, progress);
+      await store.flush();
+      await require("./storage.cjs").atomicWrite(marker, Buffer.from(JSON.stringify({ seeded_at: new Date().toISOString() }) + "\n"));
+    } catch (error) { await store.close().catch(() => {}); throw error; }
+  }
+  return store;
+}
+
+module.exports = { seedDemo, demoFiles, openDemoProfile, demoSeedPending, DEMO_PROFILE, SEED_MARKER };

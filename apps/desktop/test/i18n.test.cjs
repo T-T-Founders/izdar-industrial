@@ -43,8 +43,24 @@ test("known main-process errors are translated and unknown ones pass through", (
   assert.equal(i18n.serverText("Название: необходимо от 1 до 160 символов"), "Name: 1–160 characters, no control characters");
   assert.equal(i18n.serverText("Предприятие: необходимо от 1 до 160 символов без служебных знаков"), "Name: 1–160 characters, no control characters");
   assert.equal(i18n.serverText("Совсем новая ошибка"), "Совсем новая ошибка");
+  // The Russian field name inside an intake message is translated too.
+  assert.equal(i18n.serverText("Не выбран столбец: Источник"), "No column selected: Source");
+  assert.equal(i18n.serverText("Неверный формат экспорта"), "Invalid export format");
   i18n.setLanguage("ru");
   assert.equal(i18n.serverText("Площадка с этим кодом уже существует"), "Площадка с этим кодом уже существует");
+});
+
+test("decimals keep every digit in the UI locale and Kazakh dates read day.month.year", () => {
+  const i18n = loadI18n(), nbsp = s => s.replace(/[  ]/g, " ");
+  i18n.setLanguage("ru");
+  assert.equal(nbsp(i18n.formatDecimal("8559673.60")), "8 559 673,60");
+  assert.equal(nbsp(i18n.formatDecimal("-0.000123")), "-0,000123");
+  assert.equal(i18n.formatDecimal("<0,5"), "<0,5", "file text is not a number and stays as it is");
+  i18n.setLanguage("en");
+  assert.equal(i18n.formatDecimal("28949.73"), "28,949.73");
+  i18n.setLanguage("kk");
+  assert.equal(nbsp(i18n.formatDecimal("12138.68")), "12 138,68");
+  assert.match(i18n.formatDate("2026-10-15T12:00:00Z", "UTC"), /^15\.10\.2026/);
 });
 
 test("plural forms follow each language", () => {

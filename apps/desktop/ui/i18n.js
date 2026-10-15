@@ -472,7 +472,10 @@ const SERVER_ERRORS = [
   [/^Целостность нарушена: экспорт ПЭК заблокирован$/, { kk: "Тұтастық бұзылған: ӨЭБ экспорты бұғатталды", en: "Integrity is broken; PEK export is blocked" }],
   [/^Подтвердить можно только статистическую аномалию$/, { kk: "Тек статистикалық аномалияны растауға болады", en: "Only a statistical anomaly can be confirmed" }],
   [/^Неверный часовой пояс отчётных суток$/, { kk: "Есептік тәуліктің уақыт белдеуі қате", en: "Invalid reporting day time zone" }],
-  [/^Не выбран столбец: (.+)$/, { kk: "Баған таңдалмаған: $1", en: "No column selected: $1" }],
+  // The field name comes from the intake converter in Russian; it is translated like the mapping labels.
+  [/^Не выбран столбец: (.+)$/, { kk: match => "Баған таңдалмаған: " + intakeFieldName(match[1], "kk"), en: match => "No column selected: " + intakeFieldName(match[1], "en") }],
+  [/^Неверный лист$/, { kk: "Парақ қате", en: "Invalid sheet" }],
+  [/^Неверный формат экспорта$/, { kk: "Экспорт пішімі қате", en: "Invalid export format" }],
   [/^Один столбец выбран для двух полей$/, { kk: "Бір баған екі өріске таңдалған", en: "One column is selected for two fields" }],
   [/^Неверная схема сопоставления$/, { kk: "Бағандарды сәйкестендіру қате", en: "Invalid column mapping" }],
   [/^Источники «(.+)» и «(.+)» дают одинаковый код (\S+)\. Переименуйте один из них в файле$/,
@@ -501,9 +504,9 @@ const SERVER_ERRORS = [
 ];
 
 const LOCALES = { ru: "ru-RU", kk: "kk-KZ", en: "en-GB" };
-// Some ICU builds lack kk-KZ data; Kazakhstan uses the same number/date conventions as ru-RU.
-const supported = locale => Intl.DateTimeFormat.supportedLocalesOf([locale]).length > 0;
-const FORMAT_LOCALES = { ...LOCALES, kk: supported("kk-KZ") ? "kk-KZ" : "ru-RU" };
+// Kazakhstan uses the same number/date conventions as ru-RU. Chromium reports kk-KZ as supported
+// but formats it like English ("12,138.68", "2026-10-15"), so ru-RU formats numbers and dates in KK.
+const FORMAT_LOCALES = { ...LOCALES, kk: "ru-RU" };
 const LANGUAGES = Object.keys(LOCALES);
 let language = "ru";
 
@@ -524,21 +527,35 @@ function tn(key, count, format) {
   return interpolate(forms[form] ?? forms.other, { n: format ? format(count) : count });
 }
 const formatNumber = value => new Intl.NumberFormat(FORMAT_LOCALES[language], { maximumFractionDigits: 2 }).format(Number(value || 0));
-function formatDate(value) {
+/** A plain decimal string ("8559673.60") in the UI locale, every digit kept; other text is returned as is. */
+function formatDecimal(text) {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(text ?? "").trim());
+  if (!match) return String(text ?? "");
+  const locale = FORMAT_LOCALES[language];
+  const separator = new Intl.NumberFormat(locale).formatToParts(1.5).find(part => part.type === "decimal")?.value || ".";
+  return match[1] + BigInt(match[2]).toLocaleString(locale) + (match[3] ? separator + match[3] : "");
+}
+// `timeZone` (e.g. "UTC") shows the instant in that zone instead of the computer's.
+function formatDate(value, timeZone) {
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ?
     // Local time always carries its zone, so it cannot be confused with UTC values nearby.
-    parsed.toLocaleString(FORMAT_LOCALES[language], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short" }) : String(value || "");
+    parsed.toLocaleString(FORMAT_LOCALES[language], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+      ...(typeof timeZone === "string" ? { timeZone } : {}) }) : String(value || "");
 }
 const issueText = (code, fallback) => (language === "ru" ? fallback : ISSUES[language]?.[code]) || fallback;
 function serverText(message) {
   if (language === "ru") return message;
   for (const [pattern, translations] of SERVER_ERRORS) {
-    const match = message.match(pattern);
-    if (match) return translations[language].replace(/\$(\d)/g, (_, index) => match[index] ?? "");
+    const match = message.match(pattern), text = match && translations[language];
+    if (match) return typeof text === "function" ? text(match) : text.replace(/\$(\d)/g, (_, index) => match[index] ?? "");
   }
   return message;
 }
+// Russian field names used in intake messages (intake-v3 LABELS) → the mapping label in the UI language.
+const INTAKE_FIELD_NAMES = { "ID измерения": "observation_id", "Площадка": "facility_id", "Источник": "source_id", "Дата и время": "observed_at_utc",
+  "Вещество": "indicator", "Значение": "value", "Единица": "unit", "Статус": "status" };
+const intakeFieldName = (name, lang) => DICTIONARIES[lang]["intake." + INTAKE_FIELD_NAMES[name]] || name;
 function applyStatic(root = document) {
   for (const node of root.querySelectorAll("[data-i18n]")) node.textContent = t(node.dataset.i18n);
   for (const node of root.querySelectorAll("[data-i18n-aria]")) node.setAttribute("aria-label", t(node.dataset.i18nAria));
@@ -1847,8 +1864,75 @@ const NCALAYER_COPY = {
 };
 for(const lang of Object.keys(NCALAYER_COPY))Object.assign(DICTIONARIES[lang],NCALAYER_COPY[lang]);
 
+// File row numbers, readable quantities and labels that replaced internal ids on screen.
+const UNIT_SYMBOLS = {
+  ru: { kg: "кг", t: "т", g: "г", "g/s": "г/с", "kg/h": "кг/ч", "kg/s": "кг/с", "mg/m3": "мг/м³", "g/m3": "г/м³", "kg/m3": "кг/м³", "m3/s": "м³/с", "m3/h": "м³/ч" },
+  kk: { kg: "кг", t: "т", g: "г", "g/s": "г/с", "kg/h": "кг/сағ", "kg/s": "кг/с", "mg/m3": "мг/м³", "g/m3": "г/м³", "kg/m3": "кг/м³", "m3/s": "м³/с", "m3/h": "м³/сағ" },
+  en: { kg: "kg", t: "t", g: "g", "g/s": "g/s", "kg/h": "kg/h", "kg/s": "kg/s", "mg/m3": "mg/m³", "g/m3": "g/m³", "kg/m3": "kg/m³", "m3/s": "m³/s", "m3/h": "m³/h" },
+};
+const DISPLAY_COPY = {
+  ru: {
+    "ui.close": "Закрыть", "ui.exactValue": "Точное значение: {value}",
+    "audit.confirmed": "подтверждено без изменения: {value}",
+    "accounting.row": "Строка в файле", "core.row": "Строка в файле", "core.file": "Файл",
+    "accounting.rowNotInFile": "В файле нет измерения в строке {n}. Номер строки — как на экране «Файлы».",
+    "core.rowNotInFile": "В файле нет измерения в строке {n}. Номер строки — как на экране «Файлы».",
+    "core.noGaps": "Непокрытых интервалов нет.", "core.noLimit": "Норматив для этого источника, вещества и периода не задан.",
+    "forecast.noHistory": "Сохранённых сценариев за этот период нет.", "forecast.coreHash": "SHA-256 расчёта промышленного учёта",
+    "finance.noHistory": "Сохранённых версий сценария нет.", "finance.mrpShort": "МРП, KZT",
+    "finance.trace": "Открыть расчёт промышленного учёта", "finance.missingRuns": "Не выбраны расчёты промышленного учёта.",
+    "finance.staleRun": "Расчёт промышленного учёта устарел.",
+    "report.field.IZDAR.payment_kzt": "Сумма платы, KZT", "report.field.IZDAR.unmapped.treatment_columns": "Графы об очистке выбросов",
+    "report.field.IZDAR.unmapped.monitoring_program_fields": "Поля программы ПЭК",
+    "org.codeHint": "Код площадки в файлах, например PLANT_A", "accounting.code": "Код источника (как в файле)",
+    "title.reports": "Черновики отчётов", "title.approvals": "Согласование", "title.forecast": "Прогноз", "title.organizations": "Предприятия",
+    "records.count": "Строк с измерениями", "issues.count": "Замечаний",
+  },
+  kk: {
+    "ui.close": "Жабу", "ui.exactValue": "Нақты мән: {value}",
+    "audit.confirmed": "өзгеріссіз расталды: {value}",
+    "accounting.row": "Файлдағы жол", "core.row": "Файлдағы жол", "core.file": "Файл",
+    "accounting.rowNotInFile": "Файлдың {n}-жолында өлшем жоқ. Жол нөмірі «Файлдар» экранындағыдай.",
+    "core.rowNotInFile": "Файлдың {n}-жолында өлшем жоқ. Жол нөмірі «Файлдар» экранындағыдай.",
+    "core.noGaps": "Жабылмаған аралықтар жоқ.", "core.noLimit": "Осы көз, зат және кезең үшін норматив берілмеген.",
+    "forecast.noHistory": "Осы кезеңде сақталған сценарийлер жоқ.", "forecast.coreHash": "Өндірістік есеп нәтижесінің SHA-256",
+    "finance.noHistory": "Сценарийдің сақталған нұсқалары жоқ.", "finance.mrpShort": "АЕК, KZT",
+    "finance.trace": "Өндірістік есеп нәтижесін ашу", "finance.missingRuns": "Өндірістік есеп нәтижелері таңдалмаған.",
+    "finance.staleRun": "Өндірістік есеп нәтижесі ескірген.",
+    "report.field.IZDAR.payment_kzt": "Төлем сомасы, KZT", "report.field.IZDAR.unmapped.treatment_columns": "Шығарындыларды тазарту бағандары",
+    "report.field.IZDAR.unmapped.monitoring_program_fields": "ӨЭБ бағдарламасының өрістері",
+    "org.codeHint": "Файлдардағы алаң коды, мысалы PLANT_A", "accounting.code": "Көз коды (файлдағыдай)",
+    "title.reports": "Есеп жобалары", "title.approvals": "Келісу", "title.forecast": "Болжам", "title.organizations": "Кәсіпорындар",
+    "records.count": "Өлшемі бар жолдар", "issues.count": "Ескертулер",
+  },
+  en: {
+    "ui.close": "Close", "ui.exactValue": "Exact value: {value}",
+    "audit.confirmed": "confirmed unchanged: {value}",
+    "accounting.row": "Row in the file", "core.row": "Row in the file", "core.file": "File",
+    "accounting.rowNotInFile": "The file has no measurement in row {n}. Use the row number shown on the Files screen.",
+    "core.rowNotInFile": "The file has no measurement in row {n}. Use the row number shown on the Files screen.",
+    "core.noGaps": "No uncovered intervals.", "core.noLimit": "No permit limit is set for this source, substance and period.",
+    "forecast.noHistory": "No saved scenarios for this period.", "forecast.coreHash": "Industrial accounting run SHA-256",
+    "finance.noHistory": "No saved scenario versions.", "finance.mrpShort": "MRP, KZT",
+    "finance.trace": "Open the industrial accounting run", "finance.missingRuns": "No industrial accounting runs selected.",
+    "finance.staleRun": "The industrial accounting run is stale.",
+    "forecast.run": "Industrial accounting run", "forecast.needRun": "Create an industrial accounting run for this period first.",
+    "forecast.changed_since_snapshot": "Source data changed. Recalculate industrial accounting.",
+    "forecast.staleRun": "Stale calculation. Recalculate industrial accounting first.",
+    "report.field.IZDAR.payment_kzt": "Payment amount, KZT", "report.field.IZDAR.unmapped.treatment_columns": "Emission treatment columns",
+    "report.field.IZDAR.unmapped.monitoring_program_fields": "PEK programme fields",
+    "org.codeHint": "The site code used in files, e.g. PLANT_A", "accounting.code": "Source code (as in the file)",
+    "title.reports": "Report drafts", "title.approvals": "Approvals", "title.forecast": "Forecast", "title.organizations": "Companies",
+    "records.count": "Rows with measurements", "issues.count": "Findings",
+  },
+};
+for (const lang of Object.keys(DISPLAY_COPY)) {
+  Object.assign(DICTIONARIES[lang], DISPLAY_COPY[lang]);
+  for (const [code, symbol] of Object.entries(UNIT_SYMBOLS[lang])) DICTIONARIES[lang]["unit." + code] = DICTIONARIES[lang]["core." + code] = symbol;
+}
+
 window.I18N = Object.freeze({
-  LANGUAGES, setLanguage, t, tn, formatNumber, formatDate, issueText, serverText, applyStatic,
+  LANGUAGES, setLanguage, t, tn, formatNumber, formatDecimal, formatDate, issueText, serverText, applyStatic,
   get language() { return language; },
 });
 })();

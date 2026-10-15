@@ -38,3 +38,41 @@ test("the demo database is complete, verifiable and only seeded once", async t =
     3: { review: true, codes: ["relative_outlier"], status: "verified" },
   });
 });
+
+test("an interrupted first demo start is seeded again, a finished demo is kept and nothing else is touched", async t => {
+  const { openDemoProfile, demoSeedPending, DEMO_PROFILE, SEED_MARKER } = require("../src/demo-seed.cjs");
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-demo-profile-"));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const folder = path.join(parent, DEMO_PROFILE);
+  assert.equal(demoSeedPending(folder), true, "first start");
+  // A first start that was closed while seeding: a partial database and no marker.
+  const partial = await LocalStore.open(folder);
+  await partial.addOrganization("ТОО «Демо Металл» — синтетические данные");
+  await partial.close();
+  assert.equal(demoSeedPending(folder), true, "partial seed");
+  const steps = [];
+  const store = await openDemoProfile(folder, LocalStore, (n, total) => steps.push([n, total]));
+  const [organization] = store.organizations(), facility = store.facilities(organization.id).find(f => f.code === "DEMO-01");
+  const october = store.accounting.listReportingPeriods(facility.id).find(p => p.name.startsWith("Октябрь"));
+  assert.equal(store.organizations().length, 1, "the partial company is gone");
+  assert.equal(store.imports(facility.id).length, 4);
+  assert.equal((await store.forecasts.listForecastRuns(october.id)).length, 1, "the seed ran to the end");
+  assert.deepEqual(steps.at(-1), [9, 9]);
+  await store.close();
+  assert.equal(demoSeedPending(folder), false);
+  await fs.access(path.join(folder, SEED_MARKER));
+  // A finished demo database is opened as it is.
+  const reopened = await openDemoProfile(folder, LocalStore, () => assert.fail("a finished demo must not be seeded again"));
+  assert.equal(reopened.organizations()[0].id, organization.id);
+  await reopened.close();
+  // Removing the database by hand also starts over instead of opening an empty demo.
+  for (const suffix of ["", "-wal", "-shm"]) await fs.rm(path.join(folder, "izdar-data.sqlite" + suffix), { force: true });
+  assert.equal(demoSeedPending(folder), true);
+  // Only the demo folder can ever be reset; a work profile is refused and left untouched.
+  const work = path.join(parent, "IZDAR Industrial");
+  await fs.mkdir(work);
+  await fs.writeFile(path.join(work, "izdar-data.sqlite"), "plant data");
+  assert.throws(() => demoSeedPending(work), /Демо-база/);
+  await assert.rejects(openDemoProfile(work, LocalStore), /Демо-база/);
+  assert.equal(await fs.readFile(path.join(work, "izdar-data.sqlite"), "utf8"), "plant data");
+});

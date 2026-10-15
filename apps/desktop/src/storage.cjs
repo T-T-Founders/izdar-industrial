@@ -519,8 +519,27 @@ class LocalStore {
     if (!selectOne(this.db,"SELECT id FROM imports WHERE id=?",[id])) throw Error("Импорт не найден");
     return selectAll(this.db,"SELECT payload_json FROM row_remediations WHERE import_id=? ORDER BY sequence",[id]).map(e=>JSON.parse(e.payload_json));
   }
+  // The plant-file row of every canonical row (row n is index n-2); null when an import
+  // numbers its rows as the file does (imports made before intake-v3).
+  _sourceRows(importId) {
+    const row = selectOne(this.db, "SELECT source_rows_json FROM imports WHERE id=?", [importId]);
+    const rows = row?.source_rows_json ? parsed(row.source_rows_json) : null;
+    return Array.isArray(rows) ? rows : null;
+  }
+  /** Read-only: per import of a site, the file row numbers and substances shown on other screens. */
+  importIndex(facilityId) {
+    if (!selectOne(this.db, "SELECT id FROM facilities WHERE id=?", [facilityId])) throw new Error("Площадка не найдена");
+    return selectAll(this.db, "SELECT id, totals_json FROM imports WHERE facility_id=? ORDER BY created_at DESC, id DESC", [facilityId]).map(row => {
+      const totals = parsed(row.totals_json);
+      return { id: row.id, source_rows: this._sourceRows(row.id), indicators: Array.isArray(totals) ? totals.map(t => t.indicator) : [] };
+    });
+  }
+  // Corrections carry the file name and the row number as the plant file shows it.
   auditTrail(facilityId=null) {
-    return this.imports(facilityId).flatMap(r=>this.remediationHistory(r.id)).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
+    return this.imports(facilityId).flatMap(r=>{
+      const rows=this._sourceRows(r.id);
+      return this.remediationHistory(r.id).map(e=>({...e,filename:r.dataset.filename,file_row:rows?.[e.row_number-2]??e.row_number}));
+    }).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
   getImport(id) {
     const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,contract_snapshot_json,screening_options_json,source_rows_json,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);

@@ -15,6 +15,7 @@
   --font: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
   --ease: cubic-bezier(.2, .7, .2, 1);
+  --shadow: 0 6px 18px oklch(25% .045 262 / .14);
   color-scheme: light;
 }
 :root[data-theme=dark] {
@@ -29,6 +30,7 @@
   --ok: oklch(76% .13 155);
   --warn: oklch(81% .12 80);
   --danger: oklch(71% .16 25);
+  --shadow: 0 6px 18px oklch(0% 0 0 / .45);
   color-scheme: dark;
 }
 
@@ -90,12 +92,13 @@ h1, h2, h3, p { margin: 0; }
 .segmented button[aria-pressed=true] { background: var(--surface); color: var(--accent); box-shadow: 0 0 0 1px var(--line); }
 
 .main { flex: 1; min-width: 0; padding: 24px 32px 20px; display: flex; flex-direction: column; gap: 20px; }
-.page-head { display: flex; align-items: flex-end; gap: 16px 24px; flex-wrap: wrap; }
-.page-head h1 { font-size: clamp(20px, 1.2rem + .6vw, 26px); line-height: 1.2; letter-spacing: -.02em; margin-right: auto; }
+/* The title has its own line, so the pickers and buttons stay in the same place on every screen. */
+.page-head { display: flex; align-items: flex-end; gap: 12px 24px; flex-wrap: wrap; }
+.page-head h1 { flex-basis: 100%; font-size: clamp(20px, 1.2rem + .6vw, 26px); line-height: 1.2; letter-spacing: -.02em; }
 .scope { display: flex; gap: 12px; flex-wrap: wrap; }
 .scope-field { display: grid; gap: 2px; font-size: 12px; color: var(--mute); }
-.scope-field select { min-width: 180px; max-width: 280px; }
-.page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.scope-field select { min-width: 200px; max-width: 400px; }
+.page-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 
 /* ---------- controls ---------- */
 .btn {
@@ -123,6 +126,10 @@ select, .form-input {
 .form-input[aria-invalid=true] { border-color: var(--danger); }
 .inline-form { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .input-field { display: grid; gap: 4px; flex: 1 1 180px; font-size: 13px; color: var(--mute); }
+/* Long option texts (calculation lists) must not widen a form past its panel. */
+.input-field select { width: 100%; min-width: 0; }
+.input-field:has(select[multiple]) { flex-basis: 100%; }
+.nowrap, .quantity { white-space: nowrap; }
 .input-field small { font-size: 12px; }
 .form-error { flex-basis: 100%; color: var(--danger); font-size: 13px; font-weight: 600; }
 
@@ -148,11 +155,16 @@ select, .form-input {
 .empty strong { color: var(--fg); font-size: 15px; }
 .empty .btn { margin-top: 6px; }
 
+/* Sticks to the top of the window, so a result is seen however far the page is scrolled. */
 .notice {
-  padding: 10px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
-  background: var(--accent-soft); color: var(--fg); font-weight: 600;
+  position: sticky; top: 12px; z-index: 20; display: flex; align-items: flex-start; gap: 12px;
+  padding: 10px 10px 10px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
+  background: var(--accent-soft); color: var(--fg); font-weight: 600; box-shadow: var(--shadow);
   animation: notice .18s var(--ease);
 }
+.notice > span { flex: 1; min-width: 0; }
+.notice-close { border: 0; background: none; color: inherit; font-size: 18px; line-height: 1; padding: 0 4px; opacity: .65; }
+.notice-close:hover { opacity: 1; }
 .notice.error { background: var(--surface); border-color: var(--danger); color: var(--danger); }
 @keyframes notice { from { opacity: 0; transform: translateY(-6px); } }
 
@@ -237,6 +249,8 @@ tr.flash td { animation: flash 1.4s var(--ease); }
 .mt-20 { margin-top: 20px; }
 .quality { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--fg); font-size: 12px; font-weight: 700; }
 .panel > .btn, .panel > form > .btn, .panel > .link { justify-self: start; }
+/* Stacked forms (approvals, forecast, cost scenario) keep the same spacing as the inline ones. */
+.panel > form:not(.inline-form) { display: grid; gap: 12px; }
 .panel ul:empty { display: none; }
 .panel dl:not(.facts) { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 8px 0; }
 .panel dl:not(.facts) dt { color: var(--mute); }
