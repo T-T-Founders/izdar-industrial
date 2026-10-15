@@ -29,11 +29,11 @@ Audit/decision tables are append-only, with PostgreSQL and Desktop triggers. Sou
 ### IZDAR 1.0 first accounting slice (integration work, not released)
 
 Sources, timezone-aware periods and explicitly typed row bindings are separate
-append-only domain entities in SQLite schema 7. Coverage uses replay-verified
+append-only domain entities in SQLite schema 8 (introduced in 7). Coverage uses replay-verified
 inputs in bounded read-only workers, rejects conflicting intervals and retains
 immutable manifests/results. It never derives period mass from file totals.
 Existing imports, contracts, source hashes and correction histories are unchanged.
-Schema 6 is reserved for open intake PR #27 and is refused until coordinated.
+Schemas 6 and 7 upgrade additively through bridge 8; intake-v1/v2 retain separate resolvers.
 See [ENVIRONMENTAL_ACCOUNTING.md](ENVIRONMENTAL_ACCOUNTING.md) for limits,
 upgrade/restore semantics and remaining Stage 1 work. Electron remains offline;
 the separate Web/API edition is not expanded.

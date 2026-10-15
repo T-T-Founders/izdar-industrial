@@ -19,8 +19,8 @@ read-only SQLite worker snapshots with concurrency/heap/time limits. A correctio
 invalidates pinned bindings; conflicts fail closed for coverage. Four new domain
 tables reject UPDATE/DELETE. These are local consistency controls, not independent
 attestation or employee RBAC. Existing source bytes and remediation hashes are
-untouched. Schema-6 intake work remains an explicit integration gate; no schema-7
-installer is released by this PR. See ENVIRONMENTAL_ACCOUNTING.md for migration,
+untouched. Schema-6 intake and Task 0B schema-7 upgrades are reconciled by additive bridge 8.
+No installer is published by technical acceptance. See ENVIRONMENTAL_ACCOUNTING.md for migration,
 WAL-aware restore, limits and remaining methodology requirements.
 
 

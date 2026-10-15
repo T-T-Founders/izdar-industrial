@@ -38,6 +38,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npm run test:ui
+      - name: Real Windows intake review and replay
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:intake-ui
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs

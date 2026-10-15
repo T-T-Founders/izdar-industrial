@@ -19,7 +19,7 @@ days retain actual 23/25 elapsed hours. No browser timezone is substituted.
 
 ## Model and physical dimensions
 
-SQLite schema **7** adds append-only tables:
+SQLite schema **8** (accounting tables introduced in 7) adds append-only tables:
 
 | Table | Evidence |
 |---|---|
@@ -116,12 +116,12 @@ DDL/version change is transactional. Source bytes/digests, saved reports/contrac
 original event JSON/hashes and remediation triggers remain unchanged. Schemas
 3/4/5 have permanent synthetic upgrade/reopen/restore fixtures. Newer schemas fail.
 
-Open [PR #27](https://github.com/kandykbayevtagir-wq/izdar-industrial/pull/27)
-reserves schema 6 for intake-v1. This feature does not silently incorporate it:
-schema 6 is rejected before writes. **Do not distribute schema 7 until intake
-converters and migrations are reviewed and reconciled.** This version gap records
-branch coordination. It does not mean #27 has been merged. Older binaries reject
-schema 7; rollback requires a trusted pre-upgrade snapshot and matching binary.
+PR #27 and #29 are reconciled without rewriting either history. Intake schema
+6 upgrades to accounting 7 and bridge 8; the original Task 0B schema 7 (without
+intake columns) receives only additive nullable columns in bridge 8. All existing
+source bytes, canonical CSV, snapshots and correction events remain in place.
+Old binaries reject 8; rollback requires the trusted pre-upgrade snapshot and
+matching binary. New intake-v2 and archived intake-v1 resolve independently.
 
 Restore: stop all IZDAR processes; preserve/move the old SQLite main file and
 matching WAL/SHM together; restore an app-created snapshot in an empty userData

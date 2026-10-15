@@ -1,7 +1,7 @@
 {
   "name": "@izdar/desktop",
   "version": "0.7.0",
-  "description": "IZDAR Industrial — offline local-first workstation",
+  "description": "IZDAR Industrial \u2014 offline local-first workstation",
   "private": true,
   "main": "src/main.cjs",
   "author": "IZDAR Industrial",
@@ -12,7 +12,8 @@
     "test:ui": "node scripts/smoke-accounting.cjs",
     "test": "node --test test/*.test.cjs",
     "build:win": "electron-builder --win nsis --x64 --publish never",
-    "build:mac": "electron-builder --mac dmg zip --universal --publish never"
+    "build:mac": "electron-builder --mac dmg zip --universal --publish never",
+    "test:intake-ui": "node scripts/smoke-intake.cjs"
   },
   "dependencies": {
     "csv-parse": "7.0.3",
@@ -26,7 +27,7 @@
   "build": {
     "appId": "kz.izdar.industrial.desktop",
     "productName": "IZDAR Industrial",
-    "copyright": "Copyright © IZDAR Industrial. All rights reserved.",
+    "copyright": "Copyright \u00a9 IZDAR Industrial. All rights reserved.",
     "asar": true,
     "directories": {
       "output": "release",
