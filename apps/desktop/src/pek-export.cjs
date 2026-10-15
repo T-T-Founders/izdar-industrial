@@ -4,6 +4,22 @@ const DISCLAIMER="Производственная сводная ведомос
 const QUALIFICATION="Не государственный бланк, без ЭЦП. Лимиты — контроль качества в kg/замер, не нормативы ПДВ/НДВ.";
 // Binary floats (1.005 t -> 1004.9999999999999 kg) are shown to nine decimals, never as noise.
 const tidy=value=>typeof value==="number"&&Number.isFinite(value)?Number(value.toFixed(9)):value;
+// Excel's cell limit. Like the report/finance/forecast exporters, refuse rather than truncate.
+const MAX_CELL=32767;
+// Raw source text is evidence and is never edited. Code points that XML 1.0 cannot
+// carry (U+FFFE/U+FFFF, lone surrogates) are shown as U+FFFD in the XLSX copy only;
+// the audit sheet keeps the source digest. C0 controls are dropped by the writer.
+const xmlText=value=>typeof value==="string"?value.toWellFormed().replace(/[\uFFFE\uFFFF]/g,"\uFFFD"):value;
+// Shortest round-trip digits of a finite number, never in exponent notation.
+function plainDecimal(value){
+  const text=String(value);
+  if(!text.includes("e"))return text;
+  const [mantissa,exponent]=text.split("e"),sign=mantissa.startsWith("-")?"-":"";
+  const [whole,fraction=""]=mantissa.replace("-","").split("."),digits=whole+fraction,point=whole.length+Number(exponent);
+  if(point<=0)return sign+"0."+"0".repeat(-point)+digits;
+  if(point>=digits.length)return sign+digits+"0".repeat(point-digits.length);
+  return sign+digits.slice(0,point)+"."+digits.slice(point);
+}
 const SUMMARY_HEADERS=["facility","source","pollutant/parameter","unit","measurement_count","total_mass_kg","mean_value","max_value","remediation_count","quality_limit_status"];
 function exportSheets(detail,contract){
   const events=detail.remediations||[],profile=detail.limit_profile_snapshot,issues=new Map(),groups=new Map();
@@ -34,13 +50,17 @@ function exportSheets(detail,contract){
 }
 function exportPek(detail,contract,format){
   if(!["xlsx","csv"].includes(format))throw Error("Допустимы форматы xlsx и csv");
-  const sheets=exportSheets(detail,contract);
-  if(format==="xlsx")return writeWorkbook(sheets);
+  const sheets=exportSheets(detail,contract),written=format==="xlsx"?sheets:sheets.slice(0,1);
+  if(written.some(([,rows])=>rows.some(row=>row.some(value=>String(value??"").length>MAX_CELL))))throw Error("intake.tooMuchData");
+  if(format==="xlsx")return writeWorkbook(sheets.map(([name,rows])=>[name,rows.map(row=>row.map(xmlText))]));
+  // The CSV uses ";" for Russian-locale Excel, so numbers carry a decimal comma
+  // (15.04 would otherwise open as a date). Text cells are written unchanged.
   const cell=value=>{
+    if(typeof value==="number"&&Number.isFinite(value))return plainDecimal(value).replace(".",",");
     let text=String(value??"");
     if(typeof value==="string"&&/^[\s]*[=+@-]/.test(text))text="'"+text;
     return /[;"\r\n]/.test(text)?'"'+text.replace(/"/g,'""')+'"':text;
   };
   return new TextEncoder().encode("\uFEFF"+sheets[0][1].map(row=>row.map(cell).join(";")).join("\n")+"\n");
 }
-module.exports={DISCLAIMER,exportSheets,exportPek};
+module.exports={DISCLAIMER,MAX_CELL,exportSheets,exportPek,plainDecimal};
