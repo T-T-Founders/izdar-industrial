@@ -292,3 +292,13 @@ External methodological/legal validation, real measurement uncertainty models,
 independent catalog taxonomy and native Kazakh review remain required before a
 production/regulatory acceptance claim. Physical examples are synthetic. No
 industrial equipment, government submission endpoint or signing identity is used.
+
+### Accounting v2 acceptance refinement
+
+New calculations select `industrial-accounting-v2`; v1 is byte-frozen and remains
+available by a fixed resolver for historical runs. In addition to v1's blocked
+full-period result, v2 excludes the full transitive overlap cluster of a missing /
+ambiguous interval from *partial* eligible mass and coverage. An ambiguous or
+unreviewed counter reading cannot be skipped to bridge two other readings into
+an inferred increment. This conservative refinement has explicit regression
+cases and leaves prior snapshot results/replay unchanged.

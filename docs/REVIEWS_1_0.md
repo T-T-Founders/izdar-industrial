@@ -92,3 +92,10 @@ all frozen digests pass. Final exact-head Windows/macOS CI remains the merge gat
 External legal/methodology certification, native Kazakh review, signed installers
 and a real-site pilot remain separate blockers; internal arithmetic/review state
 is not presented as an official legal result.
+
+The first #30 head `87317b9` passed all five Actions checks, including Windows
+real UI/native Electron/packaged-ASAR and macOS packaging. Further code review
+found that blocked ambiguous intervals also need to invalidate partial eligible
+mass/coverage of overlapping neighbors. Implemented separate accounting-v2 and
+frozen-v1 resolver (no archive rewrite), plus independent regression and v1 replay
+tests. New final-head Actions are required; the earlier green head is insufficient.

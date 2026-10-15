@@ -38,7 +38,7 @@ if (!isMainThread) {
     db.run("PRAGMA query_only=ON; BEGIN");
     const store = new LocalStore(db, path.dirname(workerData.filename));
     const result = workerData.operation === "calculate"
-      ? require("./industrial-accounting-v1.cjs").calculate(store.core.snapshot(workerData.input))
+      ? require("./industrial-accounting-v2.cjs").calculate(store.core.snapshot(workerData.input))
       : workerData.operation === "closure" ? store.core.prepareClosure(workerData.input)
       : workerData.operation === "verifyClosure" ? store.core.closureStatus(workerData.input)
       : workerData.operation === "replay" ? store.core.readRun(workerData.input)

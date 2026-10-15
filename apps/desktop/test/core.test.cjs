@@ -74,3 +74,21 @@ test("immutable closure covers every stream, rejects stale and incomplete result
  await assert.rejects(s.core.closeCorePeriod({period_id:x.period.id,run_ids:[run.id],reason:"Again"}),/periodClosed/);
  assert.throws(()=>s.db.run("DELETE FROM period_closures"),/append-only/);
 });
+test("ambiguous interval identities block overlapping neighbors, including partial mass and coverage",async t=>{
+ const s=await open(t),x=await setup(s,"A","interval-mass-v1");
+ const reports=[];
+ for(const row of [{id:"reused",value:"1"},{id:"reused",value:"2",time:"2026-10-01T00:30:00Z"},{id:"neighbor",value:"3",time:"2026-10-01T00:45:00Z"}])reports.push(await x.imported([row]));
+ await x.bind(reports[0],2,{end:"2026-10-01T00:30:00Z"});
+ await x.bind(reports[1],2,{start:"2026-10-01T00:30:00Z",end:"2026-10-01T00:45:00Z"});
+ await x.bind(reports[2]);
+ const run=await s.core.calculateCore(x.scope);assert.equal(run.result.accounted_mass_kg,null);assert.equal(run.result.eligible_mass_kg,null);assert.equal(run.result.coverage.covered_ms,0);
+ assert.ok(run.result.findings.some(f=>f.code==="overlapping_blocked_interval"));
+});
+test("a frozen v1 run remains replayable after selecting industrial-accounting-v2 for new runs",async t=>{
+ const s=await open(t),x=await setup(s,"A","interval-mass-v1"),report=await x.imported([{value:"2"}]);await x.bind(report);
+ const current=await s.core.calculateCore(x.scope),result=require("../src/industrial-accounting-v1.cjs").calculate(current.result.input_manifest);
+ const {recordHash}=require("../src/accounting.cjs"),id=require("node:crypto").randomUUID();
+ await s._mutate(()=>s.db.run(`INSERT INTO core_runs(id,facility_id,source_id,period_id,catalog_revision_id,algorithm_version,parameter_sha256,input_sha256,output_sha256,result_json,actor,created_at)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,[id,x.facility.id,x.source.id,x.period.id,x.catalog.id,result.algorithm_version,result.parameter_sha256,result.input_sha256,recordHash(result),JSON.stringify(result),"synthetic-old-run","2026-10-01T02:00:00Z"]));
+ assert.equal((await s.core.getCoreRun(id)).result.algorithm_version,"industrial-accounting-v1");assert.equal((await s.core.getCoreRun(id)).result.accounted_mass_display,"2");assert.equal(current.algorithm_version,"industrial-accounting-v2");
+});

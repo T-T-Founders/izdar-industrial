@@ -1,7 +1,8 @@
 "use strict";
 const {randomUUID}=require("node:crypto"), os=require("node:os");
 const d=require("./core-domain.cjs"), a=require("./accounting.cjs"), q=require("./quantity-v1.cjs");
-const engine=require("./industrial-accounting-v1.cjs");
+const engine=require("./industrial-accounting-v2.cjs");
+const engines=Object.freeze({"industrial-accounting-v1":require("./industrial-accounting-v1.cjs"),[engine.VERSION]:engine});
 function all(db,sql,args=[]) {const s=db.prepare(sql);try{s.bind(args);const rows=[];while(s.step())rows.push(s.getAsObject());return rows;}finally{s.free();}}
 const one=(db,sql,args)=>all(db,sql,args)[0]||null;
 const stamp=()=>({id:randomUUID(),actor:os.userInfo().username,created_at:new Date().toISOString()});
@@ -191,8 +192,8 @@ class CoreStore {
   readRun(runId) {
     const row=one(this.db,"SELECT * FROM core_runs WHERE id=?",[d.id(runId)]);if(!row)d.fail("notFound");
     const result=JSON.parse(row.result_json);
-    if(row.algorithm_version!==engine.VERSION || row.output_sha256!==a.recordHash(result) || row.input_sha256!==a.recordHash(result.input_manifest) ||
-      row.output_sha256!==a.recordHash(engine.calculate(result.input_manifest)) || row.parameter_sha256!==result.parameter_sha256 ||
+    if(!engines[row.algorithm_version] || row.algorithm_version!==result.algorithm_version || row.output_sha256!==a.recordHash(result) || row.input_sha256!==a.recordHash(result.input_manifest) ||
+      row.output_sha256!==a.recordHash(engines[row.algorithm_version].calculate(result.input_manifest)) || row.parameter_sha256!==result.parameter_sha256 ||
       row.facility_id!==result.input_manifest.source.facility_id || row.source_id!==result.input_manifest.source.id || row.period_id!==result.input_manifest.period.id || row.catalog_revision_id!==result.input_manifest.catalog.id)d.fail("integrityMismatch");
     return {...row,result_json:undefined,result};
   }
