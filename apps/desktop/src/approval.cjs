@@ -8,7 +8,8 @@ function signingStatus() {
   return {
     available: false,
     provider: "NCALayer",
-    reason: "official_api_and_test_identity_required",
+    reason: "test_identity_and_signature_validation_required",
+    connectivity_probe_available: true,
     signed: false,
     submitted: false,
   };

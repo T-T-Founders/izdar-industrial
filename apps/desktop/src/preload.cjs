@@ -66,4 +66,6 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   getForecastRun: id => invoke("getForecastRun", id),
   exportForecastRun: (id, format) => invoke("exportForecastRun", id, format),
 
+  probeNCALayer: () => invoke("probeNCALayer"),
+
 }));

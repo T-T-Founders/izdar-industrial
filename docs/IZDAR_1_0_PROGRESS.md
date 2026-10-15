@@ -329,3 +329,13 @@ This accepts the internal engineering increment, not authentic EDS/employee/lega
 methodology/pilot approval or installer signing. Main remains
 `206a0e604acd791565f9eeecb7f00a9e7974a1a1`; no tag or public release was published.
 Stage 4 external gates and Stage 2/3 legal activation remain explicitly open.
+
+### User-authorized NCALayer connection and Stage 5 continuation
+
+The user clarified that NCALayer connectivity should be enabled and confirmed only
+NCALayer is installed, without a test certificate. A separate follow-up adds an
+explicit fixed-loopback TLS/CommonUtils check in the real Windows UI. Official
+NCA sources and transport threat model are recorded in NCALAYER.md. Service reply
+never enables verified signing; test identity/GOST/CMS trust cases remain external.
+No old packet, import, algorithm, migration or hash changes. Stage 5 interval-based
+forecast development continues independently of the missing test certificate.
