@@ -252,6 +252,25 @@ actor/time. Replaying a run checks hashes and recomputes its original snapshot
 in a worker. Later correction/configuration changes never rewrite it; new runs
 verify current source/canonical/contract/correction integrity first.
 
+### Run currentness: input-manifest schema 2
+
+A run is current when re-deriving its input manifest from today's data gives
+its stored `input_sha256`; closures, report drafts, approval packets, finance
+scenarios and forecasts all use this check. Schema 1 manifests pinned every
+current review decision of the site, so any new review anywhere (for example of
+another reporting period) made all earlier runs, closures and reports stale.
+New runs record `schema_version: 2`, which pins only current review decisions
+whose target is a revision inside that manifest (pinned catalog, source and
+period metadata, methods, limits, permits and permit heads). A review of an
+unrelated period, source or method leaves earlier work current; a new or
+superseding decision on a used revision still marks it changed.
+
+Each run is always re-derived with its own recorded definition. Existing
+schema-1 runs therefore replay, verify and report currentness exactly as before
+(including staleness after any later site review); recalculate to obtain a
+schema-2 run. No stored run, closure or digest is rewritten, and the frozen
+evaluators are unchanged (the reviews they read are always in the narrowed set).
+
 ### Desktop, bounds, upgrade and verification
 
 Industrial accounting → configure catalog/source/period/method → record internal

@@ -19,6 +19,9 @@ function all(db, sql, args = []) {
   }
 }
 const one = (db, sql, args) => all(db, sql, args)[0] || null;
+// Report content site definition. Absent in older content, which embedded the
+// complete facility and organization rows (see ReportStore.siteContent).
+const SITE_PROJECTION = "report-site-v1";
 function insert(db, table, value) {
   const keys = Object.keys(value);
   db.run(
@@ -122,25 +125,50 @@ class ReportStore {
     return streams;
   }
   currentRun(run) {
-    const current = this.store.core.snapshot({
-      source_id: run.source_id,
-      period_id: run.period_id,
-      catalog_revision_id: run.catalog_revision_id,
-    });
-    return require("./accounting.cjs").recordHash(current) === run.input_sha256
+    // Each run is checked with its own recorded snapshot definition.
+    return this.store.core.isCurrentRun(run)
       ? "unchanged"
       : "changed_since_snapshot";
+  }
+  // Site identity a report renders. Legacy content (no projection version)
+  // embedded the whole facility/organization rows, including QC limits,
+  // remembered intake layouts and the screening offset, so ordinary site
+  // settings changed every draft's content hash.
+  siteContent(facilityId, legacy) {
+    const facility = one(
+      this.db,
+      legacy
+        ? "SELECT * FROM facilities WHERE id=?"
+        : "SELECT id,organization_id,code,name FROM facilities WHERE id=?",
+      [facilityId],
+    );
+    if (!facility) d.fail("facilityMismatch");
+    const organization = one(
+      this.db,
+      legacy
+        ? "SELECT * FROM organizations WHERE id=?"
+        : "SELECT id,name,created_at FROM organizations WHERE id=?",
+      [facility.organization_id],
+    );
+    return { facility, organization };
   }
   makeDraft(envelope) {
     const v = d.input(envelope.input),
       attribution = envelope.attribution;
     const period = this.store.accounting.period(v.period_id),
-      facility = one(this.db, "SELECT * FROM facilities WHERE id=?", [
+      site = one(this.db, "SELECT id FROM facilities WHERE id=?", [
         v.facility_id,
       ]);
-    if (!facility || period.facility_id !== facility.id)
-      d.fail("facilityMismatch");
+    if (!site || period.facility_id !== site.id) d.fail("facilityMismatch");
     const parent = v.supersedes_id ? this.readRevision(v.supersedes_id) : null;
+    // A review transition must reproduce its parent's content exactly, so it
+    // keeps the parent's site definition; every new DRAFT uses the projection.
+    const legacySite =
+      !!parent &&
+      v.approval_state !== "DRAFT" &&
+      parent.manifest.result.input_manifest.site_projection_version ===
+        undefined;
+    const { facility, organization } = this.siteContent(site.id, legacySite);
     const prior = one(
       this.db,
       `SELECT r.id FROM report_revisions r WHERE facility_id=? AND period_id=? AND report_type=?
@@ -213,9 +241,8 @@ class ReportStore {
         specialist_review: registry.specialist_review,
       },
       facility,
-      organization: one(this.db, "SELECT * FROM organizations WHERE id=?", [
-        facility.organization_id,
-      ]),
+      organization,
+      ...(legacySite ? {} : { site_projection_version: SITE_PROJECTION }),
       period,
       period_metadata: periodMetadata,
       correction_period_type: correctionType,

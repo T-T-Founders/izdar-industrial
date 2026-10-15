@@ -152,3 +152,20 @@ and historical replay remain unchanged, but current-scope status is conservative
 `requires_scope_review`; creating a successor records verifiable membership.
 No membership is backfilled or inferred into an old manifest. Review is disabled
 until a current successor is saved. Frozen calculation/export modules are intact.
+
+### Site identity projection `report-site-v1`
+
+Earlier drafts embedded the whole `facilities` row in report content and its
+`content_sha256`, including QC screening limits, remembered intake column
+layouts and the reporting-day offset. Ordinary site settings changes or any
+mapped import therefore changed the content and blocked every later review
+transition with `invalidTransition`. New DRAFT revisions record
+`site_projection_version: "report-site-v1"` and pin only what the package
+renders and links: facility `id`, `organization_id`, `code`, `name` and the
+organization `id`, `name`, `created_at`. These settings no longer appear in
+report JSON/XLSX or approval packets.
+
+Revisions without the field keep their whole-row content and verify unchanged.
+A review transition reproduces its parent's content, so a transition from such
+a parent still uses the whole row and still requires unchanged site settings;
+saving a new DRAFT successor switches the chain to the projection.

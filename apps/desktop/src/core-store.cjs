@@ -3,6 +3,15 @@ const {randomUUID}=require("node:crypto"), os=require("node:os");
 const d=require("./core-domain.cjs"), a=require("./accounting.cjs"), q=require("./quantity-v1.cjs");
 const engine=require("./industrial-accounting-v2.cjs");
 const engines=Object.freeze({"industrial-accounting-v1":require("./industrial-accounting-v1.cjs"),[engine.VERSION]:engine});
+// Input-manifest (snapshot) definitions. A run records its definition in
+// input_manifest.schema_version and its currentness is always re-derived with
+// that same definition, so a stored input_sha256 never changes meaning.
+//  1: every current review decision of the facility (historical; any later
+//     review anywhere at the site makes such a run stale).
+//  2: only current review decisions whose target is a revision this manifest
+//     itself contains (catalog, source, period, methods, limits, permits and
+//     permit heads). Reviews of unrelated revisions do not change the run.
+const SNAPSHOT_VERSION=2, SNAPSHOT_VERSIONS=Object.freeze([1,2]);
 function all(db,sql,args=[]) {const s=db.prepare(sql);try{s.bind(args);const rows=[];while(s.step())rows.push(s.getAsObject());return rows;}finally{s.free();}}
 const one=(db,sql,args)=>all(db,sql,args)[0]||null;
 const stamp=()=>({id:randomUUID(),actor:os.userInfo().username,created_at:new Date().toISOString()});
@@ -147,7 +156,8 @@ class CoreStore {
       return entry;
     });
   }
-  snapshot(input) {
+  snapshot(input,schemaVersion=SNAPSHOT_VERSION) {
+    if(!SNAPSHOT_VERSIONS.includes(schemaVersion))d.fail("integrityMismatch");
     const v=d.scope(input),{source,period}=this.accounting.context(v),catalog=this.ref(v.catalog_revision_id,"catalog",source.facility_id);
     const current=this.current(source.facility_id),facts=this.listCoreFacts(v),blocked=[],valid=[];
     const ids=[...new Set(facts.map(f=>f.import_id))].sort();if(ids.length>24)d.fail("tooMuchData");
@@ -175,10 +185,19 @@ class CoreStore {
     const methods=[...new Set(facts.map(f=>f.method_revision_id).filter(Boolean))].sort().map(id=>this.ref(id,"method",source.facility_id));
     const limits=current.filter(r=>r.kind==="limit" && r.payload.source_id===source.id && r.payload.period_id===period.id && catalogRevisions.some(c=>c.id===r.payload.catalog_revision_id));
     const permits=[...new Set(limits.map(r=>r.payload.permit_revision_id))].sort().map(id=>this.ref(id,"permit",source.facility_id));
-    return {schema_version:1,source,period,catalog,source_revision:current.find(r=>r.kind==="source" && r.payload.source_id===source.id)||null,
-      period_revision:current.find(r=>r.kind==="period" && r.payload.period_id===period.id)||null,methods,limits,permits,
-      permit_heads:current.filter(r=>r.kind==="permit" && permits.some(p=>p.code===r.code)),
-      reviews:current.filter(r=>r.kind==="review"),facts:valid.sort((x,y)=>x.id.localeCompare(y.id)),excluded_facts:facts.filter(f=>!valid.includes(f)),imports,legacy_allocations:legacy,blocked};
+    const source_revision=current.find(r=>r.kind==="source" && r.payload.source_id===source.id)||null,
+      period_revision=current.find(r=>r.kind==="period" && r.payload.period_id===period.id)||null,
+      permit_heads=current.filter(r=>r.kind==="permit" && permits.some(p=>p.code===r.code));
+    const used=new Set([catalog,source_revision,period_revision,...methods,...limits,...permits,...permit_heads].filter(Boolean).map(r=>r.id));
+    const reviews=current.filter(r=>r.kind==="review" && (schemaVersion===1 || used.has(r.payload.target_id)));
+    return {schema_version:schemaVersion,source,period,catalog,source_revision,period_revision,methods,limits,permits,permit_heads,
+      reviews,facts:valid.sort((x,y)=>x.id.localeCompare(y.id)),excluded_facts:facts.filter(f=>!valid.includes(f)),imports,legacy_allocations:legacy,blocked};
+  }
+  // Recomputes the run's own snapshot definition against current data.
+  // `run` must come from readRun (verified result and input manifest).
+  isCurrentRun(run) {
+    const version=run.result.input_manifest.schema_version;
+    return a.recordHash(this.snapshot({source_id:run.source_id,period_id:run.period_id,catalog_revision_id:run.catalog_revision_id},version))===run.input_sha256;
   }
   async calculateCore(input) {
     const v=d.scope(input);this.accounting.context(v);
@@ -205,8 +224,7 @@ class CoreStore {
       if(run.period_id!==period.id || run.result.status!=="complete")d.fail("incompletePeriod");
       const m=run.result.input_manifest,key=run.source_id+":"+m.catalog.code;
       if(keys.has(key))d.fail("conflictingAllocation");keys.add(key);
-      const current=this.snapshot({source_id:run.source_id,period_id:period.id,catalog_revision_id:run.catalog_revision_id});
-      if(a.recordHash(current)!==run.input_sha256)d.fail("staleRun");
+      if(!this.isCurrentRun(run))d.fail("staleRun");
     }
     const streams=all(this.db,`SELECT DISTINCT f.source_id,f.catalog_revision_id FROM core_facts f WHERE period_id=?
       AND NOT EXISTS(SELECT 1 FROM core_facts n WHERE n.supersedes_id=f.id)`,[period.id]);
@@ -246,7 +264,7 @@ class CoreStore {
     for(const pin of state.manifest.outputs) {
       const run=this.readRun(pin.id);
       if(run.output_sha256!==pin.output_sha256)d.fail("integrityMismatch");
-      if(a.recordHash(this.snapshot({source_id:run.source_id,period_id:run.period_id,catalog_revision_id:run.catalog_revision_id}))!==run.input_sha256)current=false;
+      if(!this.isCurrentRun(run))current=false;
     }
     return {...state,source_state:current?"unchanged":"changed_since_closure",historical_replay:"verified"};
   }
@@ -256,4 +274,4 @@ class CoreStore {
     return rows.slice(0,100);
   }
 }
-module.exports={CoreStore};
+module.exports={CoreStore,SNAPSHOT_VERSION};

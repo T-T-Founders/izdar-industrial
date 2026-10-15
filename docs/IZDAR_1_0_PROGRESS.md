@@ -432,3 +432,25 @@ or miscounted 14 of them (for example `14 t` among kilograms gave a 14 055 kg to
 v4 flags all 14 and produces no finding on a constant calculated series.
 Thresholds are engineering defaults for pilot tuning, not validated detection limits
 or regulatory criteria. Electron UI/packaging jobs run on the PR CI.
+
+### Desktop currentness scope fixes, 2026-10-15
+
+Findings: (1) blocker: every Core input manifest pinned all current review
+decisions of the site, so any new review anywhere (for example of the next
+period) marked earlier closures `changed_since_closure`, report drafts and
+packets `changed_since_snapshot`, blocked approval decisions (`staleReport`) and
+closing with existing runs (`staleRun`); (2) major: report content embedded the
+whole facility row, so QC limits, the reporting offset or any mapped import
+(remembered layouts) blocked report review transitions.
+
+Fixes: Core input-manifest `schema_version: 2` pins only reviews targeting
+revisions in that manifest; each run is re-derived with its own recorded
+definition, so schema-1 runs, closures and digests verify exactly as before.
+Report content `report-site-v1` pins only facility id/organization/code/name;
+whole-row revisions verify unchanged and their transitions keep the parent's
+definition. Finance scenarios, forecasts and approval packets use the same run
+check and report content. No archived file, migration or stored hash changed.
+
+Local evidence: 201/201 Desktop Node tests (9 new regression tests), syntax,
+parity 22 v3 + 59 v4 cases and 44 archive hashes. Electron UI smokes not run
+locally.
