@@ -7,7 +7,7 @@ const state = {
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false,
-  approvalPackets: [], approvalDraft: null, approvalBusy: false,
+  approvalPackets: [], approvalDraft: null, approvalBusy: false, ncalayerStatus: null,
   financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
   reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
   coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
@@ -1262,7 +1262,9 @@ function approvalsView() {
   const latest = state.reportRevisions.filter(r => !state.reportRevisions.some(n => n.report_type === r.report_type && n.version > r.version));
   const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
   const context = '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
-    '<p>' + html(approvalLabel('disclaimer')) + '</p><p>' + html(approvalLabel('signingBlocked')) + '</p><button type="button" class="btn secondary" id="approval-sign" disabled>' + html(approvalLabel('sign')) + '</button></section>';
+    '<p>' + html(approvalLabel('disclaimer')) + '</p><p>' + html(approvalLabel('signingBlocked')) + '</p><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button>' +
+    (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') +
+    '<button type="button" class="btn secondary" id="approval-sign" disabled>' + html(approvalLabel('sign')) + '</button></section>';
   const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><p>' + html(approvalLabel('currentOnly')) + '</p><form id="approval-create-form">' +
     field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + r.output_sha256.slice(0, 12)]), choices[0].id)) +
     field('reason', coreInput('approval-create-reason', '')) + '<button class="btn primary">' + html(approvalLabel('prepare')) + '</button></form></section>' : '';
@@ -1300,6 +1302,13 @@ document.addEventListener('change', async event => {
   if (event.target.id === 'approval-period') { state.periodId = event.target.value; await reload(); }
 });
 document.addEventListener('click', async event => {
+  if (event.target.closest('#approval-probe')) {
+    if (state.approvalBusy || state.scopeLoading) return;
+    state.approvalBusy = true; render();
+    try { state.ncalayerStatus = await api.probeNCALayer(); }
+    catch (error) { notify(errorText(error, approvalLabel('failed')), true); }
+    finally { state.approvalBusy = false; render(); }
+  }
   const open = event.target.closest('[data-approval-open]');
   if (open) await approvalAction(() => api.getApprovalPacket(open.dataset.approvalOpen));
   if (event.target.closest('#approval-export') && state.approvalDraft) await approvalAction(() => api.exportApprovalPacket(state.approvalDraft.root.id));

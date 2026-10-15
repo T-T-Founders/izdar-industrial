@@ -1546,6 +1546,37 @@ const APPROVAL_COPY = {
 };
 for(const lang of Object.keys(APPROVAL_COPY))Object.assign(DICTIONARIES[lang],APPROVAL_COPY[lang]);
 
+const NCALAYER_COPY = {
+  "ru": {
+    "approval.probe": "Проверить NCALayer",
+    "approval.nca_connected": "NCALayer ответил. Подпись ещё не проверена.",
+    "approval.nca_timeout": "NCALayer не ответил вовремя. Проверьте, что он запущен.",
+    "approval.nca_tls_untrusted": "Сертификату локального NCALayer нет доверия. Проверьте официальную установку и системные сертификаты.",
+    "approval.nca_connection_failed": "Нет соединения с NCALayer. Запустите его на этом компьютере.",
+    "approval.nca_connection_closed": "NCALayer закрыл соединение.",
+    "approval.nca_protocol_error": "Ответ NCALayer не соответствует проверенному протоколу."
+  },
+  "kk": {
+    "approval.probe": "NCALayer тексеру",
+    "approval.nca_connected": "NCALayer жауап берді. Қолтаңба әлі тексерілмеген.",
+    "approval.nca_timeout": "NCALayer уақытында жауап бермеді. Іске қосылғанын тексеріңіз.",
+    "approval.nca_tls_untrusted": "Жергілікті NCALayer сертификатына сенім жоқ. Ресми орнатылымды және жүйелік сертификаттарды тексеріңіз.",
+    "approval.nca_connection_failed": "NCALayer байланысы жоқ. Осы компьютерде іске қосыңыз.",
+    "approval.nca_connection_closed": "NCALayer байланысты жапты.",
+    "approval.nca_protocol_error": "NCALayer жауабы тексерілген хаттамаға сай емес."
+  },
+  "en": {
+    "approval.probe": "Check NCALayer",
+    "approval.nca_connected": "NCALayer responded. Signature has not been verified.",
+    "approval.nca_timeout": "NCALayer timed out. Check that it is running.",
+    "approval.nca_tls_untrusted": "Local NCALayer TLS certificate is untrusted. Check the official installation and system certificates.",
+    "approval.nca_connection_failed": "Cannot connect to NCALayer. Start it on this computer.",
+    "approval.nca_connection_closed": "NCALayer closed the connection.",
+    "approval.nca_protocol_error": "NCALayer response does not match the reviewed protocol."
+  }
+};
+for(const lang of Object.keys(NCALAYER_COPY))Object.assign(DICTIONARIES[lang],NCALAYER_COPY[lang]);
+
 window.I18N = Object.freeze({
   LANGUAGES, setLanguage, t, tn, formatNumber, formatDate, issueText, serverText, applyStatic,
   get language() { return language; },

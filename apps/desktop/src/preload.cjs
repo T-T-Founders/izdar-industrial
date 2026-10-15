@@ -61,5 +61,6 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   getApprovalPacket: id => invoke("getApprovalPacket", id),
   exportApprovalPacket: id => invoke("exportApprovalPacket", id),
   signingStatus: () => invoke("signingStatus"),
+  probeNCALayer: () => invoke("probeNCALayer"),
 
 }));

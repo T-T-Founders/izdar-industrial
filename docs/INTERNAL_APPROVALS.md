@@ -3,8 +3,8 @@
 This Windows-first offline increment implements internal review evidence. It does
 not authenticate employee roles, apply an electronic signature, establish legal
 approval or submit a report. `signed` and `submitted` are always false. NCALayer
-is explicitly unavailable; no certificate upload, local signing socket or private
-key handling is enabled. Stage 4's external signature acceptance remains open.
+signing is explicitly unavailable; a fixed TLS read-only connectivity probe is
+available. No certificate upload, signing request or private key handling is enabled. Stage 4's external signature acceptance remains open.
 
 ## Workflow
 
@@ -62,7 +62,8 @@ All expensive creation/replay/export work uses the bounded read-only Core pool
 (two workers, 128/16 MiB heaps, 15-second deadline). Writes serialize BEGIN IMMEDIATE
 with the worker snapshot and atomic append. Limits: root ≤8 MiB, portable canonical
 package ≤16 MiB, 50 decisions per package, 100 packages per period, reasons ≤1000
-characters. No new dependency or renderer network capability is introduced.
+characters. No new dependency or renderer network capability is introduced. Optional NCALayer
+diagnostics use only a fixed main-process TLS loopback request; see NCALAYER.md.
 Six narrow sender/frame-guarded IPC methods expose typed fields and native export;
 renderer-supplied actors, paths and SQL are refused. Native save protects the live
 database/WAL/SHM, cancellation is not reported as success. RU/KK/EN are implemented;

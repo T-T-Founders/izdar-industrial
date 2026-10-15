@@ -24,6 +24,10 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
+  ipcMain.handle("izdar:probeNCALayer", guarded((...args) => {
+    if (args.length) throw Error("approval.invalidRequest");
+    return require("./ncalayer-probe.cjs").probeNCALayer();
+  }));
   require("./approval-ipc.cjs").bindApprovalIpc(ipcMain, guarded, localStore.approvals, async (artifact, bytes) => {
     const choice = await dialog.showSaveDialog(mainWindow, {
       title: "IZDAR — Internal review / Внутреннее согласование",
