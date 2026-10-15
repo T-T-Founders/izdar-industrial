@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 5 interval rate scenarios implemented for technical acceptance; Stage 4 internal engineering accepted and NCALayer diagnostics integrated in #38. Signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 13 on this branch (baseline 5); Stage 5 current-head acceptance recorded in its PR after CI.
+Current stage: Stage 5 internal interval rate scenarios technically accepted and integrated in #39; Stage 4 internal engineering accepted and NCALayer diagnostics integrated in #38. Signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 13 (baseline 5); Stage 5 exact-head and merge-CI acceptance recorded below.
 
 ## Verified baseline
 
@@ -65,7 +65,10 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
   acceptance. Primary source gaps and exact applicability/rounding remain open.
 - [ ] 3: inactive exact-decimal scenario engineering accepted in #34; verified legal rates and specialist reference cases remain external.
 - [ ] 4: internal packages/lifecycle technical gate accepted in #36. Authentic NCALayer/identity acceptance remains externally blocked.
-- [ ] 5: interval-based forecast with safe insufficient-data handling.
+- [x] 5a: internal exact interval-rate scenarios, insufficient-data handling and
+  reproducible exports technically accepted in #39.
+- [ ] 5b: independent model/domain validation and operational pilot acceptance;
+  rate extremes are not statistical confidence bounds or certified alarms.
 - [ ] 6: durable simulator and genuine read-only adapter, no control commands.
 - [ ] 7: coherent localized workflows, accessibility and native Kazakh review.
 - [ ] 8: integrated CI, Windows install/upgrade/restore, signing and pilot gates.
@@ -85,8 +88,9 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 - Baseline documentation drift (v2 intake description and stale README v0.6
   heading) is corrected in #29; no historical evaluator was edited.
 
-Current scoped work: Stage 5 interval forecast engineering and its technical
-acceptance. Official reporting/payment activation and authentic signing remain
+Current scoped work: Stage 5 internal engineering accepted; independent model
+validation and genuine EDS acceptance remain external. Stage 6 implementation
+is not claimed by this acceptance. Official reporting/payment activation and authentic signing remain
 blocked on source/specialist/certificate evidence. The implemented draft, scenario
 and internal review workflows can be tested safely on synthetic data without
 claiming those external gates have passed.
@@ -368,3 +372,37 @@ added. A clean dependency installation/unpacked Linux ASAR resolves production
 updater dependencies and executes genuine forecast/Core/report/finance/approval
 workers and deterministic exports. Exact-head Windows/macOS and merge evidence
 are recorded in the Stage 5 PR after they actually finish.
+
+
+### Stage 5 final technical acceptance, 2026-10-15
+
+[PR #39](https://github.com/kandykbayevtagir-wq/izdar-industrial/pull/39) final
+head `f257f68e40f567c33e0f5a1279aada458185c4ad` passed all five jobs:
+[CI 38783206212](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38783206212)
+and [Windows/macOS 38783206274](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38783206274).
+Windows ran seven actual UI workflows, native SQLite/Electron tests, the installer
+build and real packaged-ASAR workers/dependency/export checks. macOS native tests
+and universal DMG/ZIP builds passed. Ready before ordinary merge
+`460636d5bc57c7b33e172e2bcef56c43b91bfc10` into release/izdar-1.0.
+[Integrated CI 38784214417](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38784214417)
+also completed success on that merge commit.
+
+Accepted scope: exact time-weighted per-stream constant-rate scenarios, explicit
+cutoff/horizon and insufficient-data nulls, optional internally reviewed threshold
+time, immutable Core/remediation provenance and deterministic versioned JSON/XLSX,
+SQLite 13 recovery and localized Desktop workflows. Currentness becomes stale
+after source corrections; historical output bytes and prior chains stay exact.
+Local final evidence: 174/174 Node, 134/134 bundled Electron, seven UI workflows,
+syntax, audit (0 vulnerabilities), 22 parity cases and 42 archive hashes passed.
+All 39 prior archive entries/bytes remain unchanged; only the new forecast
+evaluator/exporter/schema-13 snapshots were added. No dependency was added.
+
+NCALayer #38 and Stage 5 #39 are accepted engineering increments. NCALayer has
+only read-only connectivity diagnostics: no signing method is exposed or enabled,
+no test identity exists, and GOST/CMS trust/revocation and actual Windows-device
+signature validation remain external. Forecast extremes are not probabilities,
+confidence bounds, legal totals or validated operational alarms. Independent
+model/domain, legal, employee-identity and pilot gates remain open. Earlier
+pending CI statements are chronological and superseded by this evidence.
+Main remains `206a0e604acd791565f9eeecb7f00a9e7974a1a1`; no public tag/release
+or integration into main is authorized or performed.

@@ -298,3 +298,27 @@ check exact scenario cells and provenance, not merely its ZIP prefix. Visual
 review completed on the synthetic forecast preview. Clean production dependency
 paths and real forecast workers resolve inside packaged ASAR. Current-head remote
 Windows/macOS success remains mandatory before ordinary integration merge.
+
+
+## Final acceptance of NCALayer diagnostics and Stage 5
+
+NCALayer #38 exact head `90381a7d2dbe189cb0508989155109721f0e9ea6`:
+CI 38779441966 and Windows/macOS 38779441930 all five jobs success; ordinary
+merge `0fee9a323433db0b76b8e0b8c6425e04f6e7efe7`, integrated CI 38780445850
+success. This accepts the read-only probe, not authentic EDS.
+
+Stage 5 #39 exact head `f257f68e40f567c33e0f5a1279aada458185c4ad`:
+CI 38783206212 and Windows/macOS 38783206274 all five jobs success, including
+seven real Windows UI flows, installer and actual ASAR checks. Ready before
+ordinary merge `460636d5bc57c7b33e172e2bcef56c43b91bfc10`; integrated
+CI 38784214417 success. Local final: 174 Node / 134 Electron tests, syntax,
+seven UI flows, 22 parity cases, 42 frozen archives, zero audit vulnerabilities.
+The 39 prior archives and existing production migrations/ledger hashes are
+unchanged. The three new forecast snapshots are now frozen separately.
+
+This completes the internal engineering/synthetic gate for Stage 5, not external
+model/domain validation, statistical calibration, legal use or pilot acceptance.
+No true EDS method is exposed: a test identity and independently validated
+GOST/CMS certificate/trust/revocation handling are still required. Stage 6 is
+not claimed implemented here. Main and public tags/releases remain untouched.
+Earlier conditional acceptance notes are superseded by these exact-head results.
