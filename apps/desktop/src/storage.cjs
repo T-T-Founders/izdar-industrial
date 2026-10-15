@@ -12,7 +12,7 @@ const { DiskDatabase } = require("./sqlite.cjs");
 const { validateCsv, validateLimitProfile, CONTRACT } = require("./validation.cjs");
 const { validateCsv: validateLegacyCsv } = require("./validation-legacy.cjs");
 const { RULESET, baseline, GENESIS, newEvent, replay, verifyChain } = require("./remediation.cjs");
-const { contractHash, importContract } = require("./contracts.cjs");
+const { contractHash, importContract, importScreening, confirmableCodes } = require("./contracts.cjs");
 const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
@@ -29,12 +29,21 @@ const { ApprovalStore } = require("./approval-store.cjs");
 const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs");
 const { ForecastStore } = require("./forecast-store.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 const intake = require("./intake-v2.cjs");
 const intakeV1 = require("./intake-v1.cjs");
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b), m = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+}
+// A facility's reporting day offset; null means the contract default (UTC+5, Kazakhstan).
+function reportingOffset(facility) {
+  return Number.isInteger(facility.reporting_utc_offset_minutes) ? facility.reporting_utc_offset_minutes : CONTRACT.screening.default_reporting_utc_offset_minutes;
+}
 
 // A facility remembers its last 10 confirmed file layouts, newest first.
 function rememberedLayouts(facility) {
@@ -228,6 +237,15 @@ class LocalStore {
       try { migrateForecasts(db); } catch (error) { db.close(); throw error; }
     }
     try { verifyForecasts(db); } catch (error) { db.close(); throw error; }
+    if (version < 14) {
+      db.run("BEGIN TRANSACTION");
+      try {
+        const has = (table, column) => db.exec("PRAGMA table_info(" + table + ")")[0].values.some(v => v[1] === column);
+        if (!has("imports", "screening_options_json")) db.run("ALTER TABLE imports ADD COLUMN screening_options_json TEXT");
+        if (!has("facilities", "reporting_utc_offset_minutes")) db.run("ALTER TABLE facilities ADD COLUMN reporting_utc_offset_minutes INTEGER");
+        db.run("PRAGMA user_version=14"); db.run("COMMIT");
+      } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
+    }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -276,8 +294,8 @@ class LocalStore {
   }
   facilities(organizationId) {
     return organizationId
-      ? selectAll(this.db, "SELECT id, organization_id, code, name, created_at FROM facilities WHERE organization_id = ? ORDER BY code", [organizationId])
-      : selectAll(this.db, "SELECT id, organization_id, code, name, created_at FROM facilities ORDER BY created_at, id");
+      ? selectAll(this.db, "SELECT id, organization_id, code, name, created_at, reporting_utc_offset_minutes FROM facilities WHERE organization_id = ? ORDER BY code", [organizationId])
+      : selectAll(this.db, "SELECT id, organization_id, code, name, created_at, reporting_utc_offset_minutes FROM facilities ORDER BY created_at, id");
   }
   async addOrganization(name) {
     name = validateLabel(name, "Предприятие");
@@ -302,10 +320,11 @@ class LocalStore {
     });
   }
   facilityLimits(facilityId) {
-    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json FROM facilities WHERE id=?", [facilityId]);
+    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json, reporting_utc_offset_minutes FROM facilities WHERE id=?", [facilityId]);
     if (!facility) throw new Error("Площадка не найдена");
     const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
-    return { facility_id: facility.id, facility_code: facility.code, unit: "kg_per_observation", limits: profile?.limits || [] };
+    return { facility_id: facility.id, facility_code: facility.code, unit: "kg_per_observation", limits: profile?.limits || [],
+      reporting_utc_offset_minutes: reportingOffset(facility) };
   }
   async setFacilityLimits(facilityId, limits) {
     const facility = selectOne(this.db, "SELECT id, code FROM facilities WHERE id=?", [facilityId]);
@@ -319,14 +338,57 @@ class LocalStore {
       return this.facilityLimits(facilityId);
     });
   }
+  async setReportingOffset(facilityId, minutes) {
+    if (!selectOne(this.db, "SELECT id FROM facilities WHERE id=?", [facilityId])) throw new Error("Площадка не найдена");
+    if (!Number.isInteger(minutes) || minutes < -720 || minutes > 840 || minutes % 15) throw new Error("Неверный часовой пояс отчётных суток");
+    return this._mutate(() => {
+      this.db.run("UPDATE facilities SET reporting_utc_offset_minutes=? WHERE id=?", [minutes, facilityId]);
+      return this.facilityLimits(facilityId);
+    });
+  }
+  /**
+   * v4 screening input frozen with the import: per-source median/MAD of the most
+   * recent accepted values from earlier imports of this facility, and the earlier
+   * measurements that share a source, indicator and time with this file.
+   */
+  _screening(facility, report) {
+    const groups = new Set(report.records.map(r => r.source_id + "|" + r.indicator));
+    const wanted = new Set(report.records.map(r => r.source_id + "|" + r.indicator + "|" + r.observed_at_utc));
+    const measurements = new Map(), values = new Map();
+    for (const prior of selectAll(this.db, "SELECT filename, records_json FROM imports WHERE facility_id=? ORDER BY created_at, id", [facility.id])) {
+      for (const r of JSON.parse(prior.records_json)) {
+        if (r.quality === "error" || r.status === "rejected" || typeof r.value_kg !== "number" || !Number.isFinite(r.value_kg) || r.value_kg < 0) continue;
+        const group = r.source_id + "|" + r.indicator;
+        if (!groups.has(group)) continue;
+        const key = group + "|" + r.observed_at_utc;
+        if (wanted.has(key) && !measurements.has(key)) measurements.set(key, { value_kg: r.value_kg, filename: String(prior.filename).slice(0, 255) });
+        if (!values.has(group)) values.set(group, []);
+        values.get(group).push([Date.parse(r.observed_at_utc), r.value_kg]);
+      }
+    }
+    const baselines = new Map();
+    for (const [group, list] of values) {
+      const recent = list.sort((a, b) => (b[0] || 0) - (a[0] || 0)).slice(0, CONTRACT.screening.history_max_values).map(x => x[1]);
+      const center = median(recent);
+      baselines.set(group, { n: recent.length, median: center, mad: median(recent.map(v => Math.abs(v - center))) });
+    }
+    return { reporting_utc_offset_minutes: reportingOffset(facility),
+      history: { baselines: Object.fromEntries(baselines), measurements: Object.fromEntries(measurements) } };
+  }
+  // Two passes: the first normalizes rows, the second screens them against the stored history.
+  _screenedReport(bytes, filename, facility, profile, createdAt) {
+    const first = validateCsv(bytes, filename, facility.code, profile, createdAt, { reporting_utc_offset_minutes: reportingOffset(facility) });
+    foreignFacilityCheck(first, facility.code);
+    const screening = this._screening(facility, first);
+    return { report: validateCsv(bytes, filename, facility.code, profile, createdAt, screening), screening };
+  }
   async importCsv(facilityId, filename, originalBytes) {
-    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json FROM facilities WHERE id=?", [facilityId]);
+    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json, reporting_utc_offset_minutes FROM facilities WHERE id=?", [facilityId]);
     if (!facility) throw new Error("Площадка не найдена");
     const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
-    // The same instant is the stored created_at and the v3 future-timestamp reference.
+    // The same instant is the stored created_at and the future-timestamp reference.
     const createdAt = now();
-    const report = validateCsv(originalBytes, filename, facility.code, profile, createdAt);
-    foreignFacilityCheck(report, facility.code);
+    const { report, screening } = this._screenedReport(originalBytes, filename, facility, profile, createdAt);
     const canonical = filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     const match = selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256]);
@@ -337,17 +399,17 @@ class LocalStore {
       }
       const entry = { id: randomUUID(), facility_id: facilityId, created_at: createdAt, ...report };
       this.db.run(
-        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256,screening_options_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [entry.id, facilityId, filename, report.dataset.sha256, originalBytes,
           JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
           JSON.stringify(report.totals), JSON.stringify(report.timeline), entry.created_at,
-          profile ? JSON.stringify(profile) : null, RULESET, canonical, canonicalHash, canonical ? "xlsx" : null, canonical ? "openxml-v2" : null, JSON.stringify(CONTRACT), contractHash(CONTRACT)]
+          profile ? JSON.stringify(profile) : null, RULESET, canonical, canonicalHash, canonical ? "xlsx" : null, canonical ? "openxml-v2" : null, JSON.stringify(CONTRACT), contractHash(CONTRACT), JSON.stringify(screening)]
       );
       return this.getImport(entry.id);
     });
   }
   _facilityForIntake(facilityId) {
-    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json, intake_mapping_json FROM facilities WHERE id=?", [facilityId]);
+    const facility = selectOne(this.db, "SELECT id, code, limit_profile_json, intake_mapping_json, reporting_utc_offset_minutes FROM facilities WHERE id=?", [facilityId]);
     if (!facility) throw new Error("Площадка не найдена");
     return facility;
   }
@@ -369,8 +431,7 @@ class LocalStore {
     const canonical = intake.convert(source, mapping, facility.code);
     const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
     const createdAt = now();
-    const report = validateCsv(canonical, "canonical.csv", facility.code, profile, createdAt);
-    foreignFacilityCheck(report, facility.code);
+    const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
     const sha256 = createHash("sha256").update(originalBytes).digest("hex");
     report.dataset.filename = filename; report.dataset.sha256 = sha256;
     const stored = JSON.stringify({ ...mapping, headers: source.sheets[mapping.sheet].rows[mapping.header_row].map(h => String(h).trim()) });
@@ -379,10 +440,10 @@ class LocalStore {
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw new Error("Этот файл уже сохранён для выбранной площадки");
       const id = randomUUID();
       this.db.run(
-        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256,intake_mapping_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO imports(id,facility_id,filename,sha256,original_csv,summary_json,records_json,issues_json,totals_json,timeline_json,created_at,limit_profile_json,validation_ruleset,canonical_csv,canonical_sha256,source_format,conversion_version,contract_snapshot_json,contract_sha256,intake_mapping_json,screening_options_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         [id, facilityId, filename, sha256, originalBytes, JSON.stringify(report.summary), JSON.stringify(report.records), JSON.stringify(report.issues),
           JSON.stringify(report.totals), JSON.stringify(report.timeline), createdAt, profile ? JSON.stringify(profile) : null, RULESET,
-          canonical, createHash("sha256").update(canonical).digest("hex"), source.kind, intake.VERSION, JSON.stringify(CONTRACT), contractHash(CONTRACT), stored]);
+          canonical, createHash("sha256").update(canonical).digest("hex"), source.kind, intake.VERSION, JSON.stringify(CONTRACT), contractHash(CONTRACT), stored, JSON.stringify(screening)]);
       const layout = JSON.parse(stored), same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
@@ -408,12 +469,15 @@ class LocalStore {
     return this.imports(facilityId).flatMap(r=>this.remediationHistory(r.id)).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
   getImport(id) {
-    const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);
+    const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,contract_snapshot_json,screening_options_json,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);
     if (!row) throw new Error("Импорт не найден");
+    let confirmable = [], reportingDay = null;
+    try { confirmable = confirmableCodes(row); reportingDay = importScreening(row)?.reporting_utc_offset_minutes ?? null; } catch { confirmable = []; }
     return {
       id: row.id, facility_id: row.facility_id, created_at: row.created_at,
       dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local", canonical_sha256: row.canonical_sha256, source_format: row.source_format || "csv" },
       validation_ruleset: row.validation_ruleset, contract_sha256: row.contract_sha256, limit_profile_snapshot: row.limit_profile_json ? JSON.parse(row.limit_profile_json) : null,
+      confirmable_codes: confirmable, reporting_utc_offset_minutes: reportingDay,
       summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
       issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
       timeline: JSON.parse(row.timeline_json),
@@ -452,7 +516,7 @@ class LocalStore {
     try {
       recalculated = replay(replayBytes,replayFilename,facility.code,
         original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null,
-        original.validation_ruleset,events,importContract(original),original.created_at);
+        original.validation_ruleset,events,importContract(original),original.created_at,importScreening(original));
     } catch { recalculated = {}; }
     const saved = this.getImport(id);
     const checks = {
@@ -479,7 +543,8 @@ class LocalStore {
       const current=this.getImport(importId);
       const record=current.records.find(r=>r.row===rowNumber);
       if (!record) throw Error("Строка не найдена");
-      if (action==="confirm" && !current.issues.some(x=>x.row===rowNumber&&x.code==="relative_outlier"))
+      const confirmable=confirmableCodes(row);
+      if (action==="confirm" && !current.issues.some(x=>x.row===rowNumber&&confirmable.includes(x.code)))
         throw Error("Подтвердить можно только статистическую аномалию");
       const proposed=action==="confirm"?record.value:String(newValue??"").trim();
       if (action==="replace" && (!proposed || proposed===record.value)) throw Error("Укажите новое значение");
@@ -488,7 +553,7 @@ class LocalStore {
       const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);
       const report=replay(Buffer.from(row.canonical_csv || row.original_csv),row.source_format ? "canonical.csv" : row.filename,facility.code,
         row.limit_profile_json?JSON.parse(row.limit_profile_json):null,
-        row.validation_ruleset,[...current.remediations,event],importContract(row),row.created_at);
+        row.validation_ruleset,[...current.remediations,event],importContract(row),row.created_at,importScreening(row));
       if(action==="replace" && report.issues.some(x=>x.row===rowNumber&&
           ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected","facility_offline"].includes(x.code)))
         throw Error("Исправление должно быть допустимым числом");

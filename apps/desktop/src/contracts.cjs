@@ -16,7 +16,8 @@ function contractHash(contract) {
   }
   return createHash("sha256").update(JSON.stringify(node(contract))).digest("hex");
 }
-const SNAPSHOT_RULESETS = new Set(["unified-2026-10-14-v2", "unified-2026-10-14-v3"]);
+const SNAPSHOT_RULESETS = new Set(["unified-2026-10-14-v2", "unified-2026-10-14-v3", "unified-2026-10-14-v4"]);
+const SCREENING_RULESETS = new Set(["unified-2026-10-14-v4"]);
 function importContract(row) {
   if (SNAPSHOT_RULESETS.has(row.validation_ruleset)) {
     const contract = JSON.parse(row.contract_snapshot_json || "null");
@@ -26,4 +27,19 @@ function importContract(row) {
   if (row.contract_snapshot_json !== null || row.contract_sha256 !== null) throw Error("Unexpected historical contract snapshot");
   return null;
 }
-module.exports = { contractHash, importContract };
+// v4 imports store the screening input they were evaluated with (history, reporting offset).
+function importScreening(row) {
+  if (SCREENING_RULESETS.has(row.validation_ruleset)) {
+    let value = null;
+    try { value = JSON.parse(row.screening_options_json || "null"); } catch { value = null; }
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Missing or corrupted import screening snapshot");
+    return value;
+  }
+  if (row.screening_options_json != null) throw Error("Unexpected screening snapshot");
+  return null;
+}
+// Which findings an operator may confirm as real values for this import.
+function confirmableCodes(row) {
+  return SCREENING_RULESETS.has(row.validation_ruleset) ? importContract(row).screening.confirmable : ["relative_outlier"];
+}
+module.exports = { contractHash, importContract, importScreening, confirmableCodes };
