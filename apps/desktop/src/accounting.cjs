@@ -83,7 +83,9 @@ function measurementInput(input) {
 }
 function coverageInput(input) {
   object(input, ["source_id", "period_id", "indicator"]);
-  return { source_id: id(input.source_id), period_id: id(input.period_id), indicator: code(input.indicator) };
+  // Pollutant codes have a different grammar from source IDs (e.g. PM2.5).
+  if (typeof input.indicator !== "string" || !/^[A-Za-z0-9_.-]{1,64}$/.test(input.indicator)) fail();
+  return { source_id: id(input.source_id), period_id: id(input.period_id), indicator: input.indicator };
 }
 
 /** Half-open intervals. Exact same-value duplicates collapse; conflicting overlaps

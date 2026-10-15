@@ -171,3 +171,14 @@ test("calculation rejects over-limit input instead of silently dropping measurem
   const facts = Array.from({ length: 5001 }, (_, i) => makeFact(String(i), 0, 1));
   assert.throws(() => calculateCoverage(period, facts, {}), /tooMuchData/);
 });
+
+test("canonical PM2.5 rows can be bound, listed and replay-verified for coverage", async t => {
+  const { store, importRows, bind, request } = await setup(t);
+  const imported = await importRows("particulate.csv", ["pm,PLANTA,S1," + time(2) + ",PM2.5,0.5,kg,raw"]);
+  await bind(imported);
+  const particulate = { ...request, indicator: "PM2.5" };
+  assert.equal(store.accounting.listPeriodMeasurements(particulate).length, 1);
+  const result = await store.accounting.getPeriodCoverage(particulate);
+  assert.equal(result.covered_ms, 2 * 3600000);
+  assert.equal(result.input_manifest.facts[0].indicator, "PM2.5");
+});
