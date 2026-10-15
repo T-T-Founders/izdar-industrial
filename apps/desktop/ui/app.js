@@ -6,6 +6,7 @@ const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
+  sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
 };
 const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status"].map(f => [f, "intake."+f]);
 const STATUS_LABELS = ["raw","reviewed","rejected"].map(s => [s,"intake."+s]);
@@ -20,7 +21,7 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^intake\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  return text ? (/^(?:accounting|intake)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -74,6 +75,12 @@ async function reload() {
   state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
   state.audit = state.facilityId ? await api.auditTrail(state.facilityId) : [];
   state.limits = state.facilityId ? (await api.facilityLimits(state.facilityId)).limits : [];
+  [state.sources, state.periods] = state.facilityId ? await Promise.all([
+    api.listEmissionSources(state.facilityId), api.listReportingPeriods(state.facilityId),
+  ]) : [[], []];
+  if (!state.sources.some(s => s.id === state.sourceId)) state.sourceId = state.sources[0]?.id || "";
+  if (!state.periods.some(p => p.id === state.periodId)) state.periodId = state.periods[0]?.id || "";
+  state.coverage = null;
   selectControls();
   render();
 }
@@ -107,7 +114,7 @@ function render(animate = false) {
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, intake: intakeView };
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, intake: intakeView };
   content.innerHTML = views[state.view]();
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
@@ -233,6 +240,80 @@ function auditView() {
       '</td><td class="num">' + fmt(e.row_number) + "</td><td>" + html(e.old_value) + " → " + html(e.new_value) + "</td><td>" + html(e.reason) +
       "</td></tr>").join("") + "</tbody></table></div>" :
       empty(t("audit.empty"))) + "</section>";
+}
+
+function accountingView() {
+  if (!state.facilityId) return empty(t("msg.addFacilityFirst"));
+  const field = (key, control) => '<label class="input-field">' + html(t(key)) + control + "</label>";
+  const input = (id, extra = "") => '<input class="form-input" id="' + id + '" required ' + extra + " />";
+  const options = (items, selected, label) => items.map(item => '<option value="' + html(item.id) + '"' +
+    (item.id === selected ? " selected" : "") + ">" + html(label(item)) + "</option>").join("");
+  const sourceOptions = options(state.sources, state.sourceId, s => s.code + " · " + s.name);
+  const periodOptions = options(state.periods, state.periodId, p => p.name + " · " + p.time_zone);
+  const controls = '<div class="panel"><div class="inline-form">' +
+    field("accounting.source", '<select class="form-input" id="accounting-source">' + sourceOptions + "</select>") +
+    field("accounting.period", '<select class="form-input" id="accounting-period">' + periodOptions + "</select>") +
+    field("accounting.indicator", '<select class="form-input" id="accounting-indicator">' + state.indicators.map(i => '<option' +
+      (i === state.coverageIndicator ? " selected" : "") + ">" + html(i) + "</option>").join("") + "</select>") +
+    '<button class="btn primary" type="button" data-action="coverage"' +
+      (!state.sourceId || !state.periodId || state.coverageLoading ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
+    '<p class="muted">' + html(t("accounting.noMass")) + "</p></div>";
+  const create = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
+    field("accounting.code", input("source-code", 'maxlength="64" pattern="[A-Za-z0-9_\\-]+"')) +
+    field("accounting.name", input("source-name", 'maxlength="160"')) +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>" +
+    '<div class="panel"><h2>' + html(t("accounting.newPeriod")) + '</h2><form id="period-form" class="inline-form">' +
+    field("accounting.name", input("period-name", 'maxlength="160"')) +
+    field("accounting.start", input("period-start", 'maxlength="35" placeholder="2026-10-01T00:00:00Z"')) +
+    field("accounting.end", input("period-end", 'maxlength="35" placeholder="2026-10-02T00:00:00Z"')) +
+    field("accounting.zone", input("period-zone", 'maxlength="64" value="UTC"')) +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>";
+  const mapping = state.sourceId && state.periodId && state.imports.length ? '<div class="panel"><h2>' + html(t("accounting.mapping")) +
+    '</h2><form id="measurement-form" class="inline-form">' +
+    field("accounting.file", '<select class="form-input" id="measurement-import" required>' +
+      options(state.imports, "", i => i.dataset.filename) + "</select>") +
+    field("accounting.row", input("measurement-row", 'type="number" min="2" max="5001" step="1" value="2"')) +
+    field("accounting.type", '<select class="form-input" id="measurement-type">' +
+      ["instantaneous", "interval_mass", "cumulative_meter", "estimated"].map(type => '<option value="' + type + '">' + html(t("accounting." + type)) + "</option>").join("") + "</select>") +
+    field("accounting.start", input("measurement-start", 'maxlength="35" disabled placeholder="2026-10-01T00:00:00Z"')) +
+    field("accounting.end", input("measurement-end", 'maxlength="35" disabled placeholder="2026-10-01T01:00:00Z"')) +
+    field("accounting.reason", input("measurement-reason", 'maxlength="1000"')) +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.bind")) + "</button></form></div>" : "";
+  const result = state.coverage;
+  let report = "";
+  if (state.coverageLoading) report = '<div class="panel" role="status">' + html(t("accounting.loading")) + "</div>";
+  else if (result) {
+    const facts = new Map(result.input_manifest.facts.map(f => [f.id, f]));
+    const trace = ids => ids.slice(0, 100).map(id => {
+      const f = facts.get(id), file = state.imports.find(i => i.id === f?.import_id);
+      return file ? '<button type="button" class="link" data-open="' + html(file.id) + '">' + html(file.dataset.filename) +
+        " · " + html(t("issues.row", { n: f.row_number })) + "</button>" : html(id);
+    }).join(", ");
+    report = '<section class="panel" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
+      html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
+      "</dt><dd>" + fmt(result.covered_ms / 3600000) + "</dd></div><div><dt>" + html(t("accounting.missing")) + "</dt><dd>" +
+      fmt(result.missing_ms / 3600000) + "</dd></div></dl><h3>" + html(t("accounting.gaps")) + "</h3><ul>" +
+      result.gaps.slice(0, 100).map(g => '<li class="mono">' + html(g.start_utc) + " → " + html(g.end_utc) + "</li>").join("") +
+      "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
+        "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
+      (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
+      '<details><summary>' + html(t("accounting.trace")) + '</summary><p class="mono">SHA-256: ' + html(result.output_sha256) + "</p><ul>" +
+      result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
+        " · " + html(f.start_original || f.observed_at_utc) + " → " + html(f.end_original || "") + "</li>").join("") + "</ul>" +
+      (result.input_manifest.facts.length > 100 ? "<p>" + html(t("accounting.limited")) + "</p>" : "") + "</details></section>";
+  }
+  return controls + report + mapping + create;
+}
+
+async function checkCoverage() {
+  if (state.coverageLoading || !state.sourceId || !state.periodId) return;
+  const input = { source_id: state.sourceId, period_id: state.periodId, indicator: state.coverageIndicator };
+  state.coverageLoading = true; state.coverage = null; render();
+  try {
+    const result = await api.getPeriodCoverage(input);
+    if (state.sourceId === input.source_id && state.periodId === input.period_id && state.coverageIndicator === input.indicator) state.coverage = result;
+  } catch (error) { notify(errorText(error, t("accounting.calculationFailed")), true); }
+  finally { state.coverageLoading = false; render(); }
 }
 
 // The digest is shown only as the result of a check, never as standing text.
@@ -384,6 +465,7 @@ document.addEventListener("click", async event => {
   }
   if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
+  if (action === "coverage") { await checkCoverage(); return; }
   if (action === "cancel-fix") { state.fixRow = null; render(); return; }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
@@ -412,6 +494,29 @@ document.addEventListener("submit", async event => {
       state.intake = null;
       await reload(); notify(t("msg.imported")); await openDetails(imported.id);
     } catch (error) { formError(form, errorText(error, t("msg.openFailed"))); }
+  } else if (event.target.id === "source-form") {
+    event.preventDefault();
+    const result = await run(() => api.createEmissionSource({ facility_id: state.facilityId, code: $("#source-code").value,
+      name: $("#source-name").value }), "accounting.saved", event.target);
+    if (result) { state.sourceId = result.id; render(); }
+  } else if (event.target.id === "period-form") {
+    event.preventDefault();
+    const result = await run(() => api.createReportingPeriod({ facility_id: state.facilityId, name: $("#period-name").value,
+      start: $("#period-start").value, end: $("#period-end").value, time_zone: $("#period-zone").value }), "accounting.saved", event.target);
+    if (result) { state.periodId = result.id; render(); }
+  } else if (event.target.id === "measurement-form") {
+    event.preventDefault();
+    const input = { source_id: state.sourceId, period_id: state.periodId, import_id: $("#measurement-import").value,
+      row_number: Number($("#measurement-row").value), fact_type: $("#measurement-type").value, reason: $("#measurement-reason").value };
+    if (input.fact_type === "interval_mass") { input.start = $("#measurement-start").value; input.end = $("#measurement-end").value; }
+    await run(async () => {
+      const imported = await api.importDetails(input.import_id);
+      const row = imported.records.find(r => r.row === input.row_number);
+      if (!row) throw new Error("accounting.invalidObservation");
+      const prior = await api.listPeriodMeasurements({ source_id: input.source_id, period_id: input.period_id, indicator: row.indicator });
+      input.supersedes_id = prior.find(f => f.import_id === input.import_id && f.row_number === input.row_number)?.id || null;
+      return api.createPeriodMeasurement(input);
+    }, "accounting.saved", event.target);
   } else if (event.target.id === "remediation-form") {
     event.preventDefault();
     const form = event.target;
@@ -467,6 +572,14 @@ document.addEventListener("change", async event => {
   if (r && target.dataset.status) { r.mapping.status_map[target.dataset.status] = target.value; await refreshIntakePreview(); return; }
   if (r && target.id === "map-zone") { r.mapping.utc_offset_minutes = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
 
+  if (["accounting-source", "accounting-period", "accounting-indicator"].includes(event.target.id)) {
+    const key = { "accounting-source": "sourceId", "accounting-period": "periodId", "accounting-indicator": "coverageIndicator" }[event.target.id];
+    state[key] = event.target.value; state.coverage = null; render(); return;
+  }
+  if (event.target.id === "measurement-type") {
+    for (const id of ["measurement-start", "measurement-end"]) $("#" + id).disabled = event.target.value !== "interval_mass";
+    return;
+  }
   if (event.target.id !== "fix-action") return;
   // Confirming an anomaly keeps the source value, so no new value is entered.
   const value = $("#fix-value"), confirm = event.target.value === "confirm";

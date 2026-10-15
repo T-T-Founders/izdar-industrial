@@ -10,6 +10,19 @@ Operational requirements before a real pilot: strict TLS, least-privilege DB cre
 
 Never commit credentials, production databases or actual customer datasets.
 
+## IZDAR 1.0 accounting slice (not a released production capability)
+
+New source/period/mapping/coverage IPC is exact-window/main-frame/local-page
+guarded, validates exact arity and bounded strict DTOs, and exposes no SQL, file
+path, actor override or network primitive. Coverage replays up to 24 imports in
+read-only SQLite worker snapshots with concurrency/heap/time limits. A correction
+invalidates pinned bindings; conflicts fail closed for coverage. Four new domain
+tables reject UPDATE/DELETE. These are local consistency controls, not independent
+attestation or employee RBAC. Existing source bytes and remediation hashes are
+untouched. Schema-6 intake and Task 0B schema-7 upgrades are reconciled by additive bridge 8.
+No installer is published by technical acceptance. See ENVIRONMENTAL_ACCOUNTING.md for migration,
+WAL-aware restore, limits and remaining methodology requirements.
+
 
 ## Remediation and audit invariants
 

@@ -17,9 +17,11 @@ const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
 const { xlsxCsv } = require("./xlsx.cjs");
+const { ACCOUNTING_SCHEMA_VERSION, migrateAccounting, verifyAccountingSchema } = require("./accounting-schema.cjs");
+const { AccountingStore } = require("./accounting-store.cjs");
+const SCHEMA_VERSION = 8;
 const intake = require("./intake-v2.cjs");
 const intakeV1 = require("./intake-v1.cjs");
-const SCHEMA_VERSION = 6;
 const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 const now = () => new Date().toISOString();
@@ -78,6 +80,7 @@ class LocalStore {
     this.path = path.join(directory, "izdar-data.sqlite");
     this.backups = path.join(directory, "backups");
     this.tail = Promise.resolve();
+    this.accounting = new AccountingStore(this);
   }
   static async open(directory) {
     const folder = path.resolve(directory);
@@ -173,6 +176,22 @@ class LocalStore {
         db.run("PRAGMA user_version=6");
         db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
+    }
+    if (version < 7) {
+      try { migrateAccounting(db); }
+      catch (error) { db.close(); throw error; }
+    }
+    try { verifyAccountingSchema(db); }
+    catch (error) { db.close(); throw error; }
+    if (version < 8) {
+      db.run("BEGIN TRANSACTION");
+      try {
+        for (const table of ["imports", "facilities"]) {
+          const columns = db.exec("PRAGMA table_info(" + table + ")")[0].values.map(v => v[1]);
+          if (!columns.includes("intake_mapping_json")) db.run("ALTER TABLE " + table + " ADD COLUMN intake_mapping_json TEXT");
+        }
+        db.run("PRAGMA user_version=8"); db.run("COMMIT");
+      } catch(error) { db.run("ROLLBACK"); db.close(); throw error; }
     }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;

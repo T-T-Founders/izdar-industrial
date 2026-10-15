@@ -12,7 +12,7 @@ The API stores source bytes, optional canonical CSV, derived measurements/findin
 
 CSV goes directly to the validator. XLSX/JSON become a bounded canonical table at intake; original uploaded bytes or canonical JSON have their own SHA-256. The canonical CSV and digest are stored separately. Replay uses that table while conversion verification regenerates it with the recorded converter version. Accepted measurements have numerical mass; laboratory annotations and invalid rows remain available for review.
 
-New imports use `unified-2026-10-14-v2`, a private contract snapshot and portable `contract_sha256`. The snapshot includes aliases, factors, severity, anomaly and screening rules; the operator profile has a separate import-time snapshot. Configuration changes require no copy of the algorithm: v2 factories bind the saved snapshot. An algorithm change requires a new engine/version; archived algorithms/converters must not be edited. `data/contracts/archive-sha256.json` and CI guard archive files. Versioning policy and the fingerprint encoding are in `data/contracts/README.md`.
+New imports use `unified-2026-10-14-v3`, a private contract snapshot and portable `contract_sha256`. The snapshot includes aliases, factors, severity, anomaly and screening rules; the operator profile has a separate import-time snapshot. Configuration changes require no copy of the algorithm: factories bind the saved snapshot. V3 also binds the future-time check to the original import's `created_at`; v2 imports retain frozen v2 semantics. An algorithm change requires a new engine/version; archived algorithms/converters must not be edited. `data/contracts/archive-sha256.json` and CI guard archive files. Versioning policy and the fingerprint encoding are in `data/contracts/README.md`.
 
 Historical `null` rulesets use frozen legacy validators; `unified-2026-10-14` uses the archived October contract and v1 algorithms. Neither original source digests nor ledger hashes are rewritten. New events use `hash_version=sorted-json-v1`; legacy Python sorted-key and Desktop insertion-order verifiers are retained. There is no cross-product synchronization or automatic conversion of legacy ledgers.
 
@@ -25,5 +25,17 @@ Argon2id passwords, expiring opaque bearer tokens, tenant scoping and role check
 Audit/decision tables are append-only, with PostgreSQL and Desktop triggers. Source, snapshot and replay checks are application-level tamper evidence, not independent signing, WORM or external notarization. A database owner can modify privileged state. Retention must use a documented, authorized archival policy and independent backup custody; the app never drops audit triggers to erase records. See `docs/SECURITY.md`.
 
 ## Delivery and verification
+
+### IZDAR 1.0 first accounting slice (integration work, not released)
+
+Sources, timezone-aware periods and explicitly typed row bindings are separate
+append-only domain entities in SQLite schema 8 (introduced in 7). Coverage uses replay-verified
+inputs in bounded read-only workers, rejects conflicting intervals and retains
+immutable manifests/results. It never derives period mass from file totals.
+Existing imports, contracts, source hashes and correction histories are unchanged.
+Schemas 6 and 7 upgrade additively through bridge 8; intake-v1/v2 retain separate resolvers.
+See [ENVIRONMENTAL_ACCOUNTING.md](ENVIRONMENTAL_ACCOUNTING.md) for limits,
+upgrade/restore semantics and remaining Stage 1 work. Electron remains offline;
+the separate Web/API edition is not expanded.
 
 CI uses hashed Python dependency locks, Ruff, Pyright, migrated PostgreSQL HTTP tests, parallel-request tests, cross-engine parity, Web tests/type generation/build, npm audits, Desktop persistence/security tests and unsigned Windows/macOS installer builds. Desktop packaging checks the SQLite runtime inside Electron itself. Preview installers are public at the main repository's Releases page and keep updates disabled. A trusted macOS release still requires Apple Developer ID signing and notarization; passing CI does not replace those credentials or field validation.

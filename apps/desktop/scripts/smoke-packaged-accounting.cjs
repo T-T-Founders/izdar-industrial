@@ -1,0 +1,37 @@
+"use strict";
+// Verify native SQLite/worker resolution from app.asar using the packaged binary.
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const assert = require("node:assert/strict");
+if (!process.versions.electron) {
+  const executable = process.argv[2];
+  if (!executable) throw new Error("Pass the locally packaged executable path");
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-asar-accounting-"));
+  try {
+    const result = require("node:child_process").spawnSync(path.resolve(executable), [__filename], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_ACCOUNTING_ASAR_TEST_DIR: directory },
+      timeout: 30000, stdio: "inherit",
+    });
+    if (result.error) throw result.error;
+    process.exitCode = result.status ?? 1;
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+} else {
+  (async () => {
+    const directory = process.env.IZDAR_ACCOUNTING_ASAR_TEST_DIR;
+    if (!directory) throw new Error("QA temporary directory required");
+    const { LocalStore } = require(path.join(process.resourcesPath, "app.asar", "src/storage.cjs"));
+    const store = await LocalStore.open(directory);
+    try {
+      const org = await store.addOrganization("Synthetic ASAR"), facility = await store.addFacility(org.id, "PLANTA", "Test");
+      const source = await store.accounting.createEmissionSource({ facility_id: facility.id, code: "S1", name: "Test source" });
+      const period = await store.accounting.createReportingPeriod({ facility_id: facility.id, name: "Two hours", time_zone: "UTC",
+        start: "2026-10-01T00:00:00Z", end: "2026-10-01T02:00:00Z" });
+      const imported = await store.importCsv(facility.id, "synthetic.csv", Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no,PLANTA,S1,2026-10-01T01:00:00Z,CO2,1,kg,raw\n"));
+      await store.accounting.createPeriodMeasurement({ source_id: source.id, period_id: period.id, import_id: imported.id, row_number: 2,
+        fact_type: "interval_mass", start: "2026-10-01T00:00:00Z", end: "2026-10-01T01:00:00Z", reason: "Synthetic interval" });
+      const result = await store.accounting.getPeriodCoverage({ source_id: source.id, period_id: period.id, indicator: "CO2" });
+      assert.equal(result.covered_ms, 3600000); assert.equal(result.missing_ms, 3600000);
+      assert.equal(result.accounted_mass, null); assert.equal(store.verifyImport(imported.id).status, "verified");
+      console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
+    } finally { await store.close(); }
+  })().catch(error => { console.error(error); process.exitCode = 1; });
+}

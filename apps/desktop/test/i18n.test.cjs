@@ -53,3 +53,13 @@ test("plural forms follow each language", () => {
   i18n.setLanguage("en");
   assert.deepEqual([1, 2].map(n => i18n.tn("plural.files", n)), ["1 file", "2 files"]);
 });
+
+test("accounting statuses, findings, controls and structured errors have complete RU/KK/EN text", () => {
+  const i18n = loadI18n(), source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8");
+  const keys = new Set([...source.matchAll(/"(accounting\.[A-Za-z_]+)"\s*:/g)].map(m => m[1]));
+  assert.ok(keys.size > 60);
+  for (const language of i18n.LANGUAGES) {
+    i18n.setLanguage(language);
+    for (const key of keys) assert.notEqual(i18n.t(key), key, language + " misses " + key);
+  }
+});
