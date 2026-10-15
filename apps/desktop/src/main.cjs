@@ -26,6 +26,20 @@ function runtimeConfig() {
 function bindDesktopApi() {
   require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guarded, localStore.accounting);
   require("./core-ipc.cjs").bindCoreIpc(ipcMain, guarded, localStore.core);
+  require("./report-ipc.cjs").bindReportIpc(ipcMain, guarded, localStore.reports, async (revision, format, bytes) => {
+    const m=revision.manifest;
+    const choice=await dialog.showSaveDialog(mainWindow,{
+      title:"IZDAR DRAFT — not submitted / Черновик — не отправлен",
+      defaultPath:path.join(app.getPath("documents"),"IZDAR-DRAFT-"+m.report_type+"-v"+m.version+"."+format),
+      filters:[{name:"IZDAR review package",extensions:[format]}],properties:["showOverwriteConfirmation","createDirectory"],
+    });
+    if(choice.canceled||!choice.filePath)return null;
+    const selected=path.resolve(choice.filePath),protectedPaths=[localStore.path,localStore.path+"-wal",localStore.path+"-shm"];
+    const normalized=value=>process.platform==="win32"?value.toLowerCase():value;
+    if(protectedPaths.some(file=>normalized(file)===normalized(selected)))throw new Error("report.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected,bytes);
+    return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state};
+  });
   ipcMain.handle("izdar:status", guarded(async () => ({
     ...localStore.getLocation(),
     version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,

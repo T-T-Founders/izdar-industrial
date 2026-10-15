@@ -82,3 +82,20 @@ A closed historical snapshot retains its hashes when later source corrections
 change current evidence. Internal review attribution is not employee RBAC, legal
 expert approval or an electronic signature. No signing keys, real attachments or
 industrial endpoints are introduced.
+
+## Regulatory draft evidence (SQLite 10)
+
+Fixed guarded report IPC supports definitions, revision listing/creation/replay and
+native-picker export. It exposes no arbitrary path/SQL/network/evaluation method.
+Actor overrides, unknown fields, unsupported lifecycle states, malformed Unicode,
+cross-site/period runs and oversized payloads fail. Revision/decision tables are
+append-only with pinned predecessor SHA/site FKs; canonical JSON rejects nonfinite
+or undefined values. All manual strings become literal XLSX inline cells, never
+formulas or active links. JSON/XLSX export runs in bounded read-only workers;
+working database and WAL/SHM destinations are protected (Windows case-insensitive).
+
+Creation/review is serialized with BEGIN IMMEDIATE while a worker checks source
+and predecessor snapshots. A queued remediation cannot change inputs between
+verification and save. Current-source changes are shown separately from immutable
+historical artifacts. OS-attributed internal review never grants regulator-aligned,
+signed or submitted status. See REGULATORY_DRAFTS.md and the source-register gates.

@@ -44,5 +44,10 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   getCorePeriodState: input => invoke("getCorePeriodState", input),
   verifyCoreClosure: input => invoke("verifyCoreClosure", input),
   getCoreBinding: input => invoke("getCoreBinding", input),
+  listReportDefinitions: () => invoke("listReportDefinitions"),
+  listReportRevisions: periodId => invoke("listReportRevisions", periodId),
+  createReportRevision: input => invoke("createReportRevision", input),
+  getReportRevision: id => invoke("getReportRevision", id),
+  exportReportRevision: (id,format) => invoke("exportReportRevision", id,format),
 
 }));

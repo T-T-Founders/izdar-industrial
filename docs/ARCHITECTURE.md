@@ -43,3 +43,13 @@ Internal review does not establish legal compliance or external certification. E
 the separate Web/API edition is not expanded.
 
 CI uses hashed Python dependency locks, Ruff, Pyright, migrated PostgreSQL HTTP tests, parallel-request tests, cross-engine parity, Web tests/type generation/build, npm audits, Desktop persistence/security tests and unsigned Windows/macOS installer builds. Desktop packaging checks the SQLite runtime inside Electron itself. Preview installers are public at the main repository's Releases page and keep updates disabled. A trusted macOS release still requires Apple Developer ID signing and notarization; passing CI does not replace those credentials or field validation.
+
+### Stage 2 internal review package boundary
+
+SQLite 10 adds immutable report revisions and separate internal review decisions.
+Frozen definition/source-register snapshots, exact Core quantities and original
+source/correction provenance feed three internal draft workflows. Canonical JSON
+and versioned XLSX exports are deterministic and generated in bounded workers;
+manual evidence and current-source verification are separate from old snapshots.
+No official template mapping, filing or legal signature is implied. See
+[REGULATORY_DRAFTS.md](REGULATORY_DRAFTS.md) and the primary-source register.

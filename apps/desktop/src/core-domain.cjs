@@ -1,6 +1,6 @@
 "use strict";
 const accounting = require("./accounting.cjs"), q = require("./quantity-v1.cjs");
-const VERSION = "industrial-core-v1";
+const VERSION = "industrial-core-v2";
 const METHODS = Object.freeze(["interval-mass-v1","interval-rate-v1","concentration-flow-v1","counter-delta-v1"]);
 const KINDS = Object.freeze(["catalog","source","permit","limit","method","period","review"]);
 const fail = (code = "invalidRequest") => { throw new Error("core."+code); };

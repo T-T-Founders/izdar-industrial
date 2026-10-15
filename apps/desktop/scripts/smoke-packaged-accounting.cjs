@@ -38,6 +38,12 @@ if (!process.versions.electron) {
       assert.equal((await store.core.getCoreRun(coreRun.id)).output_sha256,coreRun.output_sha256);
       await store.core.closeCorePeriod({period_id:context.period.id,run_ids:[coreRun.id],reason:"Synthetic ASAR closure"});
       assert.equal((await store.core.verifyCoreClosure(context.period.id)).historical_replay,"verified");
+      const draft=await store.reports.createReportRevision({facility_id:context.facility.id,period_id:context.period.id,report_type:"pek",run_ids:[coreRun.id],manual_entries:[],reason:"Synthetic ASAR draft with explicit missing metadata"});
+      assert.equal(draft.manifest.result.regulator_aligned,false);
+      const jsonExport=await store.reports.buildReportExport(draft.manifest.id,"json"),xlsxExport=await store.reports.buildReportExport(draft.manifest.id,"xlsx");
+      assert.equal(require("node:crypto").createHash("sha256").update(jsonExport.bytes).digest("hex"),draft.output_sha256);
+      assert.equal(Buffer.from(xlsxExport.bytes).subarray(0,2).toString(),"PK");
+      console.log("Packaged app.asar: regulatory source registry, draft replay, canonical JSON and XLSX worker export passed");
       console.log("Packaged app.asar: Industrial Core rate calculation, historical worker replay and closure passed");
       console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
     } finally { await store.close(); }

@@ -6,6 +6,8 @@ const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
+  scopeLoading: false,
+  reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
   coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
   sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
 };
@@ -22,7 +24,7 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? (/^(?:accounting|intake|core)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
+  return text ? (/^(?:accounting|intake|core|report)\.[A-Za-z]+$/.test(text) ? t(text) : serverText(text)) : fallback;
 }
 
 let noticeTimer = 0;
@@ -67,29 +69,28 @@ async function savePreferences(change) {
   try { state.preferences = await api.setPreferences(state.preferences); } catch { /* keep the in-memory choice */ }
 }
 
+let reloadSequence=0;
 async function reload() {
-  const [organizations, facilities, status, indicators] = await Promise.all([api.organizations(), api.facilities(), api.status(), api.indicators()]);
-  state.organizations = organizations; state.facilities = facilities; state.status = status; state.indicators = indicators;
-  if (!organizations.some(o => o.id === state.orgId)) state.orgId = organizations[0]?.id || "";
-  const validSites = facilities.filter(f => f.organization_id === state.orgId);
-  if (!validSites.some(f => f.id === state.facilityId)) state.facilityId = validSites[0]?.id || "";
-  state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
-  state.audit = state.facilityId ? await api.auditTrail(state.facilityId) : [];
-  state.limits = state.facilityId ? (await api.facilityLimits(state.facilityId)).limits : [];
-  [state.sources, state.periods] = state.facilityId ? await Promise.all([
-    api.listEmissionSources(state.facilityId), api.listReportingPeriods(state.facilityId),
-  ]) : [[], []];
-  if (!state.sources.some(s => s.id === state.sourceId)) state.sourceId = state.sources[0]?.id || "";
-  if (!state.periods.some(p => p.id === state.periodId)) state.periodId = state.periods[0]?.id || "";
-  state.coverage = null;
-  state.coreRevisions = state.facilityId ? await api.listCoreRevisions(state.facilityId) : [];
-  if (!state.coreRevisions.some(r => r.id === state.coreCatalogId)) state.coreCatalogId = state.coreRevisions.find(r => r.kind === "catalog")?.id || "";
-  if (!state.coreRevisions.some(r => r.id === state.coreEdit)) state.coreEdit = "";
-  state.corePeriodState = state.periodId ? await api.getCorePeriodState(state.periodId) : null;
-  state.coreRuns = state.periodId ? await api.listCoreRuns(state.periodId) : [];
-  state.coreResult = null;
-  selectControls();
-  render();
+  const sequence=++reloadSequence, requested={orgId:state.orgId,facilityId:state.facilityId,sourceId:state.sourceId,periodId:state.periodId,coreCatalogId:state.coreCatalogId};
+  state.scopeLoading=true;$("#content").setAttribute("aria-busy","true");$("#import-button").disabled=true;
+  for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
+  try {
+    const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
+    const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
+    const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
+    const [imports,audit,profile,sources,periods,revisions]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId)]):[[],[],{limits:[]},[],[],[]];
+    const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
+    const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:periods[0]?.id||"";
+    const [coreRuns,corePeriodState,reportRevisions]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId)]):[[],null,[]];
+    if(sequence!==reloadSequence)return;
+    Object.assign(state,{organizations,facilities,status,indicators,orgId,facilityId,imports,audit,limits:profile.limits,sources,periods,sourceId,periodId,
+      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,
+      coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog")?.id||"",
+      coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
+    selectControls();render();
+  } finally {
+    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy));}
+  }
 }
 
 function selectControls() {
@@ -121,9 +122,10 @@ function render(animate = false) {
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, intake: intakeView };
-  content.setAttribute("aria-busy", String(state.coreBusy));
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, intake: intakeView };
+  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.scopeLoading));
   content.innerHTML = views[state.view]();
+  if(state.scopeLoading||state.coreBusy||state.reportBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
@@ -314,6 +316,7 @@ function accountingView() {
 }
 
 async function checkCoverage() {
+  if(state.scopeLoading)return;
   if (state.coverageLoading || !state.sourceId || !state.periodId) return;
   const input = { source_id: state.sourceId, period_id: state.periodId, indicator: state.coverageIndicator };
   state.coverageLoading = true; state.coverage = null; render();
@@ -402,6 +405,7 @@ async function openDetails(id) {
 }
 
 async function run(action, successKey, form = null) {
+  if(state.scopeLoading)return null;
   if (form) clearFormError(form);
   try {
     const result = await action();
@@ -656,12 +660,12 @@ function coreView() {
   const revisions='<section class="panel"><h2>'+html(coreLabel('revisions'))+'</h2><p>'+html(coreLabel('limited'))+'</p><ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
     '<li>'+html(coreLabel(r.kind)+' · '+r.code+' v'+r.version)+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></section>';
   const run=state.coreResult, result=run?.result;
-  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p><p>'+html(coreLabel('mass'))+': <strong>'+html(result.accounted_mass_display??coreLabel('unavailable'))+'</strong> kg</p><p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul><h3>'+html(coreLabel('gaps'))+'</h3><ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+html(g.start_utc+' — '+g.end_utc)+'</li>').join('')+'</ul><h3>'+html(coreLabel('limit'))+'</h3><ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+l.revision_id)+'</li>').join('')+'</ul><details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(f.import_id+':'+f.row_number)+'</button> · '+html(f.source_sha256)+' · '+html(f.value_text+' '+f.unit)+'</li>').join('')+'</ul></details></section>':'';
+  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p><p>'+html(coreLabel('mass'))+': <strong>'+html(result.accounted_mass_display??coreLabel('unavailable'))+'</strong> kg'+(result.accounted_mass_kg?' · '+html(exactQuantity(result.accounted_mass_kg))+' kg ('+html(reportLabel('exact'))+')':'')+'</p><p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul><h3>'+html(coreLabel('gaps'))+'</h3><ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+html(g.start_utc+' — '+g.end_utc)+'</li>').join('')+'</ul><h3>'+html(coreLabel('limit'))+'</h3><ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+l.revision_id)+'</li>').join('')+'</ul><details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(f.import_id+':'+f.row_number)+'</button> · '+html(f.source_sha256)+' · '+html(f.value_text+' '+f.unit)+'</li>').join('')+'</ul></details></section>':'';
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(date(r.created_at)+' · '+r.output_sha256.slice(0,12))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,r.id+' · '+r.output_sha256.slice(0,12)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
 }
 async function coreAction(action) {
-  if(state.coreBusy)return;
+  if(state.coreBusy || state.scopeLoading)return;
   const facility=state.facilityId,source=state.sourceId,period=state.periodId;state.coreBusy=true;
   $("#content").setAttribute("aria-busy","true");
   for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
@@ -703,6 +707,75 @@ document.addEventListener('submit',async event=>{
     event.preventDefault();const input={period_id:state.periodId,run_ids:[...$('#core-close-runs').selectedOptions].map(o=>o.value),reason:$('#core-close-reason').value};
     await coreAction(()=>api.closeCorePeriod(input));
   }
+});
+
+const reportLabel=key=>t('report.'+key);
+const reportField=(name,control)=>'<label class="input-field">'+html(reportLabel(name))+control+'</label>';
+const exactQuantity=value=>value?value.numerator+(value.denominator==='1'?'':' / '+value.denominator):reportLabel('missing');
+function reportsView(){
+ if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+ const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),draft=state.reportDraft,m=draft?.manifest,r=m?.result;
+ const entries=m?.result.input_manifest.manual_entries||[];
+ const context='<section class="panel"><div class="inline-form">'+reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType))+
+  reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+'</div><p>'+html(reportLabel('periodHint'))+'</p><div class="panel-head"><button type="button" class="link" data-nav="accounting">'+html(t('nav.accounting'))+'</button><button type="button" class="link" data-nav="core">'+html(t('nav.core'))+'</button></div></section>';
+ if(!definition)return context;
+ const selected=new Set(m?.result.input_manifest.runs.map(r=>r.id)||[]);
+ const savedRuns=m?.result.input_manifest.runs||[],availableRuns=[...state.coreRuns,...savedRuns.filter(r=>!state.coreRuns.some(current=>current.id===r.id))];
+ const runOptions=availableRuns.map(run=>[run.id,(state.sources.find(s=>s.id===run.source_id)?.code||run.source_id)+' · '+(state.coreRevisions.find(c=>c.id===run.catalog_revision_id)?.code||'')+' · '+date(run.created_at)+' · '+run.output_sha256.slice(0,12)]);
+ const runSelect=coreSelect('report-runs',runOptions,'',false,true).replace(/<option value="([^"]+)"/g,(match,id)=>match+(selected.has(id)?' selected':''));
+ const latest=state.reportRevisions.filter(row=>row.report_type===state.reportType).sort((a,b)=>b.version-a.version)[0];
+ const chooseLatest=latest&&(!m||m.version<latest.version)?'<section class="panel"><p>'+html(reportLabel('chooseLatest'))+'</p><button type="button" class="link" data-report-open="'+html(latest.id)+'">v'+latest.version+'</button></section>':'';
+ const inputForm=chooseLatest|| (state.periodId?'<section class="panel"><h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2><form id="report-draft-form" class="inline-form">'+
+  reportField('runs',runSelect)+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+
+  reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+
+  reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+reportField('reason',coreInput('report-reason'))+
+  '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+m.version+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><p>'+html(date(m.created_at))+' · '+html(reportLabel('actor'))+': '+html(m.actor)+'</p><p class="mono">SHA-256: '+html(draft.output_sha256)+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>kg ('+html(reportLabel('exact'))+')</th><th>t ('+html(reportLabel('exact'))+')</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+html(exactQuantity(l.value_kg))+'</td><td>'+html(exactQuantity(l.value_t))+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': '+exactQuantity(total.value_kg)+' kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(f.field_id+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+html(reportLabel(i.severity)+' · '+reportLabel(i.code)+(i.field?' · '+reportLabel(definition.manual_fields[i.field]?i.field:'reference')+': '+i.field:''))+'</li>').join('')+'</ul><p>'+html(reportLabel('limited'))+'</p><details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details><div class="inline-form"><button type="button" class="btn secondary" data-report-export="xlsx">XLSX · '+html(reportLabel('export'))+'</button><button type="button" class="btn secondary" data-report-export="json">JSON · '+html(reportLabel('export'))+'</button></div>'+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><p>'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</p>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state==='changed_since_snapshot'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
+ const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
+ return '<p class="disclaimer">'+html(reportLabel('disclaimer'))+'</p>'+context+preview+inputForm+history;
+}
+async function reportAction(action){
+ if(state.reportBusy || state.scopeLoading)return;
+ const site=state.facilityId,period=state.periodId,type=state.reportType,previous=state.reportDraft;state.reportBusy=true;$('#content').setAttribute('aria-busy','true');
+ for(const el of $('#content').querySelectorAll('button,input,select'))el.disabled=true;
+ try{
+  const result=await action();if(result===null)return;await reload();
+  if(site===state.facilityId&&period===state.periodId&&type===state.reportType)state.reportDraft=result?.manifest?result:previous?{...previous,source_state:result?.source_state||previous.source_state}:null;
+  notify(reportLabel(result?.source_state==='changed_since_snapshot'?'changed_since_snapshot':'saved'));
+ }catch(error){notify(errorText(error,reportLabel('calculationFailed')),true);}
+ finally{state.reportBusy=false;render();}
+}
+function reportInputFromSaved(m){return {facility_id:m.facility_id,period_id:m.period_id,report_type:m.report_type,run_ids:m.result.input_manifest.runs.map(r=>r.id),
+ manual_entries:m.result.input_manifest.manual_entries.map(({field,value,reason,evidence})=>({field,value,reason,evidence})),supersedes_id:m.id};}
+document.addEventListener('change',async event=>{
+ if(event.target.id==='report-type'){state.reportType=event.target.value;state.reportDraft=null;render();}
+ if(event.target.id==='report-period'){state.periodId=event.target.value;state.reportDraft=null;await reload();}
+});
+document.addEventListener('click',async event=>{
+ const open=event.target.closest('[data-report-open]');if(open)await reportAction(()=>api.getReportRevision(open.dataset.reportOpen));
+ const exportButton=event.target.closest('[data-report-export]');if(exportButton&&state.reportDraft)await reportAction(()=>api.exportReportRevision(state.reportDraft.manifest.id,exportButton.dataset.reportExport));
+ const trace=event.target.closest('[data-report-run]');
+ if(trace&&state.reportDraft){
+  const run=state.reportDraft.manifest.result.input_manifest.runs.find(r=>r.id===trace.dataset.reportRun);state.sourceId=run.source_id;state.periodId=run.period_id;state.coreCatalogId=run.catalog_revision_id;state.view='core';
+  await coreAction(()=>api.getCoreRun(run.id));
+ }
+});
+document.addEventListener('submit',async event=>{
+ if(event.target.id==='report-draft-form'){
+  event.preventDefault();const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),old=state.reportDraft?.manifest.result.input_manifest.manual_entries||[];
+  const entries=Object.keys(definition.manual_fields).filter(field=>$('#report-manual-'+field).value.trim()).map(field=>{
+   const value=$('#report-manual-'+field).value,prior=old.find(e=>e.field===field&&e.value===value);
+   return {field,value,reason:prior?.reason||$('#report-manual-reason').value,evidence:prior?.evidence||{reference:$('#report-manual-reference').value,sha256:$('#report-manual-hash').value}};
+  });
+  const input={facility_id:state.facilityId,period_id:state.periodId,report_type:state.reportType,run_ids:[...$('#report-runs').selectedOptions].map(o=>o.value),manual_entries:entries,
+   supersedes_id:state.reportDraft?.manifest.id||null,approval_state:'DRAFT',reason:$('#report-reason').value};
+  await reportAction(()=>api.createReportRevision(input));
+ }
+ if(event.target.id==='report-review-form'&&state.reportDraft){
+  event.preventDefault();const m=state.reportDraft.manifest,input={...reportInputFromSaved(m),approval_state:m.approval_state==='DRAFT'?'READY_FOR_SPECIALIST_REVIEW':'REVIEWED_INTERNALLY',
+   reason:$('#report-review-reason').value,evidence:{reference:$('#report-review-reference').value,sha256:$('#report-review-hash').value}};
+  await reportAction(()=>api.createReportRevision(input));
+ }
 });
 
 async function start() {

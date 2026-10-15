@@ -1,0 +1,96 @@
+{
+  "registry_version": "kz-reporting-sources-2026-10-15-v1",
+  "checked_at": "2026-10-15",
+  "specialist_review": null,
+  "regulator_aligned": false,
+  "sources": [
+    {
+      "id": "pek",
+      "title": "ПЭК / ӨЭБ",
+      "document": "Order 250",
+      "adopted_at": "2021-07-14",
+      "observed_revision_date": "2026-03-30",
+      "effective_dates_verified": false,
+      "frequency": null,
+      "applicability": "Objects of categories I and II (official document title); exact exclusions unverified",
+      "official_urls": [
+        "https://old.adilet.zan.kz/rus/docs/V2100023553/info",
+        "https://adilet.zan.kz/rus/docs/V2100023553",
+        "https://old.adilet.zan.kz/rus/docs/V2600038268"
+      ],
+      "capture_status": "PRIMARY_METADATA_ONLY",
+      "field_definitions_verified": false,
+      "units_verified": false,
+      "rounding_verified": false,
+      "filing_channel": null,
+      "machine_schema": null,
+      "blockers": [
+        "Consolidated full act and amendment effective-date review unavailable during capture (new site returned JavaScript shell; old text/download timed out).",
+        "Exact field/units/rounding/channel mapping and environmental specialist approval required."
+      ]
+    },
+    {
+      "id": "fno870",
+      "title": "ФНО 870.00",
+      "document": "Minister of Finance Order 695",
+      "adopted_at": "2025-11-12",
+      "observed_revision_date": null,
+      "source_notice_date": "2026-04-08",
+      "effective_dates_verified": false,
+      "frequency": null,
+      "applicability": "2026 forms available in new KNP ISNA; individual taxpayer/category applicability not verified",
+      "official_urls": [
+        "https://nursultan.kgd.gov.kz/ru/news/uvazhaemye-nalogoplatelshchiki-1-164466",
+        "https://adilet.zan.kz/rus/docs/V2500037390"
+      ],
+      "capture_status": "PRIMARY_CHANNEL_NOTICE",
+      "field_definitions_verified": false,
+      "units_verified": false,
+      "rounding_verified": false,
+      "filing_channel": "New KNP ISNA, https://knp.kgd.gov.kz (notice confirms new 2026 forms unavailable in old KNP/SONO)",
+      "machine_schema": null,
+      "blockers": [
+        "Current 2026 form fields, instructions, rates, period applicability and machine schema are not independently verified.",
+        "No tax professional acceptance; no government filing API access granted."
+      ]
+    },
+    {
+      "id": "air2tp",
+      "title": "2-ТП (воздух) / 2-ТП (ауа)",
+      "document": "BNS Order 25, appendices 5 (form) and 6 (instructions)",
+      "adopted_at": "2022-09-16",
+      "observed_revision_date": null,
+      "effective_dates_verified": false,
+      "frequency": "annual",
+      "applicability": "Stationary-source respondents; threshold/hazard applicability in captured instructions requires specialist confirmation",
+      "official_urls": [
+        "https://stat.gov.kz/ru/respondents/statistical-forms/",
+        "https://stat.gov.kz/ru/ecologic-indicators/28462/air_pollutant_emissions/",
+        "https://stat.gov.kz/upload/iblock/2f6/tv620unh80d5k0luq3kb3sd3t8hf8ow9/64.%202-%D0%A2%D0%9F%28%D0%B2%D0%BE%D0%B7%D0%B4%D1%83%D1%85%29.rar"
+      ],
+      "capture_status": "PRIMARY_FORM_AND_INSTRUCTIONS_CAPTURED",
+      "artifacts": {
+        "rar_sha256": "9539fd6c64c1484896d04e2307f61f2555f5e162e8030acdba813c263f635fd5",
+        "instructions_pdf_sha256": "ef5db68a6213ae1bbdd84e0e5d353d8f2cd690ed9caad037c4a9cb88d9dcb728",
+        "form_pdf_sha256": "c17984a6e518a4e6f38a83a53844daa66449952e5f67c94e46d80507d9519be2"
+      },
+      "observed_fields": [
+        "BIN/IIN",
+        "Actual facility location / KATO",
+        "Emission activity and category III questions",
+        "Section 4, columns 1–7: uncleaned total/organized, entering treatment, captured total/utilized, emitted period mass, permitted/declared mass",
+        "Section 5 stationary source counts",
+        "Appendix pollutant codes, including SO2 0330 / statistical code 001 and NO2 0301 / 004"
+      ],
+      "field_definitions_verified": "captured; no expert alignment approval",
+      "units_verified": "section 4: tonnes",
+      "rounding_verified": "instructions allow up to five decimal places; rounding mode not specified in captured evidence",
+      "filing_channel": "BNS Respondent Cabinet https://cabinet.stat.gov.kz (instructions)",
+      "machine_schema": null,
+      "blockers": [
+        "Listed on official 2026 page, but attached PDF bears 2022 order; consolidation/effective-date review and taxonomy mapping remain unapproved.",
+        "Indicator publication units must not be confused with form units. No specialist acceptance or official electronic schema."
+      ]
+    }
+  ]
+}
