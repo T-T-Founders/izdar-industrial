@@ -1,38 +1,79 @@
-# Product brief — IZDAR v0.1
+# IZDAR Industrial — product overview
 
-**Stage:** discovery; the claims in this document are hypotheses, not verified customer findings.
+**Website:** https://izdar.org  
+**Focus:** industrial environmental data integrity, traceable calculations and internal reporting workflows.  
+**Primary edition:** Desktop 1.0.0 engineering preview (offline-first, Windows-first; macOS build).  
+**Other editions:** Web 0.5.0-alpha, API 0.4.1-alpha — separate development products.
 
-## Problem hypothesis
+## The problem
 
-An industrial reporting team may have to reconcile manually prepared spreadsheets with measurements, laboratory reports, production volumes and supporting evidence. Inconsistent units, missing timestamps, broken provenance and untracked revisions create costly review work and audit risk.
+Environmental engineers, HSE teams and internal auditors reconcile measurement
+exports, laboratory results, spreadsheets and historical reports. Inconsistent
+units, missing readings, unclear provenance and untracked changes complicate
+review. IZDAR aims to help teams turn those records into a repeatable, inspectable
+workflow. Specific productivity, compliance and ROI improvements have **not**
+yet been demonstrated through an independent industrial pilot.
 
-## Target buyer and user
-- Economic buyer (to validate): plant environmental/HSE director, head of industrial digitalization, or compliance lead.
-- Daily user: environmental engineer, reporting analyst, internal auditor.
-- First segment to interview: Kazakhstan metals producers with repeatable facility-level reporting and exports.
+## Implemented Desktop workflow
 
-## First use case
-1. Import a historical dataset in CSV format.
-2. Identify unmapped fields, invalid units, duplicates, missing readings and inconsistent timestamps.
-3. Preserve import provenance, checks, reviewer decisions and revision history.
-4. Produce an evidence package referencing the underlying source files.
+1. Review bounded CSV/XLSX files, map columns and inspect errors/anomalies;
+   retain original source bytes and SHA-256 digests.
+2. Associate observations with facility sources, explicit periods and
+   versioned evidence for permits, limits, methods and units.
+3. Run internal industrial calculations, review provenance and close periods
+   without silently rewriting existing source or correction history.
+4. Prepare traceable **internal drafts** of ПЭК, ФНО 870.00 and 2-ТП воздух.
+5. Calculate **illustrative** financial scenarios with inactive assumptions,
+   and inspect deterministic interval-based forecasts.
+6. Preserve internal review decisions and hash-linked evidence packages.
+7. Optionally review evidence manually imported from a separate read-only
+   Modbus TCP gateway. No equipment command or automatic filing is exposed.
 
-The MVP must never imply that passing software validation makes a record legally compliant. Legal and technical rules require domain-expert sign-off.
+The desktop workspace uses local SQLite and supports RU, KK and EN.
+Desktop's core functionality requires no Python server or internet connection.
+A synthetic demonstration profile is available for presentations.
 
-## Suggested pilot metrics
-- At least 95% of agreed sample files parse or return actionable errors.
-- 100% of imported files have provenance metadata and a stable digest.
-- Comparison of manual versus assisted review time, under the same sample and scope.
-- 0 silent changes to accepted raw records.
-- Customer reviewer approves the traceability and exception reporting workflow.
+## Server edition and MFA
 
-These are proposed acceptance targets and must be negotiated with the pilot customer.
+The optional Next.js/FastAPI/PostgreSQL development edition remains separate
+and does not synchronize data with Desktop. The API includes tenant-aware
+sessions and role checks, optional TOTP two-factor authentication with
+authenticator-app codes, recovery codes and challenge/session revocation.
 
-## Explicit exclusions
-- Controlling production machinery or writing back to SCADA/PLC.
-- Government filing or certification without certified integrations.
-- A generic ESG reporting platform.
-- Predictive maintenance, energy optimization and HSE incident management.
+**Limit:** the current Web UI does not yet provide the second-factor login
+screen, and offline Desktop has no API-backed MFA or employee identity system.
+TOTP is not Google/Microsoft social authorization or enterprise SSO.
+See [API MFA](API_MFA.md).
 
-## Discovery gate
-Do not spend heavily on integrations before 5–10 interviews confirm an actual budget owner, recurrent task, permitted pilot dataset and willingness to pay.
+## What is not yet certified or accepted
+
+- Regulatory templates, effective-date payment rates and ecological methods
+  require legal and domain-specialist verification.
+- NCALayer currently supports **connection diagnostics only**, not signing.
+- The industrial gateway is a read-only engineering implementation without
+  approved vendor register mappings, supervised service deployment or
+  independently accepted live-device field operation.
+- Preview installers are unsigned; customer data security, Windows accessibility,
+  Kazakh terminology and production operation require independent review.
+- SQLite and backups are not encrypted by the application.
+
+IZDAR is an **engineering preview**, not a certified environmental reporting,
+tax-payment or regulatory-submission system.
+
+## Suggested controlled pilot
+
+Agree a single permitted use case, data-sharing boundary and named domain
+reviewer. Compare review time, accepted input coverage, confirmed exceptions,
+false positives, source traceability and recovery performance against the
+existing process. Use synthetic or explicitly approved non-sensitive samples
+until site security and legal gates are completed.
+
+## Documentation and commercial enquiries
+
+[Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) ·
+[Technical acceptance](IZDAR_1_0_PROGRESS.md) · [Release notes](releases/1.0.0.md) ·
+[Security](SECURITY.md).
+
+IZDAR Industrial is proprietary software. Commercial rights are governed
+by separate written agreements with its lawful rights holders.
+[LICENSE](../LICENSE) · [izdar.org](https://izdar.org).
