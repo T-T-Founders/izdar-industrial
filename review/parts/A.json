@@ -1,0 +1,62 @@
+[
+ {
+  "id": "A-01",
+  "area": "A",
+  "severity": "Medium",
+  "confidence": "Confirmed",
+  "file": "apps/desktop/package.json",
+  "line": 42,
+  "title": "Electron fuses не настроены: RunAsNode/NODE_OPTIONS/inspect включены, ASAR-integrity выключена",
+  "scenario": "В build-конфигурации electron-builder нет ключа electronFuses, поэтому у собранного бинаря остаются дефолты: RunAsNode=on, EnableNodeOptionsEnvironmentVariable=on, EnableNodeCliInspectArguments=on, OnlyLoadAppFromAsar=off, EnableEmbeddedAsarIntegrityValidation=off. ELECTRON_RUN_AS_NODE=1 \"IZDAR Industrial.exe\" -e <js> исполняет произвольный Node-код под подписанным бинарём; --inspect/NODE_OPTIONS дают доступ к main-процессу с полным доступом к izdar-data.sqlite; при per-user установке (perMachine:false) app.asar и resources/runtime-config.json (флаг updatesEnabled) можно заменить, не нарушив Authenticode-подпись exe.",
+  "evidence": "grep -c \"Fuses\\|fuses\" apps/desktop/package.json -> 0; @electron/fuses присутствует в node_modules как зависимость app-builder-lib; package.json build.nsis perMachine:false, allowToChangeInstallationDirectory:true; extraResources runtime-config.json вне ASAR.",
+  "recommendation": "Добавить build.electronFuses {runAsNode:false, enableCookieEncryption:true, enableNodeOptionsEnvironmentVariable:false, enableNodeCliInspectArguments:false, enableEmbeddedAsarIntegrityValidation:true, onlyLoadAppFromAsar:true, grantFileProtocolExtraPrivileges:false}; проверять fuses в release-preflight/smoke-packaged. Electron Security Tutorial 'Electron Fuses'; CWE-353/CWE-494."
+ },
+ {
+  "id": "A-02",
+  "area": "A",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": "apps/desktop/src/security.cjs",
+  "line": 51,
+  "title": "DevTools и стандартное меню Electron доступны в packaged-сборке",
+  "scenario": "rendererWebPreferences не задаёт devTools:false, в src нет Menu.setApplicationMenu; autoHideMenuBar лишь прячет меню. Ctrl+Shift+I/F12 или Alt -> View -> Toggle Developer Tools открывают консоль в упакованном приложении; из неё вызываются window.izdar.* напрямую, минуя UI-проверки (например review.blockers перед commitGateway в app.js:49). Валидация в main держится, поэтому это не эскалация, но снимает мягкие преграды и даёт канал для социнженерии.",
+  "evidence": "grep -rn \"devTools\\|openDevTools\\|Menu\\.\\|setApplicationMenu\" apps/desktop/src -> пусто; main.cjs:261-266 BrowserWindow без devTools/menu настроек.",
+  "recommendation": "devTools: !app.isPackaged в rendererWebPreferences; Menu.setApplicationMenu(null) или минимальное меню без View/Reload; assert в security.test.cjs. Electron Security Checklist."
+ },
+ {
+  "id": "A-03",
+  "area": "A",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": "apps/desktop/src/updater.cjs",
+  "line": 184,
+  "title": "Апдейтер: autoDownload=true и установка при выходе после ответа «Позже»",
+  "scenario": "В подписанной сборке (updatesEnabled=true) каждые 6 ч проверяется и без запроса скачивается установщик (autoDownload=true, updater.cjs:184). После успешного pre-update бэкапа autoInstallOnAppQuit=true выставляется ДО диалога (updater.cjs:197); ответ «Позже» (response 1) ничего не сбрасывает, и обновление устанавливается при следующем выходе из приложения. Текст диалога подразумевает выбор, которого нет. Для рабочих станций на производственной сети фоновое скачивание и тихая смена версии нежелательны; данные при этом защищены бэкапом.",
+  "evidence": "updater.cjs:195-197: await beforeInstall(info.version); autoUpdater.autoInstallOnAppQuit = true; updater.cjs:216-217: if (response.response === 0) autoUpdater.quitAndInstall(false, true); } catch { /* The updater remains staged for application exit. */ }",
+  "recommendation": "Включать autoInstallOnAppQuit только при явном согласии (или переименовать кнопку «Установить при выходе»); рассмотреть autoDownload=false с подтверждением на update-available; задокументировать в DESKTOP_RELEASES.md."
+ },
+ {
+  "id": "A-04",
+  "area": "A",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": "apps/desktop/package.json",
+  "line": 52,
+  "title": "Цепочка доверия обновлений: один личный GitHub-аккаунт и неподписанный latest.yml (риск признан в docs)",
+  "scenario": "electron-updater доверяет latest.yml (sha512) с GitHub Releases владельца kandykbayevtagir-wq. Authenticode проверяется только при наличии publisherName в app-update.yml (NsisUpdater.js:84-99), который electron-builder берёт из сертификата при подписании (PublishManager.js:202-206); для подписанных сборок проверка есть, для неподписанных обновления выключены (fail-closed). Остаточный риск: компрометация личного аккаунта/ключа подписи = RCE на всех установках. Явно признано в docs/DESKTOP_RELEASES.md:30.",
+  "evidence": "release-manifest.cjs:75 'SHA-256 is not a separate manifest signature'; desktop-release.yml:28 GH_TOKEN: github.token; package.json publish.owner kandykbayevtagir-wq, provider github.",
+  "recommendation": "Организационный аккаунт с обязательным 2FA, защитой веток и environment approvals для desktop-release; явно задать build.win.publisherName; рассмотреть подпись release-manifest.json (minisign/Sigstore). CWE-494."
+ },
+ {
+  "id": "A-05",
+  "area": "A",
+  "severity": "Nit",
+  "confidence": "Confirmed",
+  "file": "apps/desktop/src/storage.cjs",
+  "line": 524,
+  "title": "Мелочи: сырые сообщения исключений в previewMapping, неэкранированные числовые атрибуты в app.js, ротация ручного бэкапа в backups/, полный error в console.error",
+  "scenario": "(1) storage.cjs:524 previewMapping возвращает error.message любой ошибки (включая внутренние TypeError) в renderer, минуя фильтр userFacing (main.cjs:51); в UI экранируется. (2) app.js:102, 688, 693, 1215, 1351, 1675, 1685 вставляют числовые значения из БД в атрибуты/текст без html(); эксплуатация не найдена. (3) storage.cjs:735-740 backupTo не запрещает путь внутри собственного backups/ с именем backup-YYYY-MM-DD.sqlite, который подпадёт под ротацию 7 дней (storage.cjs:317-318); требует намеренного выбора пользователя. (4) main.cjs:58 console.error печатает полный объект ошибки (стек, сообщения node:sqlite) — только при --enable-logging/терминальном запуске.",
+  "evidence": "storage.cjs:524: catch (error) { return { rows: [], skipped: [], error: error.message }; }; app.js:102: value=\"' + first + '\"; storage.cjs:317-318 ротация по regex backup-\\d{4}-\\d{2}-\\d{2}\\.sqlite.",
+  "recommendation": "Пропускать error.message через userFacing; оборачивать все интерполяции в html(); отклонять каталог this.backups в assertNotProtected/backupTo; логировать только message для внутренних ошибок."
+ }
+]
