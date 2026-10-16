@@ -1,0 +1,67 @@
+name: Read-only Gateway QA
+
+on:
+  pull_request:
+    paths:
+      - 'services/gateway/**'
+      - '.github/workflows/gateway-tests.yml'
+  push:
+    branches: [release/izdar-1.0]
+    paths:
+      - 'services/gateway/**'
+      - '.github/workflows/gateway-tests.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gateway-tests:
+    name: Gateway / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Preserve exact source bytes for frozen replay and reproducible archives
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile acquisition process
+        run: python -m compileall -q services/gateway
+      - name: Offline, real loopback, crash, WAL, replay and packaged CLI tests
+        run: python -m services.gateway.tests.ci_run
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install existing Desktop handoff dependencies without Electron download
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm --prefix apps/desktop ci --ignore-scripts --no-audit --no-fund
+      - name: Actual packaged gateway to Desktop correction, replay and PEK
+        run: node services/gateway/tests/desktop-handoff.cjs
+      - name: Build standalone Python QA archive
+        run: python services/gateway/build.py --output izdar-readonly-gateway.pyz
+      - name: Upload gateway QA archive (NOT a public release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: readonly-gateway-${{ runner.os }}
+          path: izdar-readonly-gateway.pyz
+          retention-days: 3
+  gateway-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install locked review tooling
+        run: pip install --require-hashes -r services/api/requirements-dev.lock
+      - name: Lint all new protocol snapshots and typecheck gateway
+        run: |
+          ruff check --isolated --target-version py311 --select E9,F services/gateway
+          ruff format --isolated --line-length 100 --check services/gateway
+          pyright services/gateway
