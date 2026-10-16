@@ -1,0 +1,76 @@
+# Development and testing
+
+Engineering setup instructions are maintained here so the repository front
+page can focus on the product. **Use synthetic datasets only.**
+
+**Official website:** https://izdar.org
+
+## Offline Desktop
+
+Requirements: Node.js **22.16+** and npm. No server, Python or PostgreSQL
+is required to run the desktop application.
+
+```bash
+cd apps/desktop
+npm ci
+npm test
+npm run check
+npm start
+```
+
+To launch a separate synthetic demo profile, pass `--demo` to Electron or
+the installed executable. See [Demo guide](DEMO.md).
+
+## API development
+
+Requirements: Python 3.11+, PostgreSQL and optional Docker Compose.
+These values are **examples**; generate your own strong private secrets.
+
+```bash
+export IZDAR_DB_PASSWORD="replace-with-a-private-password"
+export IZDAR_DATABASE_URL="postgresql+psycopg://izdar:replace-with-a-private-password@localhost:5432/izdar"
+export IZDAR_LOGIN_HMAC_SECRET="replace-with-a-secret-of-at-least-32-characters"
+export IZDAR_MFA_ENCRYPTION_KEY="replace-with-an-independent-key-of-at-least-32-characters"
+docker compose up -d postgres
+python -m venv .venv
+source .venv/bin/activate
+pip install --require-hashes -r services/api/requirements-dev.lock
+export PYTHONPATH=services/api
+alembic -c services/api/alembic.ini upgrade head
+uvicorn app.main:app --reload
+```
+
+Never commit secrets, customer observations or production certificates.
+Configure `IZDAR_TRUSTED_PROXIES` and forwarded-header handling for an
+approved reverse-proxy deployment. Follow [API MFA guide](API_MFA.md)
+for enrollment, recovery, concurrency, key custody and revocation.
+
+For admin bootstrapping, use [the API setup documentation](V03_BACKEND.md)
+with a fresh synthetic tenant and a private password. The local API docs
+are available at `http://localhost:8000/docs` using Uvicorn's default port.
+
+## Web
+
+```bash
+cd apps/web
+npm ci
+npm test
+npm run typecheck
+npm run build
+npm run dev
+```
+
+Web connects to FastAPI in live mode. `NEXT_PUBLIC_API_MODE=mock` is
+for synthetic UI demonstrations only and **does not authenticate users**.
+Although the API supports authenticator-app TOTP, the Web UI has no
+corresponding complete second-factor sign-in screen.
+
+## Quality and releases
+
+CI includes Desktop/SQLite security tests, Windows install/upgrade/restore
+QA, Web build, PostgreSQL migrations and API tests, Gateway tests on
+Windows/Linux, cross-engine parity, dependency audits and CodeQL.
+
+Follow [Desktop release guide](DESKTOP_RELEASES.md). Green automation
+does not constitute regulatory approval, real electronic signing or
+authorization to process industrial production data.
