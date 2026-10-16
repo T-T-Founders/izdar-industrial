@@ -77,6 +77,17 @@ function foreignFacilityCheck(report, code) {
   if (message) throw new Error(message);
 }
 
+// Windows refuses to replace a file another handle has open (a concurrent read, antivirus); retry briefly.
+const RENAME_RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+async function replaceFile(temp, destination, attempts = 8) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await fsp.rename(temp, destination); } catch (error) {
+      if (process.platform !== "win32" || !RENAME_RETRY_CODES.has(error.code) || attempt >= attempts) throw error;
+      await new Promise(resolve => setTimeout(resolve, 15 * attempt));
+    }
+  }
+}
+
 async function atomicWrite(destination, bytes) {
   const temp = destination + "." + randomUUID() + ".tmp";
   let handle;
@@ -85,7 +96,7 @@ async function atomicWrite(destination, bytes) {
     await handle.writeFile(bytes);
     await handle.sync();
     await handle.close(); handle = null;
-    await fsp.rename(temp, destination);
+    await replaceFile(temp, destination);
     if (process.platform !== "win32") await fsp.chmod(destination, 0o600);
   } finally {
     if (handle) await handle.close().catch(() => {});
