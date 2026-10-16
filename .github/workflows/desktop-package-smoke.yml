@@ -66,6 +66,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: node scripts/smoke-gateway.cjs
+      - name: Real Windows integrated work route, keyboard, localization, zoom and delayed scope
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-ux.cjs
       - name: Real Windows demo startup and merged save-path guards
         if: runner.os == 'Windows'
         working-directory: apps/desktop

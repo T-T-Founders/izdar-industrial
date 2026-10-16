@@ -152,3 +152,25 @@ Every visible string must pass one question: would a plant worker who loads a fi
 - Removed: version and "offline" line, the regulatory disclaimer footer, the database path, hash snippets in lists, import UUIDs, contract codes (`negative_value`) and column badges on findings, the hash and import-ID columns in the correction log, explanatory notes under thresholds, the audit chain and remediation, totals that add up rows across overlapping files, "норма" badges on every valid row.
 - Renamed: "Импорт" → "Файл / Загрузить файл", "Проверить целостность" → "Проверить файл", "Журнал исправлений" → "Исправления".
 - Kept: what tells the worker which rows are broken and lets them fix those rows.
+
+## Stage 7 desktop workflow and accessibility
+
+The overview adds one scoped work route (files → periods → Core → report draft →
+internal review). Counts are plain metadata, never approval/readiness checkmarks.
+The period is explicit; files/periods are site-wide, downstream counts are per
+selected period. No new colour or typography token is introduced.
+
+Use existing 8/12/16/24px spacing. Route columns have a 170px minimum; below 760px
+CSS viewport width the sidebar uses 180px and the main gutter 16px. Metadata
+lists stack at this width. A 1100px Windows window at 200% zoom must keep the
+page within its viewport, with wide tables scrolling inside named regions.
+
+A focus-visible skip button (8px top/left, 8px × 12px padding) focuses the title
+without changing the trusted file URL. Same-screen redraws preserve keyboard
+position; new pages focus the heading. Form errors name and describe fields,
+status and error announcements differ, captions/column headers name tables,
+and scroll regions join Tab order only when they overflow. The sidebar itself
+scrolls on short windows so language/theme/backup controls stay reachable.
+Reduced-motion preference applies to programmatic scrolling as well as CSS;
+forced-colour selection has a visible outline independent of background colour.
+Automated checks do not replace Windows screen-reader and native Kazakh review.

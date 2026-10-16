@@ -49,6 +49,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 h1, h2, h3, p { margin: 0; }
 .hidden { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 100; transform: translateY(-200%); padding: 8px 12px; background: var(--surface); color: var(--accent); border: 2px solid var(--accent); }
+.skip-link:focus { transform: none; }
 /* Hidden until saved language and theme are applied, so the first paint is final. */
 .booting body { visibility: hidden; }
 .mono { font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -58,7 +61,7 @@ h1, h2, h3, p { margin: 0; }
 .layout { display: flex; min-height: 100vh; }
 .sidebar {
   width: 232px; flex-shrink: 0; position: sticky; top: 0; height: 100vh;
-  display: flex; flex-direction: column; gap: 24px; padding: 20px 12px;
+  display: flex; flex-direction: column; gap: 24px; padding: 20px 12px; overflow-y: auto;
   background: var(--surface); border-right: 1px solid var(--line);
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 0 8px; }
@@ -67,6 +70,7 @@ h1, h2, h3, p { margin: 0; }
 .brand-mark { width: 26px; height: 26px; flex: none; color: var(--fg); }
 .demo-badge { margin-left: auto; padding: 2px 8px; border-radius: 999px; background: var(--warn); color: var(--surface); font-size: 11px; font-weight: 800; letter-spacing: .06em; }
 .nav { display: grid; gap: 2px; }
+.nav, .brand, .sidebar-foot { flex-shrink: 0; }
 .nav-item {
   display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 8px 10px;
   border: 0; border-radius: var(--r-sm); background: transparent; color: var(--mute);
@@ -97,14 +101,14 @@ h1, h2, h3, p { margin: 0; }
 .page-head h1 { flex-basis: 100%; font-size: clamp(20px, 1.2rem + .6vw, 26px); line-height: 1.2; letter-spacing: -.02em; }
 .scope { display: flex; gap: 12px; flex-wrap: wrap; }
 .scope-field { display: grid; gap: 2px; font-size: 12px; color: var(--mute); }
-.scope-field select { min-width: 200px; max-width: 400px; }
+.scope-field select { min-width: 0; width: 240px; max-width: 100%; }
 .page-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
 
 /* ---------- controls ---------- */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   min-height: 36px; padding: 7px 14px; border-radius: var(--r-sm); border: 1px solid var(--line);
-  background: var(--surface); color: var(--fg); font-weight: 600; white-space: nowrap;
+  background: var(--surface); color: var(--fg); font-weight: 600; white-space: normal; text-align: center;
   transition: background-color .15s var(--ease), border-color .15s var(--ease), transform .08s var(--ease);
 }
 .btn:hover:not(:disabled) { border-color: var(--accent); }
@@ -226,13 +230,29 @@ tr.flash td { animation: flash 1.4s var(--ease); }
 .issue-row.warning { color: var(--warn); }
 
 .pager { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mute); font-variant-numeric: tabular-nums; }
+.workflow-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0; padding-left: 24px; }
+.workflow-list li { padding-right: 8px; }
+.workflow-list .link { text-align: left; }
+.workflow-list small { display: block; color: var(--mute); }
+
+@media (max-width: 760px) {
+  .sidebar { width: 180px; padding: 12px 8px; gap: 16px; }
+  .main { padding: 16px; }
+  .scope, .scope-field { min-width: 0; max-width: 100%; }
+  .main .panel dl:not(.facts) { grid-template-columns: minmax(0, 1fr); }
+  .page-actions { margin-left: 0; }
+}
+@media (forced-colors: active) {
+  .nav-item.active, .segmented button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .badge, .quality, .demo-badge { border: 1px solid CanvasText; }
+}
 
 @media (max-width: 1100px) {
   .two-column { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation: none !important; transition: none !important; }
+  *, *::before, *::after, .theme-fade *, .theme-fade *::before { animation: none !important; transition: none !important; }
 }
 
 .mapping-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
