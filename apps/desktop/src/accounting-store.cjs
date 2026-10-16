@@ -152,7 +152,8 @@ class AccountingStore {
       const row = report?.records.find(r => r.row === fact.row_number);
       let issue = null;
       if (!verified || fact.source_sha256 !== report?.dataset.sha256) issue = "integrity_mismatch";
-      else if (fact.remediation_head !== report.remediation_head || !row || domain.recordHash(row) !== fact.record_sha256 ||
+      // A correction of another row of the same file leaves this mapping current unless it re-evaluated this row.
+      else if (!row || domain.recordHash(row) !== fact.record_sha256 ||
         fact.value_text !== row.value || fact.unit !== row.unit || fact.indicator !== row.indicator ||
         fact.observation_id !== row.observation_id || fact.observed_at_utc !== row.observed_at_utc || row.source_id !== source.code) issue = "stale_measurement";
       else if (row.quality === "error" || row.status === "rejected" || !Number.isFinite(row.value_kg)) issue = "invalid_observation";

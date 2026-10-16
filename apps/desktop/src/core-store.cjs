@@ -1,4 +1,5 @@
 "use strict";
+const { GENESIS } = require("./remediation.cjs");
 const {randomUUID}=require("node:crypto"), os=require("node:os");
 const d=require("./core-domain.cjs"), a=require("./accounting.cjs"), q=require("./quantity-v1.cjs");
 const engine=require("./industrial-accounting-v2.cjs");
@@ -12,7 +13,13 @@ const engines=Object.freeze({"industrial-accounting-v1":require("./industrial-ac
 //     itself contains (catalog, source, period, methods, limits, permits and
 //     permit heads), and only coverage mappings of rows the run's facts use.
 //     Reviews and mappings unrelated to the run do not change it.
-const SNAPSHOT_VERSION=2, SNAPSHOT_VERSIONS=Object.freeze([1,2]);
+//  3: as 2, and a fact is stale only when its own row changed (record or findings,
+//     including a re-evaluation caused by a correction of another row). Each import
+//     pins the ledger head of the last correction of a row the run uses, so a
+//     correction of an unused row does not change the run.
+const SNAPSHOT_VERSION=3, SNAPSHOT_VERSIONS=Object.freeze([1,2,3]);
+// Ledger head after the last correction of one of `rows`; the genesis head when none was corrected.
+const usedHead=(report,rows)=>[...(report.remediations||[])].reverse().find(e=>rows.has(e.row_number))?.hash||GENESIS;
 function all(db,sql,args=[]) {const s=db.prepare(sql);try{s.bind(args);const rows=[];while(s.step())rows.push(s.getAsObject());return rows;}finally{s.free();}}
 const one=(db,sql,args)=>all(db,sql,args)[0]||null;
 const stamp=()=>({id:randomUUID(),actor:os.userInfo().username,created_at:new Date().toISOString()});
@@ -36,6 +43,12 @@ class CoreStore {
   ref(id,kind,facility) {
     const revision=revisionRow(one(this.db,"SELECT * FROM core_revisions WHERE id=?",[d.id(id)]));
     if(revision.kind!==kind || revision.facility_id!==facility) d.fail("facilityMismatch");
+    return revision;
+  }
+  /** A revision that is still current: a superseded catalog or method version is not used for new work. */
+  head(id,kind,facility) {
+    const revision=this.ref(id,kind,facility);
+    if(one(this.db,"SELECT id FROM core_revisions WHERE supersedes_id=?",[revision.id]))d.fail("supersededRevision");
     return revision;
   }
   listCoreRevisions(facilityId) {
@@ -121,8 +134,8 @@ class CoreStore {
     const v=d.fact(input);
     return this.store._mutate(()=>{
       const {source,period}=this.accounting.context(v);this.openPeriod(period.id);
-      const catalog=this.ref(v.catalog_revision_id,"catalog",source.facility_id);
-      if(v.method_revision_id)this.ref(v.method_revision_id,"method",source.facility_id);
+      const catalog=this.head(v.catalog_revision_id,"catalog",source.facility_id);
+      if(v.method_revision_id)this.head(v.method_revision_id,"method",source.facility_id);
       const report=this.store.getImport(v.import_id);
       if(report.facility_id!==source.facility_id)d.fail("facilityMismatch");
       if(this.store.verifyImport(report.id).status!=="verified")d.fail("integrityMismatch");
@@ -167,15 +180,20 @@ class CoreStore {
     const imports=ids.map(id=>{
       let report=null,verified=false;
       try{verified=this.store.verifyImport(id).status==="verified";report=this.store.getImport(id);}catch{/* blocked, never 0 */}
-      for(const fact of facts.filter(f=>f.import_id===id)) {
+      const own=facts.filter(f=>f.import_id===id);
+      for(const fact of own) {
         const row=report?.records.find(r=>r.row===fact.row_number);
+        const changed=!row || a.recordHash(row)!==fact.record_sha256 || (schemaVersion>=3
+          ? a.recordHash(report.issues.filter(i=>i.row===row.row))!==a.recordHash(fact.quality_flags||[])
+          : fact.remediation_head!==report.remediation_head);
         let code=null;
         if(!verified || fact.source_sha256!==report?.dataset.sha256)code="integrity_mismatch";
-        else if(fact.remediation_head!==report.remediation_head || !row || a.recordHash(row)!==fact.record_sha256)code="stale_measurement";
+        else if(changed)code="stale_measurement";
         if(code)blocked.push({code,fact_ids:[fact.id]});else valid.push(fact);
       }
+      const head=!report?null:schemaVersion>=3?usedHead(report,new Set(own.map(f=>f.row_number))):report.remediation_head;
       return {id,verified,source_sha256:report?.dataset.sha256||null,canonical_sha256:report?.dataset.canonical_sha256||null,
-        remediation_head:report?.remediation_head||null,contract_sha256:report?.contract_sha256||null,validation_ruleset:report?.validation_ruleset||null};
+        remediation_head:head,contract_sha256:report?.contract_sha256||null,validation_ruleset:report?.validation_ruleset||null};
     });
     const catalogRevisions=this.listCoreRevisions(source.facility_id).filter(r=>r.kind==="catalog" && r.code===catalog.code);
     // No second independent domain total for rows already mapped by Task 0B.
@@ -197,7 +215,9 @@ class CoreStore {
       permit_heads=current.filter(r=>r.kind==="permit" && permits.some(p=>p.code===r.code));
     const used=new Set([catalog,source_revision,period_revision,...methods,...limits,...permits,...permit_heads].filter(Boolean).map(r=>r.id));
     const reviews=current.filter(r=>r.kind==="review" && (schemaVersion===1 || used.has(r.payload.target_id)));
-    return {schema_version:schemaVersion,source,period,catalog,source_revision,period_revision,methods,limits,permits,permit_heads,
+    // Version 3: superseding the catalog or a method version used by the run makes the run stale.
+    const heads=schemaVersion>=3?{revision_heads:[catalog,...methods].map(r=>current.find(c=>c.kind===r.kind && c.code===r.code)?.id||null)}:{};
+    return {schema_version:schemaVersion,source,period,catalog,...heads,source_revision,period_revision,methods,limits,permits,permit_heads,
       reviews,facts:valid.sort((x,y)=>x.id.localeCompare(y.id)),excluded_facts:facts.filter(f=>!valid.includes(f)),imports,legacy_allocations:legacy,blocked};
   }
   // Recomputes the run's own snapshot definition against current data.
@@ -207,7 +227,7 @@ class CoreStore {
     return a.recordHash(this.snapshot({source_id:run.source_id,period_id:run.period_id,catalog_revision_id:run.catalog_revision_id},version))===run.input_sha256;
   }
   async calculateCore(input) {
-    const v=d.scope(input);this.accounting.context(v);
+    const v=d.scope(input);this.head(v.catalog_revision_id,"catalog",this.accounting.context(v).source.facility_id);
     const result=await require("./core-worker.cjs").runCore(this.store.path,v);
     const {source,period}=result.input_manifest;
     const entry={...stamp(),facility_id:source.facility_id,source_id:source.id,period_id:period.id,catalog_revision_id:v.catalog_revision_id,

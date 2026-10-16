@@ -195,7 +195,7 @@ async function reload() {
       coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
-      coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog")?.id||"",
+      coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog" && !revisions.some(n=>n.supersedes_id===r.id))?.id||"",
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
     $("#demo-badge").classList.toggle("hidden", !status?.demo);
     selectControls();render();
@@ -844,10 +844,12 @@ function coreSelect(id,items,selected="",blank=false,multiple=false) {
     const [value,label]=Array.isArray(x)?x:[x,x];return '<option value="'+html(value)+'"'+(value===selected?' selected':'')+'>'+html(label)+'</option>';
   }).join('')+'</select>';
 }
+function currentRevisions() { const replaced=new Set(state.coreRevisions.map(r=>r.supersedes_id)); return state.coreRevisions.filter(r=>!replaced.has(r.id)); }
 function coreRefs(type) {
   if(type==='sources')return state.sources.map(r=>[r.id,r.code+' · '+r.name]);
   if(type==='periods')return state.periods.map(r=>[r.id,r.name+' · '+r.time_zone]);
-  return state.coreRevisions.filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
+  // New work uses current versions only; a superseded version is history (reviews may still target it).
+  return (type==='targets'?state.coreRevisions:currentRevisions()).filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
 }
 function coreScope() { return {source_id:state.sourceId,period_id:state.periodId,catalog_revision_id:state.coreCatalogId}; }
 function coreView() {
@@ -1268,7 +1270,7 @@ function financeView() {
       "catalog",
       coreSelect(
         "finance-catalog",
-        state.coreRevisions
+        currentRevisions()
           .filter((r) => r.kind === "catalog")
           .map((r) => [r.id, r.code + " v" + r.version]),
         edited?.catalog_revision_id || state.coreCatalogId,

@@ -76,3 +76,40 @@ test("an interrupted first demo start is seeded again, a finished demo is kept a
   await assert.rejects(openDemoProfile(work, LocalStore), /Демо-база/);
   assert.equal(await fs.readFile(path.join(work, "izdar-data.sqlite"), "utf8"), "plant data");
 });
+
+test("a correction of a row no calculation uses keeps the quarter current; a used row makes its run stale", async t => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-demo-rows-"));
+  const store = await LocalStore.open(folder);
+  t.after(async () => { await store.close(); await fs.rm(folder, { recursive: true, force: true }); });
+  const { facility } = await seedDemo(store);
+  const quarter = store.accounting.listReportingPeriods(facility.id).find(p => p.name.startsWith("III"));
+  const runs = () => store.core.listCoreRuns(quarter.id).map(r => store.core.readRun(r.id));
+  const current = () => runs().map(run => store.core.isCurrentRun(run));
+  assert.deepEqual(current(), [true, true]);
+  const september = store.imports(facility.id).find(i => i.dataset.filename.includes("сентябрь"));
+  const detail = store.getImport(september.id);
+  const used = new Set(runs().flatMap(run => run.result.input_manifest.facts.filter(f => f.import_id === september.id).map(f => f.row_number)));
+  const unused = detail.records.find(r => r.value.startsWith("<") && !used.has(r.row));
+  await store.remediateRow(september.id, unused.row, "replace", "0,4", "Протокол лаборатории (синтетика)");
+  assert.deepEqual(current(), [true, true], "an unrelated row does not change the quarter");
+  const so2 = runs().find(run => run.result.input_manifest.catalog.code === "SO2");
+  const usedRow = so2.result.input_manifest.facts.find(f => f.import_id === september.id).row_number;
+  const record = store.getImport(september.id).records.find(r => r.row === usedRow);
+  await store.remediateRow(september.id, usedRow, "replace", String(Number(record.value.replace(",", ".")) + 1).replace(".", ","), "Пересчёт по суточному отчёту (синтетика)");
+  assert.equal(store.core.isCurrentRun(store.core.readRun(so2.id)), false, "the run using the corrected row is stale");
+});
+
+test("a superseded catalog version is refused for new work and makes runs that use it stale", async t => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-demo-heads-"));
+  const store = await LocalStore.open(folder);
+  t.after(async () => { await store.close(); await fs.rm(folder, { recursive: true, force: true }); });
+  const { facility } = await seedDemo(store);
+  const quarter = store.accounting.listReportingPeriods(facility.id).find(p => p.name.startsWith("III"));
+  const so2 = store.core.listCoreRuns(quarter.id).map(r => store.core.readRun(r.id)).find(run => run.result.input_manifest.catalog.code === "SO2");
+  const old = so2.result.input_manifest.catalog;
+  assert.equal(store.core.isCurrentRun(so2), true);
+  await store.core.createCoreRevision({ facility_id: facility.id, kind: "catalog", code: "SO2", supersedes_id: old.id,
+    payload: { ...old.payload, units: ["kg", "t"], reference: "Демо-справочник, ред. 2" } });
+  assert.equal(store.core.isCurrentRun(so2), false);
+  await assert.rejects(store.core.calculateCore({ source_id: so2.source_id, period_id: quarter.id, catalog_revision_id: old.id }), /core\.supersededRevision/);
+});

@@ -58,10 +58,15 @@ referenced import against source bytes, canonical conversion, saved contract,
 original reference time and correction chain. Failure excludes that source with
 `integrity_mismatch`; no mass zero is substituted.
 
-Bindings pin the whole import remediation head and effective row digest. A later
-correction anywhere in that import makes its bindings `stale_measurement` for
-new calculations. Explicit superseding metadata is required. Historical runs and
-facts remain unchanged. This conservative policy is deliberately import-wide.
+Bindings pin their own row: its effective digest and its findings. A binding is
+`stale_measurement` for new calculations when that row changed — corrected, or
+re-evaluated because a correction elsewhere in the file changed the statistical
+screening of this row. A correction of a row no binding uses changes nothing.
+Core snapshot version 3 also pins, per import, the ledger head after the last
+correction of a row the run uses; runs recorded with snapshot versions 1–2 keep
+their import-wide rule when re-checked. Coverage mappings follow the same row
+rule. Explicit superseding metadata is required. Historical runs and facts
+remain unchanged.
 
 - Equal-boundary intervals with identical raw value/unit collapse once, retaining
   all references (`duplicate_interval`). Lexically different values/units are

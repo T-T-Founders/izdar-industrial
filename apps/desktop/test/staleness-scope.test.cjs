@@ -145,7 +145,7 @@ test("new runs pin only reviews of revisions they use; unsupported snapshot defi
   const s = await open(t),
     x = await reportFixture(s, "A");
   const m = (await s.core.getCoreRun(x.run.id)).result.input_manifest;
-  assert.equal(m.schema_version, 2);
+  assert.equal(m.schema_version, 3);
   const used = new Set(
     [m.catalog, m.source_revision, m.period_revision, ...m.methods, ...m.limits, ...m.permits, ...m.permit_heads]
       .filter(Boolean)
@@ -160,7 +160,7 @@ test("new runs pin only reviews of revisions they use; unsupported snapshot defi
       .current(x.facility.id)
       .some((r) => r.kind === "review" && r.payload.target_id === x.periodRevision.id),
   );
-  for (const version of [0, 3, "2", null])
+  for (const version of [0, 4, "2", null])
     assert.throws(() => s.core.snapshot(x.scope, version), /integrityMismatch/);
 });
 
@@ -313,7 +313,7 @@ test("QC limits, reporting offset and remembered intake layouts do not enter rep
 async function legacyRun(s, scope) {
   const facility = s.accounting.source(scope.source_id).facility_id;
   const manifest = {
-    ...s.core.snapshot(scope),
+    ...s.core.snapshot(scope, 2),
     schema_version: 1,
     reviews: s.core.current(facility).filter((r) => r.kind === "review"),
   };
