@@ -21,7 +21,7 @@ Preview files have **no Windows Authenticode signature / Apple notarization**. C
 
 **IZDAR Desktop Signed Release** remains gated by the `desktop-release` environment and exact version/tag/main-commit match. Configure Windows signing (`WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`) and Apple signing/notarization (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) in that environment, with required reviewers as appropriate. The available GitHub integration cannot read/manage signing secrets; no secret values are stored in source or installers.
 
-Create a source tag `vX.Y.Z` at the chosen main commit with the same desktop package version. Dispatch `desktop-release.yml` on main. It verifies actual Windows/macOS signatures, requires both update manifests, adds provenance/checksums and stages a **draft** in this repository. Test clean installations, data survival and update handling before publishing a stable draft. Signed installers enable automatic updates; local backups are made before restart/install. Preview publication does not bypass these guards.
+Create a source tag `vX.Y.Z` at the chosen main commit with the same desktop package version. Dispatch `desktop-release.yml` on main. It verifies actual Windows/macOS signatures, requires both update manifests, adds provenance/checksums and stages a **draft** in this repository. Test clean installations, data survival and update handling before publishing a stable draft. Signed installers enable automatic updates; a local backup is made before the restart prompt, and installation happens only after the user chooses "Restart and install" ("Later" does not install on quit). Preview publication does not bypass these guards.
 
 ## Local data and trust boundary
 

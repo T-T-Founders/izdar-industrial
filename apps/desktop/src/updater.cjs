@@ -31,7 +31,6 @@ function scheduleUpdates(windowRef, beforeInstall) {
     if (!windowRef || windowRef.isDestroyed() || typeof beforeInstall !== "function") return;
     try {
       await beforeInstall(info.version);
-      autoUpdater.autoInstallOnAppQuit = true;
     } catch {
       // No backup: no installation. The installed version remains in place.
       await dialog.showMessageBox(windowRef, {
@@ -46,12 +45,13 @@ function scheduleUpdates(windowRef, beforeInstall) {
         type: "info",
         title: "Доступно обновление IZDAR",
         message: "IZDAR " + info.version + " загружен.",
-        detail: "Все импортированные CSV и предприятия останутся в локальной базе. Резервная копия перед обновлением создана. Можно перезапустить сейчас или позже.",
+        detail: "Все импортированные CSV и предприятия останутся в локальной базе. Резервная копия перед обновлением создана. «Позже» не устанавливает обновление при выходе.",
         buttons: ["Перезапустить и установить", "Позже"],
         defaultId: 1, cancelId: 1, noLink: true,
       });
-      if (response.response === 0) autoUpdater.quitAndInstall(false, true);
-    } catch { /* The updater remains staged for application exit. */ }
+      // Installation happens only on explicit consent; "Later" leaves the installed version in place.
+      if (response.response === 0) { autoUpdater.autoInstallOnAppQuit = true; autoUpdater.quitAndInstall(false, true); }
+    } catch (error) { console.warn("IZDAR: update prompt failed", error?.code || "unknown"); }
   });
   const check = () => { autoUpdater.checkForUpdates().catch(() => {}); };
   setTimeout(check, FIRST_CHECK).unref?.();

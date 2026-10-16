@@ -18,6 +18,10 @@ function resolveRendererPaths(appDirectory) {
   return Object.freeze({ ui: path.join(root, "ui"), preload: path.join(root, "src", "preload.cjs"), entrypoint: path.join(root, "ui", "index.html") });
 }
 
+// Messages for people are Russian sentences or domain codes; anything else (a SQLite
+// binding error from a malformed call) is an internal detail and is not shown.
+const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+(?::\d+)?$/.test(message);
+
 function isLocalPage(urlString, expectedPath) {
   try {
     const url = new URL(urlString);
@@ -44,7 +48,8 @@ function isAllowedRendererRequest(urlString, uiDirectory, preloadPath) {
   } catch { return false; }
 }
 
-function rendererWebPreferences(preloadPath) {
+/** `devTools` is enabled only for unpackaged development runs. */
+function rendererWebPreferences(preloadPath, { devTools = false } = {}) {
   if (typeof preloadPath !== "string" || !path.isAbsolute(preloadPath)) {
     throw new Error("The renderer preload must be an absolute local path");
   }
@@ -58,7 +63,14 @@ function rendererWebPreferences(preloadPath) {
     allowRunningInsecureContent: false,
     webviewTag: false,
     spellcheck: false,
+    devTools: devTools === true,
   });
+}
+
+/** Packaged builds get no View/Reload/Toggle Developer Tools menu; only clipboard roles stay. */
+function packagedMenuTemplate(platform) {
+  const edit = { label: "Edit", submenu: ["undo", "redo", "separator", "cut", "copy", "paste", "selectAll"].map(role => role === "separator" ? { type: "separator" } : { role }) };
+  return platform === "darwin" ? [{ role: "appMenu" }, edit] : [edit];
 }
 
 function isTrustedIpcSender(event, window, entrypoint) {
@@ -84,4 +96,4 @@ function validateConfig(config) {
   if (config.storageMode !== "local-only") throw new Error("Desktop must use local-only storage");
   return { storageMode: "local-only", updatesEnabled: config.updatesEnabled };
 }
-module.exports = { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences, resolveRendererPaths, isTrustedIpcSender, guardIpc };
+module.exports = { userFacing, validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences, packagedMenuTemplate, resolveRendererPaths, isTrustedIpcSender, guardIpc };

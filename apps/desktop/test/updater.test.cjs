@@ -19,7 +19,9 @@ test("update checks use the current window and backup callback without schedulin
   const autoUpdater = new EventEmitter();
   autoUpdater.checkForUpdates = async () => { throw new Error("offline"); };
   const dialogs = [], backups = [];
-  stub("electron", { dialog: { showMessageBox: async window => { dialogs.push(window); return { response: 1 }; } } });
+  let answer = 1; const installs = [];
+  autoUpdater.quitAndInstall = (...args) => installs.push(args);
+  stub("electron", { dialog: { showMessageBox: async window => { dialogs.push(window); return { response: answer }; } } });
   stub("electron-updater", { autoUpdater });
   try {
     const { scheduleUpdates } = require("../src/updater.cjs");
@@ -35,11 +37,17 @@ test("update checks use the current window and backup callback without schedulin
     await autoUpdater.listeners("update-downloaded")[0]({ version: "0.8.0" });
     assert.deepEqual(backups, ["0.8.0"]);
     assert.deepEqual(dialogs, [replacement]);
+    // "Later" (response 1) must not arm installation on quit.
+    assert.equal(autoUpdater.autoInstallOnAppQuit, false);
+    assert.deepEqual(installs, []);
+    answer = 0;
+    await autoUpdater.listeners("update-downloaded")[0]({ version: "0.8.0" });
     assert.equal(autoUpdater.autoInstallOnAppQuit, true);
+    assert.equal(installs.length, 1);
     assert.equal(scheduleUpdates(replacement, async () => { throw new Error("backup failed"); }), false);
     await autoUpdater.listeners("update-downloaded")[0]({ version: "0.8.1" });
     assert.equal(autoUpdater.autoInstallOnAppQuit, false);
-    assert.deepEqual(backups, ["0.8.0"]);
+    assert.deepEqual(backups, ["0.8.0", "0.8.0"]);
   } finally {
     global.setInterval = originalInterval; global.setTimeout = originalTimeout;
     delete require.cache[require.resolve("electron")]; delete require.cache[require.resolve("electron-updater")];

@@ -2,10 +2,9 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session } = require("electron");
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session } = require("electron");
 const { LocalStore } = require("./storage.cjs");
-const { scheduleUpdates } = require("./updater.cjs");
-const { validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences, resolveRendererPaths } = require("./security.cjs");
+const { userFacing, validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences, packagedMenuTemplate, resolveRendererPaths } = require("./security.cjs");
 const rendererPaths = resolveRendererPaths(path.join(__dirname, ".."));
 const { LIMIT_BYTES, FIELDS, INDICATORS } = require("./validation.cjs");
 const { readPreferences, writePreferences } = require("./preferences.cjs");
@@ -46,16 +45,13 @@ async function openDemo() {
 const exportName = (...parts) => parts.filter(Boolean).join(" ").replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, " ")
   .replace(/\s+/g, " ").trim().slice(0, 150).replace(/[. ]+$/, "") || "IZDAR";
 
-// Messages for people are Russian sentences or domain codes; anything else (a SQLite
-// binding error from a malformed call) is an internal detail and is not shown.
-const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+(?::\d+)?$/.test(message);
 function guarded(handler) {
   return guardIpc(async (...args) => {
     try { return await handler(...args); }
     catch (error) {
       const message = String(error?.message || error);
       if (userFacing(message)) throw error;
-      console.error("IZDAR internal error:", error);
+      console.error("IZDAR internal error:", message);
       throw new Error("Неверный запрос");
     }
   }, () => mainWindow, rendererPaths.entrypoint);
@@ -63,7 +59,8 @@ function guarded(handler) {
 /** A save dialog must never point at the working database or its WAL/SHM siblings. */
 function assertNotProtected(selected, code) {
   const resolved = path.resolve(selected);
-  if (localStore.isDatabasePath(resolved)) throw new Error(code);
+  // Links and 8.3 names are resolved; nothing may be saved into the application data folder.
+  if (localStore.isDatabasePath(resolved) || localStore.isInsideDataFolder(resolved)) throw new Error(code);
   return resolved;
 }
 function runtimeConfig() {
@@ -236,7 +233,7 @@ function bindDesktopApi() {
       properties: ["showOverwriteConfirmation", "createDirectory"],
     });
     if (choice.canceled || !choice.filePath) return null;
-    return localStore.backupTo(choice.filePath);
+    return localStore.backupTo(assertNotProtected(choice.filePath, "Нельзя перезаписать рабочую базу"));
   }));
   ipcMain.handle("izdar:template", guarded(async facilityId => {
     const site = localStore.facilities().find(item => item.id === facilityId);
@@ -262,9 +259,10 @@ async function createWindow(config) {
     title: windowTitle(preferences.language),
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
-    webPreferences: rendererWebPreferences(rendererPaths.preload),
+    webPreferences: rendererWebPreferences(rendererPaths.preload, { devTools: !app.isPackaged }),
   });
   mainWindow = win;
+  if (app.isPackaged) Menu.setApplicationMenu(Menu.buildFromTemplate(packagedMenuTemplate(process.platform)));
   // Keep the demo marker in the title; the page <title> would otherwise replace it.
   if (DEMO) win.on("page-title-updated", event => event.preventDefault());
   // Dedicated non-persistent session: the renderer cannot make web requests.
@@ -291,7 +289,7 @@ async function createWindow(config) {
   win.webContents.session.setPermissionCheckHandler(() => false);
   await win.loadFile(rendererPaths.entrypoint);
   win.show();
-  if (app.isPackaged && config.updatesEnabled) scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
+  if (app.isPackaged && config.updatesEnabled) require("./updater.cjs").scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
   return win;
 }
 
@@ -329,6 +327,13 @@ if (!app.requestSingleInstanceLock()) {
   }).catch(error => {
     dialog.showErrorBox("Ошибка запуска IZDAR", String(error?.message || error));
     app.quit();
+  });
+  // Flush queued writes and checkpoint the WAL before the process ends; the guard lets the second quit through.
+  let closing = false;
+  app.on("before-quit", event => {
+    if (closing || !localStore) return;
+    closing = true; event.preventDefault();
+    localStore.close().catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
   });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }
