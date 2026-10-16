@@ -15,13 +15,24 @@ import time
 from urllib.parse import quote
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import HTTPException
 
 MFA_KEY_ENV = "IZDAR_MFA_ENCRYPTION_KEY"
 TOTP_STEP_SECONDS = 30
 TOTP_DIGITS = 6
 NUM_RECOVERY_CODES = 8
+
+# Key versions. v1 used sha256(master) directly for both AES-GCM and the recovery
+# HMAC. v2 derives purpose-separated keys with HKDF. v1 rows keep verifying; new
+# secrets and recovery digests are written as v2.
+LEGACY_KEY_VERSION = 1
+CURRENT_KEY_VERSION = 2
+HKDF_INFO_TOTP = b"izdar/totp-aesgcm/v1"
+HKDF_INFO_RECOVERY = b"izdar/recovery-hmac/v1"
+RECOVERY_V2_PREFIX = "v2:"
 
 
 def get_mfa_encryption_key() -> bytes:
@@ -34,8 +45,38 @@ def get_mfa_encryption_key() -> bytes:
     return hashlib.sha256(key_str.encode("utf-8")).digest()
 
 
-def encrypt_totp_secret(secret: str, tenant_id: str, user_id: str, key_version: int = 1) -> str:
-    key = get_mfa_encryption_key()
+def _hkdf(info: bytes) -> bytes:
+    key_str = os.getenv(MFA_KEY_ENV, "")
+    if len(key_str) < 32:
+        raise HTTPException(
+            status_code=503,
+            detail="MFA security encryption settings are not configured (minimum 32 chars)",
+        )
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=info).derive(
+        key_str.encode("utf-8")
+    )
+
+
+def _totp_key(key_version: int) -> bytes:
+    if key_version == LEGACY_KEY_VERSION:
+        return get_mfa_encryption_key()
+    if key_version == CURRENT_KEY_VERSION:
+        return _hkdf(HKDF_INFO_TOTP)
+    raise ValueError(f"Unsupported MFA key version: {key_version}")
+
+
+def token_key_version(token: str) -> int:
+    """Key version recorded in an encrypted secret (authenticated through the AAD)."""
+    head = token.split(":", 1)[0]
+    if not (head.startswith("v") and head[1:].isdigit()):
+        raise ValueError("Invalid encrypted secret format")
+    return int(head[1:])
+
+
+def encrypt_totp_secret(
+    secret: str, tenant_id: str, user_id: str, key_version: int = CURRENT_KEY_VERSION
+) -> str:
+    key = _totp_key(key_version)
     aesgcm = AESGCM(key)
     nonce = os.urandom(12)
     aad = f"{tenant_id}:{user_id}:v{key_version}".encode("utf-8")
@@ -45,18 +86,25 @@ def encrypt_totp_secret(secret: str, tenant_id: str, user_id: str, key_version: 
     return f"v{key_version}:{nonce_b64}:{ct_b64}"
 
 
-def decrypt_totp_secret(token: str, tenant_id: str, user_id: str, key_version: int = 1) -> str:
+def decrypt_totp_secret(
+    token: str, tenant_id: str, user_id: str, key_version: int | None = None
+) -> str:
+    """Decrypt using the version recorded in the token.
+
+    When `key_version` is given (the user's stored version) it must match.
+    """
     parts = token.split(":")
     if len(parts) != 3:
         raise ValueError("Invalid encrypted secret format")
     ver_str, nonce_b64, ct_b64 = parts
+    key_version = token_key_version(token) if key_version is None else key_version
     if ver_str != f"v{key_version}":
         raise ValueError(f"Mismatched MFA key version: {ver_str}")
     try:
         nonce = base64.urlsafe_b64decode(nonce_b64)
         ct = base64.urlsafe_b64decode(ct_b64)
         aad = f"{tenant_id}:{user_id}:v{key_version}".encode("utf-8")
-        key = get_mfa_encryption_key()
+        key = _totp_key(key_version)
         aesgcm = AESGCM(key)
         return aesgcm.decrypt(nonce, ct, aad).decode("utf-8")
     except (InvalidTag, ValueError) as exc:
@@ -119,10 +167,17 @@ def normalize_recovery_code(code: str) -> str:
     return code.replace("-", "").replace(" ", "").strip().upper()
 
 
+def _recovery_digests(code: str) -> tuple[str, str]:
+    """(v2 digest with prefix, legacy v1 digest) for the same normalized code."""
+    norm = normalize_recovery_code(code).encode("utf-8")
+    v2 = hmac.new(_hkdf(HKDF_INFO_RECOVERY), norm, hashlib.sha256).hexdigest()
+    v1 = hmac.new(get_mfa_encryption_key(), norm, hashlib.sha256).hexdigest()
+    return RECOVERY_V2_PREFIX + v2, v1
+
+
 def hash_recovery_code(code: str) -> str:
-    norm = normalize_recovery_code(code)
-    key = get_mfa_encryption_key()
-    return hmac.new(key, norm.encode("utf-8"), hashlib.sha256).hexdigest()
+    """Current (v2, HKDF-separated) digest; stored with a version prefix."""
+    return _recovery_digests(code)[0]
 
 
 def generate_recovery_codes() -> tuple[list[str], list[str]]:
@@ -142,9 +197,11 @@ def verify_and_consume_recovery_code(
 ) -> tuple[bool, list[str]]:
     if not hashed_codes:
         return False, []
-    digest = hash_recovery_code(entered)
+    digest_v2, digest_v1 = _recovery_digests(entered)
     for idx, item in enumerate(hashed_codes):
-        if secrets.compare_digest(digest, item):
+        # Unprefixed entries are legacy v1 rows created before key separation.
+        expected = digest_v2 if item.startswith(RECOVERY_V2_PREFIX) else digest_v1
+        if secrets.compare_digest(expected, item):
             remaining = hashed_codes[:idx] + hashed_codes[idx + 1 :]
             return True, remaining
     return False, hashed_codes

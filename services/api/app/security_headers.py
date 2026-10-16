@@ -7,7 +7,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-from .login_guard import is_trusted_peer, parse_trusted_proxies
+from .login_guard import is_trusted_ip, parse_trusted_proxies
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -26,11 +26,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             proto = request.headers.get("x-forwarded-proto", "").lower()
             if proto == "https":
                 peer_ip = request.client.host if request.client else "127.0.0.1"
-                trusted_cfg = os.getenv("IZDAR_TRUSTED_PROXIES", "").strip()
-                if trusted_cfg:
-                    trusted_nets, trusted_hosts = parse_trusted_proxies(trusted_cfg)
-                    if is_trusted_peer(peer_ip, trusted_nets, trusted_hosts):
-                        is_https = True
+                try:
+                    trusted_nets = parse_trusted_proxies(os.getenv("IZDAR_TRUSTED_PROXIES", ""))
+                except ValueError:
+                    trusted_nets = []  # invalid config: trust nobody (startup check reports it)
+                if is_trusted_ip(peer_ip, trusted_nets):
+                    is_https = True
 
         if is_https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

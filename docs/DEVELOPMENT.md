@@ -46,8 +46,24 @@ approved reverse-proxy deployment. Follow [API MFA guide](API_MFA.md)
 for enrollment, recovery, concurrency, key custody and revocation.
 
 For admin bootstrapping, use [the API setup documentation](V03_BACKEND.md)
-with a fresh synthetic tenant and a private password. The local API docs
-are available at `http://localhost:8000/docs` using Uvicorn's default port.
+with a fresh synthetic tenant and a private password.
+
+The interactive API docs (`/docs`, `/redoc`, `/openapi.json`) are **disabled by
+default**. For local development only, start the API with `IZDAR_ENABLE_DOCS=1`
+to serve them at `http://localhost:8000/docs`.
+
+**PostgreSQL only.** The API refuses to start with a non-PostgreSQL
+`IZDAR_DATABASE_URL`: one-time-code consumption and login throttling depend on
+PostgreSQL row and advisory locks, which SQLite does not provide. Run
+`docker compose up -d postgres` before `pytest`; the PostgreSQL-only concurrency
+tests then execute instead of being skipped. The test suite alone sets
+`IZDAR_ALLOW_SQLITE_TESTS=1` (see `services/api/tests/conftest.py`) to run its
+SQLite parametrization; never set it for a real deployment.
+
+Alembic revisions are frozen: never edit an existing file in
+`services/api/alembic/versions/`. Add a new revision and append its SHA-256 to
+`services/api/alembic/migrations-sha256.json` (`python scripts/check-migration-manifest.py --write`
+prints the manifest); CI fails on any edited, removed or unlisted revision.
 
 ## Web
 

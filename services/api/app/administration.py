@@ -97,7 +97,7 @@ def create_user(request: UserInput, actor: User = Depends(admin), db: Session = 
         db.flush()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(409, "Account identifier already exists") from exc
+        raise HTTPException(409, "Account could not be created with these details") from exc
     audit(db, actor, "user.created", "user", user.id, {"role": user.role})
     commit(db)
     return public_user(user)

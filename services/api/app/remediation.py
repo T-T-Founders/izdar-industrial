@@ -66,7 +66,18 @@ def payload_hash(event: dict) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def verify_chain(events: list[dict], head: str | None, original_sha: str) -> bool:
+def verify_chain(
+    events: list[dict],
+    head: str | None,
+    original_sha: str,
+    import_id: str | None = None,
+    tenant_id: str | None = None,
+) -> bool:
+    """Verify linkage. With `import_id`, every event must be bound to that import.
+
+    A chain copied from another import (or tenant) is internally consistent but
+    must not verify under a different batch.
+    """
     previous = GENESIS
     for sequence, event in enumerate(events, 1):
         try:
@@ -79,6 +90,10 @@ def verify_chain(events: list[dict], head: str | None, original_sha: str) -> boo
             or event.get("source_sha256") != original_sha
             or event.get("hash") != digest
         ):
+            return False
+        if import_id is not None and event.get("import_id") != import_id:
+            return False
+        if tenant_id is not None and "tenant_id" in event and event["tenant_id"] != tenant_id:
             return False
         previous = event["hash"]
     return previous == (head or GENESIS)
