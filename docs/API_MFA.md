@@ -36,6 +36,14 @@ invalidates existing secrets and recovery digests. Never roll back to a backend
 that ignores active MFA. New migration 0007 extends 0006; historical migrations,
 source/contract/remediation hashes and audit triggers remain immutable.
 
+Deployment variables: `IZDAR_LOGIN_HMAC_SECRET` and `IZDAR_MFA_ENCRYPTION_KEY`
+(both at least 32 characters) are mandatory; a missing key returns HTTP 503 from
+every MFA path and never counts as a failed code against the user. Set
+`IZDAR_TRUSTED_PROXIES` (comma-separated IPs, CIDRs or hostnames of your own
+reverse proxies) whenever the API sits behind nginx, Caddy or a load balancer.
+Without it every client shares the proxy's address, so 20 failed sign-ins by
+anyone lock the login page for everyone behind that proxy for 15 minutes.
+
 Login limits combine account+IP and IP failures, with nonblocking 429/Retry-After.
 Distributed bad passwords do not hard-lock a correct owner from a clean IP.
 MFA failure budgets survive challenge replacement. This is application throttling,

@@ -26,6 +26,10 @@ From the repository root, configure your own local secrets. Linux/macOS example:
     export IZDAR_DB_PASSWORD="your-strong-local-db-password"
     export IZDAR_DATABASE_URL="postgresql+psycopg://izdar:your-strong-local-db-password@localhost:5432/izdar"
     export IZDAR_LOGIN_HMAC_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+    export IZDAR_MFA_ENCRYPTION_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+    # Behind a reverse proxy, list the proxy addresses/CIDRs so login throttling sees client IPs,
+    # not one shared proxy IP for every user. Leave unset when clients connect directly.
+    # export IZDAR_TRUSTED_PROXIES="127.0.0.1,10.0.0.0/8"
     docker compose up -d postgres
     python -m venv .venv
     source .venv/bin/activate
