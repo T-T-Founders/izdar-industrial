@@ -2,12 +2,14 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 8 distribution and integrated stabilization, following accepted
-Stage 7 PR #46 (ordinary merge 9f3243b, all five PR and three merge checks success).
-The user now explicitly authorizes final main integration and release delivery
-after successful stabilization. Independent legal/signing/pilot gates remain.
+Current stage: final stabilization and user-authorized main integration/release
+engineering delivery. Stage 7 #46 and Stage 8 #47 are technically accepted.
+Stage 8 source b753022 passed all 11 applicable checks and ordinary merge
+964360555b51cd8b5639c4fb45fe81a9021007d1 preserves its full history.
 Versions: Desktop 1.0.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15.
-See [Stage 8](progress/STAGE8_STABILIZATION.md) for implementation and boundaries.
+[Final acceptance record](progress/FINAL_1_0_ACCEPTANCE.md) and
+[delivery/recovery notes](releases/1.0.0.md) distinguish engineering receipts from
+independent signing, legal, language, accessibility and industrial-pilot gates.
 
 ## Verified baseline
 
@@ -77,7 +79,7 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
 - [ ] 6c: supervised service lifecycle and approved real-device/network pilot.
 - [x] 7a: integrated workflows/accessibility engineering accepted in #46; all checks success.
 - [ ] 7b: native Kazakh and Windows assistive-technology human acceptance.
-- [ ] 8a: final integrated CI, installed Windows upgrade/restore and distribution tooling; Stage 8 PR records acceptance.
+- [x] 8a: final integrated CI, real installed Windows upgrade/restore and distribution tooling accepted in #47 (11 applicable checks success).
 - [ ] 8b: genuine signed distribution and independent industrial pilot acceptance.
 
 ## Blockers and limitations
@@ -492,3 +494,22 @@ production migration or existing source/chain SHA was rewritten.
 
 Main/public releases remain untouched. Stage 6 full service/UI/device pilot,
 legal/methodology, authentic EDS and independent industrial acceptance stay open.
+
+
+### Final Stage 7/8 stabilization, 2026-10-16
+
+Stage 7 ordinary merge 9f3243b and Stage 8 ordinary merge 9643605 are accepted.
+Stage 8 required CI succeeded on exact source b753022. Actual Windows 0.7 NSIS
+upgrade, ordinary installed main/preload/renderer startup (native exit 0),
+reinstall/uninstall/default-profile retention and four backup restores pass.
+The test found and fixed a real 8.3-path renderer allowlist startup failure;
+no origin/file permissions were broadened. 264 Node, 148 bundled Electron,
+ten actual Windows UI workflows, packaged workers, 162 API tests (7 SQLite
+counterparts skipped for PG-only locks), 25 Web tests/build, 34 gateway tests
+per OS, parity 22+59, frozen hashes, npm audits and CodeQL pass.
+All original main archive entries and API migration bytes remain exact.
+
+Final stabilization extends gateway push QA to main, clarifies that AGENTS does
+not itself grant action permissions, and documents versioned backup/downgrade
+boundaries. Main/publication receipts follow actual final PR checks, ordinary
+merge and release workflows; no certified or zero-defect claim is made.

@@ -75,7 +75,7 @@ Data file: Electron app.getPath('userData') / izdar-data.sqlite. Typical Windows
 
 Daily backups are created before the first write, users can export a full SQLite backup manually, and an additional mandatory pre-update backup is created BEFORE applying an auto-downloaded update. Schema migrations must preserve historical imports; unknown newer schemas are rejected without writing. Data remains on the computer when the signed app binary is updated.
 
-Developer run: cd apps/desktop && npm install && npm test && npm start. See apps/desktop/README.md and docs/DESKTOP_RELEASES.md.
+Desktop development requires Node 22.16+ (Web development uses its separate Node requirement). Developer run: cd apps/desktop && npm ci && npm test && npm start. See apps/desktop/README.md and docs/DESKTOP_RELEASES.md.
 
 Download Windows/macOS installers from **[GitHub Releases](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases)**. The preview channel publishes unsigned Windows x64 Setup.exe and universal Intel/Apple Silicon macOS DMG/ZIP with checksums and exact source/build provenance; preview installers have automatic updates disabled. Signed/notarized releases remain a separate credential-gated workflow. See [release instructions](docs/DESKTOP_RELEASES.md). User data is never uploaded.
 

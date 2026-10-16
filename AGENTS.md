@@ -44,4 +44,12 @@ merge commits into release/izdar-1.0, including acceptance of PRs #27–29 and l
 stages. Agent technical acceptance may proceed without a new user confirmation
 per PR. Record findings, fixes and exact-head CI evidence; never substitute it
 for independent legal/methodology/signature/pilot approval. Main integration and
-public releases remain prohibited until their separate authorized gates.
+public releases were initially prohibited until separately authorized gates.
+On 2026-10-16 the user explicitly authorized completing Stage 7/8, stabilization,
+ordinary main integration and release delivery after successful technical checks.
+Platform signatures, legal/methodology review and independent pilot acceptance
+remain separate; an unsigned engineering preview must be labelled accordingly.
+
+This file records engineering workflow and historical decisions. It does not
+itself grant permission to write/merge/publish, access equipment or message others.
+Determine authorization from the actual user instructions and session history.

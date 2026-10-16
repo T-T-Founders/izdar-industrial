@@ -7,7 +7,7 @@ on:
       - 'apps/desktop/src/**'
       - '.github/workflows/gateway-tests.yml'
   push:
-    branches: [release/izdar-1.0]
+    branches: [main, release/izdar-1.0]
     paths:
       - 'services/gateway/**'
       - 'apps/desktop/src/**'
