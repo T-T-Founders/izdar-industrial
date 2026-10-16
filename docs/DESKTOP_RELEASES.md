@@ -7,21 +7,54 @@ downloading these artifacts requires GitHub authorization; it is not an
 anonymous public download channel. Product website: https://izdar.org.
 A future public distribution route requires a separate security, licensing
 and visibility decision.
-The old `izdar-desktop-releases` repository did not exist. Creating a separate repository is unavailable to the current GitHub integration (403), so distribution now uses the existing public source repository. Electron's publishing target and both release workflows point here. No cross-repository PAT is required: only the publishing job receives `contents: write` on its own `GITHUB_TOKEN`.
+The old `izdar-desktop-releases` repository did not exist. Creating a separate repository is unavailable to the current GitHub integration (403), so distribution uses the existing source repository. That repository is currently **private** (see the access note above). Both release workflows deliberately fail closed unless the repository is **public** at dispatch time, so no release can be created until the separate visibility decision is made. Electron's publishing target and both release workflows point here. No cross-repository PAT is required: only the publishing job receives `contents: write` on its own `GITHUB_TOKEN`.
 
 ## Preview releases
 
-Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v1.0.0-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then publishes a GitHub **prerelease**. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
+Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v1.0.0-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then stages a GitHub **draft prerelease** that a person verifies and publishes manually (next section). It is never auto-published. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
 
-From Desktop 1.0.0, each release includes three installers, standalone `IZDAR-Gateway-1.0.0.pyz` (Python 3.11+ required), `desktop-sbom.cdx.json`, `SHA256SUMS.txt`, and `release-manifest.json` with source commit, build URL, version, filenames, sizes and SHA-256. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Access follows the current repository visibility and the viewer's GitHub permissions.
+From Desktop 1.0.0, each release includes three installers, standalone `IZDAR-Gateway-1.0.0.pyz` (Python 3.11+ required), `desktop-sbom.cdx.json`, `SHA256SUMS.txt`, and `release-manifest.json`, an unsigned build manifest with source commit, build URL, version, filenames, sizes and SHA-256 (not a signed attestation). `desktop-sbom.cdx.json` is an npm dependency SBOM (CycloneDX) that excludes Electron/Chromium binaries. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Access follows the current repository visibility and the viewer's GitHub permissions.
 
 Preview files have **no Windows Authenticode signature / Apple notarization**. Checksums prove consistency with the published manifest, not publisher identity. Windows/macOS may warn or block opening an unknown publisher. Do not describe these as signed production releases or certified environmental software. `/releases/latest` intentionally does not select prereleases; use the Releases list or exact preview tag.
+
+## Verifying and publishing a preview draft
+
+The publish job runs in the `desktop-preview` GitHub environment (configure
+required reviewers there) and creates the release as a **draft prerelease**;
+it does not undraft it. Before publishing, a second person:
+
+1. Downloads every draft asset into an empty folder.
+2. Runs `sha256sum -c SHA256SUMS.txt` (Linux/macOS: `shasum -a 256 -c`;
+   Windows: compare `Get-FileHash -Algorithm SHA256` output) and confirms every
+   file listed matches and no unexpected file is present.
+3. Compares `release-manifest.json` (source commit, filenames, sizes) with the
+   workflow run linked in the release notes.
+4. Only then edits the draft to publish it (keeping the **prerelease** flag).
+
+Checksums created in the same run prove consistency of the download, not
+publisher identity.
 
 ## Signed stable releases
 
 **IZDAR Desktop Signed Release** remains gated by the `desktop-release` environment and exact version/tag/main-commit match. Configure Windows signing (`WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`) and Apple signing/notarization (`MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID`) in that environment, with required reviewers as appropriate. The available GitHub integration cannot read/manage signing secrets; no secret values are stored in source or installers.
 
-Create a source tag `vX.Y.Z` at the chosen main commit with the same desktop package version. Dispatch `desktop-release.yml` on main. It verifies actual Windows/macOS signatures, requires both update manifests, adds provenance/checksums and stages a **draft** in this repository. Test clean installations, data survival and update handling before publishing a stable draft. Signed installers enable automatic updates; local backups are made before restart/install. Preview publication does not bypass these guards.
+Create a source tag `vX.Y.Z` at the chosen main commit with the same desktop package version. Dispatch `desktop-release.yml` on main. It verifies actual Windows/macOS signatures, requires both update manifests, adds the unsigned build manifest and checksums, and stages a **draft** in this repository. Test clean installations, data survival and update handling before publishing a stable draft. Signed installers enable automatic updates; local backups are made before restart/install. Preview publication does not bypass these guards.
+
+## Residual supply-chain risks
+
+Not mitigated by the workflows alone and owned outside the repository:
+
+- Use a GitHub **organization** account (not a personal one) with enforced
+  two-factor authentication for everyone who can approve or dispatch releases.
+- Use environment protection (required reviewers) on `desktop-preview` and
+  `desktop-release`; they are the only gate between a dispatched build and a
+  published artifact.
+- Set an explicit `build.win.publisherName` in the electron-builder
+  configuration once the code-signing certificate subject is known, so the
+  updater verifies the expected publisher rather than any valid signature.
+- Optionally sign `release-manifest.json` out of band (for example with
+  minisign) and publish the public key separately; the manifest is otherwise
+  an unsigned file hosted next to the assets it describes.
 
 ## Local data and trust boundary
 

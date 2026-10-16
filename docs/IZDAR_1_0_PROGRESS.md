@@ -506,7 +506,9 @@ The test found and fixed a real 8.3-path renderer allowlist startup failure;
 no origin/file permissions were broadened. 264 Node, 148 bundled Electron,
 ten actual Windows UI workflows, packaged workers, 162 API tests (7 SQLite
 counterparts skipped for PG-only locks), 25 Web tests/build, 34 gateway tests
-per OS, parity 22+59, frozen hashes, npm audits and CodeQL pass.
+per OS, parity 22+59, frozen hashes and npm audits pass. CodeQL is configured
+but skipped while the repository is private (needs GitHub Advanced Security);
+no CodeQL result is claimed here.
 All original main archive entries and API migration bytes remain exact.
 
 Final stabilization extends gateway push QA to main, clarifies that AGENTS does

@@ -69,7 +69,21 @@ corresponding complete second-factor sign-in screen.
 
 CI includes Desktop/SQLite security tests, Windows install/upgrade/restore
 QA, Web build, PostgreSQL migrations and API tests, Gateway tests on
-Windows/Linux, cross-engine parity, dependency audits and CodeQL.
+Windows/Linux, cross-engine parity and dependency audits. A CodeQL workflow
+is configured, but it is skipped while the repository is private (code
+scanning there requires GitHub Advanced Security); do not cite CodeQL
+results until it actually runs. Third-party GitHub Actions are pinned to
+full commit SHAs.
+
+### Branch protection
+
+Not currently enforced by the platform on this plan; the intended rulesets
+(repository settings, applied by an owner) are: pull request required with
+at least one approval from a non-author; required status checks `api-tests`,
+`web-build`, `desktop-security` and the gateway jobs; no force pushes or
+branch deletion on `main` and `release/izdar-1.0`; protected `v*` tags
+(no update or delete). Until then these are project policy and an author
+does not merge their own pull request without a second reviewer.
 
 Follow [Desktop release guide](DESKTOP_RELEASES.md). Green automation
 does not constitute regulatory approval, real electronic signing or

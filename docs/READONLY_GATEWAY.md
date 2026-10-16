@@ -43,10 +43,32 @@ test the actual archive on Windows and Linux. It is not a signed/public release.
 The loopback example is a test profile, not a plant configuration. The only wire
 request is Modbus TCP **function 04**, 1–2 input registers per configured channel.
 There is no arbitrary function selector, FC03, broadcast or write command. Each
-read uses a fresh bounded connection and transaction ID, validates MBAP protocol,
+tick opens one bounded TCP connection, shared by all channels of the profile's
+single endpoint; every read still uses a fresh transaction ID and its own deadline.
+After any error the connection is closed and the next channel reconnects, so a late
+or partial reply can never answer a later request. The connection is never kept
+between ticks. The client validates MBAP protocol,
 transaction, unit, exact lengths, function and byte count. Partial frames are read
 under a single total deadline. Exceptions, EOF, invalid floats and timeouts yield
 quality codes and null values, never a fabricated zero or a retry into a past slot.
+A Modbus exception response (function `0x84` plus exception code) is recorded as
+`protocol_error`: the quality vocabulary is part of the frozen `gateway_v1` protocol
+and the Desktop evidence validator, and failed samples must have null `raw_hex`, so
+a new `device_exception` value would need a new protocol version. The exception code
+is printed only as a console diagnostic (`modbus_exceptions` in the `collect` output
+line) and is not stored in the journal.
+
+### Device load and unreachable devices
+
+Per tick the device sees at most one TCP connection and one FC04 request per
+channel (at most 16), sequentially. With a dead or unresponsive device each channel
+can wait up to its deadline (`timeout_ms`, 100-5000 ms), so one tick may take up to
+channels x timeout. After consecutive ticks in which every channel was `timeout` or
+`offline`, `collect` doubles the wait before the next tick (`--interval-ms` x 2^n,
+capped at 60 s or the interval if larger) and returns to `--interval-ms` after any
+tick with an answer. Backoff only spaces future polls; it never repeats or
+backfills a past slot. Size `--interval-ms` and channel counts against the device's
+connection and request limits with the site owner; the pilot must confirm them.
 
 Supported encodings: signed/unsigned 16/32-bit and IEEE binary32; explicit big or
 swapped word order, finite decimal scale and offset. Arithmetic uses exact
@@ -105,7 +127,12 @@ JSON exports are paged (`--limit` 1–250, `--after` sequence) and include the e
 `next_after`; they do not cap a run at 100 observations. Pin subsequent pages and
 historical reproduction with `--through-position N` from
 `chain_snapshot.result_count`. Source profiles, all included decoded values and the
-full current chain are verified in a read snapshot. The pinned position reproduces
+full current chain are verified in a read snapshot. The verification result is
+cached per connection and reused for further pages only while the journal is
+unchanged: tables are append-only (update/delete guards, `recursive_triggers`),
+and the cache key also includes the max rowid of each table and SQLite's
+`data_version`, so any commit by another connection forces a full re-verify. The
+`verify` command always performs the full check. The pinned position reproduces
 old JSON bytes after future results, even if another intent is pending. The JSON's
 `sha256` covers canonical UTF-8 JSON without its own `sha256` field. SHA-256 and SQL
 guards are local integrity checks, not device attestation, employee RBAC, a trusted

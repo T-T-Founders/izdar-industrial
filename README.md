@@ -56,7 +56,7 @@ The Desktop edition works offline for its core workflows and does **not** requir
 
 The repository is **private**. Source code and GitHub Release downloads require the relevant repository access; general product information is available at **[izdar.org](https://izdar.org)**.
 
-Current preview installers for Windows and macOS are **unsigned**, with automatic updates disabled. Published artifacts include source/build provenance, SHA-256 checksums, an SBOM and a separate gateway package (Python 3.11+). Desktop itself requires no Python.
+Current preview installers for Windows and macOS are **unsigned**, with automatic updates disabled. Published artifacts include an unsigned SHA-256 build manifest (source commit, build URL, sizes; not a signed attestation), SHA-256 checksums, an npm dependency SBOM (CycloneDX; it excludes Electron/Chromium binaries) and a separate gateway package (Python 3.11+). Desktop itself requires no Python.
 
 **Engineering preview, not certified compliance software.** Official reporting templates, legal rates and environmental methods require independent review. NCALayer supports connectivity diagnostics only: real electronic signing is not implemented. Approved plant equipment/network access, operator testing, signing identity and production security review remain external gates.
 
