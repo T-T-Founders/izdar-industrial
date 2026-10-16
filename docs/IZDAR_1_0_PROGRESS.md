@@ -2,8 +2,12 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 7 integrated localized Desktop workflows and accessibility engineering, explicitly authorized by the user before the remaining Stage 6 service/device gates. Stage 6a #44 and 6b #45 are technically accepted; 6b ordinary merge c26cca4 passed all eight PR checks and all six merge checks. Stage 5 internal scenarios and Stage 4 internal approvals/NCALayer diagnostics retain their independent external gates. Stage 7 implementation/review evidence is tracked in docs/progress/STAGE7_UX.md and its feature PR.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15 (accepted #43; original baseline 5); Stage 5/6a acceptance evidence recorded below and in docs/progress/STAGE6_GATEWAY.md.
+Current stage: Stage 8 distribution and integrated stabilization, following accepted
+Stage 7 PR #46 (ordinary merge 9f3243b, all five PR and three merge checks success).
+The user now explicitly authorizes final main integration and release delivery
+after successful stabilization. Independent legal/signing/pilot gates remain.
+Versions: Desktop 1.0.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15.
+See [Stage 8](progress/STAGE8_STABILIZATION.md) for implementation and boundaries.
 
 ## Verified baseline
 
@@ -71,8 +75,10 @@ Stage 1 or IZDAR 1.0 complete until its own technical exit evidence is recorded.
   rate extremes are not statistical confidence bounds or certified alarms.
 - [x] 6a/6b: durable simulator/read-only adapter and manual Desktop evidence import accepted in #44/#45.
 - [ ] 6c: supervised service lifecycle and approved real-device/network pilot.
-- [ ] 7: integrated localized workflows/accessibility engineering implemented; technical receipt in the Stage 7 PR. Native Kazakh and Windows assistive-technology review remain external.
-- [ ] 8: integrated CI, Windows install/upgrade/restore, signing and pilot gates.
+- [x] 7a: integrated workflows/accessibility engineering accepted in #46; all checks success.
+- [ ] 7b: native Kazakh and Windows assistive-technology human acceptance.
+- [ ] 8a: final integrated CI, installed Windows upgrade/restore and distribution tooling; Stage 8 PR records acceptance.
+- [ ] 8b: genuine signed distribution and independent industrial pilot acceptance.
 
 ## Blockers and limitations
 

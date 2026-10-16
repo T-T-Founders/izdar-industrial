@@ -89,6 +89,22 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"
+      - name: Fetch pinned published 0.7 Windows baseline installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Real installed Windows 0.7 upgrade, reinstall and isolated restore drills
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $version = node -p "require('./package.json').version"
+          $candidate = "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" $candidate "release/win-unpacked/IZDAR Industrial.exe"
       - name: Check packaged installers exist
         shell: bash
         working-directory: apps/desktop

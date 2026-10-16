@@ -79,6 +79,22 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: apps/desktop
         run: npx electron-builder --mac dmg zip --universal --publish never -c.mac.identity=null -c.mac.notarize=false
+      - name: Download pinned baseline for installed Windows upgrade drill
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Verify real installed 0.7 upgrade and isolated restore before distribution
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $version = node -p "require('./package.json').version"
+          $candidate = "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" $candidate "release/win-unpacked/IZDAR Industrial.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: preview-${{ matrix.os }}
@@ -107,6 +123,8 @@ jobs:
           pattern: preview-*
           path: release-dist
           merge-multiple: true
+      - name: Generate locked SBOM and standalone gateway
+        run: node apps/desktop/scripts/release-assets.cjs release-dist
       - name: Verify complete assets and generate provenance/checksums
         run: node apps/desktop/scripts/release-manifest.cjs release-dist "$RELEASE_TAG" "$GITHUB_SHA" preview
       - name: Publish complete preview without expiring downloads
@@ -115,8 +133,10 @@ jobs:
           cat > release-notes.md <<EOF_NOTES
           IZDAR Industrial Desktop $RELEASE_TAG — preview без цифровой подписи.
 
-          Windows: скачайте файл `*-Windows-x64-Setup.exe`.
-          macOS Intel / Apple Silicon: скачайте `*-macOS-universal.dmg` или ZIP.
+          Windows: скачайте файл *-Windows-x64-Setup.exe.
+          macOS Intel / Apple Silicon: скачайте *-macOS-universal.dmg или ZIP.
+          Шлюз: IZDAR-Gateway-*.pyz требует Python 3.11+. Desktop работает без Python.
+          Состав зависимостей: desktop-sbom.cdx.json (npm runtime/build, не полный бинарный SBOM ОС).
 
           Автоматические обновления отключены. ОС может показывать предупреждение о неизвестном издателе. Эти файлы не имеют Authenticode / Apple notarization; SHA-256 не заменяет подпись.
 

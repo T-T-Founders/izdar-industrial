@@ -107,6 +107,11 @@ jobs:
       - name: Syntax-check all local desktop entrypoints
         working-directory: apps/desktop
         run: npm run check
+      - name: Generate and validate release SBOM and standalone gateway
+        working-directory: apps/desktop
+        run: |
+          mkdir -p "$RUNNER_TEMP/izdar-release-assets"
+          node scripts/release-assets.cjs "$RUNNER_TEMP/izdar-release-assets"
       - name: Offline build-time configuration smoke test
         working-directory: apps/desktop
         run: |
