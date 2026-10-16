@@ -28,6 +28,7 @@ class Spool:
         if max_ticks is not None:
             integer(max_ticks, 1, 1000000)
         self.path = Path(path).resolve()
+        self._verified = None
         self.db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         try:
@@ -214,13 +215,41 @@ class Spool:
             self.finish(tick, samples, interrupted=True)
         return len(ticks)
 
-    def verify(self):
+    def _journal_key(self):
+        # Cache key for "this exact journal state was already fully verified".
+        # Soundness: every evidence table has BEFORE UPDATE/DELETE guards that
+        # abort (spool_schema_v1.SCHEMA) and PRAGMA recursive_triggers=ON makes
+        # them fire for INSERT OR REPLACE on this connection, so rows can only be
+        # appended; an unchanged max(rowid) of runs/ticks/results therefore means
+        # unchanged content. results_chain additionally forces a valid chain link
+        # on append. The triggers are not trusted against a writer that bypasses
+        # them (another connection without recursive_triggers, dropped triggers),
+        # so the key also includes PRAGMA data_version, which changes whenever
+        # ANOTHER connection commits anything; any external write forces a full
+        # re-verification. Changes by this connection are covered by the rowids.
+        # Must be called inside the read snapshot that verification will use.
+        return (
+            self.db.execute("PRAGMA data_version").fetchone()[0],
+            *(
+                self.db.execute(f"SELECT COALESCE(MAX(rowid),0) FROM {table}").fetchone()[0]
+                for table in ("runs", "ticks", "results")
+            ),
+        )
+
+    def verify(self, use_cache=False):
+        """Full integrity check. use_cache=True skips it only for an unchanged journal."""
         own_snapshot = not self.db.in_transaction
         if own_snapshot:
             self.db.execute("BEGIN")
         try:
             try:
-                return self._verify_snapshot()
+                key = self._journal_key()
+                if use_cache and self._verified is not None and self._verified[0] == key:
+                    return dict(self._verified[1])
+                self._verified = None
+                summary = self._verify_snapshot()
+                self._verified = (key, dict(summary))
+                return summary
             except GatewayError:
                 raise
             except (ValueError, TypeError, KeyError, OverflowError, UnicodeError) as exc:
@@ -300,7 +329,8 @@ class Spool:
         integer(limit, 1, 250)
         self.db.execute("BEGIN")
         try:
-            verified = self.verify()
+            # Paging a long run must not re-hash the whole journal per page.
+            verified = self.verify(use_cache=True)
             config = self.config(run_id)
             if through_position is None:
                 through_position = verified["result_count"]

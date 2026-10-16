@@ -46,7 +46,9 @@ not supply legal, signing-identity or industrial-pilot acceptance.
   can run without creating tags, building or publishing. Missing credentials
   fail closed. Unsigned previews remain labelled, without auto-update metadata
   or any bypass of Authenticode/notarization gates.
-- Weekly Dependabot review requests and pinned CodeQL JS/TS/Python analysis.
+- Weekly Dependabot review requests and a pinned CodeQL JS/TS/Python workflow
+  that is skipped while the repository is private (code scanning needs GitHub
+  Advanced Security), so no CodeQL result exists yet.
   Updates require review; no automatic merges are configured.
 
 ## Compatibility observation

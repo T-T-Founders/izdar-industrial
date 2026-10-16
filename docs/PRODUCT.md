@@ -2,7 +2,7 @@
 
 **Website:** https://izdar.org  
 **Focus:** industrial environmental data integrity, traceable calculations and internal reporting workflows.  
-**Primary edition:** Desktop 1.0.0 engineering preview (offline-first, Windows-first; macOS build).  
+**Primary edition:** Desktop 1.0.x engineering preview (current: see `apps/desktop/package.json`) (offline-first, Windows-first; macOS build).  
 **Other editions:** Web 0.5.0-alpha, API 0.4.1-alpha — separate development products.
 
 ## The problem

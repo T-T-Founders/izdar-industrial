@@ -12,6 +12,9 @@ permissions:
   security-events: write
 jobs:
   analyze:
+    # Code scanning needs GitHub Advanced Security on private repositories; skip
+    # (instead of failing every PR) while this repository is private.
+    if: ${{ !github.event.repository.private }}
     name: CodeQL / ${{ matrix.language }}
     runs-on: ubuntu-latest
     strategy:
@@ -19,11 +22,11 @@ jobs:
       matrix:
         language: [javascript-typescript, python]
     steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@f051dc808ef3645eb0d08647ec751634ec2304ac # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: github/codeql-action/init@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
         with:
           languages: ${{ matrix.language }}
           build-mode: none
-      - uses: github/codeql-action/analyze@f051dc808ef3645eb0d08647ec751634ec2304ac # v4
+      - uses: github/codeql-action/analyze@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee # v4.39.0
         with:
           category: /language:${{ matrix.language }}

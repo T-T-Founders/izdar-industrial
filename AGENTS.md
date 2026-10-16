@@ -25,7 +25,10 @@ Build the narrowest useful demonstration of IZDAR's industrial data integrity wo
 
 ## Historical compatibility
 
-New configuration changes bind per-import contract snapshots. Algorithm changes require a new version and resolver; never edit archived evaluators/converters or migration files. The parity corpus and archive SHA manifest are required checks. Preserve original source digests and existing ledger hashes.
+New configuration changes bind per-import contract snapshots. Algorithm changes require a new version and resolver; never edit archived evaluators/converters or migration files. The parity corpus and archive SHA manifest are required checks by project
+policy; they are not platform-enforced (branch protection is unavailable on the
+current plan), so reviewers must confirm they are green. An author does not
+merge their own PR without a second reviewer. Preserve original source digests and existing ledger hashes.
 
 ## Immediate next work
 Follow docs/ROADMAP.md and linked GitHub issues. Start with customer discovery and a read-only, testable CSV validation pipeline.

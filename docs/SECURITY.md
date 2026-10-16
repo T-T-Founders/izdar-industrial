@@ -1,6 +1,6 @@
 # IZDAR Industrial — security and trust boundaries
 
-**Current editions:** Desktop **1.0.0 engineering preview**;
+**Current editions:** Desktop **1.0.x engineering preview** (current: see `apps/desktop/package.json`);
 Web **0.5.0-alpha** and API **0.4.1-alpha** are separate.
 **Website:** https://izdar.org
 

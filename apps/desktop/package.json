@@ -27,7 +27,7 @@
   "devDependencies": {
     "electron": "44.7.1",
     "electron-builder": "26.17.0",
-    "sql.js": "^1.13.0"
+    "sql.js": "1.14.2"
   },
   "build": {
     "appId": "kz.izdar.industrial.desktop",

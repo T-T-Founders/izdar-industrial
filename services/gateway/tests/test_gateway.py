@@ -34,9 +34,9 @@ from services.gateway.gateway_v1 import (
     simulated,
     synthetic_time,
 )
-from services.gateway.modbus import read_input_registers
+from services.gateway.modbus import ModbusConnection, ModbusExceptionResponse, read_input_registers
 from services.gateway.spool import Spool
-from services.gateway.__main__ import atomic_new_file, backup_file, cli
+from services.gateway.__main__ import atomic_new_file, backoff_ms, backup_file, cli
 
 ROOT = Path(__file__).resolve().parents[3]
 EXAMPLES = ROOT / "services/gateway/examples"
@@ -673,6 +673,188 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(restored.export("package"), page)
         finally:
             restored.close()
+
+    def test_export_pages_do_not_reverify_unchanged_journal(self):
+        config = self.start_sim()
+        for n in range(5):
+            capture(self.spool, "test", n, synthetic_time(config, n))
+        calls = []
+        real = Spool._verify_snapshot
+
+        def counting(spool):
+            calls.append(1)
+            return real(spool)
+
+        with patch.object(Spool, "_verify_snapshot", counting):
+            first = self.spool.export("test", limit=2)
+            self.assertEqual(len(calls), 1)
+            second = self.spool.export("test", first["next_after"], 2)
+            self.assertEqual(len(calls), 1)  # cached: same journal state
+            self.assertEqual([e["sequence"] for e in second["entries"]], [2, 3])
+            self.spool.verify()  # explicit verify is always a full check
+            self.assertEqual(len(calls), 2)
+            # Appending through this connection changes the key.
+            capture(self.spool, "test", 5, synthetic_time(config, 5))
+            calls.clear()
+            self.spool.export("test", limit=2)
+            self.assertEqual(len(calls), 1)
+            self.spool.export("test", limit=2)
+            self.assertEqual(len(calls), 1)
+            # A commit by another connection (any writer) forces re-verification.
+            with closing(sqlite3.connect(self.path)) as other:
+                other.execute("INSERT INTO runs VALUES('other','{}','x','2026-01-01T00:00:00Z')")
+                other.commit()
+            with self.assertRaises(GatewayError):  # the foreign row is not a valid profile
+                self.spool.export("test", limit=2)
+            self.assertEqual(len(calls), 2)
+
+    def multi_device(self, behaviour):
+        """Loopback server accepting many connections; behaviour(conn_no, request)."""
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(0.2)
+        state = {"accepts": 0, "requests": 0, "stop": False}
+
+        def handle(connection, number):
+            with connection:
+                connection.settimeout(1)
+                try:
+                    while True:
+                        request = b""
+                        while len(request) < 12:
+                            part = connection.recv(12 - len(request))
+                            if not part:
+                                return
+                            request += part
+                        state["requests"] += 1
+                        reply = behaviour(number, request)
+                        if reply is None:
+                            return
+                        connection.sendall(reply)
+                except OSError:
+                    return
+
+        def serve():
+            while not state["stop"]:
+                try:
+                    connection, _ = listener.accept()
+                except OSError:
+                    continue
+                state["accepts"] += 1
+                threading.Thread(
+                    target=handle, args=(connection, state["accepts"]), daemon=True
+                ).start()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        config = modbus()
+        config["endpoint"]["port"] = listener.getsockname()[1]
+        base = config["channels"][0]
+        config["channels"] = [
+            dict(base, id=f"ch{n}", source_id=f"SRC_{n}", register=n) for n in range(3)
+        ]
+        self.addCleanup(lambda: (state.update(stop=True), thread.join(2), listener.close()))
+        return config, state
+
+    @staticmethod
+    def ok_reply(request, tid_xor=0):
+        tid, _, _, unit = struct.unpack(">HHHB", request[:7])
+        return struct.pack(">HHHBBB", tid ^ tid_xor, 0, 5, unit, 4, 2) + b"\x00\x7b"
+
+    def test_one_connection_per_tick_is_reused_across_channels(self):
+        config, state = self.multi_device(lambda n, request: self.ok_reply(request))
+        self.spool.create_run("reuse", config)
+        result = capture(self.spool, "reuse", 0, "2026-10-01T00:00:00Z", True)
+        self.assertEqual([s["quality"] for s in result["samples"]], ["good"] * 3)
+        self.assertEqual((state["accepts"], state["requests"]), (1, 3))
+        capture(self.spool, "reuse", 1, "2026-10-01T00:00:01Z", True)
+        self.assertEqual(state["accepts"], 2)  # connection is not kept between ticks
+
+    def test_connection_error_reconnects_for_next_channel_only(self):
+        counter = {"n": 0}
+
+        def behaviour(number, request):
+            counter["n"] += 1  # second request gets a wrong transaction id
+            return self.ok_reply(request, tid_xor=1 if counter["n"] == 2 else 0)
+
+        config, state = self.multi_device(behaviour)
+        self.spool.create_run("reconnect", config)
+        result = capture(self.spool, "reconnect", 0, "2026-10-01T00:00:00Z", True)
+        self.assertEqual(
+            [s["quality"] for s in result["samples"]], ["good", "protocol_error", "good"]
+        )
+        self.assertEqual((state["accepts"], state["requests"]), (2, 3))
+        self.assertEqual(self.spool.verify()["result_count"], 1)
+
+    def test_connection_refused_is_offline(self):
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.close()
+        config = modbus()
+        config["endpoint"]["port"] = port
+        self.spool.create_run("down", config)
+        result = capture(self.spool, "down", 0, "2026-10-01T00:00:00Z", True)
+        self.assertEqual(result["samples"][0]["quality"], "offline")
+
+    def test_modbus_exception_stays_protocol_error_but_code_is_diagnosed(self):
+        def exception_reply(number, request):
+            tid, _, _, unit = struct.unpack(">HHHB", request[:7])
+            return struct.pack(">HHHBBB", tid, 0, 3, unit, 0x84, 2)
+
+        config, _ = self.multi_device(exception_reply)
+        with ModbusConnection(config["endpoint"]) as link:
+            with self.assertRaises(ModbusExceptionResponse) as raised:
+                link.read(config["channels"][0])
+        self.assertEqual(str(raised.exception), "protocol_error")
+        self.assertEqual(raised.exception.exception_code, 2)
+        self.spool.create_run("exc", config)
+        notes = []
+        result = capture(self.spool, "exc", 0, "2026-10-01T00:00:00Z", True, notes)
+        for sample in result["samples"]:
+            self.assertEqual(
+                (sample["quality"], sample["value"], sample["raw_hex"]),
+                ("protocol_error", None, None),
+            )
+        self.assertEqual([n["modbus_exception_code"] for n in notes], [2, 2, 2])
+        self.assertEqual(self.spool.verify()["result_count"], 1)
+
+    def test_backoff_is_exponential_capped_and_resets(self):
+        self.assertEqual(
+            [backoff_ms(1000, n) for n in (0, 1, 2, 3, 6, 7, 50)],
+            [1000, 2000, 4000, 8000, 60000, 60000, 60000],
+        )
+        self.assertEqual(backoff_ms(60000, 5), 60000)
+        outcomes = iter(["timeout", "offline", "timeout", "good", "timeout", "good"])
+
+        def fake_capture(spool, run, sequence, planned, allow, notes):
+            return {"sequence": 0, "synthetic": False, "samples": [{"quality": next(outcomes)}]}
+
+        sleeps = []
+        with (
+            patch("services.gateway.__main__.capture", fake_capture),
+            patch("services.gateway.__main__.time.sleep", sleeps.append),
+            patch("sys.stdout", io.StringIO()),
+        ):
+            code = cli(
+                [
+                    "--spool",
+                    str(self.path),
+                    "collect",
+                    "--config",
+                    str(EXAMPLES / "modbus-loopback.json"),
+                    "--run",
+                    "back",
+                    "--count",
+                    "6",
+                    "--interval-ms",
+                    "1000",
+                    "--allow-read-only-network",
+                ]
+            )
+        self.assertEqual(code, 0)
+        self.assertEqual(sleeps, [2.0, 4.0, 8.0, 1.0, 2.0])
 
 
 if __name__ == "__main__":
