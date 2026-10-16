@@ -19,6 +19,10 @@ The 2026-10-15 user master plan authorizes staged Windows-first development on
 `release/izdar-1.0`: accounting foundation, traceable reporting drafts, reviewed
 finance, approval/signature, early warning, read-only gateway and integrated UX.
 Track actual evidence and external gates in [IZDAR_1_0_PROGRESS.md](IZDAR_1_0_PROGRESS.md).
+Desktop validation ruleset v4 is part of this branch: screening against the
+facility's own history (spikes, drops, unit/scale typos, stuck sensors), pre-2000
+dates, overlaps with earlier files and a reporting-day timeline (UTC+5 by default).
+Its thresholds are starting values to be tuned on pilot files, not validated limits.
 No stage is complete by virtue of being listed here. Web/API remain separate and
 receive compatibility maintenance. Public stable publication needs human approval.
 

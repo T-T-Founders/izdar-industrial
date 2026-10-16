@@ -406,3 +406,29 @@ model/domain, legal, employee-identity and pilot gates remain open. Earlier
 pending CI statements are chronological and superseded by this evidence.
 Main remains `206a0e604acd791565f9eeecb7f00a9e7974a1a1`; no public tag/release
 or integration into main is authorized or performed.
+
+### Desktop validation ruleset v4, 2026-10-15
+
+Scope: new Desktop imports use `unified-2026-10-14-v4` (`validation-v4.cjs`, Python
+reference `validation_v4.py`, both added to the archive manifest). It keeps every v3
+rule and adds per-source median/MAD screening against an import-time facility history
+(file-only fallback): `scale_suspect` (error, ×500 kg/t/g mix-ups, held out of totals
+until corrected or confirmed), `relative_outlier` (×2 and robust z > 5),
+`relative_drop` (÷3), `flatline` (8 identical values on a varying source),
+`stale_timestamp` (before 2000), `duplicate_import`/`conflicting_import` warnings
+with the related file, confirmations replayed as an engine input and a timeline by
+the facility reporting day (default UTC+5). The history/offset snapshot is stored
+per import (`screening_options_json`, schema 14, additive and idempotent); replay
+never reads today's database. Cross-import findings are warnings so Core/accounting
+keeps collapsing exact duplicates and blocking conflicting overlaps.
+Server API and web stay on v3; v3/v2/v1/legacy Desktop imports replay unchanged.
+
+Local evidence: 191/191 Desktop Node tests, syntax, Desktop and web audit
+(0 vulnerabilities), web typecheck/25 tests/build, Ruff, Pyright 0 errors,
+158 API tests (7 skipped) on ephemeral PostgreSQL 16, parity 22 v3 cases
+(Python/Desktop/Web) plus 59 v4 cases (Python/Desktop) and 44 archive hashes.
+All 42 prior archive entries are byte-identical. 15 synthetic probes: v3 missed
+or miscounted 14 of them (for example `14 t` among kilograms gave a 14 055 kg total);
+v4 flags all 14 and produces no finding on a constant calculated series.
+Thresholds are engineering defaults for pilot tuning, not validated detection limits
+or regulatory criteria. Electron UI/packaging jobs run on the PR CI.
