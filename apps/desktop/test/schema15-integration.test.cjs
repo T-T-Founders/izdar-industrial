@@ -1,4 +1,5 @@
 "use strict";
+const FIXED_AT = "2026-10-01T00:00:00.000Z"; // frozen: fixtures must not depend on the clock
 const test = require("node:test"), assert = require("node:assert/strict");
 const fs = require("node:fs/promises"), os = require("node:os"), path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
@@ -17,7 +18,7 @@ for (const fail of [false, true]) test(`schema 14→15 preserves corrected impor
     xlsx: Buffer.from((await store.forecasts.buildForecastExport(forecast.manifest.id, "xlsx")).bytes) };
   store.db.run("ALTER TABLE imports DROP COLUMN input_seal; ALTER TABLE imports DROP COLUMN source_rows_json; PRAGMA user_version=14");
   writer = new DatabaseSync(store.path);
-  writer.prepare("INSERT INTO organizations VALUES(?,?,?)").run("wal-v15", "Synthetic WAL witness", new Date().toISOString());
+  writer.prepare("INSERT INTO organizations VALUES(?,?,?)").run("wal-v15", "Synthetic WAL witness", FIXED_AT);
   await store.close(); store = null;
   if (fail) {
     const run = DiskDatabase.prototype.run;

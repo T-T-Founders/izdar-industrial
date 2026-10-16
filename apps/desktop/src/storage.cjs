@@ -17,6 +17,7 @@ const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
 const { xlsxCsv } = require("./xlsx.cjs");
+const { userFacing } = require("./security.cjs");
 const { ACCOUNTING_SCHEMA_VERSION, migrateAccounting, verifyAccountingSchema } = require("./accounting-schema.cjs");
 const { AccountingStore } = require("./accounting-store.cjs");
 const { CoreStore } = require("./core-store.cjs");
@@ -51,7 +52,7 @@ function reportingOffset(facility) {
 // A facility remembers its last 10 confirmed file layouts, newest first.
 function rememberedLayouts(facility) {
   try { const value = JSON.parse(facility.intake_mapping_json || "[]"); return Array.isArray(value) ? value : []; }
-  catch { return []; }
+  catch { console.warn("IZDAR: remembered layouts unreadable (layouts_unreadable)"); return []; }
 }
 
 // Every stored input a replay depends on, sealed at import time: an edit that leaves
@@ -77,6 +78,17 @@ function foreignFacilityCheck(report, code) {
   if (message) throw new Error(message);
 }
 
+// Windows briefly locks a freshly written or scanned file (antivirus, indexer): retry the rename.
+async function replaceFile(temp, destination) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await fsp.rename(temp, destination); }
+    catch (error) {
+      if (process.platform !== "win32" || !["EPERM", "EACCES", "EBUSY"].includes(error.code) || attempt >= 5) throw error;
+      await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+    }
+  }
+}
+
 async function atomicWrite(destination, bytes) {
   const temp = destination + "." + randomUUID() + ".tmp";
   let handle;
@@ -85,12 +97,28 @@ async function atomicWrite(destination, bytes) {
     await handle.writeFile(bytes);
     await handle.sync();
     await handle.close(); handle = null;
-    await fsp.rename(temp, destination);
+    await replaceFile(temp, destination);
     if (process.platform !== "win32") await fsp.chmod(destination, 0o600);
   } finally {
     if (handle) await handle.close().catch(() => {});
     await fsp.rm(temp, { force: true }).catch(() => {});
   }
+}
+
+// Real location of a path (links resolved); a destination that does not exist yet resolves through its parent.
+function canonicalPath(file) {
+  const full = path.resolve(file);
+  let real;
+  try { real = fs.realpathSync.native(full); }
+  catch {
+    try { real = path.join(fs.realpathSync.native(path.dirname(full)), path.basename(full)); }
+    catch { real = full; }
+  }
+  return process.platform === "win32" ? real.toLowerCase() : real;
+}
+function isInside(directory, file) {
+  const relative = path.relative(canonicalPath(directory), canonicalPath(file));
+  return !!relative && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 function validateLabel(value, field) {
@@ -292,7 +320,7 @@ class LocalStore {
       if (process.platform !== "win32") await fsp.chmod(temp, 0o600);
       const handle = await fsp.open(temp, "r+");
       try { await handle.sync(); } finally { await handle.close(); }
-      await fsp.rename(temp, destination);
+      await replaceFile(temp, destination);
     } finally { await fsp.rm(temp, { force: true }); }
   }
   async _dailyBackup(force = false) {
@@ -510,7 +538,7 @@ class LocalStore {
       const { rows, skipped } = intake.inspect(intake.readSource(bytes, filename), mapping, facility.code);
       // The preview must fail exactly where the import would.
       return { rows: rows.slice(0, 5), skipped, error: foreignFacilities(rows.map(r => r.values[1]), facility.code) || undefined };
-    } catch (error) { return { rows: [], skipped: [], error: error.message }; }
+    } catch (error) { return { rows: [], skipped: [], error: userFacing(String(error?.message || error)) ? error.message : "Неверный запрос" }; }
   }
   async importMapped(facilityId, filename, originalBytes, mapping) {
     checkedFilename(filename);
@@ -590,7 +618,7 @@ class LocalStore {
     for (const key of ["summary_json", "records_json", "issues_json", "totals_json", "timeline_json", "source_rows_json", "limit_profile_json"])
       if (row[key] !== null && parsed(row[key]) === undefined) throw new Error("Данные импорта повреждены: восстановите базу из резервной копии");
     let confirmable = [], reportingDay = null;
-    try { confirmable = confirmableCodes(row); reportingDay = importScreening(row)?.reporting_utc_offset_minutes ?? null; } catch { confirmable = []; }
+    try { confirmable = confirmableCodes(row); reportingDay = importScreening(row)?.reporting_utc_offset_minutes ?? null; } catch { console.warn("IZDAR: import contract unreadable (contract_unreadable)"); confirmable = []; }
     return {
       id: row.id, facility_id: row.facility_id, created_at: row.created_at,
       dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local", canonical_sha256: row.canonical_sha256, source_format: row.source_format || "csv" },
@@ -613,7 +641,7 @@ class LocalStore {
     const bytes = Buffer.from(original.original_csv);
     const hash = createHash("sha256").update(bytes).digest("hex");
     const events=this.remediationHistory(id);
-    const checksChain=verifyChain(events,original.remediation_head,original.sha256);
+    const checksChain=verifyChain(events,original.remediation_head,original.sha256,id);
     let canonicalValid = original.source_format === null && original.canonical_csv === null && original.canonical_sha256 === null && original.conversion_version === null;
     if (original.source_format === "xlsx" && ["openxml-v1", "openxml-v2"].includes(original.conversion_version) && original.canonical_csv) {
       try {
@@ -621,7 +649,7 @@ class LocalStore {
         const converted = xlsxCsv(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
-      } catch { canonicalValid = false; }
+      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
     }
     if (CONVERTERS.has(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
       try {
@@ -632,7 +660,7 @@ class LocalStore {
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256 &&
           (original.source_rows_json === null ? !converter.sourceRows :
             Boolean(converter.sourceRows) && JSON.stringify(converter.sourceRows(source, mapping, facility.code)) === original.source_rows_json);
-      } catch { canonicalValid = false; }
+      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
     }
     const replayBytes = original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes;
     const replayFilename = original.canonical_csv ? "canonical.csv" : original.filename;
@@ -641,9 +669,9 @@ class LocalStore {
       recalculated = replay(replayBytes,replayFilename,facility.code,
         original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null,
         original.validation_ruleset,events,importContract(original),original.created_at,importScreening(original));
-    } catch { recalculated = {}; }
+    } catch { console.warn("IZDAR: import replay failed (replay_failed)"); recalculated = {}; }
     let saved;
-    try { saved = this.getImport(id); } catch { saved = {}; }
+    try { saved = this.getImport(id); } catch { console.warn("IZDAR: stored import unreadable (import_unreadable)"); saved = {}; }
     const checks = {
       // Imports made by intake-v3 always carry a seal; older ones never had one.
       inputs: original.input_seal ? inputSeal(original) === original.input_seal : ![intake.VERSION, gateway.VERSION].includes(original.conversion_version),
@@ -716,15 +744,19 @@ class LocalStore {
     for (const name of old.slice(0, -5)) await fsp.rm(path.join(this.backups, name));
     return { destination: dest, persisted: true };
   }
-  /** True for the database file and its WAL/shared-memory companions (case-insensitive on Windows). */
+  /** True for the database file and its WAL/shared-memory companions; symlinks, junctions and 8.3 names are resolved first. */
   isDatabasePath(destination) {
-    const normalized = value => process.platform === "win32" ? value.toLowerCase() : value, target = normalized(path.resolve(destination));
-    return [this.path, this.path + "-wal", this.path + "-shm", this.path + "-journal"].some(file => normalized(file) === target);
+    const target = canonicalPath(destination);
+    return ["", "-wal", "-shm", "-journal"].some(suffix => canonicalPath(this.path + suffix) === target);
   }
+  /** True when the destination lies inside the application data folder (database, backups, preferences). */
+  isInsideDataFolder(destination) { return isInside(path.dirname(this.path), destination); }
   async backupTo(destination) {
     await this.flush();
     const resolved = path.resolve(destination);
     if (this.isDatabasePath(resolved)) throw new Error("Нельзя перезаписать рабочую базу");
+    // A manual copy named like a daily backup would be rotated away with the automatic ones.
+    if (isInside(this.backups, resolved)) throw new Error("Нельзя сохранять копию в папку автоматических резервных копий");
     await this._snapshot(resolved);
     return { success: true, destination };
   }

@@ -31,7 +31,7 @@ function importContract(row) {
 function importScreening(row) {
   if (SCREENING_RULESETS.has(row.validation_ruleset)) {
     let value = null;
-    try { value = JSON.parse(row.screening_options_json || "null"); } catch { value = null; }
+    try { value = JSON.parse(row.screening_options_json || "null"); } catch { console.warn("IZDAR: screening snapshot is not JSON (screening_unreadable)"); value = null; }
     if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Missing or corrupted import screening snapshot");
     return value;
   }

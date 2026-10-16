@@ -13,3 +13,5 @@ New Desktop imports use `intake-v3` (`apps/desktop/src/intake-v3.cjs`, with `ope
 Pre-snapshot `unified-2026-10-14` imports resolve the archived contract JSON and original v1 algorithms. Null rulesets resolve the pre-unified legacy modules. They retain old timestamp, rounding and platform-specific event serialization. New ledger payloads use explicit `hash_version=sorted-json-v1`; older hashes remain unchanged.
 
 Snapshot hash mismatches, missing snapshots for v2 or unknown rulesets/converters fail closed. The hash is application-level integrity evidence, not an external signature: privileged DB owners can replace both content and its hash.
+
+Legacy ledger hashes (events without `hash_version`) are not portable between products: Desktop hashes the insertion-order JSON, the API hashes sorted keys, so a legacy chain verifies only in the product that wrote it.

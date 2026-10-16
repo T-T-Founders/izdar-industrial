@@ -1,4 +1,5 @@
 "use strict";
+const FIXED_AT = "2026-10-01T00:00:00.000Z"; // frozen: fixtures must not depend on the clock
 const test = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs/promises"),
@@ -76,7 +77,7 @@ for (const collision of [false, true])
     writer = new DatabaseSync(s.path);
     writer
       .prepare("INSERT INTO organizations VALUES(?,?,?)")
-      .run(randomUUID(), "Synthetic WAL witness", new Date().toISOString());
+      .run(randomUUID(), "Synthetic WAL witness", FIXED_AT);
     await s.close();
     s = null;
     if (collision) {

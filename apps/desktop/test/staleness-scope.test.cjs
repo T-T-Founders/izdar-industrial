@@ -1,4 +1,5 @@
 "use strict";
+const FIXED_AT = "2026-10-01T00:00:00.000Z"; // frozen: fixtures must not depend on the clock
 // Regression: currentness of runs, closures, reports, approval packets, finance
 // scenarios and forecasts must depend only on what they actually use.
 //  - Core snapshot schema 2 pins only review decisions targeting revisions in
@@ -322,7 +323,7 @@ async function legacyRun(s, scope) {
     entry = {
       id: randomUUID(),
       actor: os.userInfo().username,
-      created_at: new Date().toISOString(),
+      created_at: FIXED_AT,
       facility_id: facility,
       source_id: scope.source_id,
       period_id: scope.period_id,
@@ -337,7 +338,7 @@ async function legacyRun(s, scope) {
   return entry;
 }
 async function legacyReport(s, input) {
-  const attribution = { id: randomUUID(), actor: os.userInfo().username, created_at: new Date().toISOString() };
+  const attribution = { id: randomUUID(), actor: os.userInfo().username, created_at: FIXED_AT };
   const { manifest } = s.reports.makeDraft({ input, attribution }),
     { site_projection_version, ...content } = manifest.result.input_manifest;
   assert.equal(site_projection_version, "report-site-v1");

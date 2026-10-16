@@ -155,3 +155,15 @@ test("SQLite v3 upgrade preserves original CSV, corrections and immutable trigge
     assert.ok((await fs.readdir(path.join(directory,"backups"))).length);
   }finally{if(store)await store.close();await fs.rm(directory,{recursive:true,force:true});}
 });
+
+test("PEK CSV prefixes formula-like text with an apostrophe and keeps negative numbers numeric",()=>{
+  const {exportPek}=require("../src/pek-export.cjs");
+  const sources=["=1+1","@SUM(A1)","+1","-1","\t=x"];
+  const detail={id:"i",dataset:{sha256:"a".repeat(64)},issues:[],remediations:[],limit_profile_snapshot:null,
+    records:sources.map((source,i)=>({row:i+2,facility_id:"PLANTA",source_id:source,indicator:"CO2",unit:"kg",value_kg:-5,quality:"valid",status:"raw"}))};
+  const lines=Buffer.from(exportPek(detail,{units_kg:{kg:1}},"csv")).toString("utf8").split("\n").slice(3);
+  for(const source of sources)assert.ok(lines.some(line=>line.startsWith("PLANTA;'"+source+";CO2;kg;1;-5;")),"escaped "+JSON.stringify(source));
+  assert.equal(lines.some(line=>/^PLANTA;[=+@\t-]/.test(line)),false);
+  // Numbers are not text: the minus of a numeric cell stays.
+  assert.ok(lines.every(line=>!line||line.includes(";-5;-5;-5;")));
+});
