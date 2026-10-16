@@ -8,7 +8,12 @@ const { autoUpdater } = require("electron-updater");
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK = 30 * 1000;
 let scheduled = false;
+let activeWindow = null;
+let prepareInstall = null;
 function scheduleUpdates(windowRef, beforeInstall) {
+  // Refresh process-level callbacks when macOS replaces the BrowserWindow.
+  activeWindow = windowRef;
+  prepareInstall = beforeInstall;
   // macOS recreates the window on dock activation; the checker, its interval
   // and the update-downloaded listener must exist once per process.
   if (scheduled) return false;
@@ -21,7 +26,9 @@ function scheduleUpdates(windowRef, beforeInstall) {
     console.warn("IZDAR: update service temporarily unavailable");
   });
   autoUpdater.on("update-downloaded", async info => {
-    if (!windowRef || windowRef.isDestroyed()) return;
+    autoUpdater.autoInstallOnAppQuit = false;
+    const windowRef = activeWindow, beforeInstall = prepareInstall;
+    if (!windowRef || windowRef.isDestroyed() || typeof beforeInstall !== "function") return;
     try {
       await beforeInstall(info.version);
       autoUpdater.autoInstallOnAppQuit = true;

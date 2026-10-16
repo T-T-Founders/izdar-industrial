@@ -733,3 +733,24 @@ def test_missing_mfa_key_is_a_503_not_an_invalid_code(workspace, monkeypatch):
         ("/api/v1/auth/mfa/setup", {"password": PASSWORD, "code": code}),
     ]:
         assert client.post(path, headers=header, json=body).status_code == 503, path
+
+
+def test_missing_mfa_key_during_enable_preserves_enrollment(workspace, monkeypatch):
+    client, factory, _, _ = workspace
+    header = auth(client, "engineer-a@test.invalid")
+    setup = client.post("/api/v1/auth/mfa/setup", headers=header).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    with factory() as db:
+        before = db.scalar(select(User).where(User.email == "engineer-a@test.invalid"))
+        pending = before.pending_totp_secret_enc
+    monkeypatch.delenv("IZDAR_MFA_ENCRYPTION_KEY")
+    result = client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code})
+    assert result.status_code == 503
+    with factory() as db:
+        after = db.scalar(select(User).where(User.email == "engineer-a@test.invalid"))
+        assert not after.totp_enabled and after.pending_totp_secret_enc == pending
+    monkeypatch.setenv("IZDAR_MFA_ENCRYPTION_KEY", "local-tests-only-mfa-key-000000000000000000")
+    assert (
+        client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
+        == 200
+    )
