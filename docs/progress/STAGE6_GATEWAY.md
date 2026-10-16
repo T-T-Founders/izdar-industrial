@@ -10,7 +10,7 @@ Integration target: release/izdar-1.0 only. Main remains
 - [x] Implement separate dependency-free simulator, genuine FC04 read-only adapter,
   durable independent SQLite journal, recovery, verified backup, pinned evidence,
   conservative CSV handoff and standalone Windows/Linux Python runtime.
-- [x] Local unit/wire/crash/schema/backup/replay/package validation: 33 tests,
+- [x] Local unit/wire/crash/schema/backup/replay/package validation: 34 tests,
   Ruff and Pyright pass. All shared archive entries remain unchanged.
 - [ ] Current-head GitHub technical acceptance: see Stage 6 PR evidence after CI.
 - [ ] Full Stage 6: approved vendor mapping/network/device pilot, supervised service

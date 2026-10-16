@@ -33,7 +33,7 @@ must not be captured forever by the updater; a new update cannot inherit a previ
 update's successful backup. CSV refuses rate/concentration/counter conversion and
 bad qualities rather than manufacturing mass or dropping rows.
 
-33 local gateway tests currently pass, including real loopback TCP, malformed
+34 local gateway tests currently pass, including real loopback TCP, malformed
 headers, fragmentation, timeout/NaN, two connections reserving once, a process killed
 with os._exit, committed/pending WAL backup/restore, initialization rollback,
 foreign DB byte preservation, 105-result pagination, exact frozen-validator CSV
@@ -60,3 +60,9 @@ out exact LF bytes); Windows file flushing needs a write-capable backup handle
 (r+b, with an independent regression that fails on the rb implementation); the
 SQLite context manager commits but does not close, so raw fixture connections now
 close explicitly. Source algorithms/schema and their frozen hashes are unchanged.
+
+An additional review reproduced INSERT OR REPLACE bypassing DELETE guards with
+SQLite's default recursive_triggers=OFF. The gateway connection now explicitly
+enables recursive triggers; all four immutable tables reject replacement and keep
+the same export bytes. Regression covers the actual SQL, not merely the pragma.
+No frozen schema/algorithm or archive value changed.

@@ -312,6 +312,16 @@ class GatewayTests(unittest.TestCase):
                 (digest(["test", 1, synthetic_time(config, 1), digest(config)]),),
             )
 
+    def test_replace_cannot_bypass_append_only_delete_guards(self):
+        config = self.start_sim()
+        capture(self.spool, "test", 0, synthetic_time(config, 0))
+        witness = canonical(self.spool.export("test"))
+        self.assertEqual(self.spool.db.execute("PRAGMA recursive_triggers").fetchone()[0], 1)
+        for table in ("settings", "runs", "ticks", "results"):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.spool.db.execute(f"INSERT OR REPLACE INTO {table} SELECT * FROM {table}")
+        self.assertEqual(canonical(self.spool.export("test")), witness)
+
     def test_tamper_and_missing_guard_refuse_reopen_or_export(self):
         config = self.start_sim()
         capture(self.spool, "test", 0, synthetic_time(config, 0))

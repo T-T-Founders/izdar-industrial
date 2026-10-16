@@ -32,6 +32,9 @@ class Spool:
         self.db.row_factory = sqlite3.Row
         try:
             self.db.execute("PRAGMA foreign_keys=ON")
+            # REPLACE performs an implicit DELETE; its guards run only with
+            # recursive triggers enabled. No INSERT OR REPLACE escape hatch.
+            self.db.execute("PRAGMA recursive_triggers=ON")
             with self.write():
                 version = self.db.execute("PRAGMA user_version").fetchone()[0]
                 app = self.db.execute("PRAGMA application_id").fetchone()[0]
