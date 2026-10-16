@@ -5,7 +5,9 @@ import csv
 import io
 from typing import Any
 import json
+import math
 from collections import defaultdict
+from decimal import Decimal
 from .openxml import write_workbook
 from .remediation import GENESIS
 from .validation_v1 import UNIT_TO_KG
@@ -136,6 +138,17 @@ def export_sheets(
     ]
 
 
+def _csv_number(value: Any) -> Any:
+    """A number for a ";"-separated CSV opened in Russian-locale Excel: decimal comma, never an exponent."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    if isinstance(value, float) and not math.isfinite(value):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return format(Decimal(repr(value)), "f").replace(".", ",")
+
+
 def export_pek(detail: dict, ruleset: str | None, profile: dict | None, format: str) -> bytes:
     sheets = export_sheets(detail, ruleset, profile)
     if format == "xlsx":
@@ -148,7 +161,7 @@ def export_pek(detail: dict, ruleset: str | None, profile: dict | None, format: 
             [
                 "'" + value
                 if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@"))
-                else value
+                else _csv_number(value)
                 for value in row
             ]
         )
