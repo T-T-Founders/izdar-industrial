@@ -50,7 +50,7 @@ Blocker и High не найдены. Ключевые инварианты пр�
 Проверено (чтение целиком): `main.cjs`, `preload.cjs`, `security.cjs`, все `*-ipc.cjs`, `updater.cjs`, `ncalayer-probe.cjs`, `ui/index.html`, `ui/app.js`, тесты `security/hardening/final-hardening/*-security`. Таблица 68 preload-методов → канал → обработчик → guard → валидация: `review/parts/A.md`.
 
 **A-01 — Electron fuses не настроены** — A | Medium | Confirmed
-- Место: `apps/desktop/package.json:42` (секция `build`, нет `electronFuses`).
+- Место: `apps/desktop/package.json:32` (секция `build`, нет `electronFuses`).
 - Сценарий: RunAsNode/NODE_OPTIONS/`--inspect` включены, ASAR-integrity и onlyLoadAppFromAsar выключены. Любой процесс с правами пользователя заменяет `app.asar` или `resources/runtime-config.json` в per-user установке (`perMachine:false`) без нарушения будущей Authenticode-подписи; бинарник работает как Node LOLBin.
 - Доказательство: `grep -n electronFuses apps/desktop/package.json` → пусто; `nsis.perMachine: false`.
 - Рекомендация: `@electron/fuses` в afterPack: RunAsNode=off, EnableNodeOptionsEnvironmentVariable=off, EnableNodeCliInspectArguments=off, EnableEmbeddedAsarIntegrityValidation=on, OnlyLoadAppFromAsar=on (Electron Security Checklist §17).

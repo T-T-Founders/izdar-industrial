@@ -5,7 +5,7 @@
   "severity": "Medium",
   "confidence": "Confirmed",
   "file": "apps/desktop/package.json",
-  "line": 42,
+  "line": 32,
   "title": "Electron fuses не настроены: RunAsNode/NODE_OPTIONS/inspect включены, ASAR-integrity выключена",
   "scenario": "В build-конфигурации electron-builder нет ключа electronFuses, поэтому у собранного бинаря остаются дефолты: RunAsNode=on, EnableNodeOptionsEnvironmentVariable=on, EnableNodeCliInspectArguments=on, OnlyLoadAppFromAsar=off, EnableEmbeddedAsarIntegrityValidation=off. ELECTRON_RUN_AS_NODE=1 \"IZDAR Industrial.exe\" -e <js> исполняет произвольный Node-код под подписанным бинарём; --inspect/NODE_OPTIONS дают доступ к main-процессу с полным доступом к izdar-data.sqlite; при per-user установке (perMachine:false) app.asar и resources/runtime-config.json (флаг updatesEnabled) можно заменить, не нарушив Authenticode-подпись exe.",
   "evidence": "grep -c \"Fuses\\|fuses\" apps/desktop/package.json -> 0; @electron/fuses присутствует в node_modules как зависимость app-builder-lib; package.json build.nsis perMachine:false, allowToChangeInstallationDirectory:true; extraResources runtime-config.json вне ASAR.",
