@@ -154,7 +154,8 @@
     "scale_suspect": "error",
     "flatline": "warning",
     "approaching_limit": "warning",
-    "limit_exceeded": "warning"
+    "limit_exceeded": "warning",
+    "ambiguous_thousands_separator": "warning"
   },
   "timestamps": {
     "reference": "import_created_at_utc",
@@ -188,7 +189,8 @@
     "scale_suspect": "Значение отличается от обычного для источника в сотни раз: вероятно, перепутаны единицы (кг/т/г). В итоги не входит, пока не исправлено или не подтверждено",
     "flatline": "Одно и то же значение много раз подряд: датчик мог зависнуть или отключиться",
     "approaching_limit": "Значение близко к порогу оператора; не нормативное нарушение",
-    "limit_exceeded": "Превышен порог оператора на одно измерение; не нормативное нарушение"
+    "limit_exceeded": "Превышен порог оператора на одно измерение; не нормативное нарушение",
+    "ambiguous_thousands_separator": "Запятая и ровно три цифры после неё: значение прочитано как десятичная дробь (1,000 = 1), но может означать тысячу. Проверьте источник"
   },
   "screening": {
     "description": "v4 per-source screening: robust median/MAD against the import-time source history (when available) or the file itself, unit/scale jumps, flat-lined sensors and measurements already stored in earlier imports of the same facility.",

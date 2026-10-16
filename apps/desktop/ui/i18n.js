@@ -428,6 +428,7 @@ const ISSUES = {
     flatline: "Бір мән қатарынан көп рет қайталанады: датчик қатып қалған немесе ажыратылған болуы мүмкін",
     approaching_limit: "Мән оператор шегіне жақын; нормативті бұзушылық емес",
     limit_exceeded: "Бір өлшемге оператор шегінен асқан; нормативті бұзушылық емес",
+    ambiguous_thousands_separator: "Үтір мен одан кейін дәл үш сан: мән ондық бөлшек ретінде оқылды (1,000 = 1), бірақ мың дегенді білдіруі мүмкін. Дереккөзді тексеріңіз",
   },
   en: {
     invalid_identifier: "Identifier: 1–64 characters — Latin letters, digits, “_” or “-”",
@@ -456,6 +457,7 @@ const ISSUES = {
     flatline: "The same value repeats many times in a row: the sensor may be stuck or disconnected",
     approaching_limit: "Value is close to the operator threshold; not a regulatory breach",
     limit_exceeded: "Operator threshold exceeded for one measurement; not a regulatory breach",
+    ambiguous_thousands_separator: "A comma followed by exactly three digits: read as a decimal fraction (1,000 = 1) but it may mean one thousand. Check the source",
   },
 };
 

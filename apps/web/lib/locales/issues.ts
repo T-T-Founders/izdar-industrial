@@ -21,6 +21,7 @@ export const issueMessages: Record<"kk" | "en", Record<string, string>> = {
     relative_outlier: "Көз медианасына қатысты статистикалық аномалия; заңды белгі емес",
     approaching_limit: "Мән оператор шегіне жақын; нормативті бұзушылық емес",
     limit_exceeded: "Бір өлшемге оператор шегінен асқан; нормативті бұзушылық емес",
+    ambiguous_thousands_separator: "Үтір мен одан кейін дәл үш сан: мән ондық бөлшек ретінде оқылды (1,000 = 1), бірақ мың дегенді білдіруі мүмкін. Дереккөзді тексеріңіз",
   },
   en: {
     invalid_identifier: "Identifier: 1–64 characters — Latin letters, digits, “_” or “-”",
@@ -43,5 +44,6 @@ export const issueMessages: Record<"kk" | "en", Record<string, string>> = {
     relative_outlier: "Statistical anomaly against the source median; not a legal signal",
     approaching_limit: "Value is close to the operator threshold; not a regulatory breach",
     limit_exceeded: "Operator threshold exceeded for one measurement; not a regulatory breach",
+    ambiguous_thousands_separator: "A comma followed by exactly three digits: read as a decimal fraction (1,000 = 1) but it may mean one thousand. Check the source",
   },
 };
