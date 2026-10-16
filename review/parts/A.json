@@ -29,10 +29,10 @@
   "severity": "Low",
   "confidence": "Confirmed",
   "file": "apps/desktop/src/updater.cjs",
-  "line": 184,
+  "line": 21,
   "title": "Апдейтер: autoDownload=true и установка при выходе после ответа «Позже»",
-  "scenario": "В подписанной сборке (updatesEnabled=true) каждые 6 ч проверяется и без запроса скачивается установщик (autoDownload=true, updater.cjs:184). После успешного pre-update бэкапа autoInstallOnAppQuit=true выставляется ДО диалога (updater.cjs:197); ответ «Позже» (response 1) ничего не сбрасывает, и обновление устанавливается при следующем выходе из приложения. Текст диалога подразумевает выбор, которого нет. Для рабочих станций на производственной сети фоновое скачивание и тихая смена версии нежелательны; данные при этом защищены бэкапом.",
-  "evidence": "updater.cjs:195-197: await beforeInstall(info.version); autoUpdater.autoInstallOnAppQuit = true; updater.cjs:216-217: if (response.response === 0) autoUpdater.quitAndInstall(false, true); } catch { /* The updater remains staged for application exit. */ }",
+  "scenario": "В подписанной сборке (updatesEnabled=true) каждые 6 ч проверяется и без запроса скачивается установщик (autoDownload=true, updater.cjs:21). После успешного pre-update бэкапа autoInstallOnAppQuit=true выставляется ДО диалога (updater.cjs:34); ответ «Позже» (response 1) ничего не сбрасывает, и обновление устанавливается при следующем выходе из приложения. Текст диалога подразумевает выбор, которого нет. Для рабочих станций на производственной сети фоновое скачивание и тихая смена версии нежелательны; данные при этом защищены бэкапом.",
+  "evidence": "updater.cjs:21 \"autoUpdater.autoDownload = true;\"; :33-34 \"await beforeInstall(info.version); autoUpdater.autoInstallOnAppQuit = true;\" выполняется до showMessageBox (:45-52); :53 \"if (response.response === 0) autoUpdater.quitAndInstall(false, true);\" — ветка «Позже» не сбрасывает autoInstallOnAppQuit. (Номера строк исправлены при самопроверке: субагент ссылался на :184/:197/:216 в файле из 61 строки.)",
   "recommendation": "Включать autoInstallOnAppQuit только при явном согласии (или переименовать кнопку «Установить при выходе»); рассмотреть autoDownload=false с подтверждением на update-available; задокументировать в DESKTOP_RELEASES.md."
  },
  {

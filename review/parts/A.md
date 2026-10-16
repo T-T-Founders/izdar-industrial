@@ -91,14 +91,14 @@ $ grep -rn "devTools\|openDevTools\|Menu\.\|setApplicationMenu" apps/desktop/src
 
 ### A-03 — Апдейтер: автозагрузка без запроса и установка при выходе после ответа «Позже»
 - Область: A | Серьёзность: Low | Уверенность: Confirmed
-- Место: `apps/desktop/src/updater.cjs:184` (`autoUpdater.autoDownload = true`), `:197` (`autoInstallOnAppQuit = true` до показа диалога), `:208–217` (кнопка «Позже» = `response 1`, ничего не сбрасывает).
+- Место: `apps/desktop/src/updater.cjs:21` (`autoUpdater.autoDownload = true`), `:197` (`autoInstallOnAppQuit = true` до показа диалога), `:208–217` (кнопка «Позже» = `response 1`, ничего не сбрасывает).
 - Проблема и сценарий: в подписанной сборке (`updatesEnabled: true`) каждые 6 ч выполняется проверка; найденный релиз скачивается (NSIS ~100 МБ) без ведома оператора; после резервной копии флаг установки при выходе выставляется **до** вопроса пользователю, и ответ «Позже» всё равно приводит к установке при следующем закрытии приложения. Текст диалога («Можно перезапустить сейчас или позже») подразумевает выбор, которого нет. Для оборудования на производственной сети фоновое скачивание и «тихая» смена версии при выходе — нежелательное поведение; данные при этом защищены (бэкап до установки проверен в `updater.test.cjs:203–210`).
 - Доказательство:
 ```js
-// updater.cjs:195-197
+// updater.cjs:33-34
       await beforeInstall(info.version);
       autoUpdater.autoInstallOnAppQuit = true;
-// updater.cjs:216-217
+// updater.cjs:53
       if (response.response === 0) autoUpdater.quitAndInstall(false, true);
     } catch { /* The updater remains staged for application exit. */ }
 ```
