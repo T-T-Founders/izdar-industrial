@@ -62,6 +62,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npm run test:forecast-ui
+      - name: Real Windows gateway JSON review, manual import and scope isolation
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-gateway.cjs
       - name: Real Windows demo startup and merged save-path guards
         if: runner.os == 'Windows'
         working-directory: apps/desktop

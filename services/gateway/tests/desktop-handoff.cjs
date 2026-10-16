@@ -53,7 +53,23 @@ async function main() {
     assert.deepEqual(await fs.readFile(csvPath), original);
     assert.deepEqual(await fs.readFile(evidencePath), sourceEvidence);
     python([...prefix, "verify"]);
-    console.log("Packaged gateway -> Desktop import/remediation/reopen/PEK: passed; both source artifacts unchanged.");
+    await store.close();
+    const jsonFolder = path.join(directory, "desktop-json");
+    store = await LocalStore.open(jsonFolder);
+    const jsonOrg = await store.addOrganization("Synthetic JSON handoff");
+    const jsonSite = await store.addFacility(jsonOrg.id, "DEMO_GATEWAY", "Synthetic only");
+    const jsonImport = await store.importGateway(jsonSite.id, "evidence.json", sourceEvidence, true);
+    assert.equal(jsonImport.dataset.sha256, createHash("sha256").update(sourceEvidence).digest("hex"));
+    assert.equal(jsonImport.summary.accepted_rows, 3);
+    assert.deepEqual(Buffer.from(store.db.native.prepare("SELECT canonical_csv FROM imports WHERE id=?").get(jsonImport.id).canonical_csv), original);
+    await store.remediateRow(jsonImport.id, 2, "replace", "12", "Synthetic JSON correction");
+    await store.close(); store = await LocalStore.open(jsonFolder);
+    assert.equal(store.verifyImport(jsonImport.id).status, "verified");
+    assert.equal(store.getImport(jsonImport.id).totals[0].total_kg, 32);
+    const jsonBook = new Map(readWorkbook(store.exportPek(jsonImport.id, "xlsx")));
+    assert.equal(jsonBook.get("Журнал аудита (Audit Trail)")[4][1], jsonImport.dataset.sha256);
+    assert.equal(Number(jsonBook.get("Свод ПЭК")[3][5]), 32);
+    console.log("Packaged gateway -> Desktop CSV and native JSON import/remediation/reopen/PEK: passed; original evidence and converter parity preserved.");
   } finally {
     if (store) await store.close();
     await fs.rm(directory, { recursive: true, force: true });

@@ -21,3 +21,6 @@ Integration target: release/izdar-1.0 only. Main remains
 Details and commands: [READONLY_GATEWAY.md](../READONLY_GATEWAY.md).
 Review/limitations: [STAGE6_GATEWAY.md](../reviews/STAGE6_GATEWAY.md).
 This supplementary log avoids overwriting #43's concurrent master-progress edits.
+
+Stage 6b Desktop evidence review/manual import is tracked separately in
+[STAGE6_GATEWAY_DESKTOP.md](STAGE6_GATEWAY_DESKTOP.md). SQLite remains 15.

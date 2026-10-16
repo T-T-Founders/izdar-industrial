@@ -31,8 +31,9 @@ const { ForecastStore } = require("./forecast-store.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
 const SCHEMA_VERSION = 15;
 const intake = require("./intake-v3.cjs");
+const gateway = require("./gateway-evidence-v1.cjs");
 // Stored imports replay the converter version that produced them.
-const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), intake].map(c => [c.VERSION, c]));
+const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), intake, gateway].map(c => [c.VERSION, c]));
 const NAME_LIMIT = 160;
 // A code may not start with "-": spreadsheets would read "-2-3" as a formula.
 const SITE_CODE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
@@ -461,6 +462,40 @@ class LocalStore {
     if (!facility) throw new Error("Площадка не найдена");
     return facility;
   }
+  previewGateway(facilityId, bytes) {
+    return gateway.inspect(gateway.readSource(bytes), this._facilityForIntake(facilityId).code);
+  }
+  async importGateway(facilityId, filename, originalBytes, allowSynthetic) {
+    checkedFilename(filename);
+    // Detach caller-owned bytes before waiting for the serialized write.
+    const bytes = Buffer.from(originalBytes), source = gateway.readSource(bytes);
+    const mapping = { allow_synthetic: allowSynthetic };
+    return this._mutate(() => {
+      const facility = this._facilityForIntake(facilityId);
+      const canonical = gateway.convert(source, mapping, facility.code);
+      const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
+      const createdAt = now(), sha256 = createHash("sha256").update(bytes).digest("hex");
+      if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw Error("gateway.duplicate");
+      const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
+      // Overlapping pages (even rewrapped under a later chain anchor) must never
+      // enter accounting twice. Include rejected/remediated historical records.
+      const ids = new Set(report.records.map(r => r.observation_id));
+      for (const prior of selectAll(this.db, "SELECT records_json FROM imports WHERE facility_id=?", [facilityId])) {
+        const rows = parsed(prior.records_json);
+        if (!Array.isArray(rows)) throw Error("gateway.damagedHistory");
+        if (rows.some(r => ids.has(r.observation_id))) throw Error("gateway.duplicate");
+      }
+      const id = randomUUID();
+      this._insertImport({ id, facility_id: facilityId, filename, sha256, original_csv: bytes,
+        summary_json: JSON.stringify(report.summary), records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues),
+        totals_json: JSON.stringify(report.totals), timeline_json: JSON.stringify(report.timeline), created_at: createdAt,
+        limit_profile_json: profile ? JSON.stringify(profile) : null, validation_ruleset: RULESET,
+        canonical_csv: canonical, canonical_sha256: createHash("sha256").update(canonical).digest("hex"),
+        source_format: "gateway-json", conversion_version: gateway.VERSION, contract_snapshot_json: JSON.stringify(CONTRACT),
+        contract_sha256: contractHash(CONTRACT), intake_mapping_json: JSON.stringify(mapping), screening_options_json: JSON.stringify(screening) });
+      return this.getImport(id);
+    });
+  }
   /** Reads any reasonable CSV/XLSX and proposes a column mapping; nothing is stored. */
   previewIntake(facilityId, filename, bytes, sheet = null) {
     checkedFilename(filename);
@@ -562,6 +597,8 @@ class LocalStore {
       validation_ruleset: row.validation_ruleset, contract_sha256: row.contract_sha256, limit_profile_snapshot: row.limit_profile_json ? JSON.parse(row.limit_profile_json) : null,
       confirmable_codes: confirmable, reporting_utc_offset_minutes: reportingDay,
       source_rows: row.source_rows_json ? JSON.parse(row.source_rows_json) : null,
+      ...(row.source_format === "gateway-json" ? { gateway_evidence: this.previewGateway(row.facility_id,
+        Buffer.from(selectOne(this.db, "SELECT original_csv FROM imports WHERE id=?", [id]).original_csv)) } : {}),
       summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
       issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
       timeline: JSON.parse(row.timeline_json),
@@ -609,7 +646,7 @@ class LocalStore {
     try { saved = this.getImport(id); } catch { saved = {}; }
     const checks = {
       // Imports made by intake-v3 always carry a seal; older ones never had one.
-      inputs: original.input_seal ? inputSeal(original) === original.input_seal : original.conversion_version !== intake.VERSION,
+      inputs: original.input_seal ? inputSeal(original) === original.input_seal : ![intake.VERSION, gateway.VERSION].includes(original.conversion_version),
       file_sha256: hash === original.sha256,
       canonical_source: canonicalValid,
       remediation_chain: checksChain,

@@ -6,7 +6,7 @@ const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], importIndex: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
-  scopeLoading: false,
+  scopeLoading: false, gatewayReview: null, gatewayBusy: false,
   forecastRuns: [], forecastDraft: null, forecastBusy: false, forecastCoreId: "",
   approvalPackets: [], approvalDraft: null, approvalBusy: false, ncalayerStatus: null,
   financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
@@ -18,6 +18,51 @@ const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_u
 const STATUS_LABELS = ["raw","reviewed","rejected"].map(s => [s,"intake."+s]);
 const TIME_ZONES = Array.from({length: 57}, (_,i) => (i-28)*30).map(v => [v, "UTC" + (v<0?"-":"+") + String(Math.floor(Math.abs(v)/60)).padStart(2,"0")+":"+String(Math.abs(v)%60).padStart(2,"0")]);
 
+function discardGatewayReview() {
+  if (state.gatewayReview) api.cancelGateway(state.gatewayReview.token).catch(() => {});
+  state.gatewayReview = null;
+}
+function gatewayView() {
+  const r = state.gatewayReview;
+  const controls = '<section class="panel"><p>' + html(t("gateway.policy")) + '</p><button type="button" class="btn primary" id="gateway-pick"' + (!state.facilityId ? ' disabled' : '') + '>' + html(t("gateway.pick")) + '</button></section>';
+  if (!r) return controls;
+  const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd class="mono">' + html(value) + '</dd>';
+  const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td>' + html(s.observed_at_utc) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
+  return controls + '<section class="panel" id="gateway-preview"><h2>' + html(r.filename) + '</h2><p>' + html(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p><p>' + html(t('gateway.verification')) + '</p><dl>' +
+    fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) +
+    fact('sourceHash', r.source_sha256) + fact('packageHash', r.package_sha256) + fact('profileHash', r.profile_sha256) +
+    fact('declaredChain', r.chain_snapshot.chain_head_sha256 || '—') + '</dl><p>' + html(t('gateway.chainWarning')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p><ul>' +
+    r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
+    ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div><p>' + html(t('gateway.previewLimit')) + '</p><ul>' +
+    r.blockers.map(k => '<li>' + html(t(k)) + '</li>').join('') + '</ul>' +
+    (r.synthetic ? '<label><input type="checkbox" id="gateway-synthetic" /> ' + html(t('gateway.acknowledge')) + '</label>' : '') +
+    '<div class="inline-form"><button class="btn primary" type="button" id="gateway-commit"' + (r.blockers.length ? ' disabled' : '') + '>' + html(t('gateway.commit')) + '</button><button class="btn secondary" type="button" id="gateway-cancel">' + html(t('fix.cancel')) + '</button></div></section>';
+}
+document.addEventListener('click', async event => {
+  const pick = event.target.closest('#gateway-pick'), commit = event.target.closest('#gateway-commit');
+  if (event.target.closest('#gateway-cancel')) { discardGatewayReview(); render(); return; }
+  if ((!pick && !commit) || state.gatewayBusy || state.scopeLoading) return;
+  const scope = { sequence: reloadSequence, facility: state.facilityId, org: state.orgId };
+  const current = () => scope.sequence === reloadSequence && scope.facility === state.facilityId && scope.org === state.orgId && state.view === 'gateway';
+  const review = state.gatewayReview, allow = Boolean($('#gateway-synthetic')?.checked);
+  if (commit && (!review || review.blockers.length)) return;
+  if (commit && review.synthetic && !allow) { notify(t('gateway.syntheticAcknowledgement'), true); return; }
+  state.gatewayBusy = true; clearNotice(); render();
+  try {
+    if (pick) {
+      discardGatewayReview();
+      const selected = await api.pickGateway(scope.facility);
+      if (current()) state.gatewayReview = selected;
+      else if (selected) await api.cancelGateway(selected.token);
+    } else {
+      state.gatewayReview = null;
+      const imported = await api.commitGateway(review.token, scope.facility, allow);
+      if (current()) { await reload(); if (scope.facility === state.facilityId && scope.org === state.orgId && state.view === 'gateway') { state.detail = imported; state.view = 'details'; state.recordPage = 0; state.fixRow = null; state.seal = null; } }
+    }
+  } catch (error) { if (current()) notify(errorText(error, t('gateway.invalidEvidence')), true); }
+  finally { state.gatewayBusy = false; render(); }
+});
+
 let renderedView = null, intakePreviewVersion = 0;
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -28,7 +73,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -174,6 +219,7 @@ async function savePreferences(change) {
 
 let reloadSequence=0;
 async function reload() {
+  discardGatewayReview();
   const sequence=++reloadSequence, requested={orgId:state.orgId,facilityId:state.facilityId,sourceId:state.sourceId,periodId:state.periodId,coreCatalogId:state.coreCatalogId};
   state.scopeLoading=true;$("#content").setAttribute("aria-busy","true");$("#import-button").disabled=true;
   for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
@@ -200,7 +246,7 @@ async function reload() {
     $("#demo-badge").classList.toggle("hidden", !status?.demo);
     selectControls();render();
   } finally {
-    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy));}
+    if(sequence===reloadSequence){state.scopeLoading=false;$("#content").setAttribute("aria-busy",String(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy));}
   }
 }
 
@@ -221,6 +267,7 @@ function selectControls() {
 }
 
 function setPage(view) {
+  discardGatewayReview();
   if (state.intake) { api.cancelImport(state.intake.token).catch(() => {}); state.intake = null; }
   // A message about the previous screen must not stay on the next one.
   clearNotice();
@@ -259,10 +306,10 @@ function render(animate = false) {
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, intake: intakeView };
-  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.scopeLoading));
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
+  content.setAttribute("aria-busy", String(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
   content.innerHTML = views[state.view]();
-  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
+  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
   const viewKey = state.view + (state.detail?.id || "");
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
@@ -518,6 +565,7 @@ function detailsView() {
     '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
     html(t("details.pekCsv")) + "</button></div></div>" +
     '<div id="seal-slot">' + seal(r.dataset.sha256) + "</div>" +
+    (r.gateway_evidence ? '<p id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p><p>' + html(t('gateway.rowReference')) + '</p><p class="mono">' + html(t('gateway.run') + ': ' + r.gateway_evidence.run_id + ' · ' + t('gateway.profileHash') + ': ' + r.gateway_evidence.profile_sha256) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>' : '') +
     '<dl class="facts">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
     fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
     (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
@@ -1620,7 +1668,7 @@ function forecastView() {
   return context + preview + form + history;
 }
 async function forecastAction(action, quiet = false, formId = null) {
-  if (state.forecastBusy || state.scopeLoading) return;
+  if (state.forecastBusy || state.gatewayBusy || state.scopeLoading) return;
   const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.forecastDraft, kept = keepInputs();
   let failure = null;
   state.forecastBusy = true; render();

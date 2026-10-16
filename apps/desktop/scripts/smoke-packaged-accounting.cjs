@@ -73,6 +73,14 @@ if (!process.versions.electron) {
       assert.equal(require("node:crypto").createHash("sha256").update((await store.forecasts.buildForecastExport(forecast.manifest.id,"json")).bytes).digest("hex"),forecast.output_sha256);
       assert.equal(Buffer.from((await store.forecasts.buildForecastExport(forecast.manifest.id,"xlsx")).bytes).subarray(0,2).toString(),"PK");
       console.log("Packaged app.asar: exact interval forecast, internal threshold time, historical replay and XLSX/JSON workers passed");
+      const gatewaySite = await store.addFacility(org.id, "PLANT_A", "Synthetic gateway ASAR");
+      const gatewayBytes = fs.readFileSync(path.resolve(__dirname, "../test/fixtures/gateway/simulator.json"));
+      const gatewayImport = await store.importGateway(gatewaySite.id, "synthetic-evidence.json", gatewayBytes, true);
+      assert.equal(gatewayImport.summary.accepted_rows, 3);
+      await store.remediateRow(gatewayImport.id, 2, "replace", "12", "Synthetic packaged gateway correction");
+      assert.equal(store.verifyImport(gatewayImport.id).status, "verified");
+      assert.equal(store.getImport(gatewayImport.id).totals[0].total_kg, 32);
+      console.log("Packaged app.asar: frozen gateway JSON converter, original evidence and remediation replay passed");
       console.log("Packaged app.asar: Industrial Core rate calculation, historical worker replay and closure passed");
       console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
     } finally { await store.close(); }

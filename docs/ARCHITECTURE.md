@@ -83,3 +83,15 @@ cannot become factual or regulatory mass. Engine/export versions and full source
 provenance are pinned; live currentness stays outside historical export bytes.
 Bounded read-only workers, serialized IMMEDIATE append, four guarded IPC methods
 and RU/KK/EN Windows UI preserve the offline boundary. See INTERVAL_FORECAST.md.
+
+## Desktop gateway evidence boundary
+
+Stage 6b adds explicit review/manual import of canonical acquisition-v1 JSON.
+The separately frozen gateway-evidence-v1 converter preserves original JSON
+SHA-256 and derives canonical CSV for existing validation/remediation/replay.
+SQLite remains 15; existing archives and ledger hashes are unchanged. Only
+all-good mass observations are eligible; other quantities/quality states remain
+inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
+Package consistency is not device attestation or proof of the full external
+journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
+and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).
