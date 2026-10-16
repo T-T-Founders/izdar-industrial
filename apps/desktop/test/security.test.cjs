@@ -4,7 +4,26 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences } = require("../src/security.cjs");
+const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences, resolveRendererPaths } = require("../src/security.cjs");
+test("aliased application directory binds loader, preload and exact guards to one physical path", () => {
+  const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "izdar-paths-"));
+  try {
+    const real = path.join(directory, "App with spaces"), alias = path.join(directory, "alias");
+    fs.mkdirSync(real); fs.symlinkSync(real, alias, "junction");
+    // The reference is the physical target, not the aliased input. Windows'
+    // non-native realpath preserves RUNNER~1; native realpath expands it.
+    const resolved = resolveRendererPaths(alias), physical = fs.realpathSync.native(real);
+    assert.equal(resolved.entrypoint, path.join(physical, "ui", "index.html"));
+    assert.equal(rendererWebPreferences(resolved.preload).preload, path.join(physical, "src", "preload.cjs"));
+    const url = pathToFileURL(resolved.entrypoint).href;
+    assert.equal(isLocalPage(url, resolved.entrypoint), true);
+    assert.equal(isAllowedRendererRequest(url, resolved.ui, resolved.preload), true);
+    for (const rejected of [url + "#x", url + "?x", pathToFileURL(path.join(physical, "src", "storage.cjs")).href, pathToFileURL(path.join(alias, "ui", "index.html")).href]) {
+      assert.equal(isAllowedRendererRequest(rejected, resolved.ui, resolved.preload), false);
+    }
+    assert.throws(() => resolveRendererPaths("relative"));
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
 test("runtime is offline-only, no remote origin or tokens", () => {
   assert.deepEqual(validateConfig({ storageMode: "local-only", updatesEnabled: true }),
     { storageMode: "local-only", updatesEnabled: true });

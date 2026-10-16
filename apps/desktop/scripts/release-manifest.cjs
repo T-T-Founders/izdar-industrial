@@ -16,6 +16,8 @@ function createManifest(directory, tag, sourceSha, mode) {
     `IZDAR-Industrial-${pkg.version}-Windows-x64-Setup.exe`,
     `IZDAR-Industrial-${pkg.version}-macOS-universal.dmg`,
     `IZDAR-Industrial-${pkg.version}-macOS-universal.zip`,
+    "desktop-sbom.cdx.json",
+    `IZDAR-Gateway-${pkg.version}.pyz`,
   ];
   const names = fs.readdirSync(directory).sort();
   for (const filename of expected) if (!names.includes(filename)) throw Error("Missing installer: " + filename);
@@ -31,12 +33,17 @@ function createManifest(directory, tag, sourceSha, mode) {
     if (!info.isFile() || !info.size) throw Error("Release assets must be nonempty regular files");
     artifacts.push({ filename, size_bytes: info.size, sha256: createHash("sha256").update(fs.readFileSync(file)).digest("hex") });
   }
+  const sbomPath = path.join(directory, "desktop-sbom.cdx.json");
+  if (fs.statSync(sbomPath).size > 16 * 1024 * 1024) throw Error("Release SBOM is too large");
+  require("./release-assets.cjs").validateSbom(JSON.parse(fs.readFileSync(sbomPath, "utf8")));
   return {
-    format: "izdar-desktop-release-v1", tag, version: pkg.version,
+    format: "izdar-desktop-release-v2", tag, version: pkg.version,
     source_repository: "kandykbayevtagir-wq/izdar-industrial", source_commit: sourceSha,
     build_run_url: process.env.GITHUB_RUN_ID ? `https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/${process.env.GITHUB_RUN_ID}` : null,
     platform_signatures_verified: mode === "signed", auto_updates_enabled: mode === "signed",
     channel: mode, artifacts,
+    gateway_requires_python: "3.11+",
+    sbom_scope: "npm runtime and build dependencies, including Electron; not an exhaustive native OS binary SBOM",
     disclaimer: mode === "preview" ? "Unsigned preview installers; automatic updates disabled. SHA-256 is not a digital signature." : "Platform signatures verified by the release workflow. SHA-256 is not a separate manifest signature.",
   };
 }

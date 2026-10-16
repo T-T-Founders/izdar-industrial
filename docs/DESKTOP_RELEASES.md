@@ -5,9 +5,9 @@ The old `izdar-desktop-releases` repository did not exist. Creating a separate r
 
 ## Preview releases
 
-Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v0.6.1-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then publishes a GitHub **prerelease**. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
+Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v1.0.0-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then publishes a GitHub **prerelease**. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
 
-Each release includes three installers, `SHA256SUMS.txt`, and `release-manifest.json` with source commit, build URL, version, filenames, sizes and SHA-256. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Public users do not need a GitHub account to download them.
+From Desktop 1.0.0, each release includes three installers, standalone `IZDAR-Gateway-1.0.0.pyz` (Python 3.11+ required), `desktop-sbom.cdx.json`, `SHA256SUMS.txt`, and `release-manifest.json` with source commit, build URL, version, filenames, sizes and SHA-256. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Public users do not need a GitHub account to download them.
 
 Preview files have **no Windows Authenticode signature / Apple notarization**. Checksums prove consistency with the published manifest, not publisher identity. Windows/macOS may warn or block opening an unknown publisher. Do not describe these as signed production releases or certified environmental software. `/releases/latest` intentionally does not select prereleases; use the Releases list or exact preview tag.
 
@@ -29,3 +29,24 @@ The database/backups are not encrypted by IZDAR; use OS encryption and user ACLs
 Desktop 0.5.1 opens existing sql.js databases using built-in disk SQLite and schema v5. Original uploads, legacy rulesets and ledger hashes remain in place; a separate pre-upgrade backup is made before schema changes. Native WAL commits can reside in `izdar-data.sqlite-wal` while the app is open. Use the app's Backup action, which creates a consistent standalone snapshot including committed WAL data. Do not copy only the open main file.
 
 For recovery, stop every IZDAR process. Preserve the main file and any matching WAL/SHM sidecars together in a separate protected folder, then move the entire old set away from userData. Copy a trusted app-created backup to `izdar-data.sqlite` and restart; never restore next to old WAL/SHM files. Verify integrity before discarding preserved originals. Backups and source files remain private operator data and are never release assets.
+
+
+## 1.0 stabilization and signing preflight
+
+The v2 manifest binds the locked npm runtime/build SBOM (including Electron) to
+this package version. It is not an exhaustive OS/native binary SBOM. Desktop
+requires no Python; the separately downloadable gateway does. Release staging
+runs on Ubuntu with Node/npm and Python 3.11+.
+
+Dispatch the signed workflow on main with matching tag input and
+`preflight_only=true` to check credential availability without creating a tag,
+building or publishing. Missing credential names are reported without values;
+validation fails and no unsigned stable fallback is permitted.
+
+Packaging and both release builds execute a pinned published 0.7 NSIS installer
+and the actual candidate in an isolated Windows installation directory and initially absent default APPDATA
+profile on a hosted runner. The installed ASAR
+upgrade, four independent backup restores, WAL durability, historical evidence,
+reinstall and data retention after uninstall are checked. This synthetic default-profile
+drill does not replace interactive automatic-update/hardware pilot QA.
+See [Stage 8 evidence and external gates](progress/STAGE8_STABILIZATION.md).

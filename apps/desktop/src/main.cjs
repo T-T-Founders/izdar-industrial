@@ -5,7 +5,8 @@ const { randomUUID } = require("node:crypto");
 const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
-const { validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
+const { validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences, resolveRendererPaths } = require("./security.cjs");
+const rendererPaths = resolveRendererPaths(path.join(__dirname, ".."));
 const { LIMIT_BYTES, FIELDS, INDICATORS } = require("./validation.cjs");
 const { readPreferences, writePreferences } = require("./preferences.cjs");
 
@@ -57,7 +58,7 @@ function guarded(handler) {
       console.error("IZDAR internal error:", error);
       throw new Error("Неверный запрос");
     }
-  }, () => mainWindow, path.join(__dirname, "..", "ui", "index.html"));
+  }, () => mainWindow, rendererPaths.entrypoint);
 }
 /** A save dialog must never point at the working database or its WAL/SHM siblings. */
 function assertNotProtected(selected, code) {
@@ -261,7 +262,7 @@ async function createWindow(config) {
     title: windowTitle(preferences.language),
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
-    webPreferences: rendererWebPreferences(path.join(__dirname, "preload.cjs")),
+    webPreferences: rendererWebPreferences(rendererPaths.preload),
   });
   mainWindow = win;
   // Keep the demo marker in the title; the page <title> would otherwise replace it.
@@ -269,9 +270,15 @@ async function createWindow(config) {
   // Dedicated non-persistent session: the renderer cannot make web requests.
   // Electron updater runs in the default session and is not affected.
   win.webContents.session.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
-    callback({ cancel: !isAllowedRendererRequest(
-      details.url, path.join(__dirname, "..", "ui"), path.join(__dirname, "preload.cjs")
-    ) });
+    const allowed = isAllowedRendererRequest(details.url, rendererPaths.ui, rendererPaths.preload);
+    if (!allowed && app.commandLine.hasSwitch("enable-logging")) {
+      // Explicit local diagnostics only; strip credentials/query/fragment.
+      try {
+        const request = new URL(details.url); request.username = ""; request.password = ""; request.search = ""; request.hash = "";
+        console.error("IZDAR blocked UI resource", JSON.stringify({ requested: request.href.slice(0, 2048), expected: rendererPaths.entrypoint }));
+      } catch { console.error("IZDAR blocked malformed UI resource"); }
+    }
+    callback({ cancel: !allowed });
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   // The renderer never needs peer connections; keep WebRTC from opening UDP sockets.
@@ -282,7 +289,7 @@ async function createWindow(config) {
   win.webContents.on("will-redirect", event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
-  await win.loadFile(path.join(__dirname, "..", "ui", "index.html"));
+  await win.loadFile(rendererPaths.entrypoint);
   win.show();
   if (app.isPackaged && config.updatesEnabled) scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
   return win;

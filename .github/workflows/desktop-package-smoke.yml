@@ -6,12 +6,18 @@ on:
       - 'apps/desktop/**'
       - '.github/workflows/desktop-package-smoke.yml'
   workflow_dispatch:
+    inputs:
+      installed_diagnostics_only:
+        description: 'Manual installed Windows reproducer; pull requests always run full QA'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   unsigned-qa-installers:
+    if: github.event_name != 'workflow_dispatch' || !inputs.installed_diagnostics_only
     name: Unsigned QA build / ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -89,6 +95,22 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"
+      - name: Fetch pinned published 0.7 Windows baseline installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Real installed Windows 0.7 upgrade, reinstall and isolated restore drills
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $version = node -p "require('./package.json').version"
+          $candidate = "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" $candidate "release/win-unpacked/IZDAR Industrial.exe"
       - name: Check packaged installers exist
         shell: bash
         working-directory: apps/desktop
@@ -110,3 +132,30 @@ jobs:
             apps/desktop/release/*.zip
           if-no-files-found: error
           retention-days: 3
+  installed-windows-diagnostics:
+    if: github.event_name == 'workflow_dispatch' && inputs.installed_diagnostics_only
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies and build isolated unsigned candidate
+        working-directory: apps/desktop
+        run: |
+          npm ci --no-audit --no-fund
+          node scripts/configure.cjs
+          npx electron-builder --win nsis --x64 --publish never
+      - name: Download pinned baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Reproduce installed upgrade and normal startup
+        working-directory: apps/desktop
+        run: |
+          $version = node -p "require('./package.json').version"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe" "release/win-unpacked/IZDAR Industrial.exe"
