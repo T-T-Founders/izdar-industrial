@@ -43,6 +43,8 @@
   "apps/desktop/src/forecast-schema-v13.cjs": "f337a892d7c086b7a49366075b40a59b209e2b4daadee378093b9d6e4c0dcba6",
   "apps/desktop/src/validation-v4.cjs": "166f40f6aabe5e1ec67571d860a97cce66d56b8a7cd21ca719105363c5c3b5ba",
   "services/api/app/validation_v4.py": "87270930fa07be623b0d23a69eb9e493b8be4f29cb1686f2adddf4509336fb0b",
+  "apps/desktop/src/validation-v5.cjs": "43af7d55df4efa37c3ce7c0cb94023cbe1e8a2e32bf51b59cdd781ad3015449d",
+  "services/api/app/validation_v5.py": "994bc8881ca5ea77c9a43d707b7fdbe5d58d62a3ce02df017969fd8f092395f0",
   "apps/desktop/src/intake-v3.cjs": "cb936f8cb39b0c8464bed6d0dc230d820a6424a860e663707aedca96e98066f8",
   "apps/desktop/src/openxml-v2.cjs": "b241ec38ed50f40fd1bcaa07111a08fa236a2ccc26b6ecb821eacfa06754fb66",
   "apps/desktop/src/gateway-evidence-v1.cjs": "6bdb9782544a8b39f0dddb48ace1e1540669a634132c537e85340b1995d71555"
