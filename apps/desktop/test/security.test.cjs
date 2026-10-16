@@ -10,7 +10,9 @@ test("aliased application directory binds loader, preload and exact guards to on
   try {
     const real = path.join(directory, "App with spaces"), alias = path.join(directory, "alias");
     fs.mkdirSync(real); fs.symlinkSync(real, alias, "junction");
-    const resolved = resolveRendererPaths(alias), physical = fs.realpathSync(real);
+    // The reference is the physical target, not the aliased input. Windows'
+    // non-native realpath preserves RUNNER~1; native realpath expands it.
+    const resolved = resolveRendererPaths(alias), physical = fs.realpathSync.native(real);
     assert.equal(resolved.entrypoint, path.join(physical, "ui", "index.html"));
     assert.equal(rendererWebPreferences(resolved.preload).preload, path.join(physical, "src", "preload.cjs"));
     const url = pathToFileURL(resolved.entrypoint).href;
