@@ -1,14 +1,71 @@
-# Security and confidentiality — v0.3.1 development
+# IZDAR Industrial — security and trust boundaries
 
-This repository is restricted research software, **not approved for production use or customer data**.
+**Current editions:** Desktop **1.0.0 engineering preview**;
+Web **0.5.0-alpha** and API **0.4.1-alpha** are separate.
+**Website:** https://izdar.org
 
-Implemented safeguards: Argon2id password hashes; random bearer session tokens with only SHA-256 digests persisted; 2-hour expiry; role checks for imports and audit; tenant-filtered facility/import/event queries; CSV limits and schema checks; explicit CLI-only bootstrap; legacy public demo endpoint disabled by default. New in v0.3.1: identifier-level failed-login throttling (5 within 15 minutes, PostgreSQL advisory lock for same account), a mandatory operator-managed HMAC secret, optional pruning of old attempt records, and a tenant-scoped self-consistency check of stored imports before unsigned evidence manifest export.
+**Production status:** not independently approved to process confidential
+plant datasets or connect to industrial-control networks.
 
-Remaining risks: account-identifier throttling is not network/IP throttling and attackers can deliberately block account logins; no generic distributed credential-spraying controls, MFA, external IdP, independent audit protection, encrypted object storage, formal data retention/deletion, backup validation, password reset, per-site permissions inside a tenant, comprehensive upload abuse defenses, or independent pen test. Auth attempt pruning requires a trusted scheduled operator job. A verified integrity response demonstrates application-level consistency *inside the same database trust boundary*; it is not a signature, a tamper-proof audit log, legal evidence attestation or an emissions methodology verification. SQLite fixtures test application behavior; CI separately tests PostgreSQL migrations.
+## Implemented controls by edition
 
-Operational requirements before a real pilot: strict TLS, least-privilege DB credentials, encrypted volumes, approved data-processing location and contract, monitoring, backup/restore drills, tenant leakage testing, security review and qualified environmental methodology approval. Do not connect to industrial control networks or store real operational measurements before these gates.
+| Control | Offline Desktop | Web / FastAPI |
+| --- | --- | --- |
+| Account identity | Local operating-system attribution; **not** strong employee authentication | Tenant-scoped accounts, password login and expiring opaque sessions |
+| Authorization | Sandboxed Electron renderer, trusted IPC sender and bounded operations | Role checks, tenant scoping and account/session revocation |
+| MFA / 2FA | **Not implemented** | Optional **TOTP authenticator-app MFA in the API**; recovery codes and short-lived challenges |
+| MFA sign-in UI | Not applicable | **Web challenge screen not yet implemented** |
+| Data at rest | Local SQLite and backups, **not encrypted by IZDAR** | PostgreSQL; deployment encryption and access restrictions are operator responsibilities |
+| Evidence | Source SHA-256, versioned replay and audit-chain checks | Import integrity validation and tenant-scoped audit |
+| Network | Core Desktop workflows work offline; optional separate read-only gateway | HTTPS, reverse-proxy and trusted-proxy configuration required |
 
-Never commit credentials, production databases or actual customer datasets.
+## MFA implementation — precise scope
+
+The server-side API implements time-based one-time passwords (TOTP)
+compatible with standard authenticator applications: enrollment/confirmation,
+password-first short-lived challenges, code verification before full session
+issuance, recovery codes, encrypted MFA secrets and challenge/session
+revocation. Anti-replay/transaction race tests and scoped login throttling
+are included.
+
+MFA is **optional per account**, not universally enforced: users without
+enrollment retain password-only login. **The Web interface does not have
+a complete second-factor prompt**, so API capability must not be marketed
+as completed Web MFA. This is not social login, Google/Microsoft OAuth
+or an enterprise SSO integration. Offline Desktop does not use API MFA.
+
+See [API MFA security design](API_MFA.md) for key custody, proxy/header
+trust, fallback and recovery constraints.
+
+## Residual risks and external gates
+
+- OS full-disk encryption, restrictive user accounts and protected backup
+  custody are needed for confidential Desktop SQLite and snapshot files.
+- Desktop has no independently authenticated per-employee RBAC. OS usernames
+  and local hash chains are not legally equivalent to employee signatures.
+- A privileged database owner or compromised workstation can bypass
+  application-level evidence checks. Independently trusted attestation
+  is not available.
+- No independent penetration test, approved industrial network map or
+  plant deployment security assessment has been completed.
+- The preview installers are unsigned; Authenticode and Apple
+  Developer ID/notarization are separate release gates.
+- NCALayer offers connection diagnostics **only**, not document signing.
+  Financial assumptions, regulatory mappings and methodologies require
+  appropriate independent review.
+- The API requires operator-held MFA/HMAC keys, TLS, a correctly scoped
+  trusted-proxy configuration, backup/rotation planning and routine
+  credential review.
+
+**Security enquiries:** [izdar.org](https://izdar.org).
+Never post secrets, privileged diagnostics or real industrial datasets
+to public issue trackers.
+
+## Historical technical security records
+
+The following versioned engineering records remain available for audit
+context. Any prior-version wording in them is historical and does not
+override the current capabilities or limitations described above.
 
 ## IZDAR 1.0 accounting slice (not a released production capability)
 

@@ -1,54 +1,55 @@
-# IZDAR development roadmap (updated for v0.7.0-preview)
+# IZDAR Industrial — roadmap and acceptance
 
-**Status:** Desktop 0.7.0-preview is the pilot candidate. The main current stage is a controlled pilot at 1–2 industrial sites. Web 0.5.0-alpha (UI only) / API 0.4.1-alpha are frozen: CI stays green, no new features until a buyer needs multi-user access.
+**Current product:** Desktop 1.0.0 engineering preview  
+**Website:** https://izdar.org  
+**Updated:** 2026-10-16
 
-## Completed technical stages (development only)
+This is the **current** roadmap. Historical plans and exact CI/merge
+evidence remain preserved in [IZDAR_1_0_PROGRESS.md](IZDAR_1_0_PROGRESS.md).
 
-- v0.2: synthetic dashboard, bounded UTF-8 CSV validation, per-row issues and basic quality graphics.
-- v0.3: tenant-aware PostgreSQL models, migrations, admin bootstrap, Argon2id login, roles, persistent CSV imports, import history and application audit.
-- v0.3.1: login identifier throttling, source consistency revalidation and unsigned reproducible Evidence Manifest.
-- v0.3.2: read-only snapshot analytics for 1–24 imports per facility and same-site import comparison.
-- v0.4: authenticated Next.js workspace, values-only XLSX intake, telemetry gateway and unsigned ПЭК XLSX/CSV export.
-- v0.5: standalone offline Desktop on disk SQLite (WAL, consistent backups, pre-upgrade snapshots), append-only hash-linked corrections, per-import contract snapshots, frozen replay archives, Python/Desktop/Web parity corpus in CI, tenant-scoped admin API, hashed Python locks, Ruff/Pyright.
-- v0.6.0-preview: validation ruleset v3 (Russian finding texts from the contract, `future_timestamp` rule bound to the import time) and fixes for the seven UI defects from the 0.5.0 manual QA pass (chart heights under CSP, scroll/focus to the correction form, errors next to forms, clean IPC errors, Russian plurals, anomaly confirmation only where an anomaly exists).
-- v0.7.0-preview (Desktop) / Web 0.5.0-alpha: UI redesign on shared design tokens (docs/design), interface text cut to what a plant worker needs, Russian/Kazakh/English, light/dark/system themes, motion only on state changes. No changes to validation, storage or the API.
+## Eight implementation stages — technically integrated
 
-## Authorized next release: IZDAR 1.0 (in development, not shipped)
+| Stage | Engineering result | Independent acceptance still required |
+| --- | --- | --- |
+| 1. Industrial foundation | Versioned sources, permits, methods, limits, periods and Core | Domain methodology and site reference cases |
+| 2. Regulatory workflows | Traceable internal ПЭК / ФНО 870.00 / 2-ТП drafts | Official applicability, form-field and rounding review |
+| 3. Financial scenarios | Exact-decimal, inactive illustrative assumptions | Approved rates and applicable payment rules |
+| 4. Internal approval | Review packages, decisions and NCA diagnostics | Genuine identity, e-signing and trust evaluation |
+| 5. Forecasting | Bounded interval-based scenarios | Domain model and real-history validation |
+| 6. Read-only gateway | Simulator/Modbus, evidence journal and manual Desktop import | Approved device map, supervised service and industrial pilot |
+| 7. Integrated user experience | RU/KK/EN workflow, focus/keyboard, 200% zoom checks | Native Kazakh, Narrator/NVDA and usability review |
+| 8. Stabilization | Windows 0.7→1.0 installed upgrade, recovery drills, CI and releases | Signed distribution, human target-hardware and operational acceptance |
 
-The 2026-10-15 user master plan authorizes staged Windows-first development on
-`release/izdar-1.0`: accounting foundation, traceable reporting drafts, reviewed
-finance, approval/signature, early warning, read-only gateway and integrated UX.
-Track actual evidence and external gates in [IZDAR_1_0_PROGRESS.md](IZDAR_1_0_PROGRESS.md).
-Desktop validation ruleset v4 is part of this branch: screening against the
-facility's own history (spikes, drops, unit/scale typos, stuck sensors), pre-2000
-dates, overlaps with earlier files and a reporting-day timeline (UTC+5 by default).
-Its thresholds are starting values to be tuned on pilot files, not validated limits.
-No stage is complete by virtue of being listed here. Web/API remain separate and
-receive compatibility maintenance. Public stable publication needs human approval.
+**The stages' code has been integrated.** Technical completion must not be
+presented as a signed, certified, legally accepted or production-ready product.
+The GitHub release `v1.0.0-preview.1` is an **unsigned** engineering preview.
 
-## Required pilot at 1–2 enterprises (not yet completed)
+## Near-term priorities
 
-Goal: prove measurable workflows with a real sponsor before production claims.
+1. **Secure repository governance and distribution:** protected main branch
+   where available, reviewed code-scanning findings, trusted publisher
+   certificates, verified Windows/macOS release signing.
+2. **Complete human QA:** installed/offline flows and backup/recovery on
+   actual target PCs, RU/KK/EN terminology, accessibility, operator ergonomics.
+3. **Regulatory and ecological domain review:** approved forms, methodologies,
+   date-bound rates, units, reference cases and expert acceptance.
+4. **Industrial gateway acceptance:** written network/site authorization,
+   supported vendor mappings and supervised read-only service operation.
+5. **Customer discovery and controlled pilot:** an agreed workflow using
+   approved data, defined KPIs and a named environmental specialist.
 
-1. Interview 5–10 industrial reporting/HSE engineers; pick 1–2 sites with a named sponsor and one workflow (CSV/XLSX intake → findings → corrections with audit → ПЭК export).
-2. Agree in writing before installation: data scope (synthetic or explicitly approved data), OS disk encryption (BitLocker/FileVault), backup custody and retention, and that outputs are data-quality screening, not regulatory results.
-3. Agree KPIs up front, for example: share of files imported without manual reformatting, time from file to clean ПЭК export, number of findings the site confirms as real data problems, number of false findings.
-4. Run 2–4 weeks with a weekly review of findings and friction; collect real file layouts (anonymized) for contract aliases.
-5. Exit with a go/no-go decision for 1.0 based on the KPIs, not on feature count.
+## Product strategy and exclusions
 
-## Blockers to clear before real data reaches a pilot site
+Desktop remains the primary, offline-first Windows workstation with
+macOS support. Web 0.5.0-alpha and API 0.4.1-alpha are **separate**, not
+synchronized editions. The API supports optional authenticator-app TOTP
+MFA; the Web login challenge UI remains unimplemented. Desktop does not
+implement employee login/MFA.
 
-- Native-speaker review of the Kazakh UI text (ПЭК/ӨЭБ terminology, finding messages).
+No ERP scope, equipment writes, automatic government filing, universal
+tax/legal correctness, certified alarm detection or real NCALayer signing
+is implied by the present implementation.
 
-- Signed installers: Apple Developer ID/notarization and a Windows code-signing certificate.
-- Install/upgrade test 0.5.x/0.6.0 → 0.7.0 on clean Windows and macOS machines, including the pre-update backup.
-- Restore drill: recover a working database from an application backup, then verify import integrity.
-- Supply-chain hygiene: Dependabot, SBOM generation and static analysis (CodeQL) in CI.
-
-## After the pilot (only if it confirms demand)
-
-- Customer CSV/Excel mapping and a quality-rule catalog driven by pilot files; domain calculations stay under specialist review.
-- Server edition, only on buyer demand: administrative UI, per-facility RBAC within a tenant, trusted identity provider or MFA, distributed login abuse protection.
-- Storage encryption, retention/deletion policy, metrics/logging, threat model and independent penetration test before any confidential-data deployment.
-
-**Limitations:** no certified emissions accounting, no official ETS/MRV/CBAM compliance, no customer production readiness, and no independent data attestation.
+For the product summary, see [PRODUCT.md](PRODUCT.md). For engineering
+checks and residual risks, see [SECURITY.md](SECURITY.md) and
+[Stage 8 stabilization](progress/STAGE8_STABILIZATION.md).

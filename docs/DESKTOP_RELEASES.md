@@ -1,13 +1,19 @@
 # IZDAR Desktop downloads and release infrastructure
 
-Public downloads: **https://github.com/kandykbayevtagir-wq/izdar-industrial/releases**.
+GitHub Releases: **https://github.com/kandykbayevtagir-wq/izdar-industrial/releases**.
+
+**Current access note:** this repository is private. Viewing Releases or
+downloading these artifacts requires GitHub authorization; it is not an
+anonymous public download channel. Product website: https://izdar.org.
+A future public distribution route requires a separate security, licensing
+and visibility decision.
 The old `izdar-desktop-releases` repository did not exist. Creating a separate repository is unavailable to the current GitHub integration (403), so distribution now uses the existing public source repository. Electron's publishing target and both release workflows point here. No cross-repository PAT is required: only the publishing job receives `contents: write` on its own `GITHUB_TOKEN`.
 
 ## Preview releases
 
 Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v1.0.0-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, installs locked dependencies, audits and tests desktop storage/security, builds Windows x64 NSIS and universal Intel/Apple Silicon macOS DMG/ZIP, then publishes a GitHub **prerelease**. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
 
-From Desktop 1.0.0, each release includes three installers, standalone `IZDAR-Gateway-1.0.0.pyz` (Python 3.11+ required), `desktop-sbom.cdx.json`, `SHA256SUMS.txt`, and `release-manifest.json` with source commit, build URL, version, filenames, sizes and SHA-256. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Public users do not need a GitHub account to download them.
+From Desktop 1.0.0, each release includes three installers, standalone `IZDAR-Gateway-1.0.0.pyz` (Python 3.11+ required), `desktop-sbom.cdx.json`, `SHA256SUMS.txt`, and `release-manifest.json` with source commit, build URL, version, filenames, sizes and SHA-256. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Access follows the current repository visibility and the viewer's GitHub permissions.
 
 Preview files have **no Windows Authenticode signature / Apple notarization**. Checksums prove consistency with the published manifest, not publisher identity. Windows/macOS may warn or block opening an unknown publisher. Do not describe these as signed production releases or certified environmental software. `/releases/latest` intentionally does not select prereleases; use the Releases list or exact preview tag.
 

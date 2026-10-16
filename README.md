@@ -1,122 +1,92 @@
+<div align="center">
+
+<img src="apps/desktop/build/icon.svg" width="88" alt="IZDAR Industrial logo" />
+
 # IZDAR Industrial
 
-Industrial data quality, source traceability and review tooling for environmental reporting workflows.
+**Industrial environmental data. Traceable by design.**
 
-**Versions:** Desktop v1.0.0 engineering preview (offline, local-first); Web v0.5.0-alpha and API v0.4.1-alpha (separate, server-based development preview).
+Offline-first data integrity, industrial environmental accounting and evidence-backed reporting workflows.
 
-This is experimental software, NOT a certified MRV, CBAM, ETS, emissions accounting or governmental reporting system. It is not approved for production deployments or confidential industrial datasets.
+**[Official website](https://izdar.org)** · **[Product](docs/PRODUCT.md)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Security](docs/SECURITY.md)** · **[Release notes](docs/releases/1.0.0.md)**
 
-## Implemented
+Windows-first · macOS-compatible · Kazakhstan-focused · RU / KK / EN
 
-- Authenticated workspace with admin, engineer and auditor roles, tenant-restricted facilities and two-hour bearer sessions.
-- Bounded CSV upload (2 MiB, 5,000 records), schema and value checks, warning heuristics and per-row findings.
-- Persistent PostgreSQL import history, raw-file SHA-256 digest, basic application-level audit log.
-- Server-side import history filters by facility before pagination.
-- Read-only historical file-snapshot quality analytics and same-facility import comparisons.
-- Stored-file consistency verification and reproducible, unsigned Evidence JSON export.
-- Responsive web UI in Russian, Kazakh and English with light/dark themes: login, overview, file upload, files, issue review, analytics and audit. Desktop has the same languages and themes. Design rules: docs/design/DESIGN.md. Screenshots in apps/web/docs/screenshots predate this redesign.
-- Explicit, synthetic mock mode for UI demonstration without a backend.
+</div>
 
-## Local development: full stack
+---
 
-Requirements: Python 3.11+, Node 20+, Docker Desktop or Docker Compose, npm.
+## Why IZDAR
 
-From the repository root, configure your own local secrets. Linux/macOS example:
+Environmental teams at industrial facilities reconcile spreadsheets, laboratory results, equipment exports and supporting records. Inconsistent units, timestamps, missing measurements and manual revisions make the results difficult to verify.
 
-    export IZDAR_DB_PASSWORD="your-strong-local-db-password"
-    export IZDAR_DATABASE_URL="postgresql+psycopg://izdar:your-strong-local-db-password@localhost:5432/izdar"
-    export IZDAR_LOGIN_HMAC_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-    export IZDAR_MFA_ENCRYPTION_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
-    # Behind a reverse proxy, list the proxy addresses/CIDRs so login throttling sees client IPs,
-    # not one shared proxy IP for every user. Leave unset when clients connect directly.
-    # export IZDAR_TRUSTED_PROXIES="127.0.0.1,10.0.0.0/8"
-    docker compose up -d postgres
-    python -m venv .venv
-    source .venv/bin/activate
-    pip install --require-hashes -r services/api/requirements-dev.lock
-    export PYTHONPATH=services/api
-    alembic -c services/api/alembic.ini upgrade head
+**IZDAR Industrial** provides a traceable local workflow: review incoming measurements, preserve original evidence, connect observations to sources and reporting periods, reproduce internal calculations and prepare drafts for human review.
 
-Bootstrap one initial organization/admin/facility, using a private password:
+## Desktop 1.0 — implemented capabilities
 
-    export IZDAR_BOOTSTRAP_TENANT_SLUG="demo-tenant"
-    export IZDAR_BOOTSTRAP_TENANT_NAME="Demo Tenant"
-    export IZDAR_BOOTSTRAP_FACILITY_CODE="DEMO_PLANT"
-    export IZDAR_BOOTSTRAP_ADMIN_EMAIL="admin@example.invalid"
-    export IZDAR_BOOTSTRAP_ADMIN_PASSWORD="replace-with-a-private-strong-password"
-    python -m app.bootstrap
-    uvicorn app.main:app --reload
+| Area | Current engineering preview |
+| --- | --- |
+| File intake | Reviewed CSV/XLSX import, column mapping, value checks and row-level findings |
+| Data integrity | Original source SHA-256, versioned validation, history-preserving corrections and audit events |
+| Industrial Core | Source and period evidence, permits, methods, limits, exact quantities and internal closure |
+| Reporting | Traceable **internal drafts** for ПЭК, ФНО 870.00 and 2-ТП воздух workflows |
+| Finance and forecasting | Illustrative, inactive financial assumptions and interval-based forecast scenarios |
+| Internal approval | Versioned review packages and decisions; **not** legally binding e-signatures |
+| Read-only acquisition | Separate Modbus TCP FC04 gateway and **manual** review/import of evidence |
+| Continuity | Local SQLite, backups, historical replay, tested 0.7→1.0 upgrade and recovery |
 
-On Windows PowerShell use the same commands but replace export VARIABLE=... with $env:VARIABLE="...", activate .venv\Scripts\Activate.ps1 and launch the backend. Keep the generated login HMAC secret stable, private and outside Git. These example passwords are placeholders, not actual credentials.
+The Desktop edition works offline for its core workflows and does **not** require a server, Python, or PostgreSQL. It does not operate industrial equipment or submit documents to regulators.
 
-API: http://localhost:8000/docs
+## Product editions and authentication
 
-From another terminal:
+| | **Desktop — primary product** | **Web + API — separate development edition** |
+| --- | --- | --- |
+| Version | **1.0.0 engineering preview** | Web **0.5.0-alpha**, API **0.4.1-alpha** |
+| Platform | Electron + local SQLite; Windows-first / macOS | Next.js + FastAPI + PostgreSQL |
+| Identity | Local OS attribution; **not authenticated employee identity** | Tenant-aware server accounts, role checks and sessions |
+| Two-factor / MFA | **Not implemented** | **API** supports TOTP codes from authenticator apps, recovery codes and session revocation |
+| MFA user interface | Not applicable | **Web does not yet implement the MFA challenge screen** |
+| Synchronization | No automatic synchronization | Separate backend and database |
 
-    cd apps/web
-    npm ci
-    npm run dev
+**MFA is API-only today.** Users with TOTP enabled verify a time-based one-time password through the API before receiving a full session. Users without enrollment retain password-only login. This is **not** Google/Microsoft social login, OAuth/SSO, or a Desktop capability. Technical design: [API MFA](docs/API_MFA.md).
 
-Web: http://localhost:3000
+## Releases and product status
 
-**The UI uses live FastAPI by default.** The configured URL defaults to http://localhost:8000. To explicitly configure the client, set NEXT_PUBLIC_API_MODE=live and NEXT_PUBLIC_API_BASE_URL=http://localhost:8000 before starting Next.js.
+**Current:** [IZDAR Industrial Desktop v1.0.0-preview.1](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases/tag/v1.0.0-preview.1) · [Roadmap and acceptance gates](docs/ROADMAP.md).
 
-For a synthetic-only browser demo without the API, explicitly select MOCK mode:
+The repository is **private**. Source code and GitHub Release downloads require the relevant repository access; general product information is available at **[izdar.org](https://izdar.org)**.
 
-    NEXT_PUBLIC_API_MODE=mock npm run dev
+Current preview installers for Windows and macOS are **unsigned**, with automatic updates disabled. Published artifacts include source/build provenance, SHA-256 checksums, an SBOM and a separate gateway package (Python 3.11+). Desktop itself requires no Python.
 
-On Windows use $env:NEXT_PUBLIC_API_MODE="mock" then npm run dev. Mock login accepts a valid email and any eight-character password. This is NOT real authentication and mock data is not durable.
+**Engineering preview, not certified compliance software.** Official reporting templates, legal rates and environmental methods require independent review. NCALayer supports connectivity diagnostics only: real electronic signing is not implemented. Approved plant equipment/network access, operator testing, signing identity and production security review remain external gates.
 
-## Offline Windows/macOS workstation — 1.0 engineering preview
+## How it is engineered
 
-The desktop application is now a STANDALONE offline workstation, not a remote web wrapper. It runs a bundled UI and stores company and site records, original CSV bytes, row validation findings and import history in an SQLite file under the operating system's userData directory, outside the installation. No domain, HTTPS backend, Python, Postgres or Docker is required to use the desktop application.
+- **Evidence first:** preserve original files, correction history, calculation versions and SHA-256 digests.
+- **Local-first:** core workstation data remains in a local SQLite database outside the application installation.
+- **Controlled industrial boundary:** the optional gateway only reads compatible equipment; no SCADA/PLC write commands.
+- **Repeatable delivery:** frozen replay fixtures, migration safeguards, Windows installed-upgrade/restore drills and platform CI.
+- **Explicit uncertainty:** missing or ambiguous measurements do not silently become certified results.
 
-Data file: Electron app.getPath('userData') / izdar-data.sqlite. Typical Windows: %APPDATA%/@izdar/desktop/izdar-data.sqlite. Typical macOS: ~/Library/Application Support/@izdar/desktop/izdar-data.sqlite. The exact location is shown inside the application.
+## Repository structure
 
-Daily backups are created before the first write, users can export a full SQLite backup manually, and an additional mandatory pre-update backup is created BEFORE applying an auto-downloaded update. Schema migrations must preserve historical imports; unknown newer schemas are rejected without writing. Data remains on the computer when the signed app binary is updated.
+| Location | Responsibility |
+| --- | --- |
+| [`apps/desktop/`](apps/desktop/) | Offline desktop workstation, industrial modules, local data and installers |
+| [`apps/web/`](apps/web/) | Separate browser-based development edition |
+| [`services/api/`](services/api/) | FastAPI, PostgreSQL, tenant authentication and TOTP-based MFA |
+| [`services/gateway/`](services/gateway/) | Read-only industrial acquisition and durable evidence journal |
+| [`data/`](data/) | Synthetic datasets, versioned contracts and frozen replay archives |
+| [`docs/`](docs/) | Product, architecture, security and engineering acceptance records |
 
-Desktop development requires Node 22.16+ (Web development uses its separate Node requirement). Developer run: cd apps/desktop && npm ci && npm test && npm start. See apps/desktop/README.md and docs/DESKTOP_RELEASES.md.
+**Explore:** [Product overview](docs/PRODUCT.md) · [Development setup](docs/DEVELOPMENT.md) · [Synthetic demo](docs/DEMO.md) · [Installation and recovery](docs/DESKTOP_RELEASES.md) · [Architecture](docs/ARCHITECTURE.md).
 
-Download Windows/macOS installers from **[GitHub Releases](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases)**. The preview channel publishes unsigned Windows x64 Setup.exe and universal Intel/Apple Silicon macOS DMG/ZIP with checksums and exact source/build provenance; preview installers have automatic updates disabled. Signed/notarized releases remain a separate credential-gated workflow. See [release instructions](docs/DESKTOP_RELEASES.md). User data is never uploaded.
+**Для партнёров из Казахстана:** [Описание IZDAR на русском языке](docs/ABOUT_RU.md).
 
-The 1.0 Desktop adds explicit period/source semantics, versioned Core calculations
-and closure, traceable internal report drafts, inactive financial scenarios,
-internal approval packets, interval forecasts and manual read-only gateway evidence
-intake. RU/KK/EN work routes preserve the selected site and period. Legal forms,
-actual electronic signatures and equipment writes are not enabled by these tools.
-See [implementation progress and external gates](docs/IZDAR_1_0_PROGRESS.md).
-The release kit also includes a standalone gateway (Python 3.11+) and npm SBOM;
-Desktop itself still requires neither Python nor a server.
+## Security, licensing and enquiries
 
-Security caveat: the desktop SQLite database and backups are not encrypted by the app. Enable FileVault/BitLocker and restrict OS account access. The alpha lacks per-employee RBAC, cross-device sync, independent penetration testing and regulator-certified calculations. Do not use live confidential plant data before a controlled security review.
+The Desktop database and backups are **not encrypted by IZDAR**: use OS encryption, restrictive accounts and protected backups. Desktop does not provide per-employee RBAC; the API's account/MFA controls do **not** apply to local Desktop data. No confidential plant data or industrial-network deployment is authorized by this preview.
 
-## Existing server-based edition (separate)
+**Proprietary — all rights reserved.** Access to the repository does not grant an MIT, Apache, GPL or other open-source license. See [LICENSE](LICENSE) and [Licensing information](docs/LICENSING.md). Third-party components remain subject to their own licenses.
 
-Next.js, FastAPI and PostgreSQL remain in this repo for optional web development. They are not used by the offline desktop. These databases do not automatically synchronize.
-
-## Testing
-
-    PYTHONPATH=services/api pytest -q services/api/tests
-    cd apps/web
-    npm ci
-    npm test
-    npm run typecheck
-    npm run build
-
-GitHub CI checks the PostgreSQL migration, Python tests, frontend TypeScript, frontend API-contract tests, Next.js build, and offline desktop CSV/persistence/restart tests. A true cross-process browser/PostgreSQL end-to-end test remains a separate quality gate.
-
-## Repository layout
-
-- apps/web — Next.js frontend, typed API adapter, synthetic mock and client tests.
-- apps/desktop — standalone offline Electron UI, local SQLite, CSV validator, backups and signed installer pipeline.
-- services/api — FastAPI, SQLAlchemy, Alembic and backend tests.
-- compose.yaml — loopback-only development PostgreSQL instance.
-- docs/INTEGRATION.md — release integration notes and QA.
-- docs/V03_BACKEND.md and docs/V032_ANALYTICS.md — documented backend contracts.
-- data/synthetic — wholly fabricated sample measurements.
-
-## Security and science limitations
-
-No MFA, IP/distributed brute-force defense, independently immutable audit log, signed evidence, per-facility RBAC within a tenant, mature data residency controls or independent penetration test. Emission-related values are CSV import *snapshots*, not validated totals for reporting periods; do not sum snapshots as if they were disjoint periods. Evidence Pack is unsigned and cannot prove tamper resistance against privileged operators.
-
-Never commit credentials or client plant readings. No open-source license is granted. All rights reserved by their respective rights holders.
+**Website and enterprise enquiries: [izdar.org](https://izdar.org).**
