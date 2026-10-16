@@ -12,7 +12,9 @@ Integration target: release/izdar-1.0 only. Main remains
   conservative CSV handoff and standalone Windows/Linux Python runtime.
 - [x] Local unit/wire/crash/schema/backup/replay/package validation: 34 tests,
   Ruff and Pyright pass. All shared archive entries remain unchanged.
-- [ ] Current-head GitHub technical acceptance: see Stage 6 PR evidence after CI.
+- [x] Code-head GitHub technical acceptance: d11e36f, all six checks success;
+  Windows/Linux 38850102630, shared CI 38850102567. Final receipt-head evidence
+  and ordinary integration merge are maintained in [PR #44](https://github.com/kandykbayevtagir-wq/izdar-industrial/pull/44).
 - [ ] Full Stage 6: approved vendor mapping/network/device pilot, supervised service
   lifecycle and coordinated Desktop interface. No claim that these gates passed.
 

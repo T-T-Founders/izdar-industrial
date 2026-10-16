@@ -66,3 +66,14 @@ SQLite's default recursive_triggers=OFF. The gateway connection now explicitly
 enables recursive triggers; all four immutable tables reject replacement and keep
 the same export bytes. Regression covers the actual SQL, not merely the pragma.
 No frozen schema/algorithm or archive value changed.
+
+## Code-head acceptance evidence
+
+`d11e36f82ef0788cc856fbc11f6aa8fef7ba8299` passed all six checks:
+[CI 38850102567](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38850102567)
+and [Windows/Linux gateway 38850102630](https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/38850102630).
+Both OS jobs ran all 34 tests, packaged CLI, real Desktop handoff and produced QA
+archives. This accepts only the documented Stage 6a engineering/synthetic scope.
+The final documentation receipt must pass its own current-head checks before
+ordinary merge; final SHA/merge/integration-CI evidence is maintained in PR #44.
+No additional runtime change is made by this receipt.
