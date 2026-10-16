@@ -19,6 +19,15 @@ migration or existing archive manifest entry changes.
    this mode; signing gates remain intact.
 5. Make uninstall data retention explicit; add weekly supply-chain review
    requests and static analysis for both implementation languages.
+6. The real Windows installed-entrypoint test found ERR_BLOCKED_BY_CLIENT under
+   the 8.3 TEMP alias RUNNER~1, despite successful ASAR storage tests. Resolve the
+   trusted application root once before window creation; bind navigation, preload,
+   exact asset allowlist and IPC entrypoint to the same physical path. Do not
+   resolve untrusted requests or permit arbitrary local files. A junction/path
+   regression test and the unchanged installed startup gate cover the fix.
+7. Electron caches default userData from package.name before setName in main.
+   Correct the old human-readable path in documentation/test to @izdar/desktop;
+   retain existing data locations rather than silently creating a new profile.
 
 The old-source fixture found an unversioned PEK mean display difference. It records
 the exact old/new cell and compares other values/audit rather than requiring float
