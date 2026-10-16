@@ -73,7 +73,8 @@ def backup_file(spool: Spool, path: Path):
             check.verify()
         finally:
             check.close()
-        with temp_path.open("rb") as stream:
+        # Windows FlushFileBuffers requires a write-capable handle.
+        with temp_path.open("r+b") as stream:
             os.fsync(stream.fileno())
         os.link(temp_path, path)
     finally:

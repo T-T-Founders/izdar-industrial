@@ -7,6 +7,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import socket
 import sqlite3
 import struct
@@ -17,7 +18,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
@@ -145,12 +146,12 @@ class GatewayTests(unittest.TestCase):
         with patch("services.gateway.spool.SCHEMA", SCHEMA + ("CREATE TABLE bad )",)):
             with self.assertRaises(sqlite3.OperationalError):
                 Spool(path)
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM sqlite_master").fetchone()[0], 0)
         retried = Spool(path)
         retried.close()
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute("PRAGMA user_version=999")
         with self.assertRaisesRegex(GatewayError, "not_a_supported"):
             Spool(path)
@@ -328,7 +329,7 @@ class GatewayTests(unittest.TestCase):
 
     def test_desktop_or_unknown_database_never_modified(self):
         path = Path(self.temp.name) / "desktop.sqlite"
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             db.execute("CREATE TABLE imports (witness TEXT)")
             db.execute("INSERT INTO imports VALUES ('historical-sha')")
             db.execute("PRAGMA user_version=15")
@@ -381,6 +382,20 @@ class GatewayTests(unittest.TestCase):
             backup_file(self.spool, output)
         with self.assertRaisesRegex(GatewayError, "protected_spool"):
             backup_file(self.spool, self.path)
+
+    def test_backup_flush_uses_a_write_capable_descriptor(self):
+        # Windows FlushFileBuffers requires GENERIC_WRITE. Reproduce that rule
+        # on Linux too, rather than letting an rb-only handle pass local tests.
+        original = os.fsync
+
+        def require_write(fd):
+            os.write(fd, b"")
+            original(fd)
+
+        output = Path(self.temp.name) / "write-flushed-backup.sqlite"
+        with patch("services.gateway.__main__.os.fsync", side_effect=require_write):
+            backup_file(self.spool, output)
+        self.assertTrue(output.is_file())
 
     def test_real_process_crash_leaves_durable_intent_not_fake_measurement(self):
         self.start_sim()

@@ -33,7 +33,7 @@ must not be captured forever by the updater; a new update cannot inherit a previ
 update's successful backup. CSV refuses rate/concentration/counter conversion and
 bad qualities rather than manufacturing mass or dropping rows.
 
-32 local gateway tests currently pass, including real loopback TCP, malformed
+33 local gateway tests currently pass, including real loopback TCP, malformed
 headers, fragmentation, timeout/NaN, two connections reserving once, a process killed
 with os._exit, committed/pending WAL backup/restore, initialization rollback,
 foreign DB byte preservation, 105-result pagination, exact frozen-validator CSV
@@ -53,3 +53,10 @@ authorization or certified regulatory/signature/model acceptance. Main and publi
 releases remain untouched. Existing main-thread replay and 100-row approval/forecast
 limits need separate review after the active Desktop work is composed; this gateway
 does not claim to fix or hide them.
+
+Windows CI exposed three platform issues and they were fixed without skips or
+changed archive digests: Git autocrlf altered frozen bytes (gateway QA now checks
+out exact LF bytes); Windows file flushing needs a write-capable backup handle
+(r+b, with an independent regression that fails on the rb implementation); the
+SQLite context manager commits but does not close, so raw fixture connections now
+close explicitly. Source algorithms/schema and their frozen hashes are unchanged.
