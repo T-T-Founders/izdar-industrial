@@ -38,14 +38,16 @@ function exportSheets(detail,contract){
     const values=rows.map(r=>r.value_kg/contract.units_kg[r.unit]);
     summary.push([...group,rows.length,tidy(rows.reduce((sum,r)=>sum+r.value_kg,0)),tidy(values.reduce((a,b)=>a+b,0)/values.length),tidy(Math.max(...values)),events.filter(e=>numbers.has(e.row_number)).length,status]);
   }
+  // Row numbers as the plant file shows them (intake-v3 keeps the file row of every canonical row).
+  const fileRow=row=>Array.isArray(detail.source_rows)?detail.source_rows[row-2]??row:row;
   const columns=["row","observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status","value_kg","quality"];
   const observations=[[DISCLAIMER],[QUALIFICATION],[...columns,"remediation","quality_findings"]];
-  for(const row of detail.records)observations.push([...columns.map(c=>c==="value_kg"?tidy(row[c]):row[c]),events.some(e=>e.row_number===row.row)?"Remediated / Исправлено":"",(issues.get(row.row)||[]).sort().join("; ")]);
+  for(const row of detail.records)observations.push([...columns.map(c=>c==="value_kg"?tidy(row[c]):c==="row"?fileRow(row.row):row[c]),events.some(e=>e.row_number===row.row)?"Remediated / Исправлено":"",(issues.get(row.row)||[]).sort().join("; ")]);
   const audit=[[DISCLAIMER],[QUALIFICATION],["import_id",detail.id],["contract_version",detail.validation_ruleset||"legacy-v0.1"],
     ["source_sha256",detail.dataset.sha256],["remediation_chain_sha256",detail.remediation_head||"0".repeat(64)],
     ["canonical_sha256",detail.dataset.canonical_sha256||""],["limit_profile_snapshot",JSON.stringify(profile??null)],
     ["row_number","old_value","new_value","reason","actor","timestamp","kind","sequence","previous_hash","hash"]];
-  for(const e of events)audit.push(audit[8].map(c=>e[c]));
+  for(const e of events)audit.push(audit[8].map(c=>c==="row_number"?fileRow(e.row_number):e[c]));
   return [["Свод ПЭК",summary],["Записи наблюдений",observations],["Журнал аудита (Audit Trail)",audit]];
 }
 function exportPek(detail,contract,format){

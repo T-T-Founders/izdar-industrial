@@ -236,3 +236,12 @@ test("damaged stored replay inputs give the friendly message; an invisible reaso
     store.db.run("UPDATE imports SET " + column + "=? WHERE id=?", [original, report.id]);
   }
 });
+
+test("the PEK statement names rows as the plant file does", async t => {
+  const { store, load } = await open(t);
+  const { report } = await load(csv("Журнал (синтетика)\nИсточник;Дата и время UTC;Вещество;Значение;Ед\nS1;2026-10-01T00:00:00Z;SO2;-1;кг\nS1;2026-10-01T01:00:00Z;SO2;2;кг\n"));
+  await store.remediateRow(report.id, 2, "replace", "1", "Synthetic");
+  const sheets = require("../src/pek-export.cjs").exportSheets(store.getImport(report.id), JSON.parse(store.db.exec("SELECT contract_snapshot_json FROM imports")[0].values[0][0]));
+  assert.deepEqual(sheets[1][1].slice(3).map(r => r[0]), [3, 4]);
+  assert.equal(sheets[2][1][9][0], 3);
+});

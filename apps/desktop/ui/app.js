@@ -648,10 +648,14 @@ async function verifyIntegrity() {
   } catch (error) { notify(errorText(error, t("msg.verifyFailed")), true); }
 }
 
+// Browser "required" bubbles follow the OS language; the interface language is used instead.
+document.addEventListener("invalid", event => { if (event.target.validity?.valueMissing) event.target.setCustomValidity(t("msg.fieldRequired")); }, true);
+document.addEventListener("input", event => event.target.setCustomValidity?.(""), true);
+document.addEventListener("change", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("click", async event => {
   if (event.target.closest("#notice-close")) { clearNotice(); return; }
   const lang = event.target.closest("[data-lang]");
-  if (lang) { await savePreferences({ language: lang.dataset.lang }); return; }
+  if (lang) { const kept = keepInputs(); await savePreferences({ language: lang.dataset.lang }); restoreInputs(kept); return; }
   const theme = event.target.closest("[data-theme-choice]");
   if (theme) { fadeTheme(); await savePreferences({ theme: theme.dataset.themeChoice }); return; }
   const nav = event.target.closest("[data-nav]");
@@ -914,7 +918,7 @@ document.addEventListener('change',async event=>{
 document.addEventListener('click',async event=>{
   const edit=event.target.closest('[data-core-edit]');if(edit){const r=state.coreRevisions.find(x=>x.id===edit.dataset.coreEdit);state.coreKind=r.kind;state.coreEdit=r.id;render();document.getElementById('core-revision-form').scrollIntoView();}
   const run=event.target.closest('[data-core-run]');
-  if(run){const saved=state.coreRuns.find(r=>r.id===run.dataset.coreRun);if(saved){state.sourceId=saved.source_id;state.coreCatalogId=saved.catalog_revision_id;}await coreAction(()=>api.getCoreRun(run.dataset.coreRun),true);}
+  if(run){const saved=state.coreRuns.find(r=>r.id===run.dataset.coreRun);if(saved){state.sourceId=saved.source_id;state.coreCatalogId=saved.catalog_revision_id;}await coreAction(()=>api.getCoreRun(run.dataset.coreRun),true);document.getElementById('core-result')?.scrollIntoView({block:'start'});}
   if(event.target.closest('#core-verify-closure'))await coreAction(async()=>{return api.verifyCoreClosure(state.periodId);});
   if(event.target.closest('#core-calculate'))await coreAction(()=>api.calculateCore(coreScope()));
 });
