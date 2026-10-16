@@ -35,7 +35,10 @@ try {
   install(candidateInstaller); fixture(exe, "verify");
   const uninstaller = fs.readdirSync(installDir).find(n => /^Uninstall .*\.exe$/i.test(n));
   assert.ok(uninstaller, "NSIS uninstaller missing");
-  execute(path.join(installDir, uninstaller), ["/S"]);
+  // NSIS _?= runs synchronously in place instead of spawning a temporary copy
+  // and exiting before removal. Like /D, it must be last and unquoted.
+  execute(path.join(installDir, uninstaller), ["/S", "_?=" + installDir], { windowsVerbatimArguments: true });
+  assert.equal(fs.existsSync(exe), false, "NSIS must actually remove the installed application before retention is checked");
   // Use the separately built candidate after uninstall; the synthetic data and
   // historical exports must still be recoverable. No production profile is used.
   fixture(unpackedExecutable, "verify");
