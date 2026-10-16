@@ -270,9 +270,13 @@ async function createWindow(config) {
   // Dedicated non-persistent session: the renderer cannot make web requests.
   // Electron updater runs in the default session and is not affected.
   win.webContents.session.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
-    callback({ cancel: !isAllowedRendererRequest(
-      details.url, rendererPaths.ui, rendererPaths.preload
-    ) });
+    const allowed = isAllowedRendererRequest(details.url, rendererPaths.ui, rendererPaths.preload);
+    if (!allowed && app.commandLine.hasSwitch("enable-logging")) {
+      // Explicit local diagnostics only; strip credentials/query/fragment.
+      const request = new URL(details.url); request.username = ""; request.password = ""; request.search = ""; request.hash = "";
+      console.error("IZDAR blocked UI resource", JSON.stringify({ requested: request.href.slice(0, 2048), expected: rendererPaths.entrypoint }));
+    }
+    callback({ cancel: !allowed });
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   // The renderer never needs peer connections; keep WebRTC from opening UDP sockets.

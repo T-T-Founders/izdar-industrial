@@ -11,7 +11,10 @@ function resolveRendererPaths(appDirectory) {
   // Resolve Windows 8.3/junction aliases once, before navigation. Chromium uses
   // the physical path for file requests; the loader and exact allowlist must
   // agree. Never resolve or broaden an untrusted request's filesystem path.
-  const root = require("node:fs").realpathSync(appDirectory);
+  // appDirectory is the physical application directory or the app.asar file,
+  // never an entry inside ASAR. Use native realpath so Windows expands 8.3
+  // paths even when Electron's virtual-filesystem wrapper preserves aliases.
+  const root = require("node:fs").realpathSync.native(appDirectory);
   return Object.freeze({ ui: path.join(root, "ui"), preload: path.join(root, "src", "preload.cjs"), entrypoint: path.join(root, "ui", "index.html") });
 }
 
