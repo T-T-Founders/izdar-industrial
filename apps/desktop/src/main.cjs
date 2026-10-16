@@ -273,8 +273,10 @@ async function createWindow(config) {
     const allowed = isAllowedRendererRequest(details.url, rendererPaths.ui, rendererPaths.preload);
     if (!allowed && app.commandLine.hasSwitch("enable-logging")) {
       // Explicit local diagnostics only; strip credentials/query/fragment.
-      const request = new URL(details.url); request.username = ""; request.password = ""; request.search = ""; request.hash = "";
-      console.error("IZDAR blocked UI resource", JSON.stringify({ requested: request.href.slice(0, 2048), expected: rendererPaths.entrypoint }));
+      try {
+        const request = new URL(details.url); request.username = ""; request.password = ""; request.search = ""; request.hash = "";
+        console.error("IZDAR blocked UI resource", JSON.stringify({ requested: request.href.slice(0, 2048), expected: rendererPaths.entrypoint }));
+      } catch { console.error("IZDAR blocked malformed UI resource"); }
     }
     callback({ cancel: !allowed });
   });
