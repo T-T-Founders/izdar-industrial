@@ -681,3 +681,76 @@ def test_r7_recovery_code_entropy_and_hmac_storage(workspace):
         assert len(pending_hashes) == 8
         for h in pending_hashes:
             assert len(h) == 64
+
+
+def _enroll(client, email):
+    header = auth(client, email)
+    setup_data = client.post("/api/v1/auth/mfa/setup", headers=header).json()
+    code = compute_totp(setup_data["secret"], current_time_step())
+    assert (
+        client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
+        == 200
+    )
+    return setup_data["secret"]
+
+
+def test_missing_mfa_key_is_a_503_not_an_invalid_code(workspace, monkeypatch):
+    """A lost IZDAR_MFA_ENCRYPTION_KEY must surface as misconfiguration, not burn the user's quota."""
+    from app.models import LoginAttempt
+
+    client, factory, _, _ = workspace
+    secret = _enroll(client, "engineer-a@test.invalid")
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+    ).json()
+    assert login["mfa_required"] is True
+
+    monkeypatch.delenv("IZDAR_MFA_ENCRYPTION_KEY")
+    code = compute_totp(secret, current_time_step() + 1)
+    res = client.post(
+        "/api/v1/auth/mfa/verify", json={"mfa_token": login["mfa_token"], "code": code}
+    )
+    assert res.status_code == 503, res.text
+    with factory() as db:
+        assert db.scalar(select(LoginAttempt)) is None
+        challenge = db.scalar(select(MfaChallenge))
+        assert challenge is not None and challenge.attempts == 0
+
+    # Restoring the key makes the same challenge and code work again.
+    monkeypatch.setenv("IZDAR_MFA_ENCRYPTION_KEY", "local-tests-only-mfa-key-000000000000000000")
+    res = client.post(
+        "/api/v1/auth/mfa/verify", json={"mfa_token": login["mfa_token"], "code": code}
+    )
+    assert res.status_code == 200, res.text
+
+    # Authenticated reconfiguration paths report the same 503 instead of 401.
+    header = {"Authorization": "Bearer " + res.json()["access_token"]}
+    monkeypatch.delenv("IZDAR_MFA_ENCRYPTION_KEY")
+    for path, body in [
+        ("/api/v1/auth/mfa/disable", {"password": PASSWORD, "code": code}),
+        ("/api/v1/auth/mfa/recovery-codes", {"password": PASSWORD, "code": code}),
+        ("/api/v1/auth/mfa/setup", {"password": PASSWORD, "code": code}),
+    ]:
+        assert client.post(path, headers=header, json=body).status_code == 503, path
+
+
+def test_missing_mfa_key_during_enable_preserves_enrollment(workspace, monkeypatch):
+    client, factory, _, _ = workspace
+    header = auth(client, "engineer-a@test.invalid")
+    setup = client.post("/api/v1/auth/mfa/setup", headers=header).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    with factory() as db:
+        before = db.scalar(select(User).where(User.email == "engineer-a@test.invalid"))
+        pending = before.pending_totp_secret_enc
+    monkeypatch.delenv("IZDAR_MFA_ENCRYPTION_KEY")
+    result = client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code})
+    assert result.status_code == 503
+    with factory() as db:
+        after = db.scalar(select(User).where(User.email == "engineer-a@test.invalid"))
+        assert not after.totp_enabled and after.pending_totp_secret_enc == pending
+    monkeypatch.setenv("IZDAR_MFA_ENCRYPTION_KEY", "local-tests-only-mfa-key-000000000000000000")
+    assert (
+        client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
+        == 200
+    )

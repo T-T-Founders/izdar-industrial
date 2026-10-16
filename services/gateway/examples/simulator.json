@@ -1,0 +1,14 @@
+{
+  "version": "readonly-acquisition-v1",
+  "mode": "simulator",
+  "facility_code": "DEMO_GATEWAY",
+  "seed": 7,
+  "start_utc": "2026-10-01T00:00:00Z",
+  "interval_ms": 1000,
+  "offline_every": 0,
+  "missing_every": 0,
+  "channels": [{
+    "id": "sim-mass", "source_id": "SYNTHETIC_01", "indicator": "SO2",
+    "quantity_kind": "mass_observation", "unit": "kg", "base": "10", "amplitude": "0.5"
+  }]
+}

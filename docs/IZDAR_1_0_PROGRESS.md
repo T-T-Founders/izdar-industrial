@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 5 internal interval rate scenarios technically accepted and integrated in #39; Stage 4 internal engineering accepted and NCALayer diagnostics integrated in #38. Signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 13 (baseline 5); Stage 5 exact-head and merge-CI acceptance recorded below.
+Current stage: Stage 6a isolated read-only gateway technically accepted in #44; #43 intake/demo/schema-15 integration undergoing current-head acceptance. Stage 5 internal interval rate scenarios accepted in #39; Stage 4 internal engineering accepted and NCALayer diagnostics integrated in #38. Signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15 on #43 (integration baseline 14, original baseline 5); Stage 5/6a acceptance evidence recorded below and in docs/progress/STAGE6_GATEWAY.md.
 
 ## Verified baseline
 
@@ -455,3 +455,33 @@ check and report content. No archived file, migration or stored hash changed.
 Local evidence: 201/201 Desktop Node tests (9 new regression tests), syntax,
 parity 22 v3 + 59 v4 cases and 44 archive hashes. Electron UI smokes not run
 locally.
+
+
+### PR #43 integration review, 2026-10-16
+
+User explicitly authorized composing #43 with current release/izdar-1.0, including
+accepted #41 hardening and #44 gateway. Ordinary merge from fb00acd; no rebase,
+squash or force push. Conflict resolution preserves one storage path guard for
+database/WAL/SHM/journal, atomic template save, updater's current-window/per-update
+backup logic, and all intake/demo/Core/report changes. The removed fs import was
+restored because actual demo main startup writes demonstration files.
+
+Local: 250 existing Node tests plus 3 new schema-15 regressions passed; 141 bundled
+Electron tests, eight real UI workflows (seven previous plus actual demo startup),
+API 90 pass/9 PostgreSQL-only skips, Ruff/format/Pyright, zero npm audit findings,
+22+59 parity cases and 46 shared archived files. All 44 pre-PR archives stay exact;
+two new intake/OpenXML snapshots are preserved unchanged from the author's head.
+Gateway's separate two archived files, 34 tests and real packaged gateway-to-Desktop
+correction/reopen/PEK handoff pass. Current-head Windows/macOS and gateway CI remain
+the integration gate and are recorded in PR #43 after they finish.
+
+A real database produced by baseline fb00acd/schema14 (not a new-runtime fixture)
+was upgraded and compared: original/corrected imports, ledger heads, schema-1 Core
+result/currentness, closure, report XLSX, finance JSON, approval package and forecast
+JSON retain exact evidence/bytes. New source_rows and inputs diagnostics are additive.
+Dedicated 14→15 tests also cover committed WAL witness, late DDL rollback/retry,
+backup restore and refusal before DDL when the backup fails. No old algorithm,
+production migration or existing source/chain SHA was rewritten.
+
+Main/public releases remain untouched. Stage 6 full service/UI/device pilot,
+legal/methodology, authentic EDS and independent industrial acceptance stay open.

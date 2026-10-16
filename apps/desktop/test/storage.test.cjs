@@ -36,6 +36,9 @@ test("all organizations, CSV data, findings and originals survive restart/update
     assert.equal(updatedVersion.verifyImport(report.id).status, "verified");
     assert.equal(updatedVersion.getLocation().dataFile, originalPath);
 
+    for (const suffix of ["", "-wal", "-shm"]) {
+      await assert.rejects(updatedVersion.backupTo(originalPath + suffix), /Нельзя перезаписать рабочую базу/);
+    }
     const customBackup = path.join(folder, "portable-backup.sqlite");
     const backup = await updatedVersion.backupTo(customBackup);
     assert.equal(backup.success, true);

@@ -413,7 +413,9 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
         if is_valid_totp and matched_step is not None:
             user.totp_last_used_step = matched_step
             verified = True
-    except Exception:
+    except ValueError:
+        # Corrupt or mismatched ciphertext is an invalid code; a missing
+        # IZDAR_MFA_ENCRYPTION_KEY raises HTTP 503 and must not be swallowed.
         pass
 
     # 2. Try recovery code
@@ -474,7 +476,7 @@ def setup_mfa(
             if is_valid and step is not None:
                 u.totp_last_used_step = step
                 verified = True
-        except Exception:
+        except ValueError:
             pass
 
         if not verified and u.recovery_codes_json:
@@ -517,7 +519,7 @@ def enable_mfa(
         secret = decrypt_totp_secret(
             u.pending_totp_secret_enc, u.tenant_id, u.id, u.totp_key_version
         )
-    except Exception as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail="Corrupted pending MFA secret") from exc
 
     is_valid, step = verify_totp_code(secret, payload.code)
@@ -569,7 +571,7 @@ def disable_mfa(
         if is_valid and step is not None:
             verified = True
             u.totp_last_used_step = step
-    except Exception:
+    except ValueError:
         pass
 
     if not verified and u.recovery_codes_json:
@@ -620,13 +622,11 @@ def regenerate_recovery_codes(
 
     try:
         secret = decrypt_totp_secret(u.totp_secret_enc, u.tenant_id, u.id, u.totp_key_version)
-        is_valid, step = verify_totp_code(
-            secret, payload.code, last_used_step=u.totp_last_used_step
-        )
-        if not is_valid or step is None:
-            raise HTTPException(status_code=401, detail="Invalid verification code")
-    except Exception as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=401, detail="Invalid verification code") from exc
+    is_valid, step = verify_totp_code(secret, payload.code, last_used_step=u.totp_last_used_step)
+    if not is_valid or step is None:
+        raise HTTPException(status_code=401, detail="Invalid verification code")
 
     u.totp_last_used_step = step
     plain_recovery, hashed_recovery = generate_recovery_codes()

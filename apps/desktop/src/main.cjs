@@ -59,6 +59,12 @@ function guarded(handler) {
     }
   }, () => mainWindow, path.join(__dirname, "..", "ui", "index.html"));
 }
+/** A save dialog must never point at the working database or its WAL/SHM siblings. */
+function assertNotProtected(selected, code) {
+  const resolved = path.resolve(selected);
+  if (localStore.isDatabasePath(resolved)) throw new Error(code);
+  return resolved;
+}
 function runtimeConfig() {
   if (!app.isPackaged) return { storageMode: "local-only", updatesEnabled: false };
   // Packaged builds must explicitly enable updates; no private token bundled.
@@ -75,8 +81,7 @@ function bindDesktopApi() {
       filters: [{ name: "IZDAR rate scenario", extensions: [format] }], properties: ["showOverwriteConfirmation", "createDirectory"],
     });
     if (choice.canceled || !choice.filePath) return null;
-    const selected = path.resolve(choice.filePath), normalized = value => process.platform === "win32" ? value.toLowerCase() : value;
-    if ([localStore.path, localStore.path + "-wal", localStore.path + "-shm"].some(file => normalized(file) === normalized(selected))) throw Error("forecast.protectedDestination");
+    const selected = assertNotProtected(choice.filePath, "forecast.protectedDestination");
     await require("./storage.cjs").atomicWrite(selected, bytes);
     return { success: true, sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"), source_state: revision.source_state };
   });
@@ -92,8 +97,7 @@ function bindDesktopApi() {
       filters: [{ name: "IZDAR internal review package", extensions: ["json"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
     });
     if (choice.canceled || !choice.filePath) return null;
-    const selected = path.resolve(choice.filePath), normalized = value => process.platform === "win32" ? value.toLowerCase() : value;
-    if ([localStore.path, localStore.path + "-wal", localStore.path + "-shm"].some(file => normalized(file) === normalized(selected))) throw Error("approval.protectedDestination");
+    const selected = assertNotProtected(choice.filePath, "approval.protectedDestination");
     await require("./storage.cjs").atomicWrite(selected, bytes);
     return { success: true, sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"), head_sha256: artifact.head_sha256, source_state: artifact.source_state };
   });
@@ -104,8 +108,7 @@ function bindDesktopApi() {
       filters:[{name:"IZDAR scenario",extensions:[format]}],properties:["showOverwriteConfirmation","createDirectory"],
     });
     if(choice.canceled||!choice.filePath)return null;
-    const selected=path.resolve(choice.filePath),normalized=value=>process.platform==="win32"?value.toLowerCase():value;
-    if([localStore.path,localStore.path+"-wal",localStore.path+"-shm"].some(file=>normalized(file)===normalized(selected)))throw Error("finance.protectedDestination");
+    const selected = assertNotProtected(choice.filePath, "finance.protectedDestination");
     await require("./storage.cjs").atomicWrite(selected,bytes);
     return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state,rule_state:revision.rule_state};
   });
@@ -119,9 +122,7 @@ function bindDesktopApi() {
       filters:[{name:"IZDAR review package",extensions:[format]}],properties:["showOverwriteConfirmation","createDirectory"],
     });
     if(choice.canceled||!choice.filePath)return null;
-    const selected=path.resolve(choice.filePath),protectedPaths=[localStore.path,localStore.path+"-wal",localStore.path+"-shm"];
-    const normalized=value=>process.platform==="win32"?value.toLowerCase():value;
-    if(protectedPaths.some(file=>normalized(file)===normalized(selected)))throw new Error("report.protectedDestination");
+    const selected = assertNotProtected(choice.filePath, "report.protectedDestination");
     await require("./storage.cjs").atomicWrite(selected,bytes);
     return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state};
   });
@@ -216,8 +217,7 @@ function bindDesktopApi() {
     });
     if(choice.canceled||!choice.filePath)return null;
     // No path or write primitive is exposed to the renderer.
-    if(localStore.isDatabasePath(choice.filePath))throw new Error("Нельзя перезаписать рабочую базу");
-    await require("./storage.cjs").atomicWrite(choice.filePath,artifact);
+    await require("./storage.cjs").atomicWrite(assertNotProtected(choice.filePath,"Нельзя перезаписать рабочую базу"),artifact);
     return {success:true};
   }));
   ipcMain.handle("izdar:backup", guarded(async () => {
@@ -241,8 +241,7 @@ function bindDesktopApi() {
     if (selection.canceled || !selection.filePath) return null;
     const template = FIELDS.join(",") + "\n" +
       "reading-001," + site.code + ",sensor-01,2026-10-01T10:00:00Z,CO2,125.5,kg,raw\n";
-    if (localStore.isDatabasePath(selection.filePath)) throw new Error("Нельзя перезаписать рабочую базу");
-    await fs.writeFile(selection.filePath, template, { flag: "w" });
+    await require("./storage.cjs").atomicWrite(assertNotProtected(selection.filePath, "Нельзя перезаписать рабочую базу"), template);
     return { success: true };
   }));
 }
