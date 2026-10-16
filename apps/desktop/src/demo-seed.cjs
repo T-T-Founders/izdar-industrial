@@ -84,13 +84,14 @@ const REPORT_VALUES = {
   location: "Демо-город, промышленная зона 1 (вымышленный адрес)", monitoring_program: "Демо-программа ПЭК, не утверждена",
 };
 const SEED_STEPS = 9;
+const DEMO_ORGANIZATION = "ТОО «Демо Металл» — синтетические данные";
 
 /** `progress(step, total)` reports how far the seed is; the demo start shows it on screen. */
 async function seedDemo(store, progress = () => {}) {
   if (store.organizations().length) return null;
   const step = n => { try { progress(n, SEED_STEPS); } catch { /* display only */ } };
   step(1);
-  const org = await store.addOrganization("ТОО «Демо Металл» — синтетические данные");
+  const org = await store.addOrganization(DEMO_ORGANIZATION);
   const site = await store.addFacility(org.id, "DEMO-01", "Демо-площадка №1");
   await store.addFacility(org.id, "DEMO-02", "Демо-площадка №2 (без данных)");
   await store.setFacilityLimits(site.id, [{ indicator: "SO2", source_id: "IZA-0001", max_kg_per_observation: 1200 }]);
@@ -218,7 +219,14 @@ function demoSeedPending(directory) {
 async function openDemoProfile(directory, LocalStore, progress = () => {}) {
   const { folder, database, marker } = demoPaths(directory);
   if (!fs.existsSync(database)) await fsp.rm(marker, { force: true });
-  else if (!fs.existsSync(marker)) for (const suffix of ["", "-wal", "-shm", "-journal"]) await fsp.rm(database + suffix, { force: true });
+  else if (!fs.existsSync(marker)) {
+    // Only an interrupted demo seed is discarded: a database with any other company is never removed.
+    const existing = await LocalStore.open(folder);
+    const demoOnly = existing.organizations().every(o => o.name === DEMO_ORGANIZATION);
+    await existing.close();
+    if (!demoOnly) throw new Error("В папке демо-базы найдены не демо-данные: перенесите их и удалите папку «" + DEMO_PROFILE + "» вручную");
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) await fsp.rm(database + suffix, { force: true });
+  }
   const pending = !fs.existsSync(marker);
   const store = await LocalStore.open(folder);
   if (pending) {

@@ -31,7 +31,8 @@ function time(v) {
 }
 const enumOf = (v,items) => { if (!items.includes(v)) fail(); return v; };
 const hash = v => { if(typeof v!=="string" || !/^[a-f0-9]{64}$/.test(v)) fail(); return v; };
-function strings(v,max=32) { if (!Array.isArray(v) || !v.length || v.length>max) fail(); const s=v.map(x=>text(x)); if (new Set(s).size!==s.length) fail(); return s; }
+// Holes in an array ([,"kg"]) are not values: every index must be present.
+function strings(v,max=32) { if (!Array.isArray(v) || !v.length || v.length>max || Object.keys(v).length!==v.length) fail(); const s=[...v].map(x=>text(x)); if (new Set(s).size!==s.length) fail(); return s; }
 function validity(v) { const start=time(v.valid_from), end=time(v.valid_to); if(start>=end) fail("invalidTime"); return {valid_from:start,valid_to:end}; }
 function evidence(v) { object(v,["reference","sha256"]); return {reference:text(v.reference,1000),sha256:hash(v.sha256)}; }
 function payload(kind,p) {

@@ -60,6 +60,11 @@ const SEALED = ["id", "facility_id", "filename", "sha256", "created_at", "limit_
 const inputSeal = row => createHash("sha256").update(JSON.stringify(SEALED.map(key => row[key] ?? null))).digest("hex");
 const parsed = text => { try { return JSON.parse(text); } catch { return undefined; } };
 
+// A file name is sealed with the import: it must be text a replay can store and compare.
+function checkedFilename(filename) {
+  if (typeof filename !== "string" || !filename.isWellFormed() || /[\u0000-\u001f\u007f]/.test(filename)) throw new Error("Неверное имя файла");
+  return filename;
+}
 // An empty site cell is a row error found by validation, not a different site.
 function foreignFacilities(ids, code) {
   const foreign = [...new Set(ids.filter(id => id && id !== code))];
@@ -362,7 +367,7 @@ class LocalStore {
     if (!Array.isArray(limits) || limits.length > 100) throw new Error("Неверный список лимитов");
     // Only the known fields are stored, whatever else a caller sends.
     const profile = { facility_id: facility.code, limits: limits.map(l => l && typeof l === "object" ? {
-      indicator: l.indicator, ...(l.source_id != null ? { source_id: l.source_id } : {}), max_kg_per_observation: l.max_kg_per_observation } : l) };
+      indicator: l.indicator, ...(l.source_id != null ? { source_id: typeof l.source_id === "string" ? l.source_id : "" } : {}), max_kg_per_observation: l.max_kg_per_observation } : l) };
     try { validateLimitProfile(profile); }
     catch { throw new Error("Неверный порог: нужен известный показатель, код источника из A–Z, 0–9, _ или - и положительное число кг"); }
     return this._mutate(() => {
@@ -426,6 +431,7 @@ class LocalStore {
     this.db.run("INSERT INTO imports(" + keys.join(",") + ") VALUES(" + keys.map(() => "?").join(",") + ")", keys.map(k => sealed[k]));
   }
   async importCsv(facilityId, filename, originalBytes) {
+    checkedFilename(filename);
     if (!selectOne(this.db, "SELECT id FROM facilities WHERE id=?", [facilityId])) throw new Error("Площадка не найдена");
     const canonical = typeof filename === "string" && filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
@@ -457,6 +463,7 @@ class LocalStore {
   }
   /** Reads any reasonable CSV/XLSX and proposes a column mapping; nothing is stored. */
   previewIntake(facilityId, filename, bytes, sheet = null) {
+    checkedFilename(filename);
     const facility = this._facilityForIntake(facilityId);
     const source = intake.readSource(bytes, filename);
     const proposal = intake.suggest(source, facility.code, rememberedLayouts(facility), sheet);
@@ -471,6 +478,7 @@ class LocalStore {
     } catch (error) { return { rows: [], skipped: [], error: error.message }; }
   }
   async importMapped(facilityId, filename, originalBytes, mapping) {
+    checkedFilename(filename);
     const code = this._facilityForIntake(facilityId).code;
     const source = intake.readSource(originalBytes, filename);
     const canonical = intake.convert(source, mapping, code);
@@ -671,9 +679,14 @@ class LocalStore {
     for (const name of old.slice(0, -5)) await fsp.rm(path.join(this.backups, name));
     return { destination: dest, persisted: true };
   }
+  /** True for the database file and its WAL/shared-memory companions (case-insensitive on Windows). */
+  isDatabasePath(destination) {
+    const normalized = value => process.platform === "win32" ? value.toLowerCase() : value, target = normalized(path.resolve(destination));
+    return [this.path, this.path + "-wal", this.path + "-shm", this.path + "-journal"].some(file => normalized(file) === target);
+  }
   async backupTo(destination) {
     await this.flush();
-    if (path.resolve(destination) === this.path) throw new Error("Нельзя перезаписать рабочую базу");
+    if (this.isDatabasePath(destination)) throw new Error("Нельзя перезаписать рабочую базу");
     await this._snapshot(destination);
     return { success: true, destination };
   }

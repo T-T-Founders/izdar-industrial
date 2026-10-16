@@ -216,7 +216,7 @@ function bindDesktopApi() {
     });
     if(choice.canceled||!choice.filePath)return null;
     // No path or write primitive is exposed to the renderer.
-    if(path.resolve(choice.filePath)===localStore.path)throw new Error("Нельзя перезаписать рабочую базу");
+    if(localStore.isDatabasePath(choice.filePath))throw new Error("Нельзя перезаписать рабочую базу");
     await require("./storage.cjs").atomicWrite(choice.filePath,artifact);
     return {success:true};
   }));
@@ -241,6 +241,7 @@ function bindDesktopApi() {
     if (selection.canceled || !selection.filePath) return null;
     const template = FIELDS.join(",") + "\n" +
       "reading-001," + site.code + ",sensor-01,2026-10-01T10:00:00Z,CO2,125.5,kg,raw\n";
+    if (localStore.isDatabasePath(selection.filePath)) throw new Error("Нельзя перезаписать рабочую базу");
     await fs.writeFile(selection.filePath, template, { flag: "w" });
     return { success: true };
   }));
