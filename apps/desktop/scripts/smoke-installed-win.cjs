@@ -12,7 +12,9 @@ const directory = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-installed-")), in
 // an existing profile rather than touching any unknown operator data.
 assert.equal(process.env.GITHUB_ACTIONS, "true", "Requires an ephemeral GitHub Actions runner");
 assert.ok(process.env.APPDATA);
-const profile = path.join(process.env.APPDATA, "IZDAR Industrial");
+// Electron caches userData using package.name before main calls setName().
+// Preserve the path used by the published 0.7 binary; never migrate it implicitly.
+const profile = path.join(process.env.APPDATA, "@izdar", "desktop");
 assert.equal(fs.existsSync(profile), false, "Refusing to touch an existing default user profile");
 function execute(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: "inherit", windowsHide: true, timeout: 180000, ...options });
@@ -30,7 +32,7 @@ function fixture(binary, mode) {
   execute(binary, [path.join(__dirname, "installed-fixture.cjs")], { env });
 }
 function installedUi() {
-  const env = { ...process.env, IZDAR_INSTALL_QA_EXECUTABLE: exe };
+  const env = { ...process.env, IZDAR_INSTALL_QA_EXECUTABLE: exe, IZDAR_INSTALL_QA_DIR: directory };
   delete env.ELECTRON_RUN_AS_NODE;
   execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", path.join(__dirname, "smoke-installed-ui.ps1")], { env });
 }

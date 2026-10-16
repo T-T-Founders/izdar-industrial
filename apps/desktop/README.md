@@ -4,7 +4,7 @@ Unlike the old remote-site wrapper, this is a standalone Electron workstation. I
 
 ## Where data lives
 
-Electron userData / izdar-data.sqlite. On Windows usually %APPDATA%/IZDAR Industrial/izdar-data.sqlite; on macOS ~/Library/Application Support/IZDAR Industrial/izdar-data.sqlite. Actual path appears inside the app. Data is NEVER written into the app installation folder or uploaded to GitHub.
+Electron userData / izdar-data.sqlite. On Windows usually %APPDATA%/@izdar/desktop/izdar-data.sqlite; on macOS ~/Library/Application Support/@izdar/desktop/izdar-data.sqlite. Actual path appears inside the app. Data is NEVER written into the app installation folder or uploaded to GitHub.
 
 A native disk SQLite database stores companies, facilities, original uploaded CSV/XLSX bytes, canonical tables, snapshot contracts, reports and corrections. WAL and synchronous FULL commits replace whole-database load/export. WAL/SHM sidecar files may exist while the app runs. Daily backups retain seven days; separate pre-upgrade snapshots preserve the original schema. Manual/pre-update backups are consistent SQLite snapshots including committed WAL data, fsynced and atomically renamed. Updater backups retain five files, and failed backup blocks update installation. Do not copy just an open main database file.
 

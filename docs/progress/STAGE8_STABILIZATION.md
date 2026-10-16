@@ -33,7 +33,7 @@ not supply legal, signing-identity or industrial-pilot acceptance.
   A committed WAL witness must survive current backups. Corrupt/future-schema
   databases are refused with original bytes unchanged. Database and its sidecars
   cannot be backup destinations.
-- The Windows fixture uses the real default APPDATA/IZDAR Industrial directory
+- The Windows fixture uses the real default APPDATA/@izdar/desktop directory
   on an ephemeral hosted runner, refusing any pre-existing profile. Only synthetic
   data is created and cleaned up. Restores use separate temporary directories.
   Interactive installer/update/hardware acceptance remains independent.

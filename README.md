@@ -71,7 +71,7 @@ On Windows use $env:NEXT_PUBLIC_API_MODE="mock" then npm run dev. Mock login acc
 
 The desktop application is now a STANDALONE offline workstation, not a remote web wrapper. It runs a bundled UI and stores company and site records, original CSV bytes, row validation findings and import history in an SQLite file under the operating system's userData directory, outside the installation. No domain, HTTPS backend, Python, Postgres or Docker is required to use the desktop application.
 
-Data file: Electron app.getPath('userData') / izdar-data.sqlite. Typical Windows: %APPDATA%/IZDAR Industrial/izdar-data.sqlite. Typical macOS: ~/Library/Application Support/IZDAR Industrial/izdar-data.sqlite. The exact location is shown inside the application.
+Data file: Electron app.getPath('userData') / izdar-data.sqlite. Typical Windows: %APPDATA%/@izdar/desktop/izdar-data.sqlite. Typical macOS: ~/Library/Application Support/@izdar/desktop/izdar-data.sqlite. The exact location is shown inside the application.
 
 Daily backups are created before the first write, users can export a full SQLite backup manually, and an additional mandatory pre-update backup is created BEFORE applying an auto-downloaded update. Schema migrations must preserve historical imports; unknown newer schemas are rejected without writing. Data remains on the computer when the signed app binary is updated.
 
