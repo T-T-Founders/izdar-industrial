@@ -7,7 +7,7 @@ if (!directory || !["seed", "verify"].includes(mode)) throw Error("Isolated inst
 const storage = process.env.IZDAR_INSTALL_QA_SOURCE ? path.join(process.env.IZDAR_INSTALL_QA_SOURCE, "apps/desktop/src/storage.cjs") : path.join(process.resourcesPath, "app.asar/src/storage.cjs");
 const { LocalStore, SCHEMA_VERSION } = require(storage), appModule = name => require(path.join(path.dirname(storage), name));
 const TARGET_VERSION = require("../package.json").version;
-const data = path.join(directory, "profile"), receiptFile = path.join(directory, "receipt.json");
+const data = process.env.IZDAR_INSTALL_QA_PROFILE || path.join(directory, "profile"), receiptFile = path.join(directory, "receipt.json");
 const hash = b => createHash("sha256").update(b).digest("hex");
 const fields = r => Object.fromEntries(["summary", "records", "issues", "totals", "timeline", "remediations", "remediation_head", "validation_ruleset", "contract_sha256", "created_at"].map(k => [k, r[k]]));
 async function seed() {

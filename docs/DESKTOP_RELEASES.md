@@ -44,8 +44,9 @@ building or publishing. Missing credential names are reported without values;
 validation fails and no unsigned stable fallback is permitted.
 
 Packaging and both release builds execute a pinned published 0.7 NSIS installer
-and the actual candidate in an isolated Windows directory. The installed ASAR
+and the actual candidate in an isolated Windows installation directory and initially absent default APPDATA
+profile on a hosted runner. The installed ASAR
 upgrade, four independent backup restores, WAL durability, historical evidence,
-reinstall and data retention after uninstall are checked. This synthetic profile
-does not replace interactive default-profile/automatic-update/hardware pilot QA.
+reinstall and data retention after uninstall are checked. This synthetic default-profile
+drill does not replace interactive automatic-update/hardware pilot QA.
 See [Stage 8 evidence and external gates](progress/STAGE8_STABILIZATION.md).

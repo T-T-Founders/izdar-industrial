@@ -29,9 +29,10 @@ not supply legal, signing-identity or industrial-pilot acceptance.
   A committed WAL witness must survive current backups. Corrupt/future-schema
   databases are refused with original bytes unchanged. Database and its sidecars
   cannot be backup destinations.
-- The fixture uses an isolated synthetic profile supplied to LocalStore. This
-  does not claim interactive installer/default Windows profile or automatic
-  updater manual acceptance. Existing renderer/IPC and updater tests remain.
+- The Windows fixture uses the real default APPDATA/IZDAR Industrial directory
+  on an ephemeral hosted runner, refusing any pre-existing profile. Only synthetic
+  data is created and cleaned up. Restores use separate temporary directories.
+  Interactive installer/update/hardware acceptance remains independent.
 - Release manifest v2 includes three installers, standalone Gateway PYZ and
   locked CycloneDX npm SBOM, all hashed. Electron is included despite being a
   development dependency. SBOM covers runtime/build dependencies including
@@ -63,7 +64,7 @@ integration PRs only after actual completion.
 ## External gates
 
 Still required independently: signed Windows publisher identity, Apple Developer
-ID/notarization, interactive install/update/default-profile and hardware pilot,
+ID/notarization, interactive install/update and hardware pilot,
 Kazakh specialist and Narrator/NVDA review, approved equipment/network map and
 service lifecycle, regulatory applicability/method/rate validation and genuine
 NCA certificate/trust/revocation acceptance. NCALayer remains diagnostics-only.

@@ -8,6 +8,12 @@ const sourceHash = "447a466296025e23f7d9bd7223de23ec023669475f9b1105b35eee4e1b9d
 assert.equal(createHash("sha256").update(fs.readFileSync(legacyInstaller)).digest("hex"), sourceHash, "Published 0.7 installer must match the pinned trusted release asset");
 assert.equal(path.basename(candidateInstaller), "IZDAR-Industrial-" + require("../package.json").version + "-Windows-x64-Setup.exe");
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-installed-")), installDir = path.join(directory, "App with spaces"), exe = path.join(installDir, "IZDAR Industrial.exe");
+// Only an ephemeral hosted runner may exercise the real default profile. Refuse
+// an existing profile rather than touching any unknown operator data.
+assert.equal(process.env.GITHUB_ACTIONS, "true", "Requires an ephemeral GitHub Actions runner");
+assert.ok(process.env.APPDATA);
+const profile = path.join(process.env.APPDATA, "IZDAR Industrial");
+assert.equal(fs.existsSync(profile), false, "Refusing to touch an existing default user profile");
 function execute(command, args, options = {}) {
   const result = spawnSync(command, args, { stdio: "inherit", windowsHide: true, timeout: 180000, ...options });
   if (result.error) throw result.error;
@@ -19,7 +25,7 @@ function install(installer) {
   assert.ok(fs.existsSync(exe), "Installer did not produce the expected application executable");
 }
 function fixture(binary, mode) {
-  const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_INSTALL_QA_DIR: directory, IZDAR_INSTALL_QA_MODE: mode };
+  const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_INSTALL_QA_DIR: directory, IZDAR_INSTALL_QA_MODE: mode, IZDAR_INSTALL_QA_PROFILE: profile };
   delete env.IZDAR_INSTALL_QA_SOURCE;
   execute(binary, [path.join(__dirname, "installed-fixture.cjs")], { env });
 }
@@ -33,5 +39,8 @@ try {
   // Use the separately built candidate after uninstall; the synthetic data and
   // historical exports must still be recoverable. No production profile is used.
   fixture(unpackedExecutable, "verify");
-  console.log("Real Windows NSIS 0.7→1.0 installation/reinstall/uninstall, native ASAR upgrade and four isolated backup/restore drills passed. Actual default-user profile/manual QA remains a separate gate.");
-} finally { fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); }
+  console.log("Real Windows NSIS 0.7→1.0 installation/reinstall/uninstall, default-profile data retention, native ASAR upgrade and four isolated backup/restore drills passed. Interactive UI and automatic-update manual QA remain separate gates.");
+} finally {
+  fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+}
