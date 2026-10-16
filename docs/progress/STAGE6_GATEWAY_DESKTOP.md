@@ -54,3 +54,13 @@ acceptance; diagnostics do not enable signing. Existing main-thread replay and
 100-run/packet per-period limits remain separate structural work. No public
 release, main merge, production device access or installed service is authorized
 by this engineering slice.
+
+## Final integration receipt (supersedes pre-CI status above)
+
+[PR #45](https://github.com/kandykbayevtagir-wq/izdar-industrial/pull/45), source
+`fc1ece09372ad825a9a62e7b69f7b2a110dd4e2b`: all eight checks success
+(shared CI 38854093343, Windows/macOS packaging 38854093359, gateway 38854093347).
+Ready then ordinary merge `c26cca4ece3cb7d16960da8576f7be919b3d7566`.
+All six merge checks success (shared 38854795822, gateway 38854795900).
+Stage 6b engineering is accepted; service/device gates remain open. User
+explicitly authorized independent Stage 7 work before those gates are closed.

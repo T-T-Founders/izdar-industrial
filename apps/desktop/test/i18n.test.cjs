@@ -71,6 +71,20 @@ test("plural forms follow each language", () => {
   assert.deepEqual([1, 2].map(n => i18n.tn("plural.files", n)), ["1 file", "2 files"]);
 });
 
+test("final language catalogs contain every key and preserve interpolation arguments without fallback", () => {
+  const sandbox = { window: {}, document: { documentElement: {} }, Intl };
+  const source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8");
+  vm.runInNewContext(source.replace("window.I18N = Object.freeze({", "window.catalogs = DICTIONARIES; window.I18N = Object.freeze({"), sandbox);
+  const catalogs = sandbox.window.catalogs, keys = [...new Set(Object.values(catalogs).flatMap(Object.keys))];
+  const placeholders = value => [...value.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
+  for (const language of Object.keys(catalogs)) for (const key of keys) {
+    assert.ok(Object.hasOwn(catalogs[language], key), language + " misses " + key);
+    const reference = catalogs.ru[key], translated = catalogs[language][key];
+    if (typeof reference === "string") assert.deepEqual(placeholders(translated), placeholders(reference), language + " interpolation differs: " + key);
+    else for (const form of Object.values(translated)) assert.deepEqual(placeholders(form), placeholders(reference.other), language + " plural differs: " + key);
+  }
+});
+
 test("accounting statuses, findings, controls and structured errors have complete RU/KK/EN text", () => {
   const i18n = loadI18n(), source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8");
   const keys = new Set([...source.matchAll(/"(accounting\.[A-Za-z_]+)"\s*:/g)].map(m => m[1]));

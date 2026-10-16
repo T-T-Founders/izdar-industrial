@@ -10,6 +10,7 @@
   <script defer src="./app.js"></script>
 </head>
 <body>
+<button type="button" class="skip-link" data-i18n="ux.skip"></button>
 <div class="layout">
   <aside class="sidebar">
     <div class="brand"><svg class="brand-mark" viewBox="0 0 298 302" aria-hidden="true" focusable="false"><rect width="72" height="302" rx="6" fill="currentColor"/><rect x="113" width="72" height="97" rx="6" fill="currentColor"/><rect x="113" y="122" width="72" height="60" rx="6" fill="#2475FE"/><rect x="113" y="206" width="72" height="96" rx="6" fill="currentColor"/><rect x="226" width="72" height="302" rx="6" fill="currentColor"/></svg><strong>IZDAR</strong><span id="demo-badge" class="demo-badge hidden" data-i18n="ui.demo" data-i18n-title="ui.demoHint"></span></div>
@@ -36,9 +37,9 @@
       <button id="backup-button" type="button" class="btn ghost block" data-i18n="ui.backup"></button>
     </div>
   </aside>
-  <main class="main">
+  <main class="main" aria-labelledby="page-title">
     <header class="page-head">
-      <h1 id="page-title"></h1>
+      <h1 id="page-title" tabindex="-1"></h1>
       <div class="scope">
         <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
         <label class="scope-field"><span data-i18n="scope.facility"></span><select id="facility-picker"></select></label>
@@ -49,6 +50,7 @@
       </div>
     </header>
     <div id="notice" class="notice hidden" role="status" aria-live="polite"><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close">×</button></div>
+    <p id="screen-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="content"></div>
   </main>
 </div>

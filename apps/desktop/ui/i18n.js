@@ -2094,6 +2094,67 @@ const GATEWAY_COPY = {
 };
 for (const lang of Object.keys(GATEWAY_COPY)) Object.assign(DICTIONARIES[lang], GATEWAY_COPY[lang]);
 
+const WORKFLOW_COPY = {
+  "ru": {
+    "ux.skip": "Перейти к содержимому",
+    "ux.loading": "Загрузка данных площадки",
+    "workflow.title": "Рабочий маршрут",
+    "workflow.period": "Отчётный период",
+    "workflow.noPeriod": "Сначала создайте период",
+    "workflow.files": "1. Проверить файлы",
+    "workflow.filesHint": "Загрузите данные и исправьте замечания.",
+    "workflow.periods": "2. Задать источники и периоды",
+    "workflow.periodsHint": "Укажите границы периода и смысл измерений.",
+    "workflow.core": "3. Выполнить промышленный расчёт",
+    "workflow.coreHint": "Свяжите записи с методикой и проверьте покрытие.",
+    "workflow.reports": "4. Подготовить черновик отчёта",
+    "workflow.reportsHint": "Используйте выбранный период и сохранённые расчёты.",
+    "workflow.approvals": "5. Передать на внутреннее согласование",
+    "workflow.approvalsHint": "Зафиксируйте версию черновика; это не ЭЦП и не подача.",
+    "workflow.count": "Сохранено: {n}",
+    "workflow.scopeHint": "Файлы и периоды — по площадке; расчёты, черновики и пакеты — по выбранному периоду. Количество записей не подтверждает их готовность или утверждение."
+  },
+  "kk": {
+    "ux.skip": "Мазмұнға өту",
+    "ux.loading": "Алаң деректері жүктелуде",
+    "workflow.title": "Жұмыс бағыты",
+    "workflow.period": "Есептік кезең",
+    "workflow.noPeriod": "Алдымен кезең жасаңыз",
+    "workflow.files": "1. Файлдарды тексеру",
+    "workflow.filesHint": "Деректерді жүктеп, ескертулерді түзетіңіз.",
+    "workflow.periods": "2. Көздер мен кезеңдерді көрсету",
+    "workflow.periodsHint": "Кезең шекаралары мен өлшемдердің мағынасын көрсетіңіз.",
+    "workflow.core": "3. Өндірістік есептеу",
+    "workflow.coreHint": "Жазбаларды әдістемемен байланыстырып, қамтуды тексеріңіз.",
+    "workflow.reports": "4. Есеп жобасын дайындау",
+    "workflow.reportsHint": "Таңдалған кезең мен сақталған есептеулерді қолданыңыз.",
+    "workflow.approvals": "5. Ішкі келісуге жіберу",
+    "workflow.approvalsHint": "Жоба нұсқасын бекітіңіз; бұл ЭЦҚ немесе ресми тапсыру емес.",
+    "workflow.count": "Сақталған: {n}",
+    "workflow.scopeHint": "Файлдар мен кезеңдер — алаң бойынша; есептеулер, жобалар мен пакеттер — таңдалған кезең бойынша. Жазба саны олардың дайындығын не бекітілгенін растамайды."
+  },
+  "en": {
+    "ux.skip": "Skip to content",
+    "ux.loading": "Loading site data",
+    "workflow.title": "Work route",
+    "workflow.period": "Reporting period",
+    "workflow.noPeriod": "Create a period first",
+    "workflow.files": "1. Check files",
+    "workflow.filesHint": "Load observations and resolve findings.",
+    "workflow.periods": "2. Define sources and periods",
+    "workflow.periodsHint": "State period boundaries and measurement semantics.",
+    "workflow.core": "3. Calculate industrial accounting",
+    "workflow.coreHint": "Bind rows to a methodology and check coverage.",
+    "workflow.reports": "4. Prepare a report draft",
+    "workflow.reportsHint": "Use the selected period and saved calculations.",
+    "workflow.approvals": "5. Request internal review",
+    "workflow.approvalsHint": "Pin the draft version; this is not a signature or filing.",
+    "workflow.count": "Saved: {n}",
+    "workflow.scopeHint": "Files and periods belong to the site; runs, drafts and packets belong to the selected period. Counts do not establish readiness or approval."
+  }
+};
+for (const lang of Object.keys(WORKFLOW_COPY)) Object.assign(DICTIONARIES[lang], WORKFLOW_COPY[lang]);
+
 window.I18N = Object.freeze({
   LANGUAGES, setLanguage, t, tn, formatNumber, formatDecimal, formatDate, issueText, serverText, applyStatic,
   get language() { return language; },
