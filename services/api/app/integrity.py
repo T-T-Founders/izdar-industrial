@@ -21,7 +21,9 @@ def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any
     source_sha256 = hashlib.sha256(batch.original_bytes).hexdigest()
     checks: dict[str, bool] = {"original_sha256": source_sha256 == batch.sha256}
     events = detail.get("remediations", [])
-    checks["remediation_chain"] = verify_chain(events, batch.remediation_head, batch.sha256)
+    checks["remediation_chain"] = verify_chain(
+        events, batch.remediation_head, batch.sha256, batch.id, batch.tenant_id
+    )
     try:
         facility_code = detail["records"][0]["facility_id"] if detail["records"] else ""
         checks["canonical_source"] = check_conversion(batch, facility_code)

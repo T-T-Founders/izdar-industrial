@@ -21,18 +21,66 @@ from sqlalchemy.orm import Session
 
 from .models import LoginAttempt, MfaChallenge
 
+# Defaults; each is overridable through the environment (positive integers).
 FAILURES_ALLOWED_ACCOUNT_IP = 5
 FAILURES_ALLOWED = FAILURES_ALLOWED_ACCOUNT_IP
 FAILURES_ALLOWED_IP = 20
 DISTRIBUTED_SPRAY_THRESHOLD = 15
 WINDOW = timedelta(minutes=15)
 
+ENV_FAILURES_ACCOUNT_IP = "IZDAR_LOGIN_FAILURES_ACCOUNT_IP"
+ENV_FAILURES_IP = "IZDAR_LOGIN_FAILURES_IP"
+ENV_SPRAY_THRESHOLD = "IZDAR_LOGIN_SPRAY_THRESHOLD"
+ENV_WINDOW_MINUTES = "IZDAR_LOGIN_WINDOW_MINUTES"
 
-def parse_trusted_proxies(
-    config_str: str,
-) -> tuple[list[ipaddress.IPv4Network | ipaddress.IPv6Network], set[str]]:
-    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
-    hostnames: set[str] = set()
+
+def _env_positive_int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        raise RuntimeError(f"{name} must be a positive integer")
+    return value
+
+
+def account_ip_limit() -> int:
+    return _env_positive_int(ENV_FAILURES_ACCOUNT_IP, FAILURES_ALLOWED_ACCOUNT_IP)
+
+
+def ip_limit() -> int:
+    return _env_positive_int(ENV_FAILURES_IP, FAILURES_ALLOWED_IP)
+
+
+def spray_threshold() -> int:
+    return _env_positive_int(ENV_SPRAY_THRESHOLD, DISTRIBUTED_SPRAY_THRESHOLD)
+
+
+def window() -> timedelta:
+    return timedelta(
+        minutes=_env_positive_int(ENV_WINDOW_MINUTES, int(WINDOW.total_seconds() // 60))
+    )
+
+
+def validate_login_limit_config() -> None:
+    """Fail fast at startup on malformed throttling settings."""
+    for read in (account_ip_limit, ip_limit, spray_threshold, window):
+        read()
+
+
+TrustedNetworks = list[ipaddress.IPv4Network | ipaddress.IPv6Network]
+
+
+def parse_trusted_proxies(config_str: str) -> TrustedNetworks:
+    """Parse IZDAR_TRUSTED_PROXIES: comma-separated IP addresses or CIDR ranges only.
+
+    Hostnames are rejected: the transport peer is always an IP literal, so a
+    hostname entry could never match and would silently disable proxy trust.
+    """
+    networks: TrustedNetworks = []
     for item in config_str.split(","):
         item = item.strip()
         if not item:
@@ -43,39 +91,43 @@ def parse_trusted_proxies(
             else:
                 addr = ipaddress.ip_address(item)
                 networks.append(ipaddress.ip_network(f"{addr}/{addr.max_prefixlen}"))
-        except ValueError:
-            hostnames.add(item.lower())
-    return networks, hostnames
+        except ValueError as exc:
+            raise ValueError(
+                f"IZDAR_TRUSTED_PROXIES entry {item!r} is not an IP address or CIDR range; "
+                "hostnames are not supported"
+            ) from exc
+    return networks
 
 
-def is_trusted_peer(
-    ip_or_host: str,
-    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network],
-    hostnames: set[str],
-) -> bool:
-    if ip_or_host.lower() in hostnames:
-        return True
+def validate_trusted_proxies_config() -> None:
+    """Fail fast at startup when IZDAR_TRUSTED_PROXIES is malformed."""
+    parse_trusted_proxies(os.getenv("IZDAR_TRUSTED_PROXIES", ""))
+
+
+def load_trusted_proxies() -> TrustedNetworks:
+    """Request-time parse; a malformed value fails closed instead of trusting anything."""
     try:
-        ip = ipaddress.ip_address(ip_or_host)
-        return any(ip in net for net in networks)
+        return parse_trusted_proxies(os.getenv("IZDAR_TRUSTED_PROXIES", ""))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=503, detail="Reverse-proxy trust settings are invalid"
+        ) from exc
+
+
+def is_trusted_ip(ip_str: str, networks: TrustedNetworks) -> bool:
+    try:
+        ip = ipaddress.ip_address(ip_str)
     except ValueError:
         return False
-
-
-def is_trusted_ip(
-    ip_str: str, networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network]
-) -> bool:
-    return is_trusted_peer(ip_str, networks, set())
+    return any(ip in net for net in networks)
 
 
 def resolve_client_ip(request: Request) -> str:
     peer_ip = request.client.host if request.client else "127.0.0.1"
-    trusted_cfg = os.getenv("IZDAR_TRUSTED_PROXIES", "").strip()
-    if not trusted_cfg:
+    trusted_nets = load_trusted_proxies()
+    if not trusted_nets:
         return peer_ip
-
-    trusted_nets, trusted_hosts = parse_trusted_proxies(trusted_cfg)
-    if not is_trusted_peer(peer_ip, trusted_nets, trusted_hosts):
+    if not is_trusted_ip(peer_ip, trusted_nets):
         # Peer is untrusted; ignore X-Forwarded-For completely to prevent header spoofing.
         return peer_ip
 
@@ -84,19 +136,16 @@ def resolve_client_ip(request: Request) -> str:
         return peer_ip
 
     hops = [h.strip() for h in xff.split(",") if h.strip()]
-    if not hops:
-        return peer_ip
-
-    # Traverse chain from right to left: peer_ip is rightmost hop
-    chain = hops + [peer_ip]
-    for hop in reversed(chain):
-        if not is_trusted_peer(hop, trusted_nets, trusted_hosts):
-            try:
-                ipaddress.ip_address(hop)
-                return hop
-            except ValueError:
-                pass
-    return hops[0]
+    # Walk right to left. Every hop must be a valid IP literal; the first valid
+    # untrusted one is the client. A malformed hop is never returned as a key.
+    for hop in reversed(hops):
+        try:
+            addr = ipaddress.ip_address(hop)
+        except ValueError:
+            continue
+        if not is_trusted_ip(str(addr), trusted_nets):
+            return str(addr)
+    return peer_ip
 
 
 def get_hmac_secret() -> bytes:
@@ -135,17 +184,30 @@ def _pg_serialize_digests(db: Session, digests: list[str]) -> None:
 def check_distributed_spray(db: Session, email: str) -> bool:
     """Detect if an account is currently subject to distributed password spraying across multiple IPs."""
     subject_digest = identifier_hash(email)
-    earliest_allowed = datetime.now(timezone.utc) - WINDOW
+    earliest_allowed = datetime.now(timezone.utc) - window()
     total_subject_failures = db.scalar(
         select(func.count(LoginAttempt.id)).where(
             LoginAttempt.subject_hash == subject_digest,
             LoginAttempt.attempted_at >= earliest_allowed,
         )
     )
-    return bool(total_subject_failures and total_subject_failures >= DISTRIBUTED_SPRAY_THRESHOLD)
+    return bool(total_subject_failures and total_subject_failures >= spray_threshold())
+
+
+def _retry_after(first: datetime) -> int:
+    if first.tzinfo is None:
+        first = first.replace(tzinfo=timezone.utc)
+    remaining = int((first + window() - datetime.now(timezone.utc)).total_seconds()) + 1
+    return min(max(1, remaining), int(window().total_seconds()))
 
 
 def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -> str:
+    """Hard-lock only the account+IP pair (default 5 failures / 15 min).
+
+    The per-IP counter is deliberately NOT enforced here: many users share one
+    NAT address, and a hard per-IP block would stop correct credentials for
+    every account behind it. See ip_throttle_retry_after for the soft limit.
+    """
     subject_digest = identifier_hash(email)
     ip_hash_val = ip_digest(client_ip)
     account_ip_hash_val = account_ip_digest(email, client_ip)
@@ -153,10 +215,8 @@ def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -
     # Serialize on both IP and account+IP hash in strict sorted order to avoid races and deadlocks.
     _pg_serialize_digests(db, [account_ip_hash_val, ip_hash_val])
 
-    earliest_allowed = datetime.now(timezone.utc) - WINDOW
-
-    # 1. Check account + IP pair limit (5 failures in 15 min).
-    # This ensures an attacker's IP does NOT lock out the legitimate account owner from their IP.
+    earliest_allowed = datetime.now(timezone.utc) - window()
+    limit = account_ip_limit()
     account_ip_failures = db.scalars(
         select(LoginAttempt)
         .where(
@@ -164,49 +224,39 @@ def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -
             LoginAttempt.attempted_at >= earliest_allowed,
         )
         .order_by(LoginAttempt.attempted_at)
-        .limit(FAILURES_ALLOWED_ACCOUNT_IP)
+        .limit(limit)
     ).all()
 
-    if len(account_ip_failures) >= FAILURES_ALLOWED_ACCOUNT_IP:
-        first = account_ip_failures[0].attempted_at
-        if first.tzinfo is None:
-            first = first.replace(tzinfo=timezone.utc)
-        remaining = max(
-            1,
-            int((first + WINDOW - datetime.now(timezone.utc)).total_seconds()) + 1,
-        )
+    if len(account_ip_failures) >= limit:
         raise HTTPException(
             status_code=429,
             detail="Too many sign-in attempts from this location. Try again later.",
-            headers={"Retry-After": str(min(remaining, 900))},
+            headers={"Retry-After": str(_retry_after(account_ip_failures[0].attempted_at))},
         )
+    return subject_digest
 
-    # 2. Check IP subnet / network limit (20 failures in 15 min across any accounts).
+
+def ip_throttle_retry_after(db: Session, client_ip: str) -> int | None:
+    """Soft per-IP limit (default 20 failures / 15 min across all accounts).
+
+    Called only after a credential check has FAILED: the caller then answers
+    429 + Retry-After instead of 401. Correct credentials from an account+IP
+    pair that is not locked are never rejected because of this counter.
+    """
+    earliest_allowed = datetime.now(timezone.utc) - window()
+    limit = ip_limit()
     ip_failures = db.scalars(
         select(LoginAttempt)
         .where(
-            LoginAttempt.ip_hash == ip_hash_val,
+            LoginAttempt.ip_hash == ip_digest(client_ip),
             LoginAttempt.attempted_at >= earliest_allowed,
         )
         .order_by(LoginAttempt.attempted_at)
-        .limit(FAILURES_ALLOWED_IP)
+        .limit(limit)
     ).all()
-
-    if len(ip_failures) >= FAILURES_ALLOWED_IP:
-        first = ip_failures[0].attempted_at
-        if first.tzinfo is None:
-            first = first.replace(tzinfo=timezone.utc)
-        remaining = max(
-            1,
-            int((first + WINDOW - datetime.now(timezone.utc)).total_seconds()) + 1,
-        )
-        raise HTTPException(
-            status_code=429,
-            detail="Too many sign-in attempts from this IP address. Try again later.",
-            headers={"Retry-After": str(min(remaining, 900))},
-        )
-
-    return subject_digest
+    if len(ip_failures) >= limit:
+        return _retry_after(ip_failures[0].attempted_at)
+    return None
 
 
 def enforce_mfa_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -> str:

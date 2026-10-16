@@ -6,7 +6,12 @@ from typing import Generator
 
 from fastapi import HTTPException
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
+
+
+def sqlite_tests_allowed() -> bool:
+    return os.environ.get("IZDAR_ALLOW_SQLITE_TESTS") == "1"
 
 
 @lru_cache(maxsize=1)
@@ -14,6 +19,12 @@ def engine():
     url = os.environ.get("IZDAR_DATABASE_URL", "").strip()
     if not url:
         raise RuntimeError("IZDAR_DATABASE_URL must be configured for persistent v0.3 API")
+    if make_url(url).get_backend_name() != "postgresql" and not sqlite_tests_allowed():
+        raise RuntimeError(
+            "IZDAR_DATABASE_URL must be a PostgreSQL URL: row locks and advisory locks that "
+            "make OTP/recovery-code use single-shot and login throttling race-free do not "
+            "exist on other backends (set IZDAR_ALLOW_SQLITE_TESTS=1 for automated tests only)"
+        )
     return create_engine(url, pool_pre_ping=True)
 
 

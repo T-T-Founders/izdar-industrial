@@ -34,11 +34,17 @@ jobs:
           python-version: '3.11'
       - name: Install dependencies
         run: pip install --require-hashes -r services/api/requirements-dev.lock
+      - name: Audit Python dependencies
+        run: |
+          pip-audit -r services/api/requirements.lock --require-hashes --disable-pip
+          pip-audit -r services/api/requirements-dev.lock --require-hashes --disable-pip
       - name: Python lint, format and types
         run: |
-          ruff check services/api scripts/check-validator-parity.py
-          ruff format --check services/api scripts/check-validator-parity.py
+          ruff check services/api scripts/check-validator-parity.py scripts/check-migration-manifest.py
+          ruff format --check services/api scripts/check-validator-parity.py scripts/check-migration-manifest.py
           pyright
+      - name: Alembic revisions are frozen
+        run: python scripts/check-migration-manifest.py
       - name: Verify PostgreSQL schema migration
         run: alembic -c services/api/alembic.ini upgrade head
       - name: Test API and tenant isolation
