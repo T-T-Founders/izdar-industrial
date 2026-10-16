@@ -11,6 +11,8 @@ const PAGE_SIZE = 10;
 
 export function ReportView({ report, initialTab = "overview", initialRow, facilityCode, canRemediate = false, onRemediate, onExport }: { report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string; canRemediate?: boolean; onRemediate?: (data: RemediationRequest) => Promise<void>; onExport?: (format: "xlsx" | "csv") => Promise<void> }) {
   const { t } = useI18n();
+  // Findings name the file column; show it with the table's own heading, not the data-contract name.
+  const fieldLabel = (field: string) => ({ observation_id: t("report.record"), source_id: t("report.source"), observed_at_utc: t("report.time"), indicator: t("report.indicator"), value: t("report.value") } as Record<string, string>)[field] ?? field;
   const [tab, setTab] = useState<ReportTab>(initialTab);
   const [focusRow, setFocusRow] = useState<number | null>(initialRow ?? null);
   // Фильтры журнала ошибок
@@ -149,7 +151,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
             <div className="filters">
               {(["all", "error", "warning"] as const).map(s => <button key={s} className={severity === s ? "selected" : ""} aria-pressed={severity === s} onClick={() => setSeverity(s)}>{t(s === "all" ? "report.filter.all" : s === "error" ? "report.filter.errors" : "report.filter.warnings")}</button>)}
               {indicators.length > 1 && <select aria-label={t("report.indicator")} value={indicator} onChange={e => setIndicator(e.target.value)}><option value="all">{t("report.indicator")}</option>{indicators.map(i => <option key={i} value={i}>{i}</option>)}</select>}
-              {fields.length > 1 && <select aria-label={t("report.field")} value={field} onChange={e => setField(e.target.value)}><option value="all">{t("report.field")}</option>{fields.map(f => <option key={f} value={f}>{f}</option>)}</select>}
+              {fields.length > 1 && <select aria-label={t("report.field")} value={field} onChange={e => setField(e.target.value)}><option value="all">{t("report.field")}</option>{fields.map(f => <option key={f} value={f}>{fieldLabel(f)}</option>)}</select>}
               {(severity !== "all" || indicator !== "all" || field !== "all" || rowQuery) && <button onClick={() => { setSeverity("all"); setIndicator("all"); setField("all"); setRowQuery(""); }}>{t("report.reset")}</button>}
             </div>
             <span className="count">{filteredIssues.length} / {report.issues.length}</span>

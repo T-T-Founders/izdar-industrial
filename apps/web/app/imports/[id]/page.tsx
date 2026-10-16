@@ -56,7 +56,7 @@ function Integrity({ id, digest }: { id: string; digest: string }) {
       </div>
       {integrity && (
         <div role="status" className={"integrity " + (verified ? "ok" : "bad")}>
-          <p className="seal" aria-label="SHA-256">{(digest.match(/.{1,8}/g) || []).map((g, i) => <span key={i}>{g}</span>)}</p>
+          <p className="seal" aria-label={t("report.checkCode")}>{(digest.match(/.{1,8}/g) || []).map((g, i) => <span key={i}>{g}</span>)}</p>
           <span>{t(verified ? "report.verified" : "report.mismatch")}</span>
         </div>
       )}
