@@ -17,13 +17,14 @@ const payloadHash = entry => {
   const canonical = fields.hash_version ? Object.fromEntries(Object.keys(fields).sort().map(k => [k, fields[k]])) : fields;
   return hash(JSON.stringify(canonical));
 };
-function verifyChain(events, head, source) {
+// Each event must belong to the import being verified: a chain copied from another import fails.
+function verifyChain(events, head, source, importId) {
   let previous=GENESIS;
   for (let i=0; i<events.length; i++) {
     const e=events[i];
     let digest;
     try { digest=payloadHash(e); } catch { return false; }
-    if (e.sequence!==i+1 || e.previous_hash!==previous || e.source_sha256!==source || e.hash!==digest) return false;
+    if (e.sequence!==i+1 || e.previous_hash!==previous || e.source_sha256!==source || e.import_id!==importId || e.hash!==digest) return false;
     previous=e.hash;
   }
   return previous===(head || GENESIS);

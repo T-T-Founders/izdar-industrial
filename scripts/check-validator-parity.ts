@@ -42,7 +42,7 @@ async function main() {
     assert.deepEqual({summary,records,totals,timeline,issues},input.expected,`Desktop v4: ${input.name}`);
   }
   assert.equal(payloadHash(event), event.hash, "Cross-platform remediation digest");
-  assert.ok(verifyChain([event], event.hash, event.source_sha256));
+  assert.ok(verifyChain([event], event.hash, event.source_sha256, event.import_id));
   console.log(`Python/Desktop/Web parity: ${cases.length} cases and shared event hash`);
   console.log(`Python/Desktop v4 parity: ${v4.length} cases`);
 }

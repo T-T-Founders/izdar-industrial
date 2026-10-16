@@ -94,3 +94,13 @@ test("accounting statuses, findings, controls and structured errors have complet
     for (const key of keys) assert.notEqual(i18n.t(key), key, language + " misses " + key);
   }
 });
+
+test("ru, kk and en dictionaries define the same keys and no signing control is rendered", () => {
+  const source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8").replace("const DICTIONARIES = {", "const DICTIONARIES = globalThis.__D = {");
+  const sandbox = { window: {}, document: { documentElement: {} }, Intl };
+  vm.runInNewContext(source, sandbox);
+  const keys = language => Object.keys(sandbox.__D[language]).sort();
+  assert.deepEqual(keys("kk"), keys("ru"));
+  assert.deepEqual(keys("en"), keys("ru"));
+  assert.doesNotMatch(fs.readFileSync(path.resolve(__dirname, "../ui/app.js"), "utf8"), /id="approval-sign"/);
+});

@@ -4,7 +4,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
-const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences, resolveRendererPaths } = require("../src/security.cjs");
+const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences, resolveRendererPaths, packagedMenuTemplate } = require("../src/security.cjs");
 test("aliased application directory binds loader, preload and exact guards to one physical path", () => {
   const directory = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "izdar-paths-"));
   try {
@@ -60,6 +60,26 @@ test("renderer preferences cannot expose Node or an unsafe partition", () => {
   assert.equal(prefs.preload, preload);
   assert.equal(Object.isFrozen(prefs), true);
   assert.throws(() => rendererWebPreferences("preload.cjs"));
+  assert.equal(prefs.devTools, false);
+  assert.equal(rendererWebPreferences(preload, { devTools: true }).devTools, true);
+  const main = fs.readFileSync(path.join(__dirname, "../src/main.cjs"), "utf8");
+  assert.match(main, /devTools: !app\.isPackaged/);
+  assert.match(main, /if \(app\.isPackaged\) Menu\.setApplicationMenu/);
+});
+test("packaged menu keeps only clipboard roles and no View/DevTools entries", () => {
+  for (const platform of ["win32", "darwin"]) {
+    const flat = JSON.stringify(packagedMenuTemplate(platform));
+    for (const bad of ["viewMenu", "toggleDevTools", "reload", "forceReload"]) assert.equal(flat.includes(bad), false);
+    for (const role of ["copy", "paste", "cut", "selectAll"]) assert.ok(flat.includes('"' + role + '"'));
+  }
+});
+test("electron fuses harden the packaged binary", () => {
+  const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, "../package.json"), "utf8"));
+  assert.deepEqual(build.electronFuses, {
+    runAsNode: false, enableCookieEncryption: true, enableNodeOptionsEnvironmentVariable: false,
+    enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true,
+    onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: false,
+  });
 });
 test("renderer accepts only explicit bundled assets and never remote or arbitrary files", () => {
   const ui = path.resolve(__dirname, "../ui");
