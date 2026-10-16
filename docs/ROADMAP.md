@@ -13,9 +13,22 @@
 - v0.6.0-preview: validation ruleset v3 (Russian finding texts from the contract, `future_timestamp` rule bound to the import time) and fixes for the seven UI defects from the 0.5.0 manual QA pass (chart heights under CSP, scroll/focus to the correction form, errors next to forms, clean IPC errors, Russian plurals, anomaly confirmation only where an anomaly exists).
 - v0.7.0-preview (Desktop) / Web 0.5.0-alpha: UI redesign on shared design tokens (docs/design), interface text cut to what a plant worker needs, Russian/Kazakh/English, light/dark/system themes, motion only on state changes. No changes to validation, storage or the API.
 
-## Current stage: pilot at 1–2 enterprises
+## Authorized next release: IZDAR 1.0 (in development, not shipped)
 
-Goal: prove one measurable workflow with a real sponsor before any further product scope.
+The 2026-10-15 user master plan authorizes staged Windows-first development on
+`release/izdar-1.0`: accounting foundation, traceable reporting drafts, reviewed
+finance, approval/signature, early warning, read-only gateway and integrated UX.
+Track actual evidence and external gates in [IZDAR_1_0_PROGRESS.md](IZDAR_1_0_PROGRESS.md).
+Desktop validation ruleset v4 is part of this branch: screening against the
+facility's own history (spikes, drops, unit/scale typos, stuck sensors), pre-2000
+dates, overlaps with earlier files and a reporting-day timeline (UTC+5 by default).
+Its thresholds are starting values to be tuned on pilot files, not validated limits.
+No stage is complete by virtue of being listed here. Web/API remain separate and
+receive compatibility maintenance. Public stable publication needs human approval.
+
+## Required pilot at 1–2 enterprises (not yet completed)
+
+Goal: prove measurable workflows with a real sponsor before production claims.
 
 1. Interview 5–10 industrial reporting/HSE engineers; pick 1–2 sites with a named sponsor and one workflow (CSV/XLSX intake → findings → corrections with audit → ПЭК export).
 2. Agree in writing before installation: data scope (synthetic or explicitly approved data), OS disk encryption (BitLocker/FileVault), backup custody and retention, and that outputs are data-quality screening, not regulatory results.

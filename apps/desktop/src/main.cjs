@@ -1,27 +1,70 @@
 "use strict";
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme } = require("electron");
+const { randomUUID } = require("node:crypto");
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, session } = require("electron");
 const { LocalStore } = require("./storage.cjs");
 const { scheduleUpdates } = require("./updater.cjs");
-const { validateConfig, isLocalPage, isAllowedRendererRequest, rendererWebPreferences } = require("./security.cjs");
+const { validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences, resolveRendererPaths } = require("./security.cjs");
+const rendererPaths = resolveRendererPaths(path.join(__dirname, ".."));
 const { LIMIT_BYTES, FIELDS, INDICATORS } = require("./validation.cjs");
 const { readPreferences, writePreferences } = require("./preferences.cjs");
 
 let mainWindow = null;
 let localStore = null;
-
-function isTrustedSender(event) {
-  return !!mainWindow && !mainWindow.isDestroyed() &&
-    event.sender === mainWindow.webContents &&
-    event.senderFrame === mainWindow.webContents.mainFrame &&
-    isLocalPage(event.sender.getURL(), path.join(__dirname, "..", "ui", "index.html"));
+// `--demo` opens a separate synthetic demo database; plant data is never touched.
+const DEMO = process.argv.includes("--demo");
+if (DEMO) app.setPath("userData", path.join(app.getPath("appData"), require("./demo-seed.cjs").DEMO_PROFILE));
+// Demo records are attributed to a fixed synthetic operator, never to the presenter's OS login.
+if (DEMO) {
+  const os = require("node:os"), userInfo = os.userInfo;
+  os.userInfo = options => ({ ...userInfo(options), username: "Демо-оператор" });
 }
+const DEMO_TITLES = { ru: "IZDAR Industrial — ДЕМО (синтетические данные)", kk: "IZDAR Industrial — ДЕМО (синтетикалық деректер)", en: "IZDAR Industrial — DEMO (synthetic data)" };
+const windowTitle = language => DEMO ? DEMO_TITLES[language] || DEMO_TITLES.ru : "IZDAR Industrial";
+const demoFolder = () => path.join(app.getPath("userData"), "Демо-файлы");
+/** Opens (and on the first start creates) the demo database; a progress window is shown while seeding. */
+async function openDemo() {
+  const { openDemoProfile, demoSeedPending, demoFiles } = require("./demo-seed.cjs");
+  const folder = app.getPath("userData");
+  let splash = null;
+  if (demoSeedPending(folder)) {
+    const preferences = await readPreferences(folder, app.getLocale());
+    nativeTheme.themeSource = preferences.theme;
+    splash = await require("./demo-splash.cjs").showDemoSplash(BrowserWindow, session, preferences.language, nativeTheme.shouldUseDarkColors);
+  }
+  try {
+    const store = await openDemoProfile(folder, LocalStore, (step, total) => splash?.progress(step, total));
+    await fs.mkdir(demoFolder(), { recursive: true });
+    for (const [name, bytes] of Object.entries(demoFiles())) {
+      await fs.writeFile(path.join(demoFolder(), name), bytes, { flag: "wx" }).catch(error => { if (error.code !== "EEXIST") throw error; });
+    }
+    return { store, splash };
+  } catch (error) { splash?.close(); throw error; }
+}
+// "Ведомость ПЭК DEMO-01 Журнал ПЭК сентябрь 2026": readable, without characters a file system rejects.
+const exportName = (...parts) => parts.filter(Boolean).join(" ").replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, " ")
+  .replace(/\s+/g, " ").trim().slice(0, 150).replace(/[. ]+$/, "") || "IZDAR";
+
+// Messages for people are Russian sentences or domain codes; anything else (a SQLite
+// binding error from a malformed call) is an internal detail and is not shown.
+const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+(?::\d+)?$/.test(message);
 function guarded(handler) {
-  return async (event, ...args) => {
-    if (!isTrustedSender(event)) throw new Error("Недоверенный источник вызова");
-    return handler(...args);
-  };
+  return guardIpc(async (...args) => {
+    try { return await handler(...args); }
+    catch (error) {
+      const message = String(error?.message || error);
+      if (userFacing(message)) throw error;
+      console.error("IZDAR internal error:", error);
+      throw new Error("Неверный запрос");
+    }
+  }, () => mainWindow, rendererPaths.entrypoint);
+}
+/** A save dialog must never point at the working database or its WAL/SHM siblings. */
+function assertNotProtected(selected, code) {
+  const resolved = path.resolve(selected);
+  if (localStore.isDatabasePath(resolved)) throw new Error(code);
+  return resolved;
 }
 function runtimeConfig() {
   if (!app.isPackaged) return { storageMode: "local-only", updatesEnabled: false };
@@ -32,15 +75,81 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
+  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guarded, localStore, async () => {
+    const selected = await dialog.showOpenDialog(mainWindow, {
+      title: "IZDAR — Gateway evidence / Пакет шлюза",
+      properties: ["openFile"], filters: [{ name: "IZDAR gateway JSON", extensions: ["json"] }],
+    });
+    return selected.canceled ? null : selected.filePaths[0] || null;
+  });
+  require("./forecast-ipc.cjs").bindForecastIpc(ipcMain, guarded, localStore.forecasts, async (revision, format, bytes) => {
+    const choice = await dialog.showSaveDialog(mainWindow, {
+      title: "IZDAR — Rate scenario / Сценарный прогноз",
+      defaultPath: path.join(app.getPath("documents"), "IZDAR-FORECAST-" + revision.id + "." + format),
+      filters: [{ name: "IZDAR rate scenario", extensions: [format] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+    });
+    if (choice.canceled || !choice.filePath) return null;
+    const selected = assertNotProtected(choice.filePath, "forecast.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected, bytes);
+    return { success: true, sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"), source_state: revision.source_state };
+  });
+
+  ipcMain.handle("izdar:probeNCALayer", guarded((...args) => {
+    if (args.length) throw Error("approval.invalidRequest");
+    return require("./ncalayer-probe.cjs").probeNCALayer();
+  }));
+  require("./approval-ipc.cjs").bindApprovalIpc(ipcMain, guarded, localStore.approvals, async (artifact, bytes) => {
+    const choice = await dialog.showSaveDialog(mainWindow, {
+      title: "IZDAR — Internal review / Внутреннее согласование",
+      defaultPath: path.join(app.getPath("documents"), "IZDAR-INTERNAL-" + artifact.id + ".json"),
+      filters: [{ name: "IZDAR internal review package", extensions: ["json"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+    });
+    if (choice.canceled || !choice.filePath) return null;
+    const selected = assertNotProtected(choice.filePath, "approval.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected, bytes);
+    return { success: true, sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"), head_sha256: artifact.head_sha256, source_state: artifact.source_state };
+  });
+  require("./finance-ipc.cjs").bindFinanceIpc(ipcMain, guarded, localStore.finance, async (revision, format, bytes) => {
+    const choice=await dialog.showSaveDialog(mainWindow,{
+      title:"IZDAR — Illustrative scenario / Сценарная оценка",
+      defaultPath:path.join(app.getPath("documents"),"IZDAR-SCENARIO-v"+revision.version+"."+format),
+      filters:[{name:"IZDAR scenario",extensions:[format]}],properties:["showOverwriteConfirmation","createDirectory"],
+    });
+    if(choice.canceled||!choice.filePath)return null;
+    const selected = assertNotProtected(choice.filePath, "finance.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected,bytes);
+    return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state,rule_state:revision.rule_state};
+  });
+  require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guarded, localStore.accounting);
+  require("./core-ipc.cjs").bindCoreIpc(ipcMain, guarded, localStore.core);
+  require("./report-ipc.cjs").bindReportIpc(ipcMain, guarded, localStore.reports, async (revision, format, bytes) => {
+    const m=revision.manifest;
+    const choice=await dialog.showSaveDialog(mainWindow,{
+      title:"IZDAR DRAFT — not submitted / Черновик — не отправлен",
+      defaultPath:path.join(app.getPath("documents"),"IZDAR-DRAFT-"+m.report_type+"-v"+m.version+"."+format),
+      filters:[{name:"IZDAR review package",extensions:[format]}],properties:["showOverwriteConfirmation","createDirectory"],
+    });
+    if(choice.canceled||!choice.filePath)return null;
+    const selected = assertNotProtected(choice.filePath, "report.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected,bytes);
+    return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state};
+  });
   ipcMain.handle("izdar:status", guarded(async () => ({
     ...localStore.getLocation(),
-    version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled,
+    version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled, demo: DEMO,
   })));
   ipcMain.handle("izdar:getPreferences", guarded(() => readPreferences(app.getPath("userData"), app.getLocale())));
-  ipcMain.handle("izdar:setPreferences", guarded(async preferences => {
-    const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
-    nativeTheme.themeSource = saved.theme;
-    return saved;
+  // Writes are serialized: quick language/theme clicks are saved in the order made.
+  let preferenceWrites = Promise.resolve();
+  ipcMain.handle("izdar:setPreferences", guarded(preferences => {
+    const write = preferenceWrites.then(async () => {
+      const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
+      nativeTheme.themeSource = saved.theme;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(windowTitle(saved.language));
+      return saved;
+    });
+    preferenceWrites = write.catch(() => {});
+    return write;
   }));
   ipcMain.handle("izdar:organizations", guarded(() => localStore.organizations()));
   ipcMain.handle("izdar:createOrganization", guarded(name => localStore.addOrganization(name)));
@@ -49,36 +158,74 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:indicators", guarded(() => INDICATORS));
   ipcMain.handle("izdar:facilityLimits", guarded(id => localStore.facilityLimits(id)));
   ipcMain.handle("izdar:setFacilityLimits", guarded((id, limits) => localStore.setFacilityLimits(id, limits)));
+  ipcMain.handle("izdar:setReportingOffset", guarded((id, minutes) => localStore.setReportingOffset(id, minutes)));
   ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
   ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
   ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
   ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => localStore.remediateRow(id,row,action,value,reason)));
   ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
-  ipcMain.handle("izdar:importCsv", guarded(async facilityId => {
-    const selected = await dialog.showOpenDialog(mainWindow, {
-      title: "Загрузить CSV или XLSX в локальную базу IZDAR",
-      properties: ["openFile"],
-      filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx"] }],
-    });
+  ipcMain.handle("izdar:importIndex", guarded(facilityId => localStore.importIndex(facilityId)));
+  // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
+  const pending = new Map();
+  const reviewOf = (token, entry, sheet = null) => ({ token, ...localStore.previewIntake(entry.facilityId, entry.filename, entry.bytes, sheet) });
+  let picking = false;
+  ipcMain.handle("izdar:pickImport", guarded(async facilityId => {
+    localStore._facilityForIntake(facilityId);
+    // One file dialog at a time; a cancelled dialog keeps the file already under review.
+    if (picking) return null;
+    picking = true;
+    let selected;
+    try {
+      selected = await dialog.showOpenDialog(mainWindow, {
+        title: "Загрузить CSV или XLSX в локальную базу IZDAR",
+        ...(DEMO ? { defaultPath: demoFolder() } : {}),
+        properties: ["openFile"],
+        filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
+      });
+    } finally { picking = false; }
     if (selected.canceled || !selected.filePaths[0]) return null;
+    pending.clear();
     const file = selected.filePaths[0];
-    const stat = await fs.stat(file);
-    if (!stat.isFile() || stat.size > LIMIT_BYTES) throw new Error("Файл должен быть CSV/XLSX размером до 2 МиБ");
-    return localStore.importCsv(facilityId, path.basename(file), await fs.readFile(file));
+    const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
+    const review = reviewOf(randomUUID(), entry);
+    if (!review.needsReview) return { imported: await localStore.importMapped(facilityId, entry.filename, entry.bytes, review.mapping) };
+    pending.clear(); pending.set(review.token, entry);
+    return { review };
   }));
+  const pendingEntry = token => {
+    if (typeof token !== "string" || !/^[0-9a-f-]{36}$/.test(token)) throw new Error("intake.invalidMapping");
+    const entry = pending.get(token);
+    if (!entry || entry.expires < Date.now()) { pending.delete(token); throw new Error("Выберите файл заново"); }
+    return entry;
+  };
+  ipcMain.handle("izdar:reviewSheet", guarded((token, sheet) => {
+    if (!Number.isInteger(sheet)) throw new Error("Неверный лист");
+    return reviewOf(token, pendingEntry(token), sheet);
+  }));
+  ipcMain.handle("izdar:previewMapping", guarded((token, mapping) => {
+    const entry = pendingEntry(token);
+    return localStore.previewMapping(entry.facilityId, entry.filename, entry.bytes, mapping);
+  }));
+  ipcMain.handle("izdar:commitImport", guarded(async (token, mapping) => {
+    const entry = pendingEntry(token);
+    const imported = await localStore.importMapped(entry.facilityId, entry.filename, entry.bytes, mapping);
+    pending.delete(token);
+    return imported;
+  }));
+  ipcMain.handle("izdar:cancelImport", guarded(token => { pending.delete(token); return true; }));
   ipcMain.handle("izdar:exportPek", guarded(async (id,format) => {
     if(!["xlsx","csv"].includes(format))throw new Error("Неверный формат экспорта");
     const artifact=localStore.exportPek(id,format);
+    const source=localStore.getImport(id),site=localStore.facilities().find(f=>f.id===source.facility_id);
     const choice=await dialog.showSaveDialog(mainWindow,{
       title:"Сводная ведомость качества данных ПЭК (без ЭЦП)",
-      defaultPath:path.join(app.getPath("documents"),"izdar-pek-"+localStore.getImport(id).id+"."+format),
+      defaultPath:path.join(app.getPath("documents"),exportName("Ведомость ПЭК",site?.code,path.parse(source.dataset.filename).name)+"."+format),
       filters:[{name:"Ведомость ПЭК",extensions:[format]}],
       properties:["showOverwriteConfirmation","createDirectory"],
     });
     if(choice.canceled||!choice.filePath)return null;
     // No path or write primitive is exposed to the renderer.
-    if(path.resolve(choice.filePath)===localStore.path)throw new Error("Нельзя перезаписать рабочую базу");
-    await require("./storage.cjs").atomicWrite(choice.filePath,artifact);
+    await require("./storage.cjs").atomicWrite(assertNotProtected(choice.filePath,"Нельзя перезаписать рабочую базу"),artifact);
     return {success:true};
   }));
   ipcMain.handle("izdar:backup", guarded(async () => {
@@ -102,36 +249,47 @@ function bindDesktopApi() {
     if (selection.canceled || !selection.filePath) return null;
     const template = FIELDS.join(",") + "\n" +
       "reading-001," + site.code + ",sensor-01,2026-10-01T10:00:00Z,CO2,125.5,kg,raw\n";
-    await fs.writeFile(selection.filePath, template, { flag: "w" });
+    await require("./storage.cjs").atomicWrite(assertNotProtected(selection.filePath, "Нельзя перезаписать рабочую базу"), template);
     return { success: true };
   }));
 }
 
 async function createWindow(config) {
   // Native dialogs and the first paint follow the saved theme.
-  nativeTheme.themeSource = (await readPreferences(app.getPath("userData"), app.getLocale())).theme;
+  const preferences = await readPreferences(app.getPath("userData"), app.getLocale());
+  nativeTheme.themeSource = preferences.theme;
   const win = new BrowserWindow({
-    title: "IZDAR Industrial",
+    title: windowTitle(preferences.language),
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
-    webPreferences: rendererWebPreferences(path.join(__dirname, "preload.cjs")),
+    webPreferences: rendererWebPreferences(rendererPaths.preload),
   });
   mainWindow = win;
+  // Keep the demo marker in the title; the page <title> would otherwise replace it.
+  if (DEMO) win.on("page-title-updated", event => event.preventDefault());
   // Dedicated non-persistent session: the renderer cannot make web requests.
   // Electron updater runs in the default session and is not affected.
   win.webContents.session.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
-    callback({ cancel: !isAllowedRendererRequest(
-      details.url, path.join(__dirname, "..", "ui"), path.join(__dirname, "preload.cjs")
-    ) });
+    const allowed = isAllowedRendererRequest(details.url, rendererPaths.ui, rendererPaths.preload);
+    if (!allowed && app.commandLine.hasSwitch("enable-logging")) {
+      // Explicit local diagnostics only; strip credentials/query/fragment.
+      try {
+        const request = new URL(details.url); request.username = ""; request.password = ""; request.search = ""; request.hash = "";
+        console.error("IZDAR blocked UI resource", JSON.stringify({ requested: request.href.slice(0, 2048), expected: rendererPaths.entrypoint }));
+      } catch { console.error("IZDAR blocked malformed UI resource"); }
+    }
+    callback({ cancel: !allowed });
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  // The renderer never needs peer connections; keep WebRTC from opening UDP sockets.
+  win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
   win.webContents.on("will-attach-webview", event => event.preventDefault());
   win.webContents.on("will-frame-navigate", event => event.preventDefault());
   win.webContents.on("will-navigate", event => event.preventDefault());
   win.webContents.on("will-redirect", event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
-  await win.loadFile(path.join(__dirname, "..", "ui", "index.html"));
+  await win.loadFile(rendererPaths.entrypoint);
   win.show();
   if (app.isPackaged && config.updatesEnabled) scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
   return win;
@@ -147,19 +305,24 @@ if (!app.requestSingleInstanceLock()) {
     }
   });
   app.whenReady().then(async () => {
-    let config;
+    let config, splash = null;
     try {
       app.setName("IZDAR Industrial");
       config = runtimeConfig();
-      localStore = await LocalStore.open(app.getPath("userData"));
+      if (DEMO) ({ store: localStore, splash } = await openDemo());
+      else localStore = await LocalStore.open(app.getPath("userData"));
     } catch (error) {
-      dialog.showErrorBox("IZDAR: данные", String(error?.message || error) +
+      const message = String(error?.message || error);
+      const display = message === "accounting.unintegratedSchema"
+        ? "Эта база создана сборкой с другим форматом импорта. Откройте её в исходной версии IZDAR; согласование со сборкой 1.0 ещё не завершено."
+        : message === "accounting.schemaMismatch" ? "Структура учёта не прошла проверку. Откройте доверенную резервную копию в отдельной папке." : message;
+      dialog.showErrorBox("IZDAR: данные", display +
         "\nФайлы на диске не удалены. Проверьте резервные копии.");
       app.quit();
       return;
     }
     bindDesktopApi();
-    await createWindow(config);
+    try { await createWindow(config); } finally { splash?.close(); }
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow(config).catch(() => {});
     });

@@ -2,7 +2,7 @@
 
 Industrial data quality, source traceability and review tooling for environmental reporting workflows.
 
-**Versions:** Desktop v0.7.0-preview (offline, local-first); Web v0.5.0-alpha and API v0.4.1-alpha (separate, server-based development preview).
+**Versions:** Desktop v1.0.0 engineering preview (offline, local-first); Web v0.5.0-alpha and API v0.4.1-alpha (separate, server-based development preview).
 
 This is experimental software, NOT a certified MRV, CBAM, ETS, emissions accounting or governmental reporting system. It is not approved for production deployments or confidential industrial datasets.
 
@@ -26,6 +26,10 @@ From the repository root, configure your own local secrets. Linux/macOS example:
     export IZDAR_DB_PASSWORD="your-strong-local-db-password"
     export IZDAR_DATABASE_URL="postgresql+psycopg://izdar:your-strong-local-db-password@localhost:5432/izdar"
     export IZDAR_LOGIN_HMAC_SECRET="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+    export IZDAR_MFA_ENCRYPTION_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
+    # Behind a reverse proxy, list the proxy addresses/CIDRs so login throttling sees client IPs,
+    # not one shared proxy IP for every user. Leave unset when clients connect directly.
+    # export IZDAR_TRUSTED_PROXIES="127.0.0.1,10.0.0.0/8"
     docker compose up -d postgres
     python -m venv .venv
     source .venv/bin/activate
@@ -63,17 +67,26 @@ For a synthetic-only browser demo without the API, explicitly select MOCK mode:
 
 On Windows use $env:NEXT_PUBLIC_API_MODE="mock" then npm run dev. Mock login accepts a valid email and any eight-character password. This is NOT real authentication and mock data is not durable.
 
-## Offline Windows/macOS workstation — v0.6 preview
+## Offline Windows/macOS workstation — 1.0 engineering preview
 
 The desktop application is now a STANDALONE offline workstation, not a remote web wrapper. It runs a bundled UI and stores company and site records, original CSV bytes, row validation findings and import history in an SQLite file under the operating system's userData directory, outside the installation. No domain, HTTPS backend, Python, Postgres or Docker is required to use the desktop application.
 
-Data file: Electron app.getPath('userData') / izdar-data.sqlite. Typical Windows: %APPDATA%/IZDAR Industrial/izdar-data.sqlite. Typical macOS: ~/Library/Application Support/IZDAR Industrial/izdar-data.sqlite. The exact location is shown inside the application.
+Data file: Electron app.getPath('userData') / izdar-data.sqlite. Typical Windows: %APPDATA%/@izdar/desktop/izdar-data.sqlite. Typical macOS: ~/Library/Application Support/@izdar/desktop/izdar-data.sqlite. The exact location is shown inside the application.
 
 Daily backups are created before the first write, users can export a full SQLite backup manually, and an additional mandatory pre-update backup is created BEFORE applying an auto-downloaded update. Schema migrations must preserve historical imports; unknown newer schemas are rejected without writing. Data remains on the computer when the signed app binary is updated.
 
-Developer run: cd apps/desktop && npm install && npm test && npm start. See apps/desktop/README.md and docs/DESKTOP_RELEASES.md.
+Desktop development requires Node 22.16+ (Web development uses its separate Node requirement). Developer run: cd apps/desktop && npm ci && npm test && npm start. See apps/desktop/README.md and docs/DESKTOP_RELEASES.md.
 
 Download Windows/macOS installers from **[GitHub Releases](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases)**. The preview channel publishes unsigned Windows x64 Setup.exe and universal Intel/Apple Silicon macOS DMG/ZIP with checksums and exact source/build provenance; preview installers have automatic updates disabled. Signed/notarized releases remain a separate credential-gated workflow. See [release instructions](docs/DESKTOP_RELEASES.md). User data is never uploaded.
+
+The 1.0 Desktop adds explicit period/source semantics, versioned Core calculations
+and closure, traceable internal report drafts, inactive financial scenarios,
+internal approval packets, interval forecasts and manual read-only gateway evidence
+intake. RU/KK/EN work routes preserve the selected site and period. Legal forms,
+actual electronic signatures and equipment writes are not enabled by these tools.
+See [implementation progress and external gates](docs/IZDAR_1_0_PROGRESS.md).
+The release kit also includes a standalone gateway (Python 3.11+) and npm SBOM;
+Desktop itself still requires neither Python nor a server.
 
 Security caveat: the desktop SQLite database and backups are not encrypted by the app. Enable FileVault/BitLocker and restrict OS account access. The alpha lacks per-employee RBAC, cross-device sync, independent penetration testing and regulator-certified calculations. Do not use live confidential plant data before a controlled security review.
 

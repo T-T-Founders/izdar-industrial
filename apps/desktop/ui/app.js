@@ -1,13 +1,69 @@
 "use strict";
 /** No network or browser storage is needed. Every mutation is routed to local IPC. */
 const api = window.izdar;
-const { t, formatNumber: fmt, formatDate: date, issueText, serverText } = window.I18N;
+const { t, formatNumber: fmt, formatDecimal, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
-  flashRow: null, seal: null, preferences: { language: "ru", theme: "system" },
+  imports: [], importIndex: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
+  flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
+  scopeLoading: false, gatewayReview: null, gatewayBusy: false,
+  forecastRuns: [], forecastDraft: null, forecastBusy: false, forecastCoreId: "",
+  approvalPackets: [], approvalDraft: null, approvalBusy: false, ncalayerStatus: null,
+  financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
+  reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
+  coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
+  sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
 };
-let renderedView = null;
+const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status"].map(f => [f, "intake."+f]);
+const STATUS_LABELS = ["raw","reviewed","rejected"].map(s => [s,"intake."+s]);
+const TIME_ZONES = Array.from({length: 57}, (_,i) => (i-28)*30).map(v => [v, "UTC" + (v<0?"-":"+") + String(Math.floor(Math.abs(v)/60)).padStart(2,"0")+":"+String(Math.abs(v)%60).padStart(2,"0")]);
+
+function discardGatewayReview() {
+  if (state.gatewayReview) api.cancelGateway(state.gatewayReview.token).catch(() => {});
+  state.gatewayReview = null;
+}
+function gatewayView() {
+  const r = state.gatewayReview;
+  const controls = '<section class="panel"><p>' + html(t("gateway.policy")) + '</p><button type="button" class="btn primary" id="gateway-pick"' + (!state.facilityId ? ' disabled' : '') + '>' + html(t("gateway.pick")) + '</button></section>';
+  if (!r) return controls;
+  const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd class="mono">' + html(value) + '</dd>';
+  const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td>' + html(s.observed_at_utc) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
+  return controls + '<section class="panel" id="gateway-preview"><h2>' + html(r.filename) + '</h2><p>' + html(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p><p>' + html(t('gateway.verification')) + '</p><dl>' +
+    fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) +
+    fact('sourceHash', r.source_sha256) + fact('packageHash', r.package_sha256) + fact('profileHash', r.profile_sha256) +
+    fact('declaredChain', r.chain_snapshot.chain_head_sha256 || '—') + '</dl><p>' + html(t('gateway.chainWarning')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p><ul>' +
+    r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
+    ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div><p>' + html(t('gateway.previewLimit')) + '</p><ul>' +
+    r.blockers.map(k => '<li>' + html(t(k)) + '</li>').join('') + '</ul>' +
+    (r.synthetic ? '<label><input type="checkbox" id="gateway-synthetic" /> ' + html(t('gateway.acknowledge')) + '</label>' : '') +
+    '<div class="inline-form"><button class="btn primary" type="button" id="gateway-commit"' + (r.blockers.length ? ' disabled' : '') + '>' + html(t('gateway.commit')) + '</button><button class="btn secondary" type="button" id="gateway-cancel">' + html(t('fix.cancel')) + '</button></div></section>';
+}
+document.addEventListener('click', async event => {
+  const pick = event.target.closest('#gateway-pick'), commit = event.target.closest('#gateway-commit');
+  if (event.target.closest('#gateway-cancel')) { discardGatewayReview(); render(); return; }
+  if ((!pick && !commit) || state.gatewayBusy || state.scopeLoading) return;
+  const scope = { sequence: reloadSequence, facility: state.facilityId, org: state.orgId };
+  const current = () => scope.sequence === reloadSequence && scope.facility === state.facilityId && scope.org === state.orgId && state.view === 'gateway';
+  const review = state.gatewayReview, allow = Boolean($('#gateway-synthetic')?.checked);
+  if (commit && (!review || review.blockers.length)) return;
+  if (commit && review.synthetic && !allow) { notify(t('gateway.syntheticAcknowledgement'), true); return; }
+  state.gatewayBusy = true; clearNotice(); render();
+  try {
+    if (pick) {
+      discardGatewayReview();
+      const selected = await api.pickGateway(scope.facility);
+      if (current()) state.gatewayReview = selected;
+      else if (selected) await api.cancelGateway(selected.token);
+    } else {
+      state.gatewayReview = null;
+      const imported = await api.commitGateway(review.token, scope.facility, allow);
+      if (current()) { await reload(); if (scope.facility === state.facilityId && scope.org === state.orgId && state.view === 'gateway') { state.detail = imported; state.view = 'details'; state.recordPage = 0; state.fixRow = null; state.seal = null; } }
+    }
+  } catch (error) { if (current()) notify(errorText(error, t('gateway.invalidEvidence')), true); }
+  finally { state.gatewayBusy = false; render(); }
+});
+
+let renderedView = null, intakePreviewVersion = 0, detailRequest = 0, navigationSequence = 0;
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -16,18 +72,121 @@ const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
-  return text ? serverText(text) : fallback;
+  // Domain codes may carry a row number: "intake.extraCells:12".
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
+}
+
+// Rows are always named by their number in the plant file. Canonical row n of an intake-v3
+// import is file row source_rows[n-2]; older imports number their rows as the file does.
+const rowMapOf = importId => state.importIndex.find(item => item.id === importId)?.source_rows || null;
+const fileRowOf = (importId, row) => rowMapOf(importId)?.[row - 2] ?? row;
+const importName = importId => state.imports.find(item => item.id === importId)?.dataset.filename || importId;
+/** The canonical row behind a file row number, or null when the file has no measurement there. */
+function canonicalRowOf(imported, fileRow) {
+  const canonical = imported.source_rows ? imported.source_rows.indexOf(fileRow) + 2 : fileRow;
+  return Number.isInteger(canonical) && imported.records.some(record => record.row === canonical) ? canonical : null;
+}
+// A row field starts at the first measurement row of the chosen file and follows a file change until edited.
+const rowInput = (id, importId) => {
+  const first = importId ? String(fileRowOf(importId, 2)) : "";
+  return '<input class="form-input" id="' + id + '" required type="number" min="1" step="1" inputmode="numeric" value="' + first + '" data-auto="' + first + '" />';
+};
+document.addEventListener("change", event => {
+  // A period chosen by hand is kept when the forecast screen is left.
+  if (/^(?:accounting|core|report|finance|approval|forecast)-period$/.test(event.target.id)) state.periodBeforeForecast = null;
+  const input = { "measurement-import": $("#measurement-row"), "core-import": $("#core-row") }[event.target.id];
+  if (input && input.value === input.dataset.auto) input.value = input.dataset.auto = String(fileRowOf(event.target.value, 2));
+});
+
+// ---- Readable numbers and times. Display only: stored values are never changed. ----
+const unitLabel = code => { const key = "unit." + code, text = t(key); return text === key ? String(code ?? "") : text; };
+/** {numerator, denominator}: the exact decimal when it ends within 6 places, otherwise rounded half up. */
+function rationalText(value, { places = 2, minPlaces = 0 } = {}) {
+  let n, d;
+  try { n = BigInt(value.numerator); d = BigInt(value.denominator); } catch { return null; }
+  if (d <= 0n) return null;
+  const negative = n < 0n;
+  if (negative) n = -n;
+  let exactPlaces = -1;
+  for (let k = 0, scale = 1n; k <= 6; k++, scale *= 10n) if (n * scale % d === 0n) { exactPlaces = k; break; }
+  const shown = Math.max(exactPlaces >= 0 ? exactPlaces : places, minPlaces), scale = 10n ** BigInt(shown);
+  const q = exactPlaces >= 0 ? n * scale / d : (n * scale * 2n / d + 1n) / 2n;
+  const digits = (q / scale).toString() + (shown ? "." + (q % scale).toString().padStart(shown, "0") : "");
+  return { text: (negative && q ? "-" : "") + digits, exact: exactPlaces >= 0, fraction: (negative ? "-" : "") + n + (d === 1n ? "" : "/" + d) };
+}
+/** An exact quantity as a locale decimal ("≈" when rounded); the exact fraction stays in the tooltip. */
+function quantity(value, unit = "", options = {}) {
+  const shown = value ? rationalText(value, options) : null;
+  if (!shown) return html(options.missing ?? reportLabel("missing"));
+  const suffix = unit ? " " + unitLabel(unit) : "";
+  return '<span class="quantity" title="' + html(t("ui.exactValue", { value: shown.fraction + suffix })) + '">' +
+    html((shown.exact ? "" : "≈ ") + formatDecimal(shown.text) + suffix) + "</span>";
+}
+// A number as written in a file ("1.98" from XLSX) takes the UI decimal separator; digits are kept as is.
+const fileNumber = text => /^-?\d+\.\d+$/.test(String(text ?? "")) ? String(text).replace(".", formatDecimal("0.1")[1]) : String(text ?? "");
+const scrollBehavior = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+const time = iso => '<time datetime="' + html(iso) + '">' + html(date(iso)) + "</time>";
+const utcTime = iso => date(iso, "UTC");
+
+// Names instead of internal ids: a source by its code, a period by its name, a revision by what it describes.
+const sourceCode = id => state.sources.find(s => s.id === id)?.code || "";
+const catalogCode = id => state.coreRevisions.find(r => r.id === id)?.code || "";
+const runLabel = run => [sourceCode(run.source_id), catalogCode(run.catalog_revision_id)].filter(Boolean).join(" · ");
+function revisionLabel(revision, depth = 0) {
+  const kind = coreLabel(revision.kind) + " v" + revision.version;
+  if (revision.kind === "source") return kind + " · " + (sourceCode(revision.code) || revision.code);
+  if (revision.kind === "period") return kind + " · " + (state.periods.find(p => p.id === revision.code)?.name || revision.code);
+  if (revision.kind === "review") {
+    const target = state.coreRevisions.find(r => r.id === revision.code);
+    return kind + " → " + (target && depth < 2 ? revisionLabel(target, depth + 1) : revision.code);
+  }
+  return kind + " · " + revision.code;
 }
 
 let noticeTimer = 0;
+// The notice sticks to the top of the window, so it is seen however far the page is scrolled.
 function notify(message, error = false) {
   const el = $("#notice");
   window.clearTimeout(noticeTimer);
-  el.textContent = String(message || "");
+  el.setAttribute("role", error ? "alert" : "status");
+  el.setAttribute("aria-live", error ? "assertive" : "polite");
+  $("#notice-text").textContent = String(message || "");
   // Re-trigger the arrival animation for consecutive notices.
   el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden");
   el.classList.toggle("error", error);
   if (!error) noticeTimer = window.setTimeout(() => el.classList.add("hidden"), 6500);
+}
+function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden"); }
+
+// A failed save keeps what was typed: the screen is drawn again and the values are put back.
+function keepInputs() {
+  return [...$("#content").querySelectorAll("input, select, textarea")].map(el => {
+    const key = el.id ? "#" + CSS.escape(el.id) : el.dataset.financeSelect ? '[data-finance-select="' + CSS.escape(el.dataset.financeSelect) + '"]' : null;
+    return key && [key, el.type === "checkbox" ? el.checked : el.multiple ? [...el.selectedOptions].map(o => o.value) : el.value];
+  }).filter(Boolean);
+}
+function restoreInputs(kept) {
+  for (const [key, value] of kept) {
+    const el = $("#content").querySelector(key);
+    if (!el) continue;
+    if (el.type === "checkbox") el.checked = value;
+    else if (el.multiple) for (const option of el.options) option.selected = value.includes(option.value);
+    else if (el.tagName !== "SELECT" || [...el.options].some(option => option.value === value)) el.value = value;
+  }
+  const basis = $("#finance-basis"), mrp = $("#finance-mrp");
+  if (basis && mrp) { mrp.disabled = basis.value !== "MRP_per_t"; mrp.required = !mrp.disabled; }
+}
+/** After a failed action: typed values back, and the message next to the form's button when there is one. */
+function showFailure(message, formId, kept) {
+  restoreInputs(kept);
+  const form = formId ? document.getElementById(formId) : null;
+  if (form) formError(form, message); else notify(message, true);
+}
+// A late result/error must not restore another screen's draft or input values.
+function contextGuard() {
+  const org = state.orgId, facility = state.facilityId, period = state.periodId, navigation = navigationSequence;
+  return () => org === state.orgId && facility === state.facilityId && period === state.periodId && navigation === navigationSequence;
 }
 
 const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -54,24 +213,53 @@ function fadeTheme() {
   root.classList.add("theme-fade");
   themeFadeTimer = window.setTimeout(() => root.classList.remove("theme-fade"), 250);
 }
+let preferenceSequence = 0;
 async function savePreferences(change) {
   state.preferences = { ...state.preferences, ...change };
   applyPreferences();
+  if ("language" in change) clearNotice();
   if (state.status && "language" in change) { selectControls(); render(true); }
-  try { state.preferences = await api.setPreferences(state.preferences); } catch { /* keep the in-memory choice */ }
+  const sequence = ++preferenceSequence;
+  // Only the reply to the latest click may replace what the screen shows.
+  try { const saved = await api.setPreferences(state.preferences); if (sequence === preferenceSequence) state.preferences = saved; }
+  catch { /* keep the in-memory choice */ }
 }
 
+let reloadSequence=0;
+function setContentBusy(busy) {
+  $("#content").setAttribute("aria-busy", String(busy));
+  $("#screen-status").textContent = busy ? t("ux.loading") : "";
+}
 async function reload() {
-  const [organizations, facilities, status, indicators] = await Promise.all([api.organizations(), api.facilities(), api.status(), api.indicators()]);
-  state.organizations = organizations; state.facilities = facilities; state.status = status; state.indicators = indicators;
-  if (!organizations.some(o => o.id === state.orgId)) state.orgId = organizations[0]?.id || "";
-  const validSites = facilities.filter(f => f.organization_id === state.orgId);
-  if (!validSites.some(f => f.id === state.facilityId)) state.facilityId = validSites[0]?.id || "";
-  state.imports = state.facilityId ? await api.imports(state.facilityId) : [];
-  state.audit = state.facilityId ? await api.auditTrail(state.facilityId) : [];
-  state.limits = state.facilityId ? (await api.facilityLimits(state.facilityId)).limits : [];
-  selectControls();
-  render();
+  discardGatewayReview();
+  const sequence=++reloadSequence, requested={orgId:state.orgId,facilityId:state.facilityId,sourceId:state.sourceId,periodId:state.periodId,coreCatalogId:state.coreCatalogId};
+  state.scopeLoading=true;setContentBusy(true);$("#import-button").disabled=true;
+  for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
+  try {
+    const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
+    const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
+    const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
+    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId)]):[[],[],{limits:[]},[],[],[],[],[]];
+    const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
+    // Without a choice yet, open the most recently finished period: that is where the work is.
+    const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
+    const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:finished?.id||periods[0]?.id||"";
+    const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
+    if(sequence!==reloadSequence)return;
+    // Until a substance is chosen, the coverage check starts with one the site's files contain.
+    const siteIndicators=new Set(importIndex.flatMap(item=>item.indicators));
+    const coverageIndicator=state.coverageChosen||!siteIndicators.size||siteIndicators.has(state.coverageIndicator)?state.coverageIndicator:indicators.find(i=>siteIndicators.has(i))||state.coverageIndicator;
+    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
+      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
+      forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
+      financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
+      coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog" && !revisions.some(n=>n.supersedes_id===r.id))?.id||"",
+      coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
+    $("#demo-badge").classList.toggle("hidden", !status?.demo);
+    selectControls();render();
+  } finally {
+    if(sequence===reloadSequence){state.scopeLoading=false;setContentBusy(Boolean(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy));}
+  }
 }
 
 function selectControls() {
@@ -91,26 +279,99 @@ function selectControls() {
 }
 
 function setPage(view) {
+  navigationSequence++; detailRequest++;
+  discardGatewayReview();
+  if (state.intake) { api.cancelImport(state.intake.token).catch(() => {}); state.intake = null; }
+  // A message about the previous screen must not stay on the next one.
+  clearNotice();
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
+  if (view === "forecast") openForecastScreen().catch(() => {});
+  // Leaving the forecast puts back the period it switched away from (unless one was chosen there).
+  else if (state.periodBeforeForecast) {
+    state.periodId = state.periodBeforeForecast; state.periodBeforeForecast = null;
+    reload().catch(error => notify(errorText(error, t("msg.localError")), true));
+  }
+}
+// Scenarios belong to a period in progress, not to the last finished one that other screens open:
+// the forecast screen moves to the latest period with saved scenarios (else the current period)
+// and opens the newest scenario. Other screens keep their period.
+async function openForecastScreen() {
+  if (!state.forecastRuns.length && state.periods.length > 1) {
+    const sequence = reloadSequence, now = new Date().toISOString();
+    let target = null;
+    for (const period of [...state.periods].sort((a, b) => b.end_utc.localeCompare(a.end_utc))) {
+      if (period.id !== state.periodId && (await api.listForecastRuns(period.id)).length) { target = period; break; }
+    }
+    target ||= state.periods.find(p => p.start_utc <= now && now < p.end_utc);
+    if (sequence !== reloadSequence || state.view !== "forecast") return;
+    if (target && target.id !== state.periodId) { state.periodBeforeForecast = state.periodId; state.periodId = target.id; await reload(); }
+  }
+  if (state.view === "forecast" && !state.forecastDraft && state.forecastRuns[0]) {
+    await forecastAction(() => api.getForecastRun(state.forecastRuns[0].id), true);
+  }
 }
 function render(animate = false) {
+  const focus = captureContentFocus();
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
-    const active = node.dataset.nav === state.view || (state.view === "details" && node.dataset.nav === "imports");
+    const active = node.dataset.nav === state.view || (["details", "intake"].includes(state.view) && node.dataset.nav === "imports");
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
   }
   $("#page-title").textContent = t("title." + state.view);
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView };
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
+  setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
   content.innerHTML = views[state.view]();
+  if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
-  const viewKey = state.view + (state.detail?.id || "");
+  const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
+  const changed = renderedView !== null && viewKey !== renderedView;
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
   renderedView = viewKey;
+  accessibleContent();
+  if (changed) $("#page-title").focus();
+  else restoreContentFocus(focus);
   // CSP style-src 'self' blocks inline style attributes; CSSOM assignment is allowed.
   for (const bar of document.querySelectorAll(".trend-bar[data-pct]")) bar.style.height = bar.dataset.pct + "%";
 }
+
+// Replace only the content, while keeping keyboard position on same-screen
+// updates. Selectors contain escaped, fixed attribute names, never user code.
+function captureContentFocus() {
+  const el = document.activeElement;
+  if (!$("#content").contains(el)) return null;
+  const attr = [...el.attributes].find(a => a.name.startsWith("data-") && !["data-auto", "data-pct"].includes(a.name));
+  const selector = el.id ? "#" + CSS.escape(el.id) : attr ? "[" + attr.name + '="' + CSS.escape(attr.value) + '"]' : null;
+  return { selector, start: el.selectionStart, end: el.selectionEnd };
+}
+function restoreContentFocus(focus) {
+  if (!focus) return;
+  const el = focus.selector && $("#content").querySelector(focus.selector);
+  if (el && !el.disabled && el.getClientRects().length) {
+    el.focus({ preventScroll: true });
+    if (typeof focus.start === "number" && typeof el.setSelectionRange === "function") el.setSelectionRange(focus.start, focus.end);
+  } else if (document.activeElement === document.body) $("#page-title").focus();
+}
+function accessibleContent() {
+  for (const [i, table] of [...$("#content").querySelectorAll("table")].entries()) {
+    const label = table.closest(".panel")?.querySelector("h2")?.textContent || $("#page-title").textContent;
+    const caption = document.createElement("caption");
+    caption.className = "sr-only"; caption.textContent = label;
+    if (!table.caption) table.prepend(caption);
+    for (const th of table.querySelectorAll("thead th")) th.scope = "col";
+    const wrap = table.closest(".table-wrap");
+    if (wrap) { wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", label + " · " + (i + 1)); }
+  }
+  updateTableScrolling();
+}
+function updateTableScrolling() {
+  for (const wrap of document.querySelectorAll(".table-wrap")) {
+    if (wrap.scrollWidth > wrap.clientWidth + 1) wrap.tabIndex = 0;
+    else wrap.removeAttribute("tabindex");
+  }
+}
+window.addEventListener("resize", updateTableScrolling);
 
 function empty(message, action = "") {
   return '<div class="empty"><strong>' + html(message) + "</strong>" + action + "</div>";
@@ -132,7 +393,7 @@ function reportTable(imports) {
 function overviewView() {
   const imports = state.imports;
   const trend = [...imports].reverse().slice(-12);
-  return '<section class="two-column"><div class="panel"><h2>' + html(t("overview.recent")) + "</h2>" +
+  return workflowView() + '<section class="two-column"><div class="panel"><h2>' + html(t("overview.recent")) + "</h2>" +
     (imports.length ? reportTable(imports.slice(0, 5)) : empty(t(state.facilityId ? "overview.noImports" : "overview.setup"),
       state.facilityId ? importAction() : '<button type="button" class="btn primary" data-nav="organizations">' + html(t("action.add")) + "</button>")) +
     '</div><div class="panel"><h2>' + html(t("overview.share")) + "</h2>" +
@@ -141,6 +402,86 @@ function overviewView() {
       return '<div class="trend-item" title="' + html(r.dataset.filename) + " · " + pct + '%"><div class="trend-track"><div class="trend-bar" data-pct="' + pct +
         '"></div></div><span>' + pct + "%</span></div>";
     }).join("") + "</div>" : empty(t("overview.noData"))) + "</div></section>";
+}
+
+function workflowView() {
+  if (!state.facilityId) return "";
+  const steps = [
+    ["imports", "workflow.files", "workflow.filesHint", state.imports.length],
+    ["accounting", "workflow.periods", "workflow.periodsHint", state.periods.length],
+    ["core", "workflow.core", "workflow.coreHint", state.coreRuns.length],
+    ["reports", "workflow.reports", "workflow.reportsHint", state.reportRevisions.length],
+    ["approvals", "workflow.approvals", "workflow.approvalsHint", state.approvalPackets.length],
+  ];
+  return '<section class="panel" id="workflow"><h2>' + html(t("workflow.title")) + '</h2><label class="input-field">' + html(t("workflow.period")) + coreSelect("workflow-period", state.periods.length ? state.periods.map(p => [p.id, p.name + " · " + p.time_zone]) : [["", t("workflow.noPeriod")]], state.periodId) + '</label><ol class="workflow-list">' +
+    steps.map(([view, label, hint, count]) => '<li><button class="link" type="button" data-nav="' + view + '">' + html(t(label)) + '</button><small>' + html(t(hint)) + '</small><small>' + html(t("workflow.count", { n: fmt(count) })) + '</small></li>').join("") + '</ol><p class="panel-note">' + html(t("workflow.scopeHint")) + '</p></section>';
+}
+document.addEventListener("change", async event => {
+  if (event.target.id !== "workflow-period") return;
+  state.periodId = event.target.value; state.periodBeforeForecast = null;
+  try { await reload(); } catch (error) { notify(errorText(error, t("msg.localError")), true); }
+});
+
+// Unit and status codes of the canonical row are shown in the interface language.
+const previewCell = (index, value) => index === 6 ? unitLabel(value) : index === 7 ? t(STATUS_LABELS.find(([code]) => code === value)?.[1] ?? "") || value : value;
+const NOTE_KEYS = { totals_words: "intake.note.totals_words", rows_above_header: "intake.note.rows_above_header", rate_column: "intake.note.rate_column", hidden_rows: "intake.note.hidden_rows", hidden_columns: "intake.note.hidden_columns", several_sheets: "intake.note.several_sheets" };
+function intakeView() {
+  const r = state.intake;
+  if (!r) return empty(t("intake.empty"), importAction());
+  const m = r.mapping;
+  const option = (value, label, selected) => '<option value="' + html(value) + '"' + (selected ? " selected" : "") + ">" + html(label) + "</option>";
+  const columnOptions = field => r.headers.map((label, i) => option(i, label, m.columns[field] === i)).join("");
+  const fieldSelect = ([field, label]) => {
+    let special = option("", "—", m.columns[field] === null);
+    if (field === "facility_id") special = option("selected", t("intake.selected") + " · " + r.facility_code, m.facility === "selected");
+    if (field === "observation_id") special = option("row", t("intake.generatedId"), m.observation_id === "row");
+    if (field === "status") special = option("", t("intake.defaultStatus"), m.columns.status === null);
+    // A file without a unit column can state one unit for every row ("Выброс, т").
+    if (field === "unit") special += ["kg", "t", "g"].map(code =>
+      option("unit:" + code, t("intake.unitFixed", { unit: unitLabel(code) }), m.columns.unit === null && m.unit_default === code)).join("");
+    return '<div class="input-field"><label for="map-' + field + '">' + html(t(label)) + '</label><select class="form-input" id="map-' + field +
+      '" data-map="' + field + '">' + special + columnOptions(field) + "</select></div>";
+  };
+  const statuses = m.columns.status === null ? [] : r.statusValues.filter(s => !["raw", "reviewed", "rejected"].includes(s.value.toLowerCase()));
+  const preview = r.preview || { rows: [] };
+  const zones = (r.offsets || TIME_ZONES.map(([v]) => v)).map(v => TIME_ZONES.find(([z]) => z === v) || [v, "UTC" + (v < 0 ? "-" : "+") +
+    String(Math.floor(Math.abs(v) / 60)).padStart(2, "0") + ":" + String(Math.abs(v) % 60).padStart(2, "0")]);
+  const showZone = r.naiveTimes || m.utc_offset_minutes !== null || m.time_column != null || preview.error === "intake.timeZoneRequired";
+  const indicators = r.indicatorValues || [];
+  // What the operator must see before loading: skipped rows follow the current mapping (preview).
+  const list = (items, count) => count > items.length ? t("intake.andMore", { list: items.join(", "), n: fmt(count - items.length) }) : items.join(", ");
+  const skipped = preview.skipped && !preview.error ? { rows: preview.skipped.slice(0, 20).map(s => s.row), count: preview.skipped.length } : (r.notes || []).find(n => n.code === "skipped_rows");
+  const notes = [...(skipped?.count ? [t("intake.note.skipped_rows", { rows: list(skipped.rows.map(fmt), skipped.count) })] : []),
+    ...(r.notes || []).filter(n => NOTE_KEYS[n.code]).map(n => t(NOTE_KEYS[n.code], {
+      rows: list((n.rows || []).map(fmt), n.count || 0), columns: (n.columns || []).join(", "), sheets: (n.sheets || []).map(s => "«" + s + "»").join(", ") }))];
+  return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
+    fmt(r.rows) + "</span></div>" +
+    (notes.length ? '<ul class="intake-notes">' + notes.map(text => "<li>" + html(text) + "</li>").join("") + "</ul>" : "") +
+    (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
+      r.sheets.map((name, i) => option(i, name + ((r.hiddenSheets || []).includes(i) ? " (" + t("intake.hidden") + ")" : ""), m.sheet === i)).join("") + "</select></div></div>" : "") +
+    '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") +
+    '<div class="input-field"><label for="map-time">' + html(t("intake.timeColumn")) + '</label><select class="form-input" id="map-time">' +
+      option("", t("intake.noTimeColumn"), m.time_column == null) + r.headers.map((label, i) => option(i, label, m.time_column === i)).join("") + "</select></div></div>" +
+    (showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
+      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
+    (indicators.length ? '<h3 class="mt-20">' + html(t("intake.indicators")) + '</h3><div class="mapping-grid">' + indicators.map(s =>
+      '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-indicator="' + html(s.key) + '">' +
+      option("", t("intake.keepUnknown"), !(m.indicator_map || {})[s.key]) + (r.indicators || []).map(code => option(code, code, (m.indicator_map || {})[s.key] === code)).join("") +
+      "</select></div>").join("") + "</div>" : "") +
+    (statuses.length ? '<h3 class="mt-20">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
+      '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
+      STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
+    '<h3 class="mt-20">' + html(t("intake.preview")) + '</h3>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
+      '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
+      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
+    '<div class="actions mt-20"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
+}
+async function refreshIntakePreview() {
+  const r = state.intake, version = ++intakePreviewVersion;
+  let preview;
+  try { preview = await api.previewMapping(r.token, r.mapping); }
+  catch (error) { preview = { rows: [], error: errorText(error, t("intake.previewFailed")) }; }
+  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
 }
 
 function organizationsView() {
@@ -162,6 +503,10 @@ function organizationsView() {
       sites.map(site => '<tr><td class="mono">' + html(site.code) + "</td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") +
       "</tbody></table></div>" : "") :
     empty(t("org.first"))) + "</div>" +
+    (state.facilityId ? '<div class="panel"><form id="reporting-form" class="inline-form">' +
+    label("limits.reportingDay", '<select class="form-input" id="reporting-offset">' +
+      TIME_ZONES.filter(([v]) => v >= -720).map(([v, l]) => '<option value="' + v + '"' + (v === state.reportingOffset ? " selected" : "") + ">" + html(l) + "</option>").join("") + "</select>") +
+    "</form></div>" : "") +
     (state.facilityId ? '<div class="panel"><h2>' + html(t("limits.title")) + "</h2>" +
     '<form id="limit-form" class="inline-form">' +
     label("limits.indicator", '<select class="form-input" id="limit-indicator">' +
@@ -183,12 +528,90 @@ function importsView() {
 
 function auditView() {
   return '<section class="panel">' +
-    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("audit.row", "num") +
+    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
       th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
-      state.audit.map(e => "<tr><td>" + html(date(e.timestamp)) + "</td><td>" + html(e.actor) +
-      '</td><td class="num">' + fmt(e.row_number) + "</td><td>" + html(e.old_value) + " → " + html(e.new_value) + "</td><td>" + html(e.reason) +
+      state.audit.map(e => '<tr><td class="nowrap">' + html(date(e.timestamp)) + '</td><td class="nowrap">' + html(e.actor) +
+      '</td><td class="file"><button type="button" class="link" data-open="' + html(e.import_id) + '">' + html(e.filename ?? importName(e.import_id)) + "</button>" +
+      '</td><td class="num">' + fmt(e.file_row ?? e.row_number) + "</td><td>" +
+      // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
+      (e.kind === "confirm" ? html(t("audit.confirmed", { value: e.old_value })) : html(e.old_value) + " → " + html(e.new_value)) + "</td><td>" + html(e.reason) +
       "</td></tr>").join("") + "</tbody></table></div>" :
       empty(t("audit.empty"))) + "</section>";
+}
+
+function accountingView() {
+  if (!state.facilityId) return empty(t("msg.addFacilityFirst"));
+  const field = (key, control) => '<label class="input-field">' + html(t(key)) + control + "</label>";
+  const input = (id, extra = "") => '<input class="form-input" id="' + id + '" required ' + extra + " />";
+  const options = (items, selected, label) => items.map(item => '<option value="' + html(item.id) + '"' +
+    (item.id === selected ? " selected" : "") + ">" + html(label(item)) + "</option>").join("");
+  const sourceOptions = options(state.sources, state.sourceId, s => s.code + " · " + s.name);
+  const periodOptions = options(state.periods, state.periodId, p => p.name + " · " + p.time_zone);
+  const controls = '<div class="panel"><div class="inline-form">' +
+    field("accounting.source", '<select class="form-input" id="accounting-source">' + sourceOptions + "</select>") +
+    field("accounting.period", '<select class="form-input" id="accounting-period">' + periodOptions + "</select>") +
+    field("accounting.indicator", '<select class="form-input" id="accounting-indicator">' + state.indicators.map(i => '<option' +
+      (i === state.coverageIndicator ? " selected" : "") + ">" + html(i) + "</option>").join("") + "</select>") +
+    '<button class="btn primary" type="button" data-action="coverage"' +
+      (!state.sourceId || !state.periodId || state.coverageLoading ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
+    '<p class="muted">' + html(t("accounting.noMass")) + "</p></div>";
+  const create = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
+    field("accounting.code", input("source-code", 'maxlength="64" pattern="[A-Za-z0-9_\\-]+"')) +
+    field("accounting.name", input("source-name", 'maxlength="160"')) +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>" +
+    '<div class="panel"><h2>' + html(t("accounting.newPeriod")) + '</h2><form id="period-form" class="inline-form">' +
+    field("accounting.name", input("period-name", 'maxlength="160"')) +
+    field("accounting.start", input("period-start", 'maxlength="35" placeholder="2026-10-01T00:00:00Z"')) +
+    field("accounting.end", input("period-end", 'maxlength="35" placeholder="2026-10-02T00:00:00Z"')) +
+    field("accounting.zone", input("period-zone", 'maxlength="64" value="UTC"')) +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>";
+  const mapping = state.sourceId && state.periodId && state.imports.length ? '<div class="panel"><h2>' + html(t("accounting.mapping")) +
+    '</h2><form id="measurement-form" class="inline-form">' +
+    field("accounting.file", '<select class="form-input" id="measurement-import" required>' +
+      options(state.imports, "", i => i.dataset.filename) + "</select>") +
+    field("accounting.row", rowInput("measurement-row", state.imports[0]?.id)) +
+    field("accounting.type", '<select class="form-input" id="measurement-type">' +
+      ["instantaneous", "interval_mass", "cumulative_meter", "estimated"].map(type => '<option value="' + type + '">' + html(t("accounting." + type)) + "</option>").join("") + "</select>") +
+    field("accounting.start", input("measurement-start", 'maxlength="35" disabled placeholder="2026-10-01T00:00:00Z"')) +
+    field("accounting.end", input("measurement-end", 'maxlength="35" disabled placeholder="2026-10-01T01:00:00Z"')) +
+    field("accounting.reason", input("measurement-reason", 'maxlength="1000"')) +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.bind")) + "</button></form></div>" : "";
+  const result = state.coverage;
+  let report = "";
+  if (state.coverageLoading) report = '<div class="panel" role="status">' + html(t("accounting.loading")) + "</div>";
+  else if (result) {
+    const facts = new Map(result.input_manifest.facts.map(f => [f.id, f]));
+    const trace = ids => ids.slice(0, 100).map(id => {
+      const f = facts.get(id), file = state.imports.find(i => i.id === f?.import_id);
+      return file ? '<button type="button" class="link" data-open="' + html(file.id) + '">' + html(file.dataset.filename) +
+        " · " + html(t("issues.row", { n: fmt(fileRowOf(file.id, f.row_number)) })) + "</button>" : html(id);
+    }).join(", ");
+    report = '<section class="panel" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
+      html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
+      "</dt><dd>" + fmt(result.covered_ms / 3600000) + "</dd></div><div><dt>" + html(t("accounting.missing")) + "</dt><dd>" +
+      fmt(result.missing_ms / 3600000) + "</dd></div></dl><h3>" + html(t("accounting.gaps")) + "</h3><ul>" +
+      result.gaps.slice(0, 100).map(g => "<li>" + time(g.start_utc) + " → " + time(g.end_utc) + "</li>").join("") +
+      "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
+        "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
+      (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
+      '<details><summary>' + html(t("accounting.trace")) + '</summary><p class="mono">SHA-256: ' + html(result.output_sha256) + "</p><ul>" +
+      result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
+        " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul>" +
+      (result.input_manifest.facts.length > 100 ? "<p>" + html(t("accounting.limited")) + "</p>" : "") + "</details></section>";
+  }
+  return controls + report + mapping + create;
+}
+
+async function checkCoverage() {
+  if(state.scopeLoading)return;
+  if (state.coverageLoading || !state.sourceId || !state.periodId) return;
+  const input = { source_id: state.sourceId, period_id: state.periodId, indicator: state.coverageIndicator };
+  state.coverageLoading = true; state.coverage = null; render();
+  try {
+    const result = await api.getPeriodCoverage(input);
+    if (state.sourceId === input.source_id && state.periodId === input.period_id && state.coverageIndicator === input.indicator) state.coverage = result;
+  } catch (error) { notify(errorText(error, t("accounting.calculationFailed")), true); }
+  finally { state.coverageLoading = false; render(); }
 }
 
 // The digest is shown only as the result of a check, never as standing text.
@@ -206,6 +629,8 @@ function detailsView() {
   if (state.recordPage > maxPage) state.recordPage = maxPage;
   const paged = recs.slice(state.recordPage * limit, (state.recordPage + 1) * limit);
   const fixed = new Set((r.remediations || []).map(e => e.row_number));
+  // Rows are shown with their number in the plant file (title rows and blank lines included).
+  const fileRow = row => r.source_rows?.[row - 2] ?? row;
   const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
   return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" +
     '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) + "</span></div>" +
@@ -213,36 +638,49 @@ function detailsView() {
     '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
     html(t("details.pekCsv")) + "</button></div></div>" +
     '<div id="seal-slot">' + seal(r.dataset.sha256) + "</div>" +
+    (r.gateway_evidence ? '<p id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p><p>' + html(t('gateway.rowReference')) + '</p><p class="mono">' + html(t('gateway.run') + ': ' + r.gateway_evidence.run_id + ' · ' + t('gateway.profileHash') + ': ' + r.gateway_evidence.profile_sha256) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>' : '') +
     '<dl class="facts">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
     fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
-    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(state.fixRow) })) + '</h2>' +
+    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
       '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
       (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
-      '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" /></label>' +
+      '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" value="' +
+      html(recs.find(rec => rec.row === state.fixRow)?.value ?? "") + '" /></label>' +
       '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
       '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : "") +
-    '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count">' + fmt(r.issues.length) + "</span></div>" +
-    (r.issues.length ? '<div class="issues">' + r.issues.slice(0, 150).map(item => {
+    '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count" title="' + html(t("issues.count")) + '">' + fmt(r.issues.length) + "</span></div>" +
+    // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
+    (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(item.row) })) + "</span><span>" + html(issueText(item.code, item.message)) + "</span></div>";
+      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
     }).join("") + "</div>" : empty(t("issues.none"))) +
     (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
-    '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count">' + fmt(recs.length) + "</span>" +
+    '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count" title="' + html(t("records.count")) + '">' + fmt(recs.length) + "</span>" +
     (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="' + html(t("records.prev")) + '"' + (state.recordPage === 0 ? " disabled" : "") +
     ">←</button><span>" + (state.recordPage + 1) + " / " + (maxPage + 1) +
     '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">→</button></div>" : "") +
     '</div><div class="table-wrap"><table><thead><tr>' + th("records.row", "num") + th("records.id") + th("records.source") + th("records.time") +
     th("records.indicator") + th("records.value", "num") + th("records.quality") + "<th></th></tr></thead><tbody>" +
-    paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(rec.row) + '</td><td class="mono">' + html(rec.observation_id) +
-    '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono">' + html(rec.observed_at_utc) + "</td><td>" +
-    html(rec.indicator) + '</td><td class="num">' + html(rec.value) + " " + html(rec.unit) +
+    paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(fileRow(rec.row)) + '</td><td class="mono">' + html(rec.observation_id) +
+    '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono nowrap">' + html(utcTime(rec.observed_at_utc)) + "</td><td>" +
+    html(rec.indicator) + '</td><td class="num">' + html(fileNumber(rec.value)) + " " + html(unitLabel(rec.unit)) +
     "</td><td>" + (rec.quality === "valid" ? "" : '<span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>") +
     (fixed.has(rec.row) ? ' <span class="badge plain">' + html(t("fix.fixed")) + "</span>" : "") +
-    '</td><td class="num"><button class="link" data-fix="' + rec.row + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
+    '</td><td class="num"><button class="link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
 }
 
+// Confirmable codes come from the import's own ruleset (v3: relative_outlier only).
 function hasOutlier(report, row) {
-  return report.issues.some(issue => issue.row === row && issue.code === "relative_outlier");
+  const codes = report.confirmable_codes || ["relative_outlier"];
+  return report.issues.some(issue => issue.row === row && codes.includes(issue.code));
+}
+function issueEvidence(item) {
+  const parts = [];
+  if (item.related_file) parts.push(t("issues.relatedFile", { file: item.related_file }));
+  // Small typical masses keep three significant digits instead of rounding to 0.
+  if (Number.isFinite(item.expected_kg)) parts.push(t("issues.expected", { kg: item.expected_kg >= 0.01 ? fmt(item.expected_kg) : String(Number(item.expected_kg.toPrecision(3))) }));
+  if (Number.isFinite(item.run_length)) parts.push(t("issues.run", { n: fmt(item.run_length) }));
+  return parts.length ? ' <span class="muted">(' + html(parts.join("; ")) + ")</span>" : "";
 }
 
 // Form errors are shown next to the submit button, not only in the page header.
@@ -250,44 +688,89 @@ function formError(form, message, field = null) {
   clearFormError(form);
   const note = document.createElement("p");
   note.className = "form-error";
+  note.id = (form.id || "local-form") + "-error";
+  note.tabIndex = -1;
   note.setAttribute("role", "alert");
   note.textContent = message;
   form.append(note);
-  if (field) { field.setAttribute("aria-invalid", "true"); field.focus({ preventScroll: true }); }
-  note.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  if (field) {
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", [...new Set([...(field.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean), note.id])].join(" "));
+    field.focus({ preventScroll: true });
+  } else note.focus({ preventScroll: true });
+  note.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
 }
 function clearFormError(form) {
-  form.querySelector(".form-error")?.remove();
+  const note = form.querySelector(".form-error");
+  if (note) for (const field of form.querySelectorAll("[aria-describedby]")) {
+    const ids = field.getAttribute("aria-describedby").split(/\s+/).filter(id => id !== note.id);
+    if (ids.length) field.setAttribute("aria-describedby", ids.join(" ")); else field.removeAttribute("aria-describedby");
+  }
+  note?.remove();
   for (const field of form.querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
 }
 
 async function openDetails(id) {
+  if (state.scopeLoading) return;
+  const request = ++detailRequest, sequence = reloadSequence, navigation = navigationSequence, facility = state.facilityId;
+  const current = () => request === detailRequest && sequence === reloadSequence && navigation === navigationSequence && facility === state.facilityId;
   try {
-    state.detail = await api.importDetails(id);
+    const detail = await api.importDetails(id);
+    if (!current() || detail.facility_id !== facility) return;
+    state.detail = detail;
     state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null; render();
-  } catch (error) { notify(errorText(error, t("msg.openFailed")), true); }
+  } catch (error) { if (current()) notify(errorText(error, t("msg.openFailed")), true); }
 }
 
+const inFlight = new Set();
 async function run(action, successKey, form = null) {
+  if(state.scopeLoading)return null;
+  const key = form || successKey;
+  if (inFlight.has(key)) return null;
+  inFlight.add(key);
+  const sequence = reloadSequence, navigation = navigationSequence, org = state.orgId, facility = state.facilityId;
+  const current = () => sequence === reloadSequence && navigation === navigationSequence && org === state.orgId && facility === state.facilityId;
+  const buttons = form ? [...form.querySelectorAll("button")] : [];
+  for (const b of buttons) b.disabled = true;
   if (form) clearFormError(form);
   try {
     const result = await action();
+    if (!current()) return null;
     if (result) {
       await reload();
+      if (reloadSequence !== sequence + 1 || navigationSequence !== navigation || org && org !== state.orgId || facility && facility !== state.facilityId) return null;
       if (successKey) notify(t(successKey));
     }
     return result;
   } catch (error) {
+    if (navigationSequence !== navigation || org !== state.orgId || facility !== state.facilityId) return null;
     const message = errorText(error, t("msg.localError"));
     if (form?.isConnected) formError(form, message); else notify(message, true);
     return null;
-  }
+  } finally { inFlight.delete(key); for (const b of buttons) b.disabled = false; }
 }
 
+let importing = false;
 async function importFile() {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
-  const loaded = await run(() => api.importCsv(state.facilityId), "msg.imported");
-  if (loaded) await openDetails(loaded.id);
+  if (importing) return;
+  importing = true;
+  clearNotice();
+  const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
+  const current = () => facility === state.facilityId && navigation === navigationSequence && sequence === reloadSequence;
+  try {
+    const picked = await api.pickImport(facility);
+    if (!picked) return;
+    if (!current()) { if (picked.review) await api.cancelImport(picked.review.token); return; }
+    if (picked.imported) {
+      await reload();
+      if (facility !== state.facilityId || navigation !== navigationSequence || reloadSequence !== sequence + 1) return;
+      notify(t("msg.imported")); await openDetails(picked.imported.id); return;
+    }
+    state.intake = picked.review; state.view = "intake"; state.detail = null; render();
+    window.scrollTo({ top: 0 });
+  } catch (error) { if (current()) notify(errorText(error, t("msg.openFailed")), true); }
+  finally { importing = false; }
 }
 
 async function verifyIntegrity() {
@@ -305,18 +788,24 @@ async function verifyIntegrity() {
       $("#seal").classList.add(state.seal);
     }
     notify(t(ok ? "msg.verified" : "msg.mismatch"), !ok);
-  } catch (error) { notify(errorText(error, t("msg.verifyFailed")), true); }
+  } catch (error) { if (state.detail?.id === id) notify(errorText(error, t("msg.verifyFailed")), true); }
 }
 
+// Browser "required" bubbles follow the OS language; the interface language is used instead.
+document.addEventListener("invalid", event => { if (event.target.validity?.valueMissing) event.target.setCustomValidity(t("msg.fieldRequired")); }, true);
+document.addEventListener("input", event => event.target.setCustomValidity?.(""), true);
+document.addEventListener("change", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("click", async event => {
+  if (event.target.closest("#notice-close")) { clearNotice(); return; }
+  if (event.target.closest(".skip-link")) { $("#page-title").focus(); return; }
   const lang = event.target.closest("[data-lang]");
-  if (lang) { await savePreferences({ language: lang.dataset.lang }); return; }
+  if (lang) { const kept = keepInputs(); await savePreferences({ language: lang.dataset.lang }); restoreInputs(kept); return; }
   const theme = event.target.closest("[data-theme-choice]");
   if (theme) { fadeTheme(); await savePreferences({ theme: theme.dataset.themeChoice }); return; }
   const nav = event.target.closest("[data-nav]");
   if (nav) { setPage(nav.dataset.nav); return; }
   const open = event.target.closest("[data-open]");
-  if (open) { await openDetails(open.dataset.open); return; }
+  if (open) { clearNotice(); await openDetails(open.dataset.open); return; }
   const paginate = event.target.closest("[data-record]");
   if (paginate) { state.recordPage += paginate.dataset.record === "next" ? 1 : -1; render(); return; }
   const removed = event.target.closest("[data-limit-remove]");
@@ -329,11 +818,13 @@ document.addEventListener("click", async event => {
   const fix = event.target.closest("[data-fix]");
   if (fix) {
     state.fixRow = Number(fix.dataset.fix); render();
-    $("#remediation-panel").scrollIntoView({ behavior: "smooth", block: "center" });
-    $("#fix-value").focus({ preventScroll: true });
+    $("#remediation-panel").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+    $("#fix-value").focus({ preventScroll: true }); $("#fix-value").select();
     return;
   }
+  if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
+  if (action === "coverage") { await checkCoverage(); return; }
   if (action === "cancel-fix") { state.fixRow = null; render(); return; }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
@@ -352,22 +843,82 @@ document.addEventListener("click", async event => {
   if (event.target.closest("#verify-button")) await verifyIntegrity();
 });
 document.addEventListener("submit", async event => {
-  if (event.target.id === "remediation-form") {
+  if (event.target.id === "intake-form") {
+    event.preventDefault();
+    const form = event.target, r = state.intake;
+    if (!r || form.dataset.pending) return;
+    const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
+    const sameContext = contextGuard();
+    const current = () => sameContext() && sequence === reloadSequence;
+    clearFormError(form);
+    if (r.naiveTimes && r.mapping.utc_offset_minutes === null) { formError(form, t("intake.chooseZone"), $("#map-zone")); return; }
+    form.dataset.pending = "true";
+    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
+    try {
+      const imported = await api.commitImport(r.token, r.mapping);
+      if (!current()) return;
+      state.intake = null;
+      await reload();
+      if (facility !== state.facilityId || navigation !== navigationSequence || reloadSequence !== sequence + 1) return;
+      notify(t("msg.imported")); await openDetails(imported.id);
+    } catch (error) { if (sameContext()) { if (form.isConnected) formError(form, errorText(error, t("msg.openFailed"))); else notify(errorText(error, t("msg.openFailed")), true); } }
+    finally { delete form.dataset.pending; for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false; }
+  } else if (event.target.id === "source-form") {
+    event.preventDefault();
+    const result = await run(() => api.createEmissionSource({ facility_id: state.facilityId, code: $("#source-code").value,
+      name: $("#source-name").value }), "accounting.saved", event.target);
+    if (result) { state.sourceId = result.id; render(); }
+  } else if (event.target.id === "period-form") {
+    event.preventDefault();
+    const result = await run(() => api.createReportingPeriod({ facility_id: state.facilityId, name: $("#period-name").value,
+      start: $("#period-start").value, end: $("#period-end").value, time_zone: $("#period-zone").value }), "accounting.saved", event.target);
+    if (result) { state.periodId = result.id; render(); }
+  } else if (event.target.id === "measurement-form") {
+    event.preventDefault();
+    const fileRow = Number($("#measurement-row").value);
+    const input = { source_id: state.sourceId, period_id: state.periodId, import_id: $("#measurement-import").value,
+      row_number: null, fact_type: $("#measurement-type").value, reason: $("#measurement-reason").value };
+    if (input.fact_type === "interval_mass") { input.start = $("#measurement-start").value; input.end = $("#measurement-end").value; }
+    await run(async () => {
+      // The form takes the row number shown in the file; the store binds the canonical row behind it.
+      const imported = await api.importDetails(input.import_id);
+      input.row_number = canonicalRowOf(imported, fileRow);
+      const row = imported.records.find(r => r.row === input.row_number);
+      if (!row) throw new Error("accounting.rowNotInFile:" + (Number.isSafeInteger(fileRow) ? fileRow : 0));
+      const prior = await api.listPeriodMeasurements({ source_id: input.source_id, period_id: input.period_id, indicator: row.indicator });
+      input.supersedes_id = prior.find(f => f.import_id === input.import_id && f.row_number === input.row_number)?.id || null;
+      return api.createPeriodMeasurement(input);
+    }, "accounting.saved", event.target);
+  } else if (event.target.id === "remediation-form") {
     event.preventDefault();
     const form = event.target;
+    if (form.dataset.pending || !state.detail) return;
+    const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence, id = state.detail.id, request = detailRequest;
+    const sameContext = contextGuard();
+    const current = () => sameContext() && sequence === reloadSequence && request === detailRequest && id === state.detail?.id;
     clearFormError(form);
     const reason = $("#fix-reason").value.trim();
     const action = $("#fix-action").value;
     if (action === "replace" && !$("#fix-value").value.trim()) { formError(form, t("msg.valueRequired"), $("#fix-value")); return; }
     if (!reason) { formError(form, t("msg.reasonRequired"), $("#fix-reason")); return; }
+    form.dataset.pending = "true";
+    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
     try {
       const row = state.fixRow;
       const updated = await api.remediateRow(state.detail.id, row, action, action === "confirm" ? "" : $("#fix-value").value, reason);
+      if (!current()) return;
       state.detail = updated; state.fixRow = null; state.flashRow = row;
-      await reload(); state.view = "details"; state.detail = updated; render();
+      // Return to the corrected row: its page, scrolled into view and highlighted.
+      state.recordPage = Math.max(0, Math.floor(updated.records.findIndex(r => r.row === row) / 75));
+      await reload();
+      if (facility !== state.facilityId || navigation !== navigationSequence || request !== detailRequest || reloadSequence !== sequence + 1) return;
+      state.view = "details"; state.detail = updated; render();
+      document.querySelector("tr.flash")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+      document.querySelector('tr.flash [data-fix]')?.focus({ preventScroll: true });
       state.flashRow = null;
       notify(t("msg.fixSaved"));
-    } catch (error) { formError(form, errorText(error, t("msg.fixFailed"))); }
+    } catch (error) { if (sameContext() && request === detailRequest) { if (form.isConnected) formError(form, errorText(error, t("msg.fixFailed"))); else notify(errorText(error, t("msg.fixFailed")), true); } }
+    finally { delete form.dataset.pending; for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false; }
   } else if (event.target.id === "limit-form") {
     event.preventDefault();
     if (!state.facilityId) return;
@@ -390,7 +941,48 @@ document.addEventListener("submit", async event => {
     if (added) { state.facilityId = added.id; await reload(); }
   }
 });
-document.addEventListener("change", event => {
+document.addEventListener("change", async event => {
+  const r = state.intake, target = event.target;
+  if (r && target.id === "map-sheet") {
+    const version = ++intakePreviewVersion;
+    try {
+      const review = await api.reviewSheet(r.token, Number(target.value));
+      if (state.intake === r && version === intakePreviewVersion) { state.intake = review; render(); }
+    } catch (error) { if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true); }
+    return;
+  }
+  if (r && target.dataset.map) {
+    const field = target.dataset.map, value = target.value, m = r.mapping;
+    if (field === "unit") m.unit_default = value.startsWith("unit:") ? value.slice(5) : null;
+    if (field === "facility_id") m.facility = value === "selected" ? "selected" : "column";
+    if (field === "observation_id") m.observation_id = value === "row" ? "row" : "column";
+    m.columns[field] = /^\d+$/.test(value) ? Number(value) : null;
+    await refreshIntakePreview(); return;
+  }
+  if (r && target.dataset.status !== undefined) { r.mapping.status_map[target.dataset.status] = target.value; await refreshIntakePreview(); return; }
+  if (r && target.dataset.indicator !== undefined) {
+    const map = r.mapping.indicator_map = { ...(r.mapping.indicator_map || {}) };
+    if (target.value) map[target.dataset.indicator] = target.value; else delete map[target.dataset.indicator];
+    await refreshIntakePreview(); return;
+  }
+  if (r && target.id === "map-time") { r.mapping.time_column = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
+  if (target.id === "reporting-offset" && state.facilityId) {
+    const saved = await run(() => api.setReportingOffset(state.facilityId, Number(target.value)), "msg.reportingDaySaved");
+    if (saved) state.reportingOffset = saved.reporting_utc_offset_minutes;
+    return;
+  }
+  if (r && target.id === "map-zone") { r.mapping.utc_offset_minutes = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
+
+  if (["accounting-source", "accounting-period", "accounting-indicator"].includes(event.target.id)) {
+    const key = { "accounting-source": "sourceId", "accounting-period": "periodId", "accounting-indicator": "coverageIndicator" }[event.target.id];
+    state[key] = event.target.value; state.coverage = null;
+    if (key === "coverageIndicator") state.coverageChosen = true;
+    render(); return;
+  }
+  if (event.target.id === "measurement-type") {
+    for (const id of ["measurement-start", "measurement-end"]) $("#" + id).disabled = event.target.value !== "interval_mass";
+    return;
+  }
   if (event.target.id !== "fix-action") return;
   // Confirming an anomaly keeps the source value, so no new value is entered.
   const value = $("#fix-value"), confirm = event.target.value === "confirm";
@@ -398,10 +990,854 @@ document.addEventListener("change", event => {
   if (confirm) value.value = "";
 });
 $("#org-picker").addEventListener("change", async event => {
-  state.orgId = event.target.value; state.facilityId = ""; await reload();
+  state.orgId = event.target.value; state.facilityId = "";
+  await changeSiteScope();
 });
 $("#facility-picker").addEventListener("change", async event => {
-  state.facilityId = event.target.value; await reload();
+  state.facilityId = event.target.value;
+  await changeSiteScope();
+});
+async function changeSiteScope() {
+  detailRequest++; navigationSequence++;
+  discardGatewayReview();
+  if (state.intake) api.cancelImport(state.intake.token).catch(() => {});
+  if (["details", "intake"].includes(state.view)) state.view = "imports";
+  Object.assign(state, { detail: null, intake: null, seal: null, fixRow: null, flashRow: null, recordPage: 0,
+    imports: [], importIndex: [], audit: [], limits: [], sources: [], periods: [], sourceId: "", periodId: "", periodBeforeForecast: null,
+    coreRevisions: [], coreRuns: [], coreCatalogId: "", coreEdit: "", coreResult: null, corePeriodState: null, coverage: null,
+    reportRevisions: [], reportDraft: null, financeRules: [], financeScenarios: [], financeDraft: null, financeEdit: "",
+    approvalPackets: [], approvalDraft: null, forecastRuns: [], forecastDraft: null, forecastCoreId: "", scopeLoading: true });
+  clearNotice(); selectControls(); render();
+  try { await reload(); } catch (error) { notify(errorText(error, t("msg.localError")), true); }
+}
+
+// Typed configuration forms. No JSON editor, arbitrary paths or executable rules.
+const CORE_FORMS = {
+  catalog: { name:"text", aliases:"list", units:"list", reference:"text" },
+  source: { source_id:"sources", category:["I","II","III","IV","unclassified"], source_type:["stationary","fugitive","mobile"], owner:"text", valid_from:"time", valid_to:"time" },
+  permit: { source_id:"sources", authority:"text", reference:"text", valid_from:"time", valid_to:"time" },
+  method: { algorithm:["interval-mass-v1","interval-rate-v1","concentration-flow-v1","counter-delta-v1"], reference:"text" },
+  limit: { permit_revision_id:"permit", source_id:"sources", catalog_revision_id:"catalog", basis:["period_mass","mass_rate","concentration"], value:"text", unit:["kg","g","t","g/s","kg/h","kg/s","mg/m3","g/m3","kg/m3"], period_id:"periods", valid_from:"time", valid_to:"time" },
+  period: { period_id:"periods", period_type:["custom","month","quarter","year","correction"], correction_of_period_id:"optional-periods", calendar:["gregorian"], regulatory_version:"text" },
+  review: { target_id:"targets", decision:["pending","internally_reviewed","rejected"], reason:"text" },
+};
+const coreLabel = key => t("core."+key);
+const coreField = (name,control) => '<label class="input-field">'+html(coreLabel(name))+control+'</label>';
+const coreInput = (id,value="",optional=false) => '<input class="form-input" id="'+id+'" maxlength="1000" value="'+html(value)+'"'+(optional?'':' required')+'>';
+function coreSelect(id,items,selected="",blank=false,multiple=false) {
+  return '<select class="form-input" id="'+id+'"'+(multiple?' multiple':'')+'>'+(blank?'<option value="">—</option>':'')+items.map(x=>{
+    const [value,label]=Array.isArray(x)?x:[x,x];return '<option value="'+html(value)+'"'+(value===selected?' selected':'')+'>'+html(label)+'</option>';
+  }).join('')+'</select>';
+}
+function currentRevisions() { const replaced=new Set(state.coreRevisions.map(r=>r.supersedes_id)); return state.coreRevisions.filter(r=>!replaced.has(r.id)); }
+function coreRefs(type) {
+  if(type==='sources')return state.sources.map(r=>[r.id,r.code+' · '+r.name]);
+  if(type==='periods')return state.periods.map(r=>[r.id,r.name+' · '+r.time_zone]);
+  // New work uses current versions only; a superseded version is history (reviews may still target it).
+  return (type==='targets'?state.coreRevisions:currentRevisions()).filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
+}
+function coreScope() { return {source_id:state.sourceId,period_id:state.periodId,catalog_revision_id:state.coreCatalogId}; }
+function coreView() {
+  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+  const kind=state.coreKind,edit=state.coreRevisions.find(r=>r.id===state.coreEdit),p=edit?.payload||{};
+  const fields=Object.entries(CORE_FORMS[kind]).map(([name,type])=>{
+    let value=p[name]??(name==='source_id'?state.sourceId:name==='period_id'?state.periodId:'');
+    if(Array.isArray(value))value=value.join('; ');
+    return coreField(name,Array.isArray(type)?coreSelect('core-f-'+name,type.map(v=>[v,coreLabel(v)]),value):
+      ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value)+
+      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':type==='time'?'<small>ISO 8601 · 2026-10-01T00:00:00Z</small>':''));
+  }).join('');
+  const configuration='<section class="panel"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',coreSelect('core-kind',Object.keys(CORE_FORMS).map(k=>[k,coreLabel(k)]),kind))+
+    '<form id="core-revision-form" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
+    (kind==='catalog'?'':coreField('evidenceReference',coreInput('core-evidence-reference',p.evidence?.reference||''))+coreField('evidenceHash',coreInput('core-evidence-hash',p.evidence?.sha256||'')))+
+    '<p>'+html(edit?coreLabel('appendRevision')+' '+edit.code+' v'+edit.version:coreLabel('newRevision'))+'</p><button class="btn secondary" type="submit">'+html(coreLabel('save'))+'</button></form></section>';
+  const context='<section class="panel"><div class="inline-form">'+coreField('source_id',coreSelect('core-source',coreRefs('sources'),state.sourceId))+
+    coreField('period_id',coreSelect('core-period',coreRefs('periods'),state.periodId))+coreField('catalog_revision_id',coreSelect('core-catalog',coreRefs('catalog'),state.coreCatalogId))+
+    '<button type="button" class="btn primary" id="core-calculate"'+(!state.sourceId||!state.periodId||!state.coreCatalogId||state.coreBusy?' disabled':'')+'>'+html(coreLabel('calculate'))+'</button></div></section>';
+  const bind=state.sourceId&&state.periodId&&state.coreCatalogId&&state.imports.length?'<section class="panel"><h2>'+html(coreLabel('binding'))+'</h2><form class="inline-form" id="core-fact-form">'+
+    coreField('file',coreSelect('core-import',state.imports.map(r=>[r.id,r.dataset.filename])))+coreField('row',rowInput('core-row',state.imports[0]?.id))+
+    coreField('fact_type',coreSelect('core-fact-type',['instantaneous','interval_mass','interval_rate','interval_concentration','cumulative_meter','estimated'].map(k=>[k,coreLabel(k)])))+
+    coreField('start',coreInput('core-start','',true))+coreField('end',coreInput('core-end','',true))+
+    coreField('method',coreSelect('core-method',coreRefs('method'),'',true))+
+    coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h'].map(u=>[u,unitLabel(u)])))+
+    coreField('flowReference',coreInput('core-flow-reference','',true))+coreField('flowHash',coreInput('core-flow-hash','',true))+
+    coreField('uncertainty',coreInput('core-uncertainty'))+coreField('reason',coreInput('core-reason'))+
+    '<p>'+html(coreLabel('rebindHint'))+'</p><button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
+  const revisions='<section class="panel"><h2>'+html(coreLabel('revisions'))+'</h2><p>'+html(coreLabel('limited'))+'</p><ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
+    '<li>'+html(revisionLabel(r))+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></section>';
+  const run=state.coreResult, result=run?.result;
+  // The result names its source and substance; a missing total carries no unit.
+  const limitName=id=>{const l=state.coreRevisions.find(r=>r.id===id);return l?l.code+' v'+l.version+' · '+formatDecimal(l.payload.value)+' '+unitLabel(l.payload.unit):id;};
+  const none=key=>'<p class="muted">'+html(coreLabel(key))+'</p>';
+  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p>'+
+    '<p>'+html(coreLabel('mass'))+': <strong>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</strong></p>'+
+    '<p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
+    '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
+    '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?'<ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+limitName(l.revision_id))+'</li>').join('')+'</ul>':none('noLimit'))+
+    '<details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+' · <span class="mono">'+html(f.source_sha256)+'</span></li>').join('')+'</ul></details></section>':'';
+  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button> <span class="mono muted">'+html(r.output_sha256.slice(0,12))+'</span></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
+  return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
+}
+// `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
+// `formId`: a failure is shown next to that form's button and the typed values are kept.
+async function coreAction(action, quiet = false, formId = null) {
+  const sameContext = contextGuard();
+  if(state.coreBusy || state.scopeLoading)return;
+  const facility=state.facilityId,source=state.sourceId,period=state.periodId,kept=keepInputs();let failure=null;state.coreBusy=true;
+  setContentBusy(true);
+  for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
+  try {const result=await action();if(!sameContext())return;await reload();if(result?.result && sameContext() && facility===state.facilityId && source===state.sourceId && period===state.periodId)state.coreResult=result;if(result?.source_state && sameContext() && facility===state.facilityId && period===state.periodId)state.corePeriodState=result;if(sameContext()&&(!quiet||result?.source_state))notify(coreLabel(result?.source_state||'saved'));}
+  catch(error){failure=errorText(error,coreLabel('calculationFailed'));}
+  finally{state.coreBusy=false;render();if(failure&&sameContext())showFailure(failure,formId,kept);}
+}
+document.addEventListener('change',async event=>{
+  const id=event.target.id;
+  if(id==='core-kind'){state.coreKind=event.target.value;state.coreEdit='';render();}
+  if(['core-source','core-period','core-catalog'].includes(id)){
+    state[{'core-source':'sourceId','core-period':'periodId','core-catalog':'coreCatalogId'}[id]]=event.target.value;state.coreResult=null;await reload();
+  }
+});
+document.addEventListener('click',async event=>{
+  const edit=event.target.closest('[data-core-edit]');if(edit){const r=state.coreRevisions.find(x=>x.id===edit.dataset.coreEdit);state.coreKind=r.kind;state.coreEdit=r.id;render();document.getElementById('core-revision-form').scrollIntoView();}
+  const run=event.target.closest('[data-core-run]');
+  if(run){const saved=state.coreRuns.find(r=>r.id===run.dataset.coreRun);if(saved){state.sourceId=saved.source_id;state.coreCatalogId=saved.catalog_revision_id;}await coreAction(()=>api.getCoreRun(run.dataset.coreRun),true);document.getElementById('core-result')?.scrollIntoView({block:'start'});}
+  if(event.target.closest('#core-verify-closure'))await coreAction(async()=>{return api.verifyCoreClosure(state.periodId);});
+  if(event.target.closest('#core-calculate'))await coreAction(()=>api.calculateCore(coreScope()));
+});
+document.addEventListener('submit',async event=>{
+  const form=event.target;
+  if(form.id==='core-revision-form'){
+    event.preventDefault();const kind=state.coreKind,payload={};
+    for(const [name,type]of Object.entries(CORE_FORMS[kind])){const value=$('#core-f-'+name).value;payload[name]=type==='list'?value.split(';').map(x=>x.trim()).filter(Boolean):type==='optional-periods'?value||null:value;}
+    if(kind!=='catalog')payload.evidence={reference:$('#core-evidence-reference').value,sha256:$('#core-evidence-hash').value};
+    const code=kind==='source'?payload.source_id:kind==='period'?payload.period_id:kind==='review'?payload.target_id:$('#core-code').value;
+    const input={facility_id:state.facilityId,kind,code,payload,supersedes_id:state.coreEdit||null};
+    await coreAction(async()=>{const r=await api.createCoreRevision(input);state.coreEdit='';return r;},false,'core-revision-form');
+  }
+  if(form.id==='core-fact-form'){
+    event.preventDefault();const fileRow=Number($('#core-row').value);const input={...coreScope(),import_id:$('#core-import').value,row_number:null,fact_type:$('#core-fact-type').value,
+      method_revision_id:$('#core-method').value||null,reason:$('#core-reason').value,uncertainty:$('#core-uncertainty').value};
+    if(input.fact_type.startsWith('interval_')){input.start=$('#core-start').value;input.end=$('#core-end').value;}
+    if($('#core-flow-value').value)input.flow={value:$('#core-flow-value').value,unit:$('#core-flow-unit').value,evidence:{reference:$('#core-flow-reference').value,sha256:$('#core-flow-hash').value}};
+    // The form takes the row number shown in the file; the store binds the canonical row behind it.
+    await coreAction(async()=>{const imported=await api.importDetails(input.import_id);input.row_number=canonicalRowOf(imported,fileRow);
+      if(input.row_number===null)throw new Error('core.rowNotInFile:'+(Number.isSafeInteger(fileRow)?fileRow:0));
+      const prior=await api.getCoreBinding({facility_id:state.facilityId,import_id:input.import_id,row_number:input.row_number});input.supersedes_id=prior?.id||null;return api.createCoreFact(input);},false,'core-fact-form');
+  }
+  if(form.id==='core-close-form'){
+    event.preventDefault();const input={period_id:state.periodId,run_ids:[...$('#core-close-runs').selectedOptions].map(o=>o.value),reason:$('#core-close-reason').value};
+    await coreAction(()=>api.closeCorePeriod(input),false,'core-close-form');
+  }
+});
+
+const reportLabel=key=>t('report.'+key);
+const financeLabel = (key) => t("finance." + key);
+const financeField = (key, control) =>
+  '<label class="input-field">' +
+  html(financeLabel(key)) +
+  control +
+  "</label>";
+// A finance finding points at a calculation or an assumption: name it, not its id.
+function financeReference(id, result) {
+  const item = result.input_manifest.items.find((i) => i.run.id === id || i.rule.manifest.id === id);
+  if (item) return item.run.id === id ? runLabel(item.run) : item.rule.manifest.code + " v" + item.rule.manifest.version;
+  const run = state.coreRuns.find((r) => r.id === id), rule = state.financeRules.find((r) => r.id === id);
+  return run ? runLabel(run) : rule ? rule.code + " v" + rule.version : id;
+}
+function financeView() {
+  if (!state.facilityId) return empty(t("overview.setup"));
+  const replaced = new Set(state.financeRules.map((r) => r.supersedes_id)),
+    rules = state.financeRules.filter((r) => !replaced.has(r.id));
+  const edited = state.financeRules.find((r) => r.id === state.financeEdit),
+    p = state.periods.find((p) => p.id === state.periodId),
+    draft = state.financeDraft,
+    m = draft?.manifest,
+    result = m?.result;
+  const field = (key, value = "", required = true) =>
+    financeField(key, coreInput("finance-" + key, value, !required));
+  const context =
+    '<section class="panel">' +
+    financeField(
+      "period",
+      coreSelect("finance-period", coreRefs("periods"), state.periodId),
+    ) +
+    "<p>" +
+    html(financeLabel("coverageHint")) +
+    '</p><button type="button" class="link" data-nav="core">' +
+    html(t("nav.core")) +
+    "</button></section>";
+  const history =
+    '<section class="panel"><h2>' +
+    html(financeLabel("history")) +
+    "</h2>" +
+    (state.financeScenarios.length ? "" : '<p class="muted">' + html(financeLabel("noHistory")) + "</p>") +
+    "<ul>" +
+    state.financeScenarios
+      .map(
+        (r) =>
+          '<li><button type="button" class="link" data-finance-open="' +
+          html(r.id) +
+          '">v' +
+          r.version +
+          " · " +
+          html(date(r.created_at)) +
+          "</button> " +
+          '<span class="mono muted">' +
+          html(r.output_sha256.slice(0, 12)) +
+          "</span></li>",
+      )
+      .join("") +
+    "</ul></section>";
+  const preview = result
+    ? '<section class="panel" id="finance-preview" aria-live="polite"><h2>' +
+      html(financeLabel(result.status)) +
+      " · v" +
+      m.version +
+      "</h2><p>" +
+      html(
+        financeLabel("sourceState") +
+          ": " +
+          financeLabel(draft.source_state) +
+          " · " +
+          financeLabel("ruleState") +
+          ": " +
+          financeLabel(draft.rule_state),
+      ) +
+      '</p><p class="mono">SHA-256: ' +
+      html(draft.output_sha256) +
+      "</p><p>" +
+      html(financeLabel("exact") + ": ") +
+      quantity(result.scenario_kzt, "KZT", { minPlaces: 2, missing: financeLabel("missing") }) +
+      "</p><p>" +
+      html(
+        financeLabel("rounded") +
+          ": " +
+          (result.rounded_scenario_kzt != null
+            ? formatDecimal(result.rounded_scenario_kzt) + " KZT"
+            : financeLabel("missing")),
+      ) +
+      "</p><p>" +
+      html(financeLabel("paymentBlocked")) +
+      '</p><div class="table-wrap"><table><thead><tr><th>' +
+      html(financeLabel("source")) +
+      "</th><th>" +
+      html(financeLabel("catalog")) +
+      "</th><th>" +
+      html(unitLabel("kg")) +
+      "</th><th>" +
+      html(financeLabel("exact")) +
+      " KZT</th><th>" +
+      html(reportLabel("trace")) +
+      "</th></tr></thead><tbody>" +
+      result.lines
+        .map(
+          (l) =>
+            "<tr><td>" +
+            html(l.source_code) +
+            "</td><td>" +
+            html(l.pollutant_code) +
+            "</td><td>" +
+            quantity(l.mass_kg) +
+            "</td><td>" +
+            quantity(l.scenario_kzt, "", { minPlaces: 2 }) +
+            '</td><td><button type="button" class="link" data-finance-run="' +
+            html(l.run_id) +
+            '">' +
+            html(financeLabel("trace")) +
+            "</button></td></tr>",
+        )
+        .join("") +
+      "</tbody></table></div><ul>" +
+      result.issues
+        .map(
+          (i) =>
+            "<li>" +
+            html(
+              financeLabel(i.code) +
+                (i.reference ? " · " + financeReference(i.reference, result) : ""),
+            ) +
+            "</li>",
+        )
+        .join("") +
+      "</ul><details><summary>" +
+      html(financeLabel("assumptions")) +
+      "</summary><ul>" +
+      result.input_manifest.items
+        .map((i) => {
+          const r = i.rule.manifest;
+          return (
+            "<li>" +
+            html(
+              r.code +
+                " v" +
+                r.version +
+                " · " +
+                formatDecimal(r.rate) +
+                " " +
+                financeLabel(r.basis) +
+                (r.mrp_kzt != null
+                  ? " · " + financeLabel("mrpShort") + ": " + formatDecimal(r.mrp_kzt)
+                  : "") +
+                " · × " +
+                formatDecimal(r.multiplier) +
+                " · " +
+                date(r.effective_from) +
+                " → " +
+                date(r.effective_to) +
+                " · " +
+                r.evidence.reference,
+            ) +
+            '<p class="mono">SHA-256: ' +
+            html(i.rule.output_sha256) +
+            "</p></li>"
+          );
+        })
+        .join("") +
+      "</ul><p>" +
+      html(m.actor + " · " + date(m.created_at) + " · " + m.reason) +
+      '</p></details><div class="inline-form"><button class="btn secondary" type="button" data-finance-export="xlsx">XLSX</button><button class="btn secondary" type="button" data-finance-export="json">JSON</button></div></section>'
+    : "";
+  const runs = [
+    ...state.coreRuns,
+    ...(result?.input_manifest.items.map((i) => i.run) || []).filter(
+      (r) => !state.coreRuns.some((s) => s.id === r.id),
+    ),
+  ];
+  // A new scenario supersedes the latest version, so it is opened first (as in reports).
+  const latest = state.financeScenarios[0],
+    old = latest && (!m || m.version < latest.version);
+  const choose = old
+    ? '<section class="panel"><p>' +
+      html(financeLabel("chooseLatest")) +
+      '</p><button type="button" class="link" data-finance-open="' +
+      html(latest.id) +
+      '">v' +
+      latest.version +
+      "</button></section>"
+    : "";
+  const scenarioForm =
+    !p || old
+      ? choose
+      : '<section class="panel"><h2>' +
+        html(financeLabel("newScenario")) +
+        '</h2><form id="finance-scenario-form"><p>' +
+        html(financeLabel("selectHint")) +
+        '</p><div class="table-wrap"><table><thead><tr><th>' +
+        html(financeLabel("use")) +
+        "</th><th>" +
+        html(financeLabel("run")) +
+        "</th><th>" +
+        html(financeLabel("rule")) +
+        "</th></tr></thead><tbody>" +
+        runs
+          .map((run) => {
+            const saved = result?.input_manifest.items.find(
+                (i) => i.run.id === run.id,
+              ),
+              available = rules.filter(
+                (r) =>
+                  r.source_id === run.source_id &&
+                  r.catalog_revision_id === run.catalog_revision_id,
+              );
+            return (
+              '<tr><td><input type="checkbox" data-finance-select="' +
+              html(run.id) +
+              '" aria-label="' +
+              html(financeLabel("use") + " " + runLabel(run)) +
+              '"' +
+              (saved ? " checked" : "") +
+              "></td><td>" +
+              html(
+                (state.sources.find((s) => s.id === run.source_id)?.code ||
+                  run.source_id) +
+                  " · " +
+                  (state.coreRevisions.find(
+                    (c) => c.id === run.catalog_revision_id,
+                  )?.code || "") +
+                  " · " +
+                  date(run.created_at),
+              ) +
+              '<p class="mono">' +
+              html(run.output_sha256) +
+              "</p></td><td>" +
+              coreSelect(
+                "finance-rule-" + run.id,
+                available.map((r) => [
+                  r.id,
+                  r.code +
+                    " v" +
+                    r.version +
+                    " · " +
+                    formatDecimal(r.rate) +
+                    " " +
+                    financeLabel(r.basis),
+                ]),
+                available.some((r) => r.id === saved?.rule.manifest.id)
+                  ? saved.rule.manifest.id
+                  : "",
+                true,
+              ).replace(
+                "<select ",
+                '<select aria-label="' +
+                  html(financeLabel("rule") + " " + runLabel(run)) +
+                  '" ',
+              ) +
+              "</td></tr>"
+            );
+          })
+          .join("") +
+        '</tbody></table></div><div class="inline-form">' +
+        financeField(
+          "places",
+          coreSelect(
+            "finance-places",
+            [0, 1, 2, 3, 4, 5, 6].map((n) => [n, n]),
+            result?.input_manifest.rounding.places ?? 2,
+          ),
+        ) +
+        financeField(
+          "mode",
+          coreSelect(
+            "finance-mode",
+            ["HALF_UP", "DOWN"].map((k) => [k, financeLabel(k)]),
+            result?.input_manifest.rounding.mode || "HALF_UP",
+          ),
+        ) +
+        field("scenarioReason") +
+        '<button type="submit" class="btn primary">' +
+        html(financeLabel("saveScenario")) +
+        "</button></div></form></section>";
+  const mrpControl = coreInput(
+    "finance-mrp",
+    edited?.mrp_kzt || "",
+    edited?.basis !== "MRP_per_t",
+  ).replace(
+    "<input ",
+    "<input " +
+      ((edited?.basis || "KZT_per_t") === "KZT_per_t" ? "disabled " : ""),
+  );
+  const rulesPanel =
+    '<section class="panel"><h2>' +
+    html(financeLabel("rules")) +
+    "</h2><p>" +
+    html(financeLabel("rulesHint")) +
+    "</p><ul>" +
+    rules
+      .map(
+        (r) =>
+          '<li><button type="button" class="link" data-finance-rule-edit="' +
+          html(r.id) +
+          '">' +
+          html(
+            r.code +
+              " v" +
+              r.version +
+              " · " +
+              formatDecimal(r.rate) +
+              " " +
+              financeLabel(r.basis) +
+              " · " +
+              financeLabel("EXAMPLE_ONLY"),
+          ) +
+          "</button></li>",
+      )
+      .join("") +
+    '</ul><form id="finance-rule-form" class="inline-form">' +
+    field("code", edited?.code || "") +
+    financeField(
+      "source",
+      coreSelect(
+        "finance-source",
+        coreRefs("sources"),
+        edited?.source_id || state.sourceId,
+      ),
+    ) +
+    financeField(
+      "catalog",
+      coreSelect(
+        "finance-catalog",
+        currentRevisions()
+          .filter((r) => r.kind === "catalog")
+          .map((r) => [r.id, r.code + " v" + r.version]),
+        edited?.catalog_revision_id || state.coreCatalogId,
+      ),
+    ) +
+    field("effectiveFrom", edited?.effective_from || p?.start_original || "") +
+    field("effectiveTo", edited?.effective_to || p?.end_original || "") +
+    financeField(
+      "basis",
+      coreSelect(
+        "finance-basis",
+        ["KZT_per_t", "MRP_per_t"].map((k) => [k, financeLabel(k)]),
+        edited?.basis || "KZT_per_t",
+      ),
+    ) +
+    field("rate", edited?.rate || "") +
+    financeField("mrp", mrpControl) +
+    field("multiplier", edited?.multiplier || "") +
+    field("reference", edited?.evidence.reference || "") +
+    field("evidenceHash", edited?.evidence.sha256 || "") +
+    field("ruleReason") +
+    '<button type="submit" class="btn secondary">' +
+    html(financeLabel(edited ? "appendRule" : "saveRule")) +
+    "</button>" +
+    (edited
+      ? '<button type="button" class="btn secondary" id="finance-rule-cancel">' +
+        html(t("fix.cancel")) +
+        "</button>"
+      : "") +
+    "</form></section>";
+  return (
+    '<p class="disclaimer">' +
+    html(financeLabel("disclaimer")) +
+    "</p>" +
+    context +
+    preview +
+    scenarioForm +
+    rulesPanel +
+    history
+  );
+}
+async function financeAction(action, quiet = false, formId = null) {
+  const sameContext = contextGuard();
+  if (state.financeBusy || state.scopeLoading) return;
+  const site = state.facilityId,
+    period = state.periodId,
+    previous = state.financeDraft,
+    kept = keepInputs();
+  let failure = null;
+  state.financeBusy = true;
+  render();
+  try {
+    const result = await action();
+    if (result === null || !sameContext()) return;
+    await reload();
+    const restored = result?.manifest?.result
+      ? result
+      : previous
+        ? await api.getFinanceScenario(previous.manifest.id)
+        : null;
+    if (sameContext() && site === state.facilityId && period === state.periodId) {
+      state.financeDraft = restored;
+      state.financeEdit = "";
+    }
+    if (sameContext() && !quiet) notify(financeLabel("saved"));
+  } catch (error) {
+    failure = errorText(error, financeLabel("calculationFailed"));
+  } finally {
+    state.financeBusy = false;
+    render();
+    if (failure && sameContext()) showFailure(failure, formId, kept);
+  }
+}
+document.addEventListener("change", async (event) => {
+  if (event.target.id === "finance-basis") {
+    const mrp = $("#finance-mrp");
+    mrp.disabled = event.target.value !== "MRP_per_t";
+    mrp.required = !mrp.disabled;
+  }
+  if (event.target.id === "finance-period") {
+    state.periodId = event.target.value;
+    state.financeDraft = null;
+    await reload();
+  }
+});
+document.addEventListener("click", async (event) => {
+  const rule = event.target.closest("[data-finance-rule-edit]");
+  if (rule) {
+    state.financeEdit = rule.dataset.financeRuleEdit;
+    render();
+    $("#finance-rule-form").scrollIntoView();
+  }
+  if (event.target.closest("#finance-rule-cancel")) {
+    state.financeEdit = "";
+    render();
+  }
+  const open = event.target.closest("[data-finance-open]");
+  if (open)
+    await financeAction(() => api.getFinanceScenario(open.dataset.financeOpen), true);
+  const exportButton = event.target.closest("[data-finance-export]");
+  if (exportButton && state.financeDraft)
+    await financeAction(() =>
+      api.exportFinanceScenario(
+        state.financeDraft.manifest.id,
+        exportButton.dataset.financeExport,
+      ),
+    );
+  const trace = event.target.closest("[data-finance-run]");
+  if (trace && state.financeDraft) {
+    const i = state.financeDraft.manifest.result.input_manifest.items.find(
+      (i) => i.run.id === trace.dataset.financeRun,
+    );
+    state.sourceId = i.run.source_id;
+    state.coreCatalogId = i.run.catalog_revision_id;
+    state.view = "core";
+    await coreAction(() => api.getCoreRun(i.run.id), true);
+  }
+});
+document.addEventListener("submit", async (event) => {
+  if (event.target.id === "finance-rule-form") {
+    event.preventDefault();
+    const basis = $("#finance-basis").value,
+      input = {
+        facility_id: state.facilityId,
+        code: $("#finance-code").value,
+        source_id: $("#finance-source").value,
+        catalog_revision_id: $("#finance-catalog").value,
+        effective_from: $("#finance-effectiveFrom").value,
+        effective_to: $("#finance-effectiveTo").value,
+        basis,
+        rate: $("#finance-rate").value,
+        mrp_kzt: basis === "MRP_per_t" ? $("#finance-mrp").value : null,
+        multiplier: $("#finance-multiplier").value,
+        jurisdiction: "KZ",
+        evidence: {
+          reference: $("#finance-reference").value,
+          sha256: $("#finance-evidenceHash").value,
+        },
+        reason: $("#finance-ruleReason").value,
+        supersedes_id: state.financeEdit || null,
+      };
+    await financeAction(() => api.createFinanceRule(input), false, "finance-rule-form");
+  }
+  if (event.target.id === "finance-scenario-form") {
+    event.preventDefault();
+    const input = {
+      facility_id: state.facilityId,
+      period_id: state.periodId,
+      bindings: [
+        ...document.querySelectorAll("[data-finance-select]:checked"),
+      ].map((el) => ({
+        run_id: el.dataset.financeSelect,
+        rule_revision_id: document.getElementById(
+          "finance-rule-" + el.dataset.financeSelect,
+        ).value,
+      })),
+      rounding: {
+        places: Number($("#finance-places").value),
+        mode: $("#finance-mode").value,
+      },
+      reason: $("#finance-scenarioReason").value,
+      supersedes_id: state.financeDraft?.manifest.id || null,
+    };
+    await financeAction(() => api.createFinanceScenario(input), false, "finance-scenario-form");
+  }
+});
+const reportField=(name,control)=>'<label class="input-field">'+html(reportLabel(name))+control+'</label>';
+// Report fields and check targets by name: a manual field by its label, a calculation by source and substance.
+const reportFieldLabel=id=>{const key='report.field.'+id,text=t(key);return text===key?id:text;};
+function reportIssueField(field,definition,result){
+ if(definition.manual_fields[field])return reportLabel(field);
+ const run=result.input_manifest.runs.find(item=>item.id===field)||state.coreRuns.find(item=>item.id===field);
+ return run?runLabel(run):field;
+}
+function reportsView(){
+ if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+ const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),draft=state.reportDraft,m=draft?.manifest,r=m?.result;
+ const entries=m?.result.input_manifest.manual_entries||[];
+ const context='<section class="panel"><div class="inline-form">'+reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType))+
+  reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+'</div><p>'+html(reportLabel('periodHint'))+'</p><div class="panel-head"><button type="button" class="link" data-nav="accounting">'+html(t('nav.accounting'))+'</button><button type="button" class="link" data-nav="core">'+html(t('nav.core'))+'</button></div></section>';
+ if(!definition)return context;
+ const selected=new Set(m?.result.input_manifest.runs.map(r=>r.id)||[]);
+ const savedRuns=m?.result.input_manifest.runs||[],availableRuns=[...state.coreRuns,...savedRuns.filter(r=>!state.coreRuns.some(current=>current.id===r.id))];
+ const runOptions=availableRuns.map(run=>[run.id,(state.sources.find(s=>s.id===run.source_id)?.code||run.source_id)+' · '+(state.coreRevisions.find(c=>c.id===run.catalog_revision_id)?.code||'')+' · '+date(run.created_at)+' · '+run.output_sha256.slice(0,12)]);
+ const runSelect=coreSelect('report-runs',runOptions,'',false,true).replace(/<option value="([^"]+)"/g,(match,id)=>match+(selected.has(id)?' selected':''));
+ const latest=state.reportRevisions.filter(row=>row.report_type===state.reportType).sort((a,b)=>b.version-a.version)[0];
+ const chooseLatest=latest&&(!m||m.version<latest.version)?'<section class="panel"><p>'+html(reportLabel('chooseLatest'))+'</p><button type="button" class="link" data-report-open="'+html(latest.id)+'">v'+latest.version+'</button></section>':'';
+ const inputForm=chooseLatest|| (state.periodId?'<section class="panel"><h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2><form id="report-draft-form" class="inline-form">'+
+  reportField('runs',runSelect)+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+
+  reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+
+  reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+reportField('reason',coreInput('report-reason'))+
+  '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+m.version+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><p>'+html(date(m.created_at))+' · '+html(reportLabel('actor'))+': '+html(m.actor)+'</p><p class="mono">SHA-256: '+html(draft.output_sha256)+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+html(reportLabel(i.severity)+' · '+reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul><p>'+html(reportLabel('limited'))+'</p><details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details><div class="inline-form"><button type="button" class="btn secondary" data-report-export="xlsx">XLSX · '+html(reportLabel('export'))+'</button><button type="button" class="btn secondary" data-report-export="json">JSON · '+html(reportLabel('export'))+'</button></div>'+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><p>'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</p>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
+ const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
+ return '<p class="disclaimer">'+html(reportLabel('disclaimer'))+'</p>'+context+preview+inputForm+history;
+}
+async function reportAction(action, quiet = false, formId = null){
+  const sameContext = contextGuard();
+ if(state.reportBusy || state.scopeLoading)return;
+ const site=state.facilityId,period=state.periodId,type=state.reportType,previous=state.reportDraft,kept=keepInputs();let failure=null;state.reportBusy=true;setContentBusy(true);
+ for(const el of $('#content').querySelectorAll('button,input,select'))el.disabled=true;
+ try{
+  const result=await action();if(result===null||!sameContext())return;await reload();
+  if(sameContext()&&site===state.facilityId&&period===state.periodId&&type===state.reportType)state.reportDraft=result?.manifest?result:previous?{...previous,source_state:result?.source_state||previous.source_state}:null;
+  const stale=['changed_since_snapshot','requires_scope_review'].includes(result?.source_state);
+  if(sameContext()&&(stale||!quiet))notify(reportLabel(stale?result.source_state:'saved'));
+ }catch(error){failure=errorText(error,reportLabel('calculationFailed'));}
+ finally{state.reportBusy=false;render();if(failure&&sameContext())showFailure(failure,formId,kept);}
+}
+function reportInputFromSaved(m){return {facility_id:m.facility_id,period_id:m.period_id,report_type:m.report_type,run_ids:m.result.input_manifest.runs.map(r=>r.id),
+ manual_entries:m.result.input_manifest.manual_entries.map(({field,value,reason,evidence})=>({field,value,reason,evidence})),supersedes_id:m.id};}
+document.addEventListener('change',async event=>{
+ if(event.target.id==='report-type'){state.reportType=event.target.value;state.reportDraft=null;render();}
+ if(event.target.id==='report-period'){state.periodId=event.target.value;state.reportDraft=null;await reload();}
+});
+document.addEventListener('click',async event=>{
+ const open=event.target.closest('[data-report-open]');if(open)await reportAction(()=>api.getReportRevision(open.dataset.reportOpen),true);
+ const exportButton=event.target.closest('[data-report-export]');if(exportButton&&state.reportDraft)await reportAction(()=>api.exportReportRevision(state.reportDraft.manifest.id,exportButton.dataset.reportExport));
+ const trace=event.target.closest('[data-report-run]');
+ if(trace&&state.reportDraft){
+  const run=state.reportDraft.manifest.result.input_manifest.runs.find(r=>r.id===trace.dataset.reportRun);state.sourceId=run.source_id;state.periodId=run.period_id;state.coreCatalogId=run.catalog_revision_id;state.view='core';
+  await coreAction(()=>api.getCoreRun(run.id),true);
+ }
+});
+document.addEventListener('submit',async event=>{
+ if(event.target.id==='report-draft-form'){
+  event.preventDefault();const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),old=state.reportDraft?.manifest.result.input_manifest.manual_entries||[];
+  // Unchanged values keep their own evidence, unless new evidence was typed: then it applies to every value.
+  const typed={reason:$('#report-manual-reason').value,evidence:{reference:$('#report-manual-reference').value,sha256:$('#report-manual-hash').value}},first=old[0];
+  const evidenceEdited=!first||typed.reason!==first.reason||typed.evidence.reference!==first.evidence.reference||typed.evidence.sha256!==first.evidence.sha256;
+  const entries=Object.keys(definition.manual_fields).filter(field=>$('#report-manual-'+field).value.trim()).map(field=>{
+   const value=$('#report-manual-'+field).value,prior=old.find(e=>e.field===field&&e.value===value);
+   return prior&&!evidenceEdited?{field,value,reason:prior.reason,evidence:prior.evidence}:{field,value,...typed};
+  });
+  const input={facility_id:state.facilityId,period_id:state.periodId,report_type:state.reportType,run_ids:[...$('#report-runs').selectedOptions].map(o=>o.value),manual_entries:entries,
+   supersedes_id:state.reportDraft?.manifest.id||null,approval_state:'DRAFT',reason:$('#report-reason').value};
+  await reportAction(()=>api.createReportRevision(input),false,'report-draft-form');
+ }
+ if(event.target.id==='report-review-form'&&state.reportDraft){
+  event.preventDefault();const m=state.reportDraft.manifest,input={...reportInputFromSaved(m),approval_state:m.approval_state==='DRAFT'?'READY_FOR_SPECIALIST_REVIEW':'REVIEWED_INTERNALLY',
+   reason:$('#report-review-reason').value,evidence:{reference:$('#report-review-reference').value,sha256:$('#report-review-hash').value}};
+  await reportAction(()=>api.createReportRevision(input),false,'report-review-form');
+ }
+});
+
+const approvalLabel = key => t("approval." + key);
+function approvalsView() {
+  if (!state.facilityId) return empty(t("msg.addFacilityFirst"));
+  const field = (key, control) => '<label class="input-field">' + html(approvalLabel(key)) + control + '</label>';
+  const latest = state.reportRevisions.filter(r => !state.reportRevisions.some(n => n.report_type === r.report_type && n.version > r.version));
+  const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
+  const context = '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
+    '<p>' + html(approvalLabel('disclaimer')) + '</p><p>' + html(approvalLabel('signingBlocked')) + '</p><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button>' +
+    (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') +
+    '<button type="button" class="btn secondary" id="approval-sign" disabled>' + html(approvalLabel('sign')) + '</button></section>';
+  const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><p>' + html(approvalLabel('currentOnly')) + '</p><form id="approval-create-form">' +
+    field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + r.output_sha256.slice(0, 12)]), choices[0].id)) +
+    field('reason', coreInput('approval-create-reason', '')) + '<button class="btn primary">' + html(approvalLabel('prepare')) + '</button></form></section>' : '';
+  const history = '<section class="panel"><h2>' + html(approvalLabel('packets')) + '</h2><ul>' + state.approvalPackets.map(p => '<li><button type="button" class="link" data-approval-open="' + html(p.id) + '">' + html(date(p.created_at) + ' · ' + approvalLabel(p.state) + ' · ' + p.output_sha256.slice(0, 12)) + '</button></li>').join('') + '</ul><button type="button" class="link" data-nav="reports">' + html(t('nav.reports')) + '</button></section>';
+  const p = state.approvalDraft;
+  if (!p) return context + create + history;
+  const r = p.root, next = ({ PREPARED: ['REQUESTED'], REQUESTED: ['RETURNED', 'REVIEWED_INTERNALLY'], RETURNED: ['REQUESTED'], REVIEWED_INTERNALLY: [] })[p.state];
+  const decision = next.length && p.source_state === 'unchanged' ? '<form id="approval-decision-form">' + field('decision', coreSelect('approval-decision', next.map(k => [k, approvalLabel(k)]), next[0])) +
+    field('reason', coreInput('approval-decision-reason', '')) + '<button class="btn primary">' + html(approvalLabel('append')) + '</button></form>' : '';
+  const preview = '<section class="panel" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p><p>' + html(approvalLabel('osAttribution')) + '</p>' +
+    '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button>' +
+    '<dl><dt>' + html(approvalLabel('rootHash')) + '</dt><dd class="mono">' + html(p.root_sha256) + '</dd><dt>' + html(approvalLabel('headHash')) + '</dt><dd class="mono">' + html(p.head_sha256) + '</dd><dt>JSON SHA-256</dt><dd class="mono">' + html(r.report_json_sha256) + '</dd><dt>XLSX SHA-256</dt><dd class="mono">' + html(r.report_xlsx_sha256) + '</dd></dl><p>' + html(r.actor + ' · ' + date(r.created_at) + ' · ' + r.reason) + '</p><ol>' +
+    p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '<p class="mono">' + html(d.output_sha256) + '</p></li>').join('') +
+    '</ol>' + decision + '<button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></section>';
+  return context + preview + create + history;
+}
+async function approvalAction(action, quiet = false, formId = null) {
+  const sameContext = contextGuard();
+  if (state.approvalBusy || state.scopeLoading) return;
+  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.approvalDraft, kept = keepInputs();
+  let failure = null;
+  state.approvalBusy = true; render();
+  try {
+    const result = await action();
+    if (result === null || !sameContext()) return;
+    await reload();
+    const sequence = reloadSequence;
+    const draft = result?.root ? result : previous ? await api.getApprovalPacket(previous.root.id) : null;
+    if (sameContext() && sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
+      state.approvalDraft = draft;
+      if (!quiet) notify(approvalLabel('saved'));
+    }
+  } catch (error) { failure = errorText(error, approvalLabel('failed')); }
+  finally { state.approvalBusy = false; render(); if (failure && sameContext()) showFailure(failure, formId, kept); }
+}
+document.addEventListener('change', async event => {
+  if (event.target.id === 'approval-period') { state.periodId = event.target.value; await reload(); }
+});
+document.addEventListener('click', async event => {
+  if (event.target.closest('#approval-probe')) {
+    if (state.approvalBusy || state.scopeLoading) return;
+    state.approvalBusy = true; render();
+    try { state.ncalayerStatus = await api.probeNCALayer(); }
+    catch (error) { notify(errorText(error, approvalLabel('failed')), true); }
+    finally { state.approvalBusy = false; render(); }
+  }
+  const open = event.target.closest('[data-approval-open]');
+  if (open) await approvalAction(() => api.getApprovalPacket(open.dataset.approvalOpen), true);
+  if (event.target.closest('#approval-export') && state.approvalDraft) await approvalAction(() => api.exportApprovalPacket(state.approvalDraft.root.id));
+  if (event.target.closest('#approval-open-report') && state.approvalDraft) {
+    const r = state.approvalDraft.root;
+    state.reportType = r.report_manifest.report_type; state.view = 'reports';
+    await reportAction(() => api.getReportRevision(r.report_revision_id), true);
+  }
+});
+document.addEventListener('submit', async event => {
+  if (event.target.id === 'approval-create-form') {
+    event.preventDefault();
+    const input = { report_revision_id: $('#approval-report').value, reason: $('#approval-create-reason').value };
+    await approvalAction(() => api.createApprovalPacket(input), false, 'approval-create-form');
+  }
+  if (event.target.id === 'approval-decision-form' && state.approvalDraft) {
+    event.preventDefault(); const p = state.approvalDraft;
+    const input = { packet_id: p.root.id, expected_head_sha256: p.head_sha256, decision: $('#approval-decision').value, reason: $('#approval-decision-reason').value };
+    await approvalAction(() => api.appendApprovalDecision(input), false, 'approval-decision-form');
+  }
+});
+
+const forecastLabel = key => t('forecast.' + key);
+function forecastView() {
+  if (!state.facilityId) return empty(t('msg.addFacilityFirst'));
+  const field = (key, control) => '<label class="input-field">' + html(forecastLabel(key)) + control + '</label>';
+  const draft = state.forecastDraft, m = draft?.manifest, r = m?.result, saved = r?.input_manifest.run;
+  const runs = [...state.coreRuns, ...(saved && !state.coreRuns.some(x => x.id === saved.id) ? [saved] : [])];
+  const selected = runs.find(x => x.id === state.forecastCoreId), same = saved?.id === selected?.id;
+  const catalogCode = state.coreRevisions.find(x => x.id === selected?.catalog_revision_id)?.code;
+  const catalogIds = new Set(state.coreRevisions.filter(x => x.kind === 'catalog' && x.code === catalogCode).map(x => x.id));
+  const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && catalogIds.has(x.payload.catalog_revision_id) && !state.coreRevisions.some(n => n.supersedes_id === x.id));
+  const context = '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '<p>' + html(forecastLabel('disclaimer')) + '</p><p>' + html(forecastLabel('policy')) + '</p></section>';
+  const form = runs.length ? '<section class="panel"><h2>' + html(forecastLabel('create')) + '</h2><form id="forecast-form">' +
+    field('run', coreSelect('forecast-run', runs.map(x => [x.id, runLabel(x) + ' · ' + date(x.created_at) + ' · ' + x.output_sha256.slice(0, 8)]), state.forecastCoreId)) +
+    field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of.replace(/\.000Z$/, 'Z') : '')) +
+    field('limit', coreSelect('forecast-limit', [['', forecastLabel('not_selected')], ...limits.map(x => [x.id, x.code + ' · ' + formatDecimal(x.payload.value) + ' ' + unitLabel(x.payload.unit)])], same ? r.input_manifest.limit_revision_id || '' : '')) +
+    field('reason', coreInput('forecast-reason', '')) + '<button class="btn primary">' + html(forecastLabel('create')) + '</button></form></section>' : '<section class="panel"><p>' + html(forecastLabel('needRun')) + '</p><button class="link" type="button" data-nav="core">' + html(t('nav.core')) + '</button></section>';
+  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2>' + (state.forecastRuns.length ? '<ul>' + state.forecastRuns.map(x => '<li><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(runLabel(x) + ' · ' + date(x.created_at)) + '</button> <span class="mono muted">' + html(x.output_sha256.slice(0, 12)) + '</span></li>').join('') + '</ul>' : '<p class="muted">' + html(forecastLabel('noHistory')) + '</p>') + '</section>';
+  if (!r) return context + form + history;
+  const value = v => quantity(v, '', { missing: forecastLabel('unavailable') });
+  const preview = '<section class="panel" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
+    ['history_mass_kg','baseline_mass_kg','lower_mass_kg','upper_mass_kg','rate_kg_per_hour'].map(k => '<dt>' + html(forecastLabel(k)) + '</dt><dd>' + value(r[k]) + '</dd>').join('') +
+    '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p>' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p><p class="mono">SHA-256 · ' + html(draft.output_sha256) + '</p><p class="mono">' + html(forecastLabel('coreHash')) + ' · ' + html(m.core_run_sha256) + '</p><p>' + html(m.actor + ' · ' + date(m.created_at) + ' · ' + m.reason) + '</p><div class="inline-form"><button type="button" class="btn secondary" data-forecast-export="xlsx">XLSX</button><button type="button" class="btn secondary" data-forecast-export="json">JSON</button><button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button></div></section>';
+  return context + preview + form + history;
+}
+async function forecastAction(action, quiet = false, formId = null) {
+  const sameContext = contextGuard();
+  if (state.forecastBusy || state.gatewayBusy || state.scopeLoading) return;
+  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.forecastDraft, kept = keepInputs();
+  let failure = null;
+  state.forecastBusy = true; render();
+  try {
+    const result = await action(); if (result === null || !sameContext()) return;
+    await reload(); const sequence = reloadSequence;
+    const draft = result?.manifest ? result : previous ? await api.getForecastRun(previous.manifest.id) : null;
+    if (sameContext() && sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
+      state.forecastDraft = draft; if (draft) state.forecastCoreId = draft.manifest.core_run_id;
+      if (!quiet) notify(forecastLabel('saved'));
+    }
+  } catch (error) { failure = errorText(error, forecastLabel('failed')); }
+  finally { state.forecastBusy = false; render(); if (failure && sameContext()) showFailure(failure, formId, kept); }
+}
+document.addEventListener('change', async event => {
+  if (event.target.id === 'forecast-period') { state.periodId = event.target.value; state.periodBeforeForecast = null; await reload(); }
+  if (event.target.id === 'forecast-run') { state.forecastCoreId = event.target.value; render(); }
+});
+document.addEventListener('submit', async event => {
+  if (event.target.id !== 'forecast-form') return;
+  event.preventDefault();
+  const input = { core_run_id: $('#forecast-run').value, as_of: $('#forecast-cutoff').value, limit_revision_id: $('#forecast-limit').value || null, reason: $('#forecast-reason').value };
+  await forecastAction(() => api.createForecastRun(input), false, 'forecast-form');
+});
+document.addEventListener('click', async event => {
+  const open = event.target.closest('[data-forecast-open]'); if (open) await forecastAction(() => api.getForecastRun(open.dataset.forecastOpen), true);
+  const exportButton = event.target.closest('[data-forecast-export]'); if (exportButton && state.forecastDraft) await forecastAction(() => api.exportForecastRun(state.forecastDraft.manifest.id, exportButton.dataset.forecastExport));
+  if (event.target.closest('#forecast-trace') && state.forecastDraft) {
+    const m = state.forecastDraft.manifest; state.sourceId = m.source_id; state.coreCatalogId = m.catalog_revision_id; state.view = 'core';
+    await coreAction(() => api.getCoreRun(m.core_run_id), true);
+  }
 });
 
 async function start() {

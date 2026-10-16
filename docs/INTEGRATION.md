@@ -70,3 +70,48 @@ Tenant admins use `GET/POST /api/v1/admin/users`, `POST /api/v1/admin/users/{id}
 Run `PYTHONPATH=services/api python -m app.prune_login_attempts` daily in a trusted configured environment. It removes expired sessions and login failures older than one day; audit/history is untouched. `ops/systemd/izdar-auth-prune.{service,timer}` are opt-in templates: adapt paths, create the service account, protect the environment file and enable the timer on an authorized server. No production deployment is performed by CI.
 
 Install reproducibly with `pip install --require-hashes -r services/api/requirements-dev.lock` (production runtime: `requirements.lock`). Check Python using `ruff check`, `ruff format --check` and `pyright`. Web `npm run typecheck` first generates Next declarations; generated files are not tracked. Desktop tests require Node 22.16+ or the packaged Electron runtime.
+
+## IZDAR 1.0 draft reporting integration
+
+Desktop's internal ПЭК/ФНО 870.00/2-ТП review packages consume pinned Core runs,
+not file summaries or live government APIs. XLSX and canonical JSON are produced
+offline through the native save picker. Primary-source URLs are evidence links;
+there are no stored filing credentials or government submission requests.
+The primary-source register records the new KNP ISNA notice for 2026 separately
+from unverified tax form fields/rates. Official machine schemas, specialist
+acceptance and real signing identities remain external gates. Web/API edition
+interfaces and all archived import/remediation/replay contracts are unchanged.
+
+## Desktop financial scenarios
+
+The local-only finance IPC exposes six fixed methods: listFinanceRules,
+createFinanceRule, listFinanceScenarios, createFinanceScenario, getFinanceScenario
+and exportFinanceScenario. A source/catalog-bound assumption and complete current
+Core runs are required for an illustrative total. Native dialogs export XLSX/JSON;
+no file path, actor override, rate activation or SQL reaches the renderer. No API
+sync, government filing, verified payment or OT access is introduced. Details:
+[FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).
+
+Desktop Stage 4 supplies offline internal review packages through fixed local IPC
+and native canonical JSON export. It exposes no automatic API/Desktop sync,
+external signing port or industrial write path. NCALayer remains unavailable until
+official protocol, test identity, trust/revocation checks and security review are
+provided. See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md).
+
+Stage 5 offers local per-source/pollutant rate scenarios and deterministic native
+XLSX/JSON snapshots. It does not publish alarms, synchronize with the API, create
+measured observations or write to plant systems. NCALayer diagnostics remain a
+separate optional local TLS read-only action; EDS needs external certificate and
+validation acceptance. See INTERVAL_FORECAST.md and NCALAYER.md.
+
+## Desktop gateway evidence boundary
+
+Stage 6b adds explicit review/manual import of canonical acquisition-v1 JSON.
+The separately frozen gateway-evidence-v1 converter preserves original JSON
+SHA-256 and derives canonical CSV for existing validation/remediation/replay.
+SQLite remains 15; existing archives and ledger hashes are unchanged. Only
+all-good mass observations are eligible; other quantities/quality states remain
+inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
+Package consistency is not device attestation or proof of the full external
+journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
+and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).

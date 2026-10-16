@@ -12,7 +12,7 @@ The API stores source bytes, optional canonical CSV, derived measurements/findin
 
 CSV goes directly to the validator. XLSX/JSON become a bounded canonical table at intake; original uploaded bytes or canonical JSON have their own SHA-256. The canonical CSV and digest are stored separately. Replay uses that table while conversion verification regenerates it with the recorded converter version. Accepted measurements have numerical mass; laboratory annotations and invalid rows remain available for review.
 
-New imports use `unified-2026-10-14-v2`, a private contract snapshot and portable `contract_sha256`. The snapshot includes aliases, factors, severity, anomaly and screening rules; the operator profile has a separate import-time snapshot. Configuration changes require no copy of the algorithm: v2 factories bind the saved snapshot. An algorithm change requires a new engine/version; archived algorithms/converters must not be edited. `data/contracts/archive-sha256.json` and CI guard archive files. Versioning policy and the fingerprint encoding are in `data/contracts/README.md`.
+New imports use `unified-2026-10-14-v3`, a private contract snapshot and portable `contract_sha256`. The snapshot includes aliases, factors, severity, anomaly and screening rules; the operator profile has a separate import-time snapshot. Configuration changes require no copy of the algorithm: factories bind the saved snapshot. V3 also binds the future-time check to the original import's `created_at`; v2 imports retain frozen v2 semantics. An algorithm change requires a new engine/version; archived algorithms/converters must not be edited. `data/contracts/archive-sha256.json` and CI guard archive files. Versioning policy and the fingerprint encoding are in `data/contracts/README.md`.
 
 Historical `null` rulesets use frozen legacy validators; `unified-2026-10-14` uses the archived October contract and v1 algorithms. Neither original source digests nor ledger hashes are rewritten. New events use `hash_version=sorted-json-v1`; legacy Python sorted-key and Desktop insertion-order verifiers are retained. There is no cross-product synchronization or automatic conversion of legacy ledgers.
 
@@ -26,4 +26,72 @@ Audit/decision tables are append-only, with PostgreSQL and Desktop triggers. Sou
 
 ## Delivery and verification
 
+### IZDAR 1.0 industrial foundation (integration work, not released)
+
+Sources, timezone-aware periods and explicitly typed row bindings are separate
+append-only domain entities in SQLite schema 8 (introduced in 7). Coverage uses replay-verified
+inputs in bounded read-only workers, rejects conflicting intervals and retains
+immutable manifests/results. It never derives period mass from file totals.
+Existing imports, contracts, source hashes and correction histories are unchanged.
+Schemas 6 and 7 upgrade additively through bridge 8; intake-v1/v2 retain separate resolvers.
+See [ENVIRONMENTAL_ACCOUNTING.md](ENVIRONMENTAL_ACCOUNTING.md) for limits,
+upgrade/restore semantics. SQLite 9 adds separately versioned physical facts,
+permit/catalog/method/limit/review revisions and immutable period closure. New
+industrial-accounting-v1 uses exact rational dimensions, coverage/dedup, pinned
+provenance and bounded workers; old coverage-v1 and all archived rules are intact.
+Internal review does not establish legal compliance or external certification. Electron remains offline;
+the separate Web/API edition is not expanded.
+
 CI uses hashed Python dependency locks, Ruff, Pyright, migrated PostgreSQL HTTP tests, parallel-request tests, cross-engine parity, Web tests/type generation/build, npm audits, Desktop persistence/security tests and unsigned Windows/macOS installer builds. Desktop packaging checks the SQLite runtime inside Electron itself. Preview installers are public at the main repository's Releases page and keep updates disabled. A trusted macOS release still requires Apple Developer ID signing and notarization; passing CI does not replace those credentials or field validation.
+
+### Stage 2 internal review package boundary
+
+SQLite 10 adds immutable report revisions and separate internal review decisions.
+Frozen definition/source-register snapshots, exact Core quantities and original
+source/correction provenance feed three internal draft workflows. Canonical JSON
+and versioned XLSX exports are deterministic and generated in bounded workers;
+manual evidence and current-source verification are separate from old snapshots.
+No official template mapping, filing or legal signature is implied. See
+[REGULATORY_DRAFTS.md](REGULATORY_DRAFTS.md) and the primary-source register.
+
+## Stage 3 illustrative finance increment
+
+SQLite 11 and a bounded read-only worker add inactive effective-date assumptions
+and exact financial scenarios alongside Core and report revisions. Complete Core
+provenance, full period stream membership, assumptions and rounding are pinned.
+Changes append revisions; historical SHA and deterministic exports remain fixed.
+No verified payment/penalty engine is activated. See [FINANCIAL_SCENARIOS.md](FINANCIAL_SCENARIOS.md).
+
+## Stage 4 internal approval evidence
+
+SQLite 12 adds immutable exact-report packages and a reasoned decision SHA chain.
+A separate frozen internal-approval-v1 resolver pins canonical JSON/XLSX artifacts;
+current report/source membership is checked before every append under an IMMEDIATE
+writer reservation and bounded read-only worker snapshot. Historical exports stay
+stable. Narrow IPC/native JSON export and RU/KK/EN Windows UI keep OS attribution
+explicit; no renderer network or signing capability is added. NCALayer remains
+unavailable until official integration/test identity/security acceptance. See
+[INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md). Main/releases remain gated.
+
+## Stage 5 interval forecast
+
+SQLite 13 adds immutable per-stream rate scenarios alongside Core observations.
+The separate interval-forecast-v1 model consumes replay-verified Core intervals;
+contiguous sufficient history is mandatory, missing values remain null. Exact
+baseline/extreme-rate scenarios and conditional internal threshold reach time
+cannot become factual or regulatory mass. Engine/export versions and full source
+provenance are pinned; live currentness stays outside historical export bytes.
+Bounded read-only workers, serialized IMMEDIATE append, four guarded IPC methods
+and RU/KK/EN Windows UI preserve the offline boundary. See INTERVAL_FORECAST.md.
+
+## Desktop gateway evidence boundary
+
+Stage 6b adds explicit review/manual import of canonical acquisition-v1 JSON.
+The separately frozen gateway-evidence-v1 converter preserves original JSON
+SHA-256 and derives canonical CSV for existing validation/remediation/replay.
+SQLite remains 15; existing archives and ledger hashes are unchanged. Only
+all-good mass observations are eligible; other quantities/quality states remain
+inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
+Package consistency is not device attestation or proof of the full external
+journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
+and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).

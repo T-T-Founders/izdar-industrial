@@ -5,11 +5,11 @@ No production use or certified regulatory claims. Deploy only after security rev
 
 from __future__ import annotations
 
-import os
 import hashlib
 import json
-from datetime import datetime
-
+import os
+import secrets
+from datetime import datetime, timedelta, timezone
 
 from fastapi import (
     Depends,
@@ -25,13 +25,29 @@ from fastapi import (
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
-from sqlalchemy import func, select, true
+from sqlalchemy import delete, func, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
 
 from .administration import router as administration_router
 from .database import get_db
-from .login_guard import clear_login_failures, enforce_login_limit, register_login_failure
+from .login_guard import (
+    check_distributed_spray,
+    clear_login_failures,
+    enforce_login_limit,
+    enforce_mfa_limit,
+    register_login_failure,
+    resolve_client_ip,
+)
+from .mfa import (
+    decrypt_totp_secret,
+    encrypt_totp_secret,
+    generate_recovery_codes,
+    generate_totp_secret,
+    get_otpauth_uri,
+    verify_and_consume_recovery_code,
+    verify_totp_code,
+)
 from .integrity import build_evidence_manifest, check_integrity
 from .remediation import RULESET, GENESIS, new_event, revalidate
 from .ingestion import (
@@ -49,13 +65,23 @@ from .models import (
     Facility,
     ImportBatch,
     Measurement,
+    MfaChallenge,
     SessionToken,
     User,
     ValidationFinding,
     RowRemediation,
     utcnow,
 )
-from .security import BEARER, auth_user, new_session, permitted_roles, token_digest, verify_password
+from .security import (
+    BEARER,
+    auth_user,
+    new_session,
+    permitted_roles,
+    token_digest,
+    verify_password,
+    locked_auth_user,
+)
+from .security_headers import SecurityHeadersMiddleware
 from .contracts import batch_contract, contract_hash
 from .validation import (
     CONTRACT,
@@ -71,6 +97,7 @@ app = FastAPI(
     version="0.4.1-alpha",
     description="Restricted development API for CSV/XLSX/telemetry quality validation, authorization and import history",
 )
+app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(administration_router)
 origins = [
     origin.strip()
@@ -92,8 +119,43 @@ class LoginInput(BaseModel):
     password: str = Field(min_length=1, max_length=256)
 
 
+class MfaVerifyInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    mfa_token: str = Field(min_length=20, max_length=256)
+    code: str = Field(min_length=6, max_length=64)
+
+
+class MfaCodeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    code: str = Field(min_length=6, max_length=64)
+
+
+class MfaSetupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str | None = Field(default=None, min_length=1, max_length=256)
+    code: str | None = Field(default=None, min_length=6, max_length=64)
+
+
+class MfaDisableInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=1, max_length=256)
+    code: str = Field(min_length=6, max_length=64)
+
+
+class MfaRecoveryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    password: str = Field(min_length=1, max_length=256)
+    code: str = Field(min_length=6, max_length=64)
+
+
 def user_payload(user: User) -> dict:
-    return {"id": user.id, "tenant_id": user.tenant_id, "email": user.email, "role": user.role}
+    return {
+        "id": user.id,
+        "tenant_id": user.tenant_id,
+        "email": user.email,
+        "role": user.role,
+        "totp_enabled": user.totp_enabled,
+    }
 
 
 def store_audit(
@@ -220,18 +282,53 @@ def validate_ephemeral(file: UploadFile = File(...)) -> dict:
 
 
 @app.post("/api/v1/auth/login", tags=["auth"])
-def login(request: LoginInput, db: Session = Depends(get_db)) -> dict:
-    email = request.email.strip().lower()
-    subject = enforce_login_limit(db, email)
+def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> dict:
+    email = payload.email.strip().lower()
+    client_ip = resolve_client_ip(req)
+    subject = enforce_login_limit(db, email, client_ip)
     user = db.scalar(select(User).where(User.email == email).with_for_update())
-    if (
-        not verify_password(user.password_hash if user else None, request.password)
-        or not user
-        or not user.active
-    ):
-        register_login_failure(db, subject)
+    password_valid = verify_password(user.password_hash if user else None, payload.password)
+    if user is None or not user.active or not password_valid:
+        register_login_failure(db, subject, client_ip=client_ip, email=email, commit=False)
+        distributed = check_distributed_spray(db, email)
+        db.commit()
+        if distributed:
+            raise HTTPException(
+                status_code=429,
+                detail="Account under security review. Try again later.",
+                headers={"Retry-After": "60"},
+            )
         raise HTTPException(status_code=401, detail="Invalid credentials")
-    clear_login_failures(db, subject)
+
+    if user.totp_enabled:
+        # Invalidate any previous unresolved challenge for this account (bounded challenges)
+        db.execute(
+            delete(MfaChallenge).where(
+                MfaChallenge.user_id == user.id, MfaChallenge.tenant_id == user.tenant_id
+            )
+        )
+        raw_challenge = secrets.token_urlsafe(32)
+        challenge_hash = token_digest(raw_challenge)
+        expires = datetime.now(timezone.utc) + timedelta(minutes=5)
+        db.add(
+            MfaChallenge(
+                user_id=user.id,
+                tenant_id=user.tenant_id,
+                challenge_hash=challenge_hash,
+                expires_at=expires,
+                attempts=0,
+            )
+        )
+        store_audit(db, user, "auth.login_mfa_challenge", "user", user.id)
+        db.commit()
+        return {
+            "mfa_required": True,
+            "mfa_token": raw_challenge,
+            "expires_at": expires.isoformat(),
+            "user": user_payload(user),
+        }
+
+    clear_login_failures(db, subject, client_ip=client_ip, email=email)
     raw_token, expiration = new_session(db, user)
     store_audit(db, user, "auth.login", "user", user.id)
     db.commit()
@@ -241,6 +338,302 @@ def login(request: LoginInput, db: Session = Depends(get_db)) -> dict:
         "expires_at": expiration.isoformat(),
         "user": user_payload(user),
     }
+
+
+@app.post("/api/v1/auth/mfa/verify", tags=["auth"])
+def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_db)) -> dict:
+    client_ip = resolve_client_ip(req)
+    challenge_hash = token_digest(payload.mfa_token)
+    # Resolve identity without locking. All authentication paths then acquire
+    # rate guards -> fresh User -> Challenge, including after a concurrent reset.
+    identity = db.execute(
+        select(User.id, User.tenant_id, User.email)
+        .join(
+            MfaChallenge,
+            (MfaChallenge.user_id == User.id) & (MfaChallenge.tenant_id == User.tenant_id),
+        )
+        .where(MfaChallenge.challenge_hash == challenge_hash)
+    ).one_or_none()
+    if identity is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
+    subject = enforce_mfa_limit(db, identity.email, client_ip)
+    user = db.scalar(
+        select(User)
+        .where(User.id == identity.id, User.tenant_id == identity.tenant_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    challenge = db.scalar(
+        select(MfaChallenge)
+        .where(
+            MfaChallenge.challenge_hash == challenge_hash,
+            MfaChallenge.user_id == identity.id,
+            MfaChallenge.tenant_id == identity.tenant_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if challenge is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
+    if user is None or not user.active or not user.totp_enabled or not user.totp_secret_enc:
+        db.delete(challenge)
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    expiry = challenge.expires_at
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    if expiry <= datetime.now(timezone.utc):
+        db.delete(challenge)
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
+
+    if challenge.attempts >= 3:
+        db.delete(challenge)
+        db.commit()
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed MFA attempts. Please sign in again.",
+        )
+
+    challenge.attempts += 1
+
+    code = payload.code.strip()
+    verified = False
+    method = "totp"
+
+    # 1. Try TOTP code
+    try:
+        secret = decrypt_totp_secret(
+            user.totp_secret_enc, user.tenant_id, user.id, user.totp_key_version
+        )
+        is_valid_totp, matched_step = verify_totp_code(
+            secret, code, last_used_step=user.totp_last_used_step
+        )
+        if is_valid_totp and matched_step is not None:
+            user.totp_last_used_step = matched_step
+            verified = True
+    except ValueError:
+        # Corrupt or mismatched ciphertext is an invalid code; a missing
+        # IZDAR_MFA_ENCRYPTION_KEY raises HTTP 503 and must not be swallowed.
+        pass
+
+    # 2. Try recovery code
+    if not verified and user.recovery_codes_json:
+        is_recovery, remaining = verify_and_consume_recovery_code(code, user.recovery_codes_json)
+        if is_recovery:
+            user.recovery_codes_json = remaining
+            verified = True
+            method = "recovery_code"
+
+    if not verified:
+        register_login_failure(db, subject, client_ip=client_ip, email=user.email, commit=False)
+        if challenge.attempts >= 3:
+            db.delete(challenge)
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    clear_login_failures(db, subject, client_ip=client_ip, email=user.email)
+    db.delete(challenge)
+    raw_token, expiration = new_session(db, user)
+    store_audit(db, user, "auth.mfa_login", "user", user.id, {"method": method})
+    db.commit()
+    return {
+        "access_token": raw_token,
+        "token_type": "bearer",
+        "expires_at": expiration.isoformat(),
+        "user": user_payload(user),
+    }
+
+
+@app.post("/api/v1/auth/mfa/setup", tags=["auth"])
+def setup_mfa(
+    payload: MfaSetupInput | None = None,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    u = locked_auth_user(db, user)
+    if u is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    # If MFA is already enabled, re-authentication is mandatory to initiate factor rotation (R1)
+    if u.totp_enabled:
+        if not payload or not payload.password or not payload.code:
+            raise HTTPException(
+                status_code=400,
+                detail="Password and current MFA code required to reconfigure MFA",
+            )
+        if not verify_password(u.password_hash, payload.password):
+            raise HTTPException(status_code=401, detail="Invalid credentials")
+
+        code = payload.code.strip()
+        verified = False
+        try:
+            secret = decrypt_totp_secret(
+                u.totp_secret_enc or "", u.tenant_id, u.id, u.totp_key_version
+            )
+            is_valid, step = verify_totp_code(secret, code, last_used_step=u.totp_last_used_step)
+            if is_valid and step is not None:
+                u.totp_last_used_step = step
+                verified = True
+        except ValueError:
+            pass
+
+        if not verified and u.recovery_codes_json:
+            is_rec, remaining = verify_and_consume_recovery_code(code, u.recovery_codes_json)
+            if is_rec:
+                u.recovery_codes_json = remaining
+                verified = True
+
+        if not verified:
+            raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    secret = generate_totp_secret()
+    plain_recovery, hashed_recovery = generate_recovery_codes()
+    enc = encrypt_totp_secret(secret, u.tenant_id, u.id, u.totp_key_version)
+
+    u.pending_totp_secret_enc = enc
+    u.pending_recovery_codes_json = hashed_recovery
+    store_audit(db, u, "auth.mfa_setup_initiated", "user", u.id)
+    db.commit()
+
+    uri = get_otpauth_uri(secret, u.email)
+    return {
+        "secret": secret,
+        "uri": uri,
+        "recovery_codes": plain_recovery,
+    }
+
+
+@app.post("/api/v1/auth/mfa/enable", tags=["auth"])
+def enable_mfa(
+    payload: MfaCodeInput,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    u = locked_auth_user(db, user)
+    if u is None or not u.pending_totp_secret_enc or not u.pending_recovery_codes_json:
+        raise HTTPException(status_code=400, detail="MFA setup has not been initiated")
+
+    try:
+        secret = decrypt_totp_secret(
+            u.pending_totp_secret_enc, u.tenant_id, u.id, u.totp_key_version
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Corrupted pending MFA secret") from exc
+
+    is_valid, step = verify_totp_code(secret, payload.code)
+    if not is_valid or step is None:
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    u.totp_enabled = True
+    u.totp_secret_enc = u.pending_totp_secret_enc
+    u.recovery_codes_json = u.pending_recovery_codes_json
+    u.totp_last_used_step = step
+    u.pending_totp_secret_enc = None
+    u.pending_recovery_codes_json = None
+
+    # Revoke all existing sessions and active challenges (R2)
+    db.execute(
+        delete(SessionToken).where(
+            SessionToken.user_id == u.id, SessionToken.tenant_id == u.tenant_id
+        )
+    )
+    db.execute(
+        delete(MfaChallenge).where(
+            MfaChallenge.user_id == u.id, MfaChallenge.tenant_id == u.tenant_id
+        )
+    )
+
+    store_audit(db, u, "auth.mfa_enabled", "user", u.id)
+    db.commit()
+    return {"success": True, "totp_enabled": True}
+
+
+@app.post("/api/v1/auth/mfa/disable", tags=["auth"])
+def disable_mfa(
+    payload: MfaDisableInput,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    u = locked_auth_user(db, user)
+    if u is None or not u.totp_enabled or not u.totp_secret_enc:
+        raise HTTPException(status_code=400, detail="MFA is not enabled")
+
+    if not verify_password(u.password_hash, payload.password):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    code = payload.code.strip()
+    verified = False
+    try:
+        secret = decrypt_totp_secret(u.totp_secret_enc, u.tenant_id, u.id, u.totp_key_version)
+        is_valid, step = verify_totp_code(secret, code, last_used_step=u.totp_last_used_step)
+        if is_valid and step is not None:
+            verified = True
+            u.totp_last_used_step = step
+    except ValueError:
+        pass
+
+    if not verified and u.recovery_codes_json:
+        is_rec, remaining = verify_and_consume_recovery_code(code, u.recovery_codes_json)
+        if is_rec:
+            u.recovery_codes_json = remaining
+            verified = True
+
+    if not verified:
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    u.totp_enabled = False
+    u.totp_secret_enc = None
+    u.recovery_codes_json = None
+    u.totp_last_used_step = None
+    u.pending_totp_secret_enc = None
+    u.pending_recovery_codes_json = None
+
+    # Revoke all sessions and active challenges
+    db.execute(
+        delete(SessionToken).where(
+            SessionToken.user_id == u.id, SessionToken.tenant_id == u.tenant_id
+        )
+    )
+    db.execute(
+        delete(MfaChallenge).where(
+            MfaChallenge.user_id == u.id, MfaChallenge.tenant_id == u.tenant_id
+        )
+    )
+
+    store_audit(db, u, "auth.mfa_disabled", "user", u.id)
+    db.commit()
+    return {"success": True, "totp_enabled": False}
+
+
+@app.post("/api/v1/auth/mfa/recovery-codes", tags=["auth"])
+def regenerate_recovery_codes(
+    payload: MfaRecoveryInput,
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    u = locked_auth_user(db, user)
+    if u is None or not u.totp_enabled or not u.totp_secret_enc:
+        raise HTTPException(status_code=400, detail="MFA is not enabled")
+
+    if not verify_password(u.password_hash, payload.password):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    try:
+        secret = decrypt_totp_secret(u.totp_secret_enc, u.tenant_id, u.id, u.totp_key_version)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail="Invalid verification code") from exc
+    is_valid, step = verify_totp_code(secret, payload.code, last_used_step=u.totp_last_used_step)
+    if not is_valid or step is None:
+        raise HTTPException(status_code=401, detail="Invalid verification code")
+
+    u.totp_last_used_step = step
+    plain_recovery, hashed_recovery = generate_recovery_codes()
+    u.recovery_codes_json = hashed_recovery
+    store_audit(db, u, "auth.mfa_recovery_codes_regenerated", "user", u.id)
+    db.commit()
+    return {"recovery_codes": plain_recovery}
 
 
 @app.get("/api/v1/auth/me", tags=["auth"])
@@ -255,6 +648,7 @@ def logout(
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    user = locked_auth_user(db, user)
     # Explicit opt-in for logout on all devices.
     tokens = db.scalars(
         select(SessionToken).where(
@@ -267,6 +661,12 @@ def logout(
     ).all()
     for item in tokens:
         db.delete(item)
+    if all_sessions:
+        db.execute(
+            delete(MfaChallenge).where(
+                MfaChallenge.user_id == user.id, MfaChallenge.tenant_id == user.tenant_id
+            )
+        )
     store_audit(db, user, "auth.logout", "user", user.id, {"all_sessions": all_sessions})
     db.commit()
     return {"success": True}

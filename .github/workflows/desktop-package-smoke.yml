@@ -6,12 +6,18 @@ on:
       - 'apps/desktop/**'
       - '.github/workflows/desktop-package-smoke.yml'
   workflow_dispatch:
+    inputs:
+      installed_diagnostics_only:
+        description: 'Manual installed Windows reproducer; pull requests always run full QA'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   unsigned-qa-installers:
+    if: github.event_name != 'workflow_dispatch' || !inputs.installed_diagnostics_only
     name: Unsigned QA build / ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -34,6 +40,46 @@ jobs:
       - name: Test SQLite inside the bundled Electron runtime
         working-directory: apps/desktop
         run: node scripts/smoke-sqlite.cjs
+      - name: Real Windows accounting workflow and IPC isolation
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:ui
+      - name: Real Windows intake review and replay
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:intake-ui
+      - name: Real Windows industrial core configuration, calculation and closure
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:core-ui
+      - name: Real Windows regulatory draft workflows and native export
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:reports-ui
+      - name: Real Windows financial scenarios and inactive assumptions
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:finance-ui
+      - name: Real Windows immutable internal approval workflow
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:approvals-ui
+      - name: Real Windows interval forecast and insufficient-data workflow
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: npm run test:forecast-ui
+      - name: Real Windows gateway JSON review, manual import and scope isolation
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-gateway.cjs
+      - name: Real Windows integrated work route, keyboard, localization, zoom and delayed scope
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-ux.cjs
+      - name: Real Windows demo startup and merged save-path guards
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-demo-startup.cjs
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs
@@ -45,6 +91,26 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: apps/desktop
         run: npx electron-builder --mac dmg zip --universal --publish never -c.mac.identity=null -c.mac.notarize=false
+      - name: Verify accounting workers inside the packaged Windows app.asar
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"
+      - name: Fetch pinned published 0.7 Windows baseline installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Real installed Windows 0.7 upgrade, reinstall and isolated restore drills
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $version = node -p "require('./package.json').version"
+          $candidate = "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" $candidate "release/win-unpacked/IZDAR Industrial.exe"
       - name: Check packaged installers exist
         shell: bash
         working-directory: apps/desktop
@@ -66,3 +132,30 @@ jobs:
             apps/desktop/release/*.zip
           if-no-files-found: error
           retention-days: 3
+  installed-windows-diagnostics:
+    if: github.event_name == 'workflow_dispatch' && inputs.installed_diagnostics_only
+    runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked dependencies and build isolated unsigned candidate
+        working-directory: apps/desktop
+        run: |
+          npm ci --no-audit --no-fund
+          node scripts/configure.cjs
+          npx electron-builder --win nsis --x64 --publish never
+      - name: Download pinned baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Reproduce installed upgrade and normal startup
+        working-directory: apps/desktop
+        run: |
+          $version = node -p "require('./package.json').version"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe" "release/win-unpacked/IZDAR Industrial.exe"

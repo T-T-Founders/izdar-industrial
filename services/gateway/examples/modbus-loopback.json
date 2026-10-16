@@ -1,0 +1,11 @@
+{
+  "version": "readonly-acquisition-v1",
+  "mode": "modbus_tcp",
+  "facility_code": "DEMO_GATEWAY",
+  "endpoint": {"host": "127.0.0.1", "port": 1502, "unit_id": 1, "timeout_ms": 1000},
+  "channels": [{
+    "id": "local-test", "source_id": "TEST_01", "indicator": "SO2",
+    "quantity_kind": "concentration", "unit": "mg/m3", "register": 0,
+    "data_type": "uint16", "word_order": "big", "scale": "0.001", "offset": "0"
+  }]
+}

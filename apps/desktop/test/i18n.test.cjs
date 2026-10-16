@@ -40,10 +40,27 @@ test("known main-process errors are translated and unknown ones pass through", (
   const i18n = loadI18n();
   i18n.setLanguage("en");
   assert.equal(i18n.serverText("Площадка с этим кодом уже существует"), "A site with this code already exists");
-  assert.equal(i18n.serverText("Название: необходимо от 1 до 160 символов"), "Name: 1–160 characters");
+  assert.equal(i18n.serverText("Название: необходимо от 1 до 160 символов"), "Name: 1–160 characters, no control characters");
+  assert.equal(i18n.serverText("Предприятие: необходимо от 1 до 160 символов без служебных знаков"), "Name: 1–160 characters, no control characters");
   assert.equal(i18n.serverText("Совсем новая ошибка"), "Совсем новая ошибка");
+  // The Russian field name inside an intake message is translated too.
+  assert.equal(i18n.serverText("Не выбран столбец: Источник"), "No column selected: Source");
+  assert.equal(i18n.serverText("Неверный формат экспорта"), "Invalid export format");
   i18n.setLanguage("ru");
   assert.equal(i18n.serverText("Площадка с этим кодом уже существует"), "Площадка с этим кодом уже существует");
+});
+
+test("decimals keep every digit in the UI locale and Kazakh dates read day.month.year", () => {
+  const i18n = loadI18n(), nbsp = s => s.replace(/[  ]/g, " ");
+  i18n.setLanguage("ru");
+  assert.equal(nbsp(i18n.formatDecimal("8559673.60")), "8 559 673,60");
+  assert.equal(nbsp(i18n.formatDecimal("-0.000123")), "-0,000123");
+  assert.equal(i18n.formatDecimal("<0,5"), "<0,5", "file text is not a number and stays as it is");
+  i18n.setLanguage("en");
+  assert.equal(i18n.formatDecimal("28949.73"), "28,949.73");
+  i18n.setLanguage("kk");
+  assert.equal(nbsp(i18n.formatDecimal("12138.68")), "12 138,68");
+  assert.match(i18n.formatDate("2026-10-15T12:00:00Z", "UTC"), /^15\.10\.2026/);
 });
 
 test("plural forms follow each language", () => {
@@ -52,4 +69,28 @@ test("plural forms follow each language", () => {
   assert.deepEqual([1, 3, 5, 21].map(n => i18n.tn("plural.files", n)), ["1 файл", "3 файла", "5 файлов", "21 файл"]);
   i18n.setLanguage("en");
   assert.deepEqual([1, 2].map(n => i18n.tn("plural.files", n)), ["1 file", "2 files"]);
+});
+
+test("final language catalogs contain every key and preserve interpolation arguments without fallback", () => {
+  const sandbox = { window: {}, document: { documentElement: {} }, Intl };
+  const source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8");
+  vm.runInNewContext(source.replace("window.I18N = Object.freeze({", "window.catalogs = DICTIONARIES; window.I18N = Object.freeze({"), sandbox);
+  const catalogs = sandbox.window.catalogs, keys = [...new Set(Object.values(catalogs).flatMap(Object.keys))];
+  const placeholders = value => [...value.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
+  for (const language of Object.keys(catalogs)) for (const key of keys) {
+    assert.ok(Object.hasOwn(catalogs[language], key), language + " misses " + key);
+    const reference = catalogs.ru[key], translated = catalogs[language][key];
+    if (typeof reference === "string") assert.deepEqual(placeholders(translated), placeholders(reference), language + " interpolation differs: " + key);
+    else for (const form of Object.values(translated)) assert.deepEqual(placeholders(form), placeholders(reference.other), language + " plural differs: " + key);
+  }
+});
+
+test("accounting statuses, findings, controls and structured errors have complete RU/KK/EN text", () => {
+  const i18n = loadI18n(), source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8");
+  const keys = new Set([...source.matchAll(/"(accounting\.[A-Za-z_]+)"\s*:/g)].map(m => m[1]));
+  assert.ok(keys.size > 60);
+  for (const language of i18n.LANGUAGES) {
+    i18n.setLanguage(language);
+    for (const key of keys) assert.notEqual(i18n.t(key), key, language + " misses " + key);
+  }
 });

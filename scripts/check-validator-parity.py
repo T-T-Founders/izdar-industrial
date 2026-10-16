@@ -10,6 +10,8 @@ from pathlib import Path
 from app.contracts import contract_hash
 from app.remediation import new_event
 from app.validation import CONTRACT, CSVValidationError, build_validator
+from app.validation_v4 import CSVValidationError as CSVValidationErrorV4
+from app.validation_v4 import build_validator as build_v4
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ",".join(CONTRACT["columns"]) + "\n"
@@ -25,6 +27,55 @@ def semantic(report):
             for i in report["issues"]
         ]
     }
+
+
+def semantic_v4(report):
+    # v4 issues carry extra evidence (related_file, expected_kg, run_length): compare all keys.
+    return {key: report[key] for key in ("summary", "records", "totals", "timeline", "issues")}
+
+
+def v4_cases(v3_cases):
+    """Desktop-only v4 ruleset: Python reference vs Desktop engine (web stays on v3)."""
+    corpus = json.loads((ROOT / "data/synthetic/validator-parity-v4.json").read_text())
+    inputs = []
+    validator = build_v4(CONTRACT)
+    # Every v3 case is replayed through v4 with default options as well.
+    for case in [*({**c, "options": None} for c in v3_cases), *corpus]:
+        raw = (
+            (ROOT / case["file"]).read_bytes()
+            if case.get("file")
+            else (case.get("header", HEADER) + case["rows"]).encode(case.get("encoding", "utf-8"))
+        )
+        filename = "parity.xlsx" if case.get("file", "").endswith(".xlsx") else "parity.csv"
+        reference = case.get("reference", REFERENCE)
+        try:
+            report = validator.validate_csv_bytes(
+                raw, filename, case.get("profile"), reference, case.get("options")
+            )
+            expected = semantic_v4(report)
+            assert not case.get("error") and not case.get("options_error"), (
+                f"Expected rejection: {case['name']}"
+            )
+        except CSVValidationErrorV4:
+            assert case.get("error"), f"Unexpected file rejection: {case['name']}"
+            expected = None
+        except ValueError:
+            assert case.get("options_error"), f"Unexpected option rejection: {case['name']}"
+            expected = None
+        inputs.append(
+            {
+                "name": case["name"],
+                "facility": case.get("facility"),
+                "profile": case.get("profile"),
+                "options": case.get("options"),
+                "error": bool(case.get("error") or case.get("options_error")),
+                "bytes": base64.b64encode(raw).decode(),
+                "filename": filename,
+                "reference": reference,
+                "expected": expected,
+            }
+        )
+    return inputs
 
 
 def main():
@@ -77,7 +128,7 @@ def main():
         [],
         "a" * 64,
     )
-    package = {"cases": inputs, "event": event}
+    package = {"cases": inputs, "event": event, "v4": v4_cases(corpus), "contract": CONTRACT}
     result = subprocess.run(
         [
             "node",

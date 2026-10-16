@@ -10,6 +10,19 @@ Operational requirements before a real pilot: strict TLS, least-privilege DB cre
 
 Never commit credentials, production databases or actual customer datasets.
 
+## IZDAR 1.0 accounting slice (not a released production capability)
+
+New source/period/mapping/coverage IPC is exact-window/main-frame/local-page
+guarded, validates exact arity and bounded strict DTOs, and exposes no SQL, file
+path, actor override or network primitive. Coverage replays up to 24 imports in
+read-only SQLite worker snapshots with concurrency/heap/time limits. A correction
+invalidates pinned bindings; conflicts fail closed for coverage. Four new domain
+tables reject UPDATE/DELETE. These are local consistency controls, not independent
+attestation or employee RBAC. Existing source bytes and remediation hashes are
+untouched. Schema-6 intake and Task 0B schema-7 upgrades are reconciled by additive bridge 8.
+No installer is published by technical acceptance. See ENVIRONMENTAL_ACCOUNTING.md for migration,
+WAL-aware restore, limits and remaining methodology requirements.
+
 
 ## Remediation and audit invariants
 
@@ -51,3 +64,70 @@ Admin provisioning/reset/deactivation routes require an active tenant admin; oth
 Expired session/failure cleanup has explicit maintenance and opt-in systemd timer templates. Append-only audit/decision records are excluded from cleanup. Retention/deletion obligations must be settled before confidential data intake, with an authorized archival policy, isolated tenant deployments where appropriate and independent backup controls. Do not disable append-only triggers as a routine cleanup mechanism.
 
 Desktop uses native SQLite WAL. Backups must use the application snapshot operation or a properly stopped/checkpointed database; copying only an open main `.sqlite` file can omit recent committed data. Disk encryption and protected backup custody remain operator responsibilities. Preview binaries remain unsigned; Gatekeeper trust requires Developer ID signing plus Apple notarization, and cannot be supplied by a code change alone.
+
+## Industrial Core boundary (SQLite 9)
+
+The fixed Core IPC allowlist accepts strict bounded entity/fact DTOs with no actor,
+SQL, filename, URI-fetch or executable methodology overrides. Existing sender,
+frame, sandbox, CSP and local file restrictions remain intact. Core configuration,
+facts, calculation runs and closures are append-only, with composite site foreign
+keys, mirrored JSON reference CHECKs and revision-chain constraints. An OS database
+owner can still alter privileged state; hashes are not independent notarization.
+
+Core calculation, run replay and closure checks execute in bounded read-only WAL
+snapshot workers. Closing holds a serialized immediate write transaction until
+worker verification completes, so a concurrent correction cannot slip between
+verification and closure. Timeouts/failures roll back without a successful result.
+A closed historical snapshot retains its hashes when later source corrections
+change current evidence. Internal review attribution is not employee RBAC, legal
+expert approval or an electronic signature. No signing keys, real attachments or
+industrial endpoints are introduced.
+
+## Regulatory draft evidence (SQLite 10)
+
+Fixed guarded report IPC supports definitions, revision listing/creation/replay and
+native-picker export. It exposes no arbitrary path/SQL/network/evaluation method.
+Actor overrides, unknown fields, unsupported lifecycle states, malformed Unicode,
+cross-site/period runs and oversized payloads fail. Revision/decision tables are
+append-only with pinned predecessor SHA/site FKs; canonical JSON rejects nonfinite
+or undefined values. All manual strings become literal XLSX inline cells, never
+formulas or active links. JSON/XLSX export runs in bounded read-only workers;
+working database and WAL/SHM destinations are protected (Windows case-insensitive).
+
+Creation/review is serialized with BEGIN IMMEDIATE while a worker checks source
+and predecessor snapshots. A queued remediation cannot change inputs between
+verification and save. Current-source changes are shown separately from immutable
+historical artifacts. OS-attributed internal review never grants regulator-aligned,
+signed or submitted status. See REGULATORY_DRAFTS.md and the source-register gates.
+
+## Desktop illustrative finance boundary
+
+SQLite 11 financial assumptions remain EXAMPLE_ONLY; no renderer can activate a
+legal payment/fine rule. Strict decimal DTOs reject floats, paths, actor overrides
+and unknown fields. Immutable revision chains pin Core/rule evidence; live freshness
+checks include full period membership. Worker deadlines/limits, trusted frame/window
+IPC and native export destination guards remain enforced. No dependency, renderer
+network access, archived algorithm or API authentication behavior changes here.
+
+The user originally reserved services/api hardening for a separate developer,
+then explicitly reassigned completion of PR #35 to Codex. Its independent
+transaction/lifecycle review and exact-head CI are required. See API_MFA.md.
+
+Stage 4 internal review packages (SQLite 12) attribute an OS account and preserve
+append-only exact-artifact evidence; they do not authenticate employee authority
+or provide a trusted electronic seal. NCALayer is disabled with an explicit
+external blocker, no renderer networking/private key handling added. Export guards
+protect the current database and sidecars. See [INTERNAL_APPROVALS.md](INTERNAL_APPROVALS.md).
+
+NCALayer diagnostics are now an explicit main-process-only read-only TLS probe,
+fixed to 127.0.0.1:13579, with bounded protocol/deadline and mandatory OS/bundled CA
+validation. Renderer networking remains prohibited. No signing/key/password method
+is invoked or trusted signature state enabled. See NCALAYER.md for official source
+revisions, threat boundary and missing test-certificate/validation acceptance.
+
+Stage 5 forecast is a bounded offline calculation, not an industrial write path or
+a certified alarm. Four fixed IPC methods enforce trusted sender/frame and typed
+inputs; native export protects database sidecars. Forecast records are append-only,
+Core bindings and replay hashes checked, stale inputs cannot create new estimates.
+No renderer networking, new dependency or source/correction mutation. OS attribution
+and external methodology/pilot limits are documented in INTERVAL_FORECAST.md.

@@ -119,7 +119,7 @@ def test_xlsx_remediation_export_and_snapshot_integrity(workspace):
     assert audit[5][1] == fixed.json()["remediation_head"]
     assert audit[9][1:3] == ["<0.001", "2,5"]
     csv = client.get(f"/api/v1/imports/{ident}/export?format=csv", headers=header)
-    assert csv.status_code == 200 and "4.25" in csv.content.decode("utf-8-sig")
+    assert csv.status_code == 200 and ";4,25;" in csv.content.decode("utf-8-sig")
     with factory() as db:
         batch = db.get(ImportBatch, ident)
         assert batch.original_bytes == raw and batch.canonical_csv.startswith(b"observation_id,")
@@ -349,4 +349,6 @@ def test_pek_excludes_bad_rejected_rows_and_separates_units_with_inert_text():
     assert rows[4][3] == "kg" and float(rows[4][5]) == 1
     csv = export_pek(detail, None, None, "csv").decode("utf-8-sig")
     assert "'=SUM(1)" in csv
+    # ";" CSV for Russian-locale Excel: decimal comma, never "0.5" (opens as a date or text).
+    assert ";0,5;" in csv and ";0.5;" not in csv
     assert all(row[0] == "=SUM(1)" for row in rows[3:])  # inert XLSX strings

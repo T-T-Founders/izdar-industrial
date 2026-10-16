@@ -36,6 +36,9 @@ test("all organizations, CSV data, findings and originals survive restart/update
     assert.equal(updatedVersion.verifyImport(report.id).status, "verified");
     assert.equal(updatedVersion.getLocation().dataFile, originalPath);
 
+    for (const suffix of ["", "-wal", "-shm"]) {
+      await assert.rejects(updatedVersion.backupTo(originalPath + suffix), /Нельзя перезаписать рабочую базу/);
+    }
     const customBackup = path.join(folder, "portable-backup.sqlite");
     const backup = await updatedVersion.backupTo(customBackup);
     assert.equal(backup.success, true);
@@ -83,7 +86,7 @@ test("organizations are isolated by selected facility and backups are separate",
     assert.ok((await fs.readFile(backupFile)).subarray(0, 15).toString().startsWith("SQLite format"));
     const files = await fs.readdir(path.join(folder, "backups"));
     assert.ok(files.some(name => name.startsWith("backup-")));
-    assert.equal(SCHEMA_VERSION, 5);
+    assert.equal(SCHEMA_VERSION, 15);
     await db.close();
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
 });
@@ -124,7 +127,8 @@ test("facility profiles survive restart and old imports retain a limit snapshot"
     await store.setFacilityLimits(site.id,[{indicator:"CO2",max_kg_per_observation:100}]);
     assert.equal(store.verifyImport(initial.id).status,"verified");
     const second = await store.importCsv(site.id,"b.csv",csv("PLANT_A",12));
-    assert.equal(second.summary.warnings,0);
+    // The new threshold is not reached; the only finding is the overlap with a.csv.
+    assert.deepEqual(second.issues.map(x=>[x.code,x.related_file]),[["conflicting_import","a.csv"]]);
     await store.close();
     store = await LocalStore.open(folder);
     assert.equal(store.facilityLimits(site.id).limits[0].max_kg_per_observation,100);
@@ -151,7 +155,7 @@ test("pre-migration import rulesets remain reproducible after upgrading validato
     const newImport = await store.importCsv(site.id,"legacy.csv",input);
     const prior = legacy(input,"legacy.csv","PLANT_A");
     await store._mutate(() => {
-      store.db.run("UPDATE imports SET validation_ruleset=NULL,contract_snapshot_json=NULL,contract_sha256=NULL, limit_profile_json=NULL, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",[
+      store.db.run("UPDATE imports SET validation_ruleset=NULL,contract_snapshot_json=NULL,contract_sha256=NULL,screening_options_json=NULL,input_seal=NULL, limit_profile_json=NULL, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",[
         JSON.stringify(prior.summary),JSON.stringify(prior.records),JSON.stringify(prior.issues),
         JSON.stringify(prior.totals),JSON.stringify(prior.timeline),newImport.id,
       ]);

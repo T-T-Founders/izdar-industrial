@@ -10,14 +10,22 @@
   <script defer src="./app.js"></script>
 </head>
 <body>
+<button type="button" class="skip-link" data-i18n="ux.skip"></button>
 <div class="layout">
   <aside class="sidebar">
-    <div class="brand"><span class="monogram" aria-hidden="true">IZ</span><strong>IZDAR</strong></div>
+    <div class="brand"><svg class="brand-mark" viewBox="0 0 298 302" aria-hidden="true" focusable="false"><rect width="72" height="302" rx="6" fill="currentColor"/><rect x="113" width="72" height="97" rx="6" fill="currentColor"/><rect x="113" y="122" width="72" height="60" rx="6" fill="#2475FE"/><rect x="113" y="206" width="72" height="96" rx="6" fill="currentColor"/><rect x="226" width="72" height="302" rx="6" fill="currentColor"/></svg><strong>IZDAR</strong><span id="demo-badge" class="demo-badge hidden" data-i18n="ui.demo" data-i18n-title="ui.demoHint"></span></div>
     <nav class="nav" data-i18n-aria="nav.label">
       <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" aria-hidden="true">▦</span><span data-i18n="nav.overview"></span></button>
       <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" aria-hidden="true">▤</span><span data-i18n="nav.imports"></span></button>
+      <button type="button" class="nav-item" data-nav="reports"><span class="nav-icon" aria-hidden="true">▧</span><span data-i18n="nav.reports"></span></button>
+      <button type="button" class="nav-item" data-nav="approvals"><span class="nav-icon" aria-hidden="true">✓</span><span data-i18n="nav.approvals"></span></button>
+      <button type="button" class="nav-item" data-nav="core"><span class="nav-icon" aria-hidden="true">Σ</span><span data-i18n="nav.core"></span></button>
+      <button type="button" class="nav-item" data-nav="finance"><span class="nav-icon" aria-hidden="true">₸</span><span data-i18n="nav.finance"></span></button>
+      <button type="button" class="nav-item" data-nav="forecast"><span class="nav-icon" aria-hidden="true">↗</span><span data-i18n="nav.forecast"></span></button>
+      <button type="button" class="nav-item" data-nav="gateway"><span class="nav-icon" aria-hidden="true">⇄</span><span data-i18n="nav.gateway"></span></button>
+      <button type="button" class="nav-item" data-nav="accounting"><span class="nav-icon" aria-hidden="true">◷</span><span data-i18n="nav.accounting"></span></button>
       <button type="button" class="nav-item" data-nav="audit"><span class="nav-icon" aria-hidden="true">≡</span><span data-i18n="nav.audit"></span></button>
-      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" aria-hidden="true">▥</span><span data-i18n="nav.organizations"></span></button>
+      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" aria-hidden="true">⌂</span><span data-i18n="nav.organizations"></span></button>
     </nav>
     <div class="sidebar-foot">
       <div class="segmented" role="group" data-i18n-aria="ui.language">
@@ -29,9 +37,9 @@
       <button id="backup-button" type="button" class="btn ghost block" data-i18n="ui.backup"></button>
     </div>
   </aside>
-  <main class="main">
+  <main class="main" aria-labelledby="page-title">
     <header class="page-head">
-      <h1 id="page-title"></h1>
+      <h1 id="page-title" tabindex="-1"></h1>
       <div class="scope">
         <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
         <label class="scope-field"><span data-i18n="scope.facility"></span><select id="facility-picker"></select></label>
@@ -41,7 +49,8 @@
         <button class="btn primary" type="button" id="import-button" data-i18n="action.import"></button>
       </div>
     </header>
-    <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
+    <div id="notice" class="notice hidden" role="status" aria-live="polite"><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close">×</button></div>
+    <p id="screen-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="content"></div>
   </main>
 </div>

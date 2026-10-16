@@ -7,6 +7,10 @@ on:
         description: 'Release tag vX.Y.Z (must point to selected main commit)'
         type: string
         required: true
+      preflight_only:
+        description: 'Check signing readiness without creating a tag or building/publishing'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -44,8 +48,11 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           expected="v$(node -p "require('./apps/desktop/package.json').version")"
           test "$RELEASE_TAG" = "$expected"
-          git fetch origin --tags
-          test "$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")" = "$GITHUB_SHA"
+          node apps/desktop/scripts/release-preflight.cjs
+          if [[ "${{ inputs.preflight_only }}" != true ]]; then
+            git fetch origin --tags
+            test "$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")" = "$GITHUB_SHA"
+          fi
           for key in GH_TOKEN WIN_CSC_LINK WIN_CSC_KEY_PASSWORD MAC_CSC_LINK MAC_CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             if [[ -z "${!key:-}" ]]; then echo "Missing required release secret/variable: $key" >&2; exit 1; fi
           done
@@ -58,6 +65,7 @@ jobs:
           fi
 
   build:
+    if: ${{ !inputs.preflight_only }}
     needs: validate
     strategy:
       fail-fast: false
@@ -126,6 +134,22 @@ jobs:
           set -euo pipefail
           if [[ "$RUNNER_OS" = 'Windows' ]]; then test -s release/latest.yml; fi
           if [[ "$RUNNER_OS" = 'macOS' ]]; then test -s release/latest-mac.yml; fi
+      - name: Download pinned baseline for installed Windows upgrade drill
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Verify real installed 0.7 upgrade and isolated restore before distribution
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: apps/desktop
+        run: |
+          $version = node -p "require('./package.json').version"
+          $candidate = "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" $candidate "release/win-unpacked/IZDAR Industrial.exe"
       - uses: actions/upload-artifact@v4
         with:
           name: izdar-release-${{ matrix.runner }}
@@ -166,6 +190,7 @@ jobs:
           test -n "$(find release-dist -maxdepth 1 -name '*.zip' -print -quit)"
           test -s release-dist/latest.yml
           test -s release-dist/latest-mac.yml
+          node apps/desktop/scripts/release-assets.cjs release-dist
           node apps/desktop/scripts/release-manifest.cjs release-dist "$RELEASE_TAG" "$GITHUB_SHA" signed
       - name: Stage signed local-first installers as a draft GitHub Release
         shell: bash

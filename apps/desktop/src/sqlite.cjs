@@ -3,9 +3,10 @@
 // Keep the small statement adapter to open existing sql.js database files.
 const { DatabaseSync } = require("node:sqlite");
 class DiskDatabase {
-  constructor(filename) {
-    this.native = new DatabaseSync(filename);
-    this.native.exec("PRAGMA busy_timeout=10000; PRAGMA cache_size=-8192; PRAGMA mmap_size=0; PRAGMA foreign_keys=ON;");
+  constructor(filename, options = {}) {
+    this.native = new DatabaseSync(filename, options);
+    try { this.native.exec("PRAGMA busy_timeout=10000; PRAGMA cache_size=-8192; PRAGMA mmap_size=0; PRAGMA foreign_keys=ON;"); }
+    catch (error) { this.native.close(); throw error; }
   }
   run(sql, params = []) {
     if (params.length) return this.native.prepare(sql).run(...params);

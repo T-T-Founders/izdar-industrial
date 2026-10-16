@@ -1,0 +1,344 @@
+[
+ {
+  "name": "v4-scale-typo-tonnes-and-tiny",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,14,t,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,0.005,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,4.615,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\n"
+ },
+ {
+  "name": "v4-scale-grams-entered-as-kg",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,5000,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,4.615,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\n"
+ },
+ {
+  "name": "v4-moderate-spike-and-drops",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,11.5,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,0,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\no12,PLANTA,S1,2026-10-01T12:00:00Z,CO2,1.2,kg,raw\no13,PLANTA,S1,2026-10-01T13:00:00Z,CO2,4.957,kg,raw\no14,PLANTA,S1,2026-10-01T14:00:00Z,CO2,4.611,kg,raw\no15,PLANTA,S1,2026-10-01T15:00:00Z,CO2,5.144,kg,raw\n"
+ },
+ {
+  "name": "v4-flatline-after-varying",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,4.615,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\no12,PLANTA,S1,2026-10-01T12:00:00Z,CO2,5.400,kg,raw\no13,PLANTA,S1,2026-10-01T13:00:00Z,CO2,4.957,kg,raw\no14,PLANTA,S1,2026-10-01T14:00:00Z,CO2,4.611,kg,raw\no15,PLANTA,S1,2026-10-01T15:00:00Z,CO2,5.144,kg,raw\no16,PLANTA,S1,2026-10-01T16:00:00Z,CO2,5.352,kg,raw\no17,PLANTA,S1,2026-10-01T17:00:00Z,CO2,4.766,kg,raw\no18,PLANTA,S1,2026-10-01T18:00:00Z,CO2,4.709,kg,raw\no19,PLANTA,S1,2026-10-01T19:00:00Z,CO2,5.309,kg,raw\no20,PLANTA,S1,2026-10-01T20:00:00Z,CO2,5.212,kg,raw\no21,PLANTA,S1,2026-10-01T21:00:00Z,CO2,4.636,kg,raw\no22,PLANTA,S1,2026-10-01T22:00:00Z,CO2,4.882,kg,raw\no23,PLANTA,S1,2026-10-01T23:00:00Z,CO2,5.394,kg,raw\nf0,PLANTA,S1,2026-10-02T00:00:00Z,CO2,5.123,kg,raw\nf1,PLANTA,S1,2026-10-02T01:00:00Z,CO2,5.123,kg,raw\nf2,PLANTA,S1,2026-10-02T02:00:00Z,CO2,5.123,kg,raw\nf3,PLANTA,S1,2026-10-02T03:00:00Z,CO2,5.123,kg,raw\nf4,PLANTA,S1,2026-10-02T04:00:00Z,CO2,5.123,kg,raw\nf5,PLANTA,S1,2026-10-02T05:00:00Z,CO2,5.123,kg,raw\nf6,PLANTA,S1,2026-10-02T06:00:00Z,CO2,5.123,kg,raw\nf7,PLANTA,S1,2026-10-02T07:00:00Z,CO2,5.123,kg,raw\nf8,PLANTA,S1,2026-10-02T08:00:00Z,CO2,5.123,kg,raw\nf9,PLANTA,S1,2026-10-02T09:00:00Z,CO2,5.123,kg,raw\n"
+ },
+ {
+  "name": "v4-constant-calculated-series-not-flagged",
+  "rows": "c0,PLANTA,S2,2026-10-01T00:00:00Z,NOX,1.25,kg,raw\nc1,PLANTA,S2,2026-10-01T01:00:00Z,NOX,1.25,kg,raw\nc2,PLANTA,S2,2026-10-01T02:00:00Z,NOX,1.25,kg,raw\nc3,PLANTA,S2,2026-10-01T03:00:00Z,NOX,1.25,kg,raw\nc4,PLANTA,S2,2026-10-01T04:00:00Z,NOX,1.25,kg,raw\nc5,PLANTA,S2,2026-10-01T05:00:00Z,NOX,1.25,kg,raw\nc6,PLANTA,S2,2026-10-01T06:00:00Z,NOX,1.25,kg,raw\nc7,PLANTA,S2,2026-10-01T07:00:00Z,NOX,1.25,kg,raw\nc8,PLANTA,S2,2026-10-01T08:00:00Z,NOX,1.25,kg,raw\nc9,PLANTA,S2,2026-10-01T09:00:00Z,NOX,1.25,kg,raw\nc10,PLANTA,S2,2026-10-01T10:00:00Z,NOX,1.25,kg,raw\nc11,PLANTA,S2,2026-10-01T11:00:00Z,NOX,1.25,kg,raw\nc12,PLANTA,S2,2026-10-01T12:00:00Z,NOX,1.25,kg,raw\nc13,PLANTA,S2,2026-10-01T13:00:00Z,NOX,1.25,kg,raw\nc14,PLANTA,S2,2026-10-01T14:00:00Z,NOX,1.25,kg,raw\nc15,PLANTA,S2,2026-10-01T15:00:00Z,NOX,1.25,kg,raw\nc16,PLANTA,S2,2026-10-01T16:00:00Z,NOX,1.25,kg,raw\nc17,PLANTA,S2,2026-10-01T17:00:00Z,NOX,1.25,kg,raw\nc18,PLANTA,S2,2026-10-01T18:00:00Z,NOX,1.25,kg,raw\nc19,PLANTA,S2,2026-10-01T19:00:00Z,NOX,1.25,kg,raw\nc20,PLANTA,S2,2026-10-01T20:00:00Z,NOX,1.25,kg,raw\nc21,PLANTA,S2,2026-10-01T21:00:00Z,NOX,1.25,kg,raw\nc22,PLANTA,S2,2026-10-01T22:00:00Z,NOX,1.25,kg,raw\nc23,PLANTA,S2,2026-10-01T23:00:00Z,NOX,1.25,kg,raw\n"
+ },
+ {
+  "name": "v4-mad-zero-spike-ratio-only",
+  "rows": "c0,PLANTA,S2,2026-10-01T00:00:00Z,NOX,1.25,kg,raw\nc1,PLANTA,S2,2026-10-01T01:00:00Z,NOX,1.25,kg,raw\nc2,PLANTA,S2,2026-10-01T02:00:00Z,NOX,1.25,kg,raw\nc3,PLANTA,S2,2026-10-01T03:00:00Z,NOX,1.25,kg,raw\nc4,PLANTA,S2,2026-10-01T04:00:00Z,NOX,1.25,kg,raw\nc5,PLANTA,S2,2026-10-01T05:00:00Z,NOX,1.25,kg,raw\nc6,PLANTA,S2,2026-10-01T06:00:00Z,NOX,1.25,kg,raw\nc7,PLANTA,S2,2026-10-01T07:00:00Z,NOX,2.6,kg,raw\nc8,PLANTA,S2,2026-10-01T08:00:00Z,NOX,2.4,kg,raw\nc9,PLANTA,S2,2026-10-01T09:00:00Z,NOX,1.25,kg,raw\n"
+ },
+ {
+  "name": "v4-small-file-spike-against-history",
+  "rows": "n1,PLANTA,S1,2026-10-05T00:00:00Z,CO2,5.1,kg,raw\nn2,PLANTA,S1,2026-10-05T01:00:00Z,CO2,16,kg,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S1|CO2": {
+      "n": 240,
+      "median": 5.0,
+      "mad": 0.3
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "v4-whole-file-in-tonnes-against-history",
+  "rows": "w0,PLANTA,S1,2026-10-06T00:00:00Z,CO2,5.200,t,raw\nw1,PLANTA,S1,2026-10-06T01:00:00Z,CO2,5.108,t,raw\nw2,PLANTA,S1,2026-10-06T02:00:00Z,CO2,4.917,t,raw\nw3,PLANTA,S1,2026-10-06T03:00:00Z,CO2,4.802,t,raw\nw4,PLANTA,S1,2026-10-06T04:00:00Z,CO2,4.869,t,raw\nw5,PLANTA,S1,2026-10-06T05:00:00Z,CO2,5.057,t,raw\nw6,PLANTA,S1,2026-10-06T06:00:00Z,CO2,5.192,t,raw\nw7,PLANTA,S1,2026-10-06T07:00:00Z,CO2,5.151,t,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S1|CO2": {
+      "n": 240,
+      "median": 5.0,
+      "mad": 0.3
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "v4-correct-tonnes-against-kg-history",
+  "rows": "w0,PLANTA,S1,2026-10-06T00:00:00Z,CO2,0.005200,t,raw\nw1,PLANTA,S1,2026-10-06T01:00:00Z,CO2,0.005108,t,raw\nw2,PLANTA,S1,2026-10-06T02:00:00Z,CO2,0.004917,t,raw\nw3,PLANTA,S1,2026-10-06T03:00:00Z,CO2,0.004802,t,raw\nw4,PLANTA,S1,2026-10-06T04:00:00Z,CO2,0.004869,t,raw\nw5,PLANTA,S1,2026-10-06T05:00:00Z,CO2,0.005057,t,raw\nw6,PLANTA,S1,2026-10-06T06:00:00Z,CO2,0.005192,t,raw\nw7,PLANTA,S1,2026-10-06T07:00:00Z,CO2,0.005151,t,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S1|CO2": {
+      "n": 240,
+      "median": 5.0,
+      "mad": 0.3
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "v4-duplicate-and-conflicting-imports",
+  "rows": "d1,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5,kg,raw\nd2,PLANTA,S1,2026-10-01T01:00:00+00:00,CO2,0.005,t,reviewed\nd3,PLANTA,S1,2026-10-01T02:00:00.500Z,CO2,7,kg,raw\nd4,PLANTA,S1,2026-10-01T03:00:00Z,CO2,5,kg,raw\nd5,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5,kg,rejected\nd6,PLANTA,S1,2026-10-01T00:00:00Z,SO2,5,kg,raw\nd7,PLANTA,S1,2026-10-01T01:00:00Z,CO2,n/a,kg,raw\n",
+  "options": {
+   "history": {
+    "measurements": {
+     "S1|CO2|2026-10-01T00:00:00Z": {
+      "value_kg": 5.0,
+      "filename": "september.xlsx"
+     },
+     "S1|CO2|2026-10-01T01:00:00Z": {
+      "value_kg": 5.0,
+      "filename": "september.xlsx"
+     },
+     "S1|CO2|2026-10-01T02:00:00.500Z": {
+      "value_kg": 1.0,
+      "filename": "old.csv"
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "v4-stale-timestamps",
+  "rows": "t1,PLANTA,S1,1970-01-01T00:00:00Z,CO2,5,kg,raw\nt2,PLANTA,S1,1999-12-31T23:59:59Z,CO2,5,kg,raw\nt3,PLANTA,S1,2000-01-01T00:00:00Z,CO2,5,kg,raw\nt4,PLANTA,S1,0001-01-01T00:00:00Z,CO2,5,kg,raw\n"
+ },
+ {
+  "name": "v4-reporting-day-default-utc+5",
+  "rows": "z1,PLANTA,S1,2026-10-01T18:59:59Z,CO2,1,kg,raw\nz2,PLANTA,S1,2026-10-01T19:00:00Z,CO2,2,kg,raw\nz3,PLANTA,S1,2026-10-01T04:59:00Z,CO2,4,kg,raw\nz4,PLANTA,S1,2026-09-30T23:30:00Z,CO2,8,kg,raw\n"
+ },
+ {
+  "name": "v4-reporting-day-utc",
+  "rows": "z1,PLANTA,S1,2026-10-01T18:59:59Z,CO2,1,kg,raw\nz2,PLANTA,S1,2026-10-01T19:00:00Z,CO2,2,kg,raw\nz3,PLANTA,S1,2026-10-01T04:59:00Z,CO2,4,kg,raw\nz4,PLANTA,S1,2026-09-30T23:30:00Z,CO2,8,kg,raw\n",
+  "options": {
+   "reporting_utc_offset_minutes": 0
+  }
+ },
+ {
+  "name": "v4-reporting-day-utc-5",
+  "rows": "z1,PLANTA,S1,2026-10-01T18:59:59Z,CO2,1,kg,raw\nz2,PLANTA,S1,2026-10-01T19:00:00Z,CO2,2,kg,raw\nz3,PLANTA,S1,2026-10-01T04:59:00Z,CO2,4,kg,raw\nz4,PLANTA,S1,2026-09-30T23:30:00Z,CO2,8,kg,raw\n",
+  "options": {
+   "reporting_utc_offset_minutes": -300
+  }
+ },
+ {
+  "name": "v4-reporting-day-utc+14",
+  "rows": "z1,PLANTA,S1,2026-10-01T18:59:59Z,CO2,1,kg,raw\nz2,PLANTA,S1,2026-10-01T19:00:00Z,CO2,2,kg,raw\nz3,PLANTA,S1,2026-10-01T04:59:00Z,CO2,4,kg,raw\nz4,PLANTA,S1,2026-09-30T23:30:00Z,CO2,8,kg,raw\n",
+  "options": {
+   "reporting_utc_offset_minutes": 840
+  }
+ },
+ {
+  "name": "v4-reporting-day-utc+5:45",
+  "rows": "z1,PLANTA,S1,2026-10-01T18:59:59Z,CO2,1,kg,raw\nz2,PLANTA,S1,2026-10-01T19:00:00Z,CO2,2,kg,raw\nz3,PLANTA,S1,2026-10-01T04:59:00Z,CO2,4,kg,raw\nz4,PLANTA,S1,2026-09-30T23:30:00Z,CO2,8,kg,raw\n",
+  "options": {
+   "reporting_utc_offset_minutes": 345
+  }
+ },
+ {
+  "name": "v4-confirmed-rows-skip-screening",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,14,t,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,11.5,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,0,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\no12,PLANTA,S1,2026-10-01T12:00:00Z,CO2,5.400,kg,raw\no13,PLANTA,S1,2026-10-01T13:00:00Z,CO2,4.957,kg,raw\no14,PLANTA,S1,2026-10-01T14:00:00Z,CO2,4.611,kg,raw\no15,PLANTA,S1,2026-10-01T15:00:00Z,CO2,5.144,kg,raw\n",
+  "options": {
+   "confirmed": [
+    8,
+    12,
+    6
+   ]
+  }
+ },
+ {
+  "name": "v4-flatline-same-kg-different-spelling",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,4.615,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\no12,PLANTA,S1,2026-10-01T12:00:00Z,CO2,5.250,kg,raw\no13,PLANTA,S1,2026-10-01T13:00:00Z,CO2,5.250,kg,raw\no14,PLANTA,S1,2026-10-01T14:00:00Z,CO2,5.250,kg,raw\no15,PLANTA,S1,2026-10-01T15:00:00Z,CO2,5.250,kg,raw\no16,PLANTA,S1,2026-10-01T16:00:00Z,CO2,5.25,kg,raw\no17,PLANTA,S1,2026-10-01T17:00:00Z,CO2,5.250,kg,raw\no18,PLANTA,S1,2026-10-01T18:00:00Z,CO2,5.250,kg,raw\no19,PLANTA,S1,2026-10-01T19:00:00Z,CO2,5.250,kg,raw\no20,PLANTA,S1,2026-10-01T20:00:00Z,CO2,5.250,kg,raw\no21,PLANTA,S1,2026-10-01T21:00:00Z,CO2,5.250,kg,raw\no22,PLANTA,S1,2026-10-01T22:00:00Z,CO2,4.882,kg,raw\no23,PLANTA,S1,2026-10-01T23:00:00Z,CO2,5.394,kg,raw\no24,PLANTA,S1,2026-10-02T00:00:00Z,CO2,5.016,kg,raw\no25,PLANTA,S1,2026-10-02T01:00:00Z,CO2,4.602,kg,raw\no26,PLANTA,S1,2026-10-02T02:00:00Z,CO2,5.086,kg,raw\no27,PLANTA,S1,2026-10-02T03:00:00Z,CO2,5.376,kg,raw\no28,PLANTA,S1,2026-10-02T04:00:00Z,CO2,4.817,kg,raw\no29,PLANTA,S1,2026-10-02T05:00:00Z,CO2,4.671,kg,raw\n"
+ },
+ {
+  "name": "v4-flatline-subsecond-order-and-reversed-file",
+  "rows": "q8,PLANTA,S1,2026-10-02T00:00:08.100Z,CO2,4.5,kg,raw\nq7,PLANTA,S1,2026-10-02T00:00:07.200Z,CO2,4.5,kg,raw\nq6,PLANTA,S1,2026-10-02T00:00:06.300Z,CO2,4.5,kg,raw\nq5,PLANTA,S1,2026-10-02T00:00:05.400Z,CO2,4.5,kg,raw\nq4,PLANTA,S1,2026-10-02T00:00:04.500Z,CO2,4.5,kg,raw\nq3,PLANTA,S1,2026-10-02T00:00:03.600Z,CO2,4.5,kg,raw\nq2,PLANTA,S1,2026-10-02T00:00:02.700Z,CO2,4.5,kg,raw\nq1,PLANTA,S1,2026-10-02T00:00:01.800Z,CO2,4.5,kg,raw\nq0,PLANTA,S1,2026-10-02T00:00:00.900Z,CO2,4.5,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,4.615,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\n"
+ },
+ {
+  "name": "v4-zero-median-intermittent-source",
+  "rows": "m0,PLANTA,S3,2026-10-01T00:00:00Z,PM10,0.8,kg,raw\nm1,PLANTA,S3,2026-10-01T01:00:00Z,PM10,0,kg,raw\nm2,PLANTA,S3,2026-10-01T02:00:00Z,PM10,0,kg,raw\nm3,PLANTA,S3,2026-10-01T03:00:00Z,PM10,0,kg,raw\nm4,PLANTA,S3,2026-10-01T04:00:00Z,PM10,0.8,kg,raw\nm5,PLANTA,S3,2026-10-01T05:00:00Z,PM10,0,kg,raw\nm6,PLANTA,S3,2026-10-01T06:00:00Z,PM10,0,kg,raw\nm7,PLANTA,S3,2026-10-01T07:00:00Z,PM10,0,kg,raw\nm8,PLANTA,S3,2026-10-01T08:00:00Z,PM10,0.8,kg,raw\nm9,PLANTA,S3,2026-10-01T09:00:00Z,PM10,0,kg,raw\nm10,PLANTA,S3,2026-10-01T10:00:00Z,PM10,0,kg,raw\nm11,PLANTA,S3,2026-10-01T11:00:00Z,PM10,0,kg,raw\nm12,PLANTA,S3,2026-10-01T12:00:00Z,PM10,0.8,kg,raw\nm13,PLANTA,S3,2026-10-01T13:00:00Z,PM10,0,kg,raw\nm14,PLANTA,S3,2026-10-01T14:00:00Z,PM10,0,kg,raw\nm15,PLANTA,S3,2026-10-01T15:00:00Z,PM10,0,kg,raw\nm16,PLANTA,S3,2026-10-01T16:00:00Z,PM10,0.8,kg,raw\nm17,PLANTA,S3,2026-10-01T17:00:00Z,PM10,0,kg,raw\nm18,PLANTA,S3,2026-10-01T18:00:00Z,PM10,0,kg,raw\nm19,PLANTA,S3,2026-10-01T19:00:00Z,PM10,0,kg,raw\n"
+ },
+ {
+  "name": "v4-history-below-min-samples-scale-only",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,5000,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,12,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S1|CO2": {
+      "n": 3,
+      "median": 5.0,
+      "mad": 0.0
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "v4-groups-are-per-source",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,15,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\np0,PLANTA,S2,2026-10-01T00:00:00Z,CO2,50.000,kg,raw\np1,PLANTA,S2,2026-10-01T01:00:00Z,CO2,52.975,kg,raw\np2,PLANTA,S2,2026-10-01T02:00:00Z,CO2,49.233,kg,raw\np3,PLANTA,S2,2026-10-01T03:00:00Z,CO2,47.223,kg,raw\np4,PLANTA,S2,2026-10-01T04:00:00Z,CO2,500,kg,raw\np5,PLANTA,S2,2026-10-01T05:00:00Z,CO2,52.395,kg,raw\np6,PLANTA,S2,2026-10-01T06:00:00Z,CO2,47.900,kg,raw\np7,PLANTA,S2,2026-10-01T07:00:00Z,CO2,48.146,kg,raw\np8,PLANTA,S2,2026-10-01T08:00:00Z,CO2,52.577,kg,raw\np9,PLANTA,S2,2026-10-01T09:00:00Z,CO2,51.190,kg,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S2|CO2": {
+      "n": 100,
+      "median": 50,
+      "mad": 2
+     }
+    }
+   }
+  }
+ },
+ {
+  "name": "v4-errors-not-screened-and-tiny-grams",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,0.001,g,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,-1,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,<0.5,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\n"
+ },
+ {
+  "name": "v4-invalid-options-{\"reporting_utc_offset_minutes\":17.5}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "reporting_utc_offset_minutes": 17.5
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"reporting_utc_offset_minutes\":900}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "reporting_utc_offset_minutes": 900
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"reporting_utc_offset_minutes\":true}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "reporting_utc_offset_minutes": true
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"confirmed\":[1]}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "confirmed": [
+    1
+   ]
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"confirmed\":\"2\"}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "confirmed": "2"
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"confirmed\":[2.5]}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "confirmed": [
+    2.5
+   ]
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"history\":[]}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "history": []
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"history\":{\"baselines\":{\"S1|CO2\":{\"n\":0,\"median\":1,\"mad\":0}}}}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S1|CO2": {
+      "n": 0,
+      "median": 1,
+      "mad": 0
+     }
+    }
+   }
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"history\":{\"baselines\":{\"S1|CO2\":{\"n\":5,\"median\":-1,\"mad\":0}}}}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S1|CO2": {
+      "n": 5,
+      "median": -1,
+      "mad": 0
+     }
+    }
+   }
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"history\":{\"baselines\":{\"S1|CO2\":{\"n\":true,\"median\":1,\"mad\":0}}}}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "history": {
+    "baselines": {
+     "S1|CO2": {
+      "n": true,
+      "median": 1,
+      "mad": 0
+     }
+    }
+   }
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"history\":{\"measurements\":{\"S1|CO2|x\":{\"value_kg\":1,\"filename\":\"\"}}}}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "history": {
+    "measurements": {
+     "S1|CO2|x": {
+      "value_kg": 1,
+      "filename": ""
+     }
+    }
+   }
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-{\"history\":{\"measurements\":{\"S1|CO2|x\":{\"value_kg\":\"1\",\"filename\":\"a.csv\"}}}}",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": {
+   "history": {
+    "measurements": {
+     "S1|CO2|x": {
+      "value_kg": "1",
+      "filename": "a.csv"
+     }
+    }
+   }
+  },
+  "options_error": true
+ },
+ {
+  "name": "v4-invalid-options-[]",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,5.319,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\n",
+  "options": [],
+  "options_error": true
+ },
+ {
+  "name": "v4-scale-with-operator-limit",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,5.000,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,5.397,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,4.898,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,4.630,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,5.198,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,14000,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,4.720,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,4.753,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,5.344,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,5.159,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,CO2,4.615,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,CO2,4.940,kg,raw\n",
+  "profile": {
+   "facility_id": "PLANTA",
+   "limits": [
+    {
+     "indicator": "CO2",
+     "source_id": "S1",
+     "max_kg_per_observation": 6
+    }
+   ]
+  }
+ }
+]

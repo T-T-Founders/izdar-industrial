@@ -1,7 +1,7 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs/promises"),os=require("node:os"),path=require("node:path"),zlib=require("node:zlib");
 const {createHash}=require("node:crypto");
-const {zipStore,inflateRaw,excelDate}=require("../src/openxml.cjs");
+const {zipStore,inflateRaw,excelDate,zipEntries,checkedPart}=require("../src/openxml.cjs");
 const {readWorkbook}=require("../src/xlsx.cjs");
 const {validateCsv}=require("../src/validation.cjs");
 const {LocalStore}=require("../src/storage.cjs");
@@ -64,11 +64,69 @@ test("XLSX remediation survives restart, retains source digest and exports corre
     assert.equal(book.get("Записи наблюдений")[4][11],"Remediated / Исправлено");
     assert.equal(book.get("Журнал аудита (Audit Trail)")[4][1],createHash("sha256").update(source).digest("hex"));
     assert.equal(book.get("Журнал аудита (Audit Trail)")[5][1],updated.remediation_head);
-    assert.match(store.exportPek(imported.id,"csv").toString("utf8"),/4.25/);
+    assert.match(store.exportPek(imported.id,"csv").toString("utf8"),/;4,25;/);
     assert.throws(()=>store.exportPek(imported.id,"html"));
     store.db.run("UPDATE imports SET canonical_csv=? WHERE id=?",[Buffer.from("tampered"),imported.id]);
     assert.equal(store.verifyImport(imported.id).status,"mismatch");assert.throws(()=>store.exportPek(imported.id,"xlsx"));
   }finally{if(store)await store.close();await fs.rm(directory,{recursive:true,force:true});}
+});
+async function pekStore(t,rows){
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),"izdar-pek-")),store=await LocalStore.open(directory);
+  t.after(async()=>{await store.close();await fs.rm(directory,{recursive:true,force:true});});
+  const org=await store.addOrganization("Synthetic only"),site=await store.addFacility(org.id,"PLANTA","Synthetic facility");
+  const imported=await store.importCsv(site.id,"pek.csv",Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n"+rows.join("\n")+"\n"));
+  return {store,imported};
+}
+test("PEK CSV writes numbers with a decimal comma for the ';' separator and leaves every text cell unchanged",async t=>{
+  const {store,imported}=await pekStore(t,["O1,PLANTA,S1,2026-10-01T00:00:00Z,SO2,15.04,kg,raw","O2,PLANTA,15-04,2026-10-01T01:00:00Z,PM2.5,0.0000001,kg,raw",
+    "O3,PLANTA,S1,2026-10-01T02:00:00Z,CO2,1.5,t,raw","O4,PLANTA,S1,2026-10-01T03:00:00Z,CO2,2,t,raw"]);
+  const lines=store.exportPek(imported.id,"csv").toString("utf8").split("\n");
+  const {DISCLAIMER}=require("../src/pek-export.cjs");
+  assert.equal(lines[0],"\uFEFF"+DISCLAIMER);
+  assert.equal(lines[1],"Не государственный бланк, без ЭЦП. Лимиты — контроль качества в kg/замер, не нормативы ПДВ/НДВ.");
+  assert.equal(lines[2],"facility;source;pollutant/parameter;unit;measurement_count;total_mass_kg;mean_value;max_value;remediation_count;quality_limit_status");
+  assert.deepEqual(lines.slice(3),[
+    "PLANTA;15-04;PM2.5;kg;1;0,0000001;0,0000001;0,0000001;0;not_configured",
+    "PLANTA;S1;CO2;t;2;3500;1,75;2;0;not_configured",
+    "PLANTA;S1;SO2;kg;1;15,04;15,04;15,04;0;not_configured",
+    "",
+  ]);
+  // The XLSX keeps native numbers; only the text CSV needs the locale decimal mark.
+  const summary=new Map(readWorkbook(store.exportPek(imported.id,"xlsx"))).get("Свод ПЭК");
+  assert.deepEqual(summary[5].slice(5,8),["15.04","15.04","15.04"]);
+  const {plainDecimal}=require("../src/pek-export.cjs");
+  for(const [value,text] of [[1e-7,"0.0000001"],[-2.5e-7,"-0.00000025"],[1e21,"1000000000000000000000"],[1.25e22,"12500000000000000000000"],[15.04,"15.04"],[-3,"-3"],[0,"0"]]){
+    assert.equal(plainDecimal(value),text);assert.equal(Number(text),value);
+  }
+});
+test("PEK XLSX refuses cells over the Excel limit and writes raw XML-invalid text as U+FFFD",async t=>{
+  const {exportPek,MAX_CELL}=require("../src/pek-export.cjs"),{CONTRACT}=require("../src/validation.cjs");
+  const {store,imported}=await pekStore(t,["O1,PLANTA,S1,2026-10-01T00:00:00Z,SO2,1.5,kg,raw","O2,PLANTA,S1,2026-10-01T01:00:00Z,SO2,2,kg,raw"]);
+  await store.remediateRow(imported.id,3,"replace","2,5","Synthetic correction");
+  const detail=store.getImport(imported.id);
+  const patched=(index,patch)=>({...detail,records:detail.records.map((r,i)=>i===index?{...r,...patch}:r)});
+  assert.equal(MAX_CELL,32767);
+  // An observation-only cell: the CSV (summary) is still possible, the XLSX is refused.
+  const longValue=patched(0,{value:"x".repeat(MAX_CELL+1)});
+  assert.throws(()=>exportPek(longValue,CONTRACT,"xlsx"),/^Error: intake\.tooMuchData$/);
+  assert.ok(exportPek(longValue,CONTRACT,"csv").length);
+  assert.ok(exportPek(patched(0,{value:"x".repeat(MAX_CELL)}),CONTRACT,"xlsx").length);
+  const longSource=patched(0,{source_id:"S".repeat(MAX_CELL+1)});
+  for(const format of ["xlsx","csv"])assert.throws(()=>exportPek(longSource,CONTRACT,format),/^Error: intake\.tooMuchData$/);
+  // Source text is evidence: shown as U+FFFD in the workbook, never refused or rewritten in storage.
+  const raw={...patched(0,{value:"1\uFFFE",source_id:"S1\uFFFF",observation_id:"O\uD800"}),
+    remediations:detail.remediations.map(e=>({...e,reason:"Synthetic \uFFFF \uDC00 reason"}))};
+  const bytes=exportPek(raw,CONTRACT,"xlsx");
+  for(const entry of zipEntries(bytes)){
+    const text=checkedPart(entry,entry.data);
+    assert.doesNotMatch(text,/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/u,entry.name);
+  }
+  const book=new Map(readWorkbook(bytes)),row=book.get("Записи наблюдений")[3];
+  assert.deepEqual([row[1],row[3],row[6]],["O\uFFFD","S1\uFFFD","1\uFFFD"]);
+  assert.equal(book.get("Журнал аудита (Audit Trail)")[9][3],"Synthetic \uFFFD \uFFFD reason");
+  assert.equal(book.get("Журнал аудита (Audit Trail)")[4][1],detail.dataset.sha256);
+  assert.match(Buffer.from(exportPek(raw,CONTRACT,"csv")).toString("utf8"),/;S1\uFFFF;/);
+  assert.equal(store.getImport(imported.id).records[0].source_id,"S1");
 });
 test("PEK IPC is sender-guarded and exposes no destination or arbitrary file primitive",async()=>{
   const main=await fs.readFile(path.join(__dirname,"../src/main.cjs"),"utf8"),preload=await fs.readFile(path.join(__dirname,"../src/preload.cjs"),"utf8");
@@ -85,7 +143,9 @@ test("SQLite v3 upgrade preserves original CSV, corrections and immutable trigge
     const report=await store.importCsv(site.id,"qa.csv",csv);
     const fixed=await store.remediateRow(report.id,2,"replace","0.2","Synthetic v3 decision");
     store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14'");
-    for(const name of ["contract_snapshot_json","contract_sha256","conversion_version","source_format","canonical_sha256","canonical_csv"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
+    require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
+    for(const name of ["contract_snapshot_json","contract_sha256","conversion_version","source_format","canonical_sha256","canonical_csv","screening_options_json","source_rows_json","input_seal"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);
+    store.db.run("ALTER TABLE facilities DROP COLUMN reporting_utc_offset_minutes");
     store.db.run("PRAGMA user_version=3");await store._persist();await store.close();
     store=await LocalStore.open(directory);
     assert.equal(store.getImport(report.id).remediation_head,fixed.remediation_head);
