@@ -7,6 +7,11 @@ on:
         description: 'New preview tag, e.g. v0.6.1-preview.1 (package version must match)'
         required: true
         type: string
+      summary:
+        description: 'Optional one-line "what is new" shown at the top of the release notes'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -25,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Require main, a new preview tag and public distribution
+      - name: Require main and a new preview tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ github.token }}
@@ -33,7 +38,8 @@ jobs:
           set -euo pipefail
           test "$GITHUB_REF_NAME" = main
           node -e 'const v=require("./apps/desktop/package.json").version;const t=process.env.RELEASE_TAG;if(!new RegExp("^v"+v.replace(/\./g,"\\.")+"-preview\\.[1-9][0-9]*$").test(t))process.exit(1)'
-          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+          # Releases follow the repository's visibility (docs/DESKTOP_RELEASES.md): a private
+          # repository publishes downloads that require GitHub authorization.
           if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
             echo 'Tag already exists; refusing to reuse a source reference' >&2
             exit 1
@@ -112,6 +118,7 @@ jobs:
       contents: write
     env:
       RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_SUMMARY: ${{ inputs.summary }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -145,6 +152,9 @@ jobs:
           Контрольные суммы: SHA256SUMS.txt. Происхождение и размеры: release-manifest.json.
           Данные приложения хранятся локально. Это экспериментальная версия, без сертифицированной методики экологической отчётности.
           EOF_NOTES
+          if [ -n "$RELEASE_SUMMARY" ]; then
+            { printf '%s\n\n' "$RELEASE_SUMMARY"; cat release-notes.md; } > release-notes.tmp && mv release-notes.tmp release-notes.md
+          fi
           gh release create "$RELEASE_TAG" release-dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "IZDAR Industrial Desktop $RELEASE_TAG (unsigned preview)" --notes-file release-notes.md --prerelease --draft
           gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

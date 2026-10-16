@@ -24,17 +24,18 @@ function discardGatewayReview() {
 }
 function gatewayView() {
   const r = state.gatewayReview;
-  const controls = '<section class="panel"><p>' + html(t("gateway.policy")) + '</p><button type="button" class="btn primary" id="gateway-pick"' + (!state.facilityId ? ' disabled' : '') + '>' + html(t("gateway.pick")) + '</button></section>';
+  const pick = '<button type="button" class="btn ' + (r ? 'secondary' : 'primary') + '" id="gateway-pick"' + (!state.facilityId ? ' disabled' : '') + '>' + html(t("gateway.pick")) + '</button>';
+  const controls = '<section class="panel">' + (r ? pick : empty(t("gateway.policy"), pick)) + '</section>';
   if (!r) return controls;
-  const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd class="mono">' + html(value) + '</dd>';
-  const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td>' + html(s.observed_at_utc) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
-  return controls + '<section class="panel" id="gateway-preview"><h2>' + html(r.filename) + '</h2><p>' + html(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p><p>' + html(t('gateway.verification')) + '</p><dl>' +
-    fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) +
-    fact('sourceHash', r.source_sha256) + fact('packageHash', r.package_sha256) + fact('profileHash', r.profile_sha256) +
-    fact('declaredChain', r.chain_snapshot.chain_head_sha256 || '—') + '</dl><p>' + html(t('gateway.chainWarning')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p><ul>' +
+  const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd>' + html(value) + '</dd>';
+  const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td class="nowrap">' + html(date(s.observed_at_utc)) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
+  return controls + '<section class="panel" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
+    fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) + '</dl><ul>' +
     r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
-    ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div><p>' + html(t('gateway.previewLimit')) + '</p><ul>' +
+    ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
     r.blockers.map(k => '<li>' + html(t(k)) + '</li>').join('') + '</ul>' +
+    techDetails([[t('gateway.sourceHash'), r.source_sha256], [t('gateway.packageHash'), r.package_sha256], [t('gateway.profileHash'), r.profile_sha256], [t('gateway.declaredChain'), r.chain_snapshot.chain_head_sha256 || '—']],
+      '<p>' + html(t('gateway.verification')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p>') +
     (r.synthetic ? '<label><input type="checkbox" id="gateway-synthetic" /> ' + html(t('gateway.acknowledge')) + '</label>' : '') +
     '<div class="inline-form"><button class="btn primary" type="button" id="gateway-commit"' + (r.blockers.length ? ' disabled' : '') + '>' + html(t('gateway.commit')) + '</button><button class="btn secondary" type="button" id="gateway-cancel">' + html(t('fix.cancel')) + '</button></div></section>';
 }
@@ -68,6 +69,14 @@ const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 })[character]);
+// One quiet line saying what a result is not (not signed, not official).
+const note = text => '<p class="note">' + html(text) + "</p>";
+/** Check codes, versions and authors: collapsed, for an auditor; the worker does not need them to do the job. */
+function techDetails(rows, extra = "") {
+  const items = rows.filter(([, value]) => value !== undefined && value !== null && value !== "");
+  return items.length || extra ? '<details class="tech"><summary>' + html(t("ui.techDetails")) + "</summary>" +
+    (items.length ? "<dl>" + items.map(([label, value]) => "<dt>" + html(label) + "</dt><dd" + (/^[0-9a-f]{16,}$/i.test(value) ? ' class="mono"' : "") + ">" + html(value) + "</dd>").join("") + "</dl>" : "") + extra + "</details>" : "";
+}
 // Electron prefixes rejected IPC calls with "Error invoking remote method '…': Error: ".
 function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
@@ -155,9 +164,18 @@ function notify(message, error = false) {
   // Re-trigger the arrival animation for consecutive notices.
   el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden");
   el.classList.toggle("error", error);
-  if (!error) noticeTimer = window.setTimeout(() => el.classList.add("hidden"), 6500);
+  el.classList.remove("leaving");
+  if (!error) noticeTimer = window.setTimeout(dismissNotice, 6500);
 }
-function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden"); }
+function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.remove("leaving"); $("#notice").classList.add("hidden"); }
+// A closed or expired notice slides out the way it came, then hides.
+function dismissNotice() {
+  const el = $("#notice");
+  window.clearTimeout(noticeTimer);
+  if (el.classList.contains("hidden")) return;
+  el.classList.add("leaving");
+  noticeTimer = window.setTimeout(clearNotice, 160);
+}
 
 // A failed save keeps what was typed: the screen is drawn again and the values are put back.
 function keepInputs() {
@@ -275,7 +293,6 @@ function selectControls() {
     '<option value="">' + html(t("scope.noFacilities")) + "</option>";
   site.value = state.facilityId;
   $("#import-button").disabled = !state.facilityId;
-  $("#template-button").disabled = !state.facilityId;
 }
 
 function setPage(view) {
@@ -319,13 +336,17 @@ function render(animate = false) {
     if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
   }
   $("#page-title").textContent = t("title." + state.view);
+  $(".page-actions").classList.toggle("hidden", !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   const content = $("#content");
   const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
   setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
+  const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
+  // A section the user opened stays open when the same screen is drawn again.
+  const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
   content.innerHTML = views[state.view]();
+  for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
-  const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   const changed = renderedView !== null && viewKey !== renderedView;
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
   renderedView = viewKey;
@@ -336,6 +357,7 @@ function render(animate = false) {
   for (const bar of document.querySelectorAll(".trend-bar[data-pct]")) bar.style.height = bar.dataset.pct + "%";
 }
 
+const detailsKey = node => node.id || node.querySelector("summary")?.textContent || "";
 // Replace only the content, while keeping keyboard position on same-screen
 // updates. Selectors contain escaped, fixed attribute names, never user code.
 function captureContentFocus() {
@@ -407,14 +429,14 @@ function overviewView() {
 function workflowView() {
   if (!state.facilityId) return "";
   const steps = [
-    ["imports", "workflow.files", "workflow.filesHint", state.imports.length],
-    ["accounting", "workflow.periods", "workflow.periodsHint", state.periods.length],
-    ["core", "workflow.core", "workflow.coreHint", state.coreRuns.length],
-    ["reports", "workflow.reports", "workflow.reportsHint", state.reportRevisions.length],
-    ["approvals", "workflow.approvals", "workflow.approvalsHint", state.approvalPackets.length],
+    ["imports", "workflow.files", state.imports.length],
+    ["accounting", "workflow.periods", state.periods.length],
+    ["core", "workflow.core", state.coreRuns.length],
+    ["reports", "workflow.reports", state.reportRevisions.length],
+    ["approvals", "workflow.approvals", state.approvalPackets.length],
   ];
-  return '<section class="panel" id="workflow"><h2>' + html(t("workflow.title")) + '</h2><label class="input-field">' + html(t("workflow.period")) + coreSelect("workflow-period", state.periods.length ? state.periods.map(p => [p.id, p.name + " · " + p.time_zone]) : [["", t("workflow.noPeriod")]], state.periodId) + '</label><ol class="workflow-list">' +
-    steps.map(([view, label, hint, count]) => '<li><button class="link" type="button" data-nav="' + view + '">' + html(t(label)) + '</button><small>' + html(t(hint)) + '</small><small>' + html(t("workflow.count", { n: fmt(count) })) + '</small></li>').join("") + '</ol><p class="panel-note">' + html(t("workflow.scopeHint")) + '</p></section>';
+  return '<section class="panel" id="workflow"><h2>' + html(t("workflow.title")) + '</h2><label class="input-field">' + html(t("workflow.period")) + coreSelect("workflow-period", state.periods.length ? coreRefs("periods") : [["", t("workflow.noPeriod")]], state.periodId) + '</label><ol class="workflow-list">' +
+    steps.map(([view, label, count]) => '<li><button class="link" type="button" data-nav="' + view + '">' + html(t(label)) + '</button><small>' + html(t("workflow.count", { n: fmt(count) })) + '</small></li>').join("") + "</ol></section>";
 }
 document.addEventListener("change", async event => {
   if (event.target.id !== "workflow-period") return;
@@ -464,17 +486,17 @@ function intakeView() {
       option("", t("intake.noTimeColumn"), m.time_column == null) + r.headers.map((label, i) => option(i, label, m.time_column === i)).join("") + "</select></div></div>" +
     (showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
       option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
-    (indicators.length ? '<h3 class="mt-20">' + html(t("intake.indicators")) + '</h3><div class="mapping-grid">' + indicators.map(s =>
+    (indicators.length ? '<h3 class="subhead">' + html(t("intake.indicators")) + '</h3><div class="mapping-grid">' + indicators.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-indicator="' + html(s.key) + '">' +
       option("", t("intake.keepUnknown"), !(m.indicator_map || {})[s.key]) + (r.indicators || []).map(code => option(code, code, (m.indicator_map || {})[s.key] === code)).join("") +
       "</select></div>").join("") + "</div>" : "") +
-    (statuses.length ? '<h3 class="mt-20">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
+    (statuses.length ? '<h3 class="subhead">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
       STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
-    '<h3 class="mt-20">' + html(t("intake.preview")) + '</h3>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
+    '<h3 class="subhead">' + html(t("intake.preview")) + '</h3>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
       preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
-    '<div class="actions mt-20"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
+    '<div class="actions subhead"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
 }
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
@@ -521,9 +543,10 @@ function organizationsView() {
     "</div>" : "");
 }
 
+const templateAction = () => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
 function importsView() {
-  return '<div class="panel">' +
-    (state.imports.length ? reportTable(state.imports) : empty(t("overview.noImports"), importAction())) + "</div>";
+  return '<div class="panel">' + (state.imports.length ? '<div class="panel-head"><h2>' + html(t("title.imports")) + '</h2><span class="count">' + fmt(state.imports.length) + "</span>" + templateAction() + "</div>" + reportTable(state.imports) :
+    empty(t("overview.noImports"), '<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
 }
 
 function auditView() {
@@ -546,7 +569,7 @@ function accountingView() {
   const options = (items, selected, label) => items.map(item => '<option value="' + html(item.id) + '"' +
     (item.id === selected ? " selected" : "") + ">" + html(label(item)) + "</option>").join("");
   const sourceOptions = options(state.sources, state.sourceId, s => s.code + " · " + s.name);
-  const periodOptions = options(state.periods, state.periodId, p => p.name + " · " + p.time_zone);
+  const periodOptions = options(state.periods, state.periodId, p => p.name);
   const controls = '<div class="panel"><div class="inline-form">' +
     field("accounting.source", '<select class="form-input" id="accounting-source">' + sourceOptions + "</select>") +
     field("accounting.period", '<select class="form-input" id="accounting-period">' + periodOptions + "</select>") +
@@ -554,7 +577,7 @@ function accountingView() {
       (i === state.coverageIndicator ? " selected" : "") + ">" + html(i) + "</option>").join("") + "</select>") +
     '<button class="btn primary" type="button" data-action="coverage"' +
       (!state.sourceId || !state.periodId || state.coverageLoading ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
-    '<p class="muted">' + html(t("accounting.noMass")) + "</p></div>";
+    note(t("accounting.noMass")) + "</div>";
   const create = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
     field("accounting.code", input("source-code", 'maxlength="64" pattern="[A-Za-z0-9_\\-]+"')) +
     field("accounting.name", input("source-name", 'maxlength="160"')) +
@@ -593,11 +616,11 @@ function accountingView() {
       result.gaps.slice(0, 100).map(g => "<li>" + time(g.start_utc) + " → " + time(g.end_utc) + "</li>").join("") +
       "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
         "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
-      (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
-      '<details><summary>' + html(t("accounting.trace")) + '</summary><p class="mono">SHA-256: ' + html(result.output_sha256) + "</p><ul>" +
+      (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) || result.input_manifest.facts.length > 100 ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
+      '<details><summary>' + html(t("accounting.trace")) + "</summary><ul>" +
       result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
-        " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul>" +
-      (result.input_manifest.facts.length > 100 ? "<p>" + html(t("accounting.limited")) + "</p>" : "") + "</details></section>";
+        " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
+      techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
   }
   return controls + report + mapping + create;
 }
@@ -614,12 +637,12 @@ async function checkCoverage() {
   finally { state.coverageLoading = false; render(); }
 }
 
-// The digest is shown only as the result of a check, never as standing text.
+// The check code is shown only as the result of a check, never as standing text.
 function seal(digest, settled = true) {
   if (!state.seal) return "";
-  const groups = String(digest || "").match(/.{1,8}/g) || [];
-  return '<p class="seal' + (settled ? " " + state.seal : "") + '" id="seal" aria-label="SHA-256">' +
-    groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p>";
+  const groups = String(digest || "").match(/.{1,8}/g) || [], mark = settled ? " " + state.seal : "";
+  return '<div class="seal-result' + mark + '" id="seal-result"><p>' + html(t(state.seal === "verified" ? "msg.verified" : "msg.mismatch")) + "</p>" +
+    '<p class="seal' + mark + '" id="seal" aria-label="' + html(t("ui.checkCode")) + '">' + groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p></div>";
 }
 
 function detailsView() {
@@ -637,8 +660,9 @@ function detailsView() {
     '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
     '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
     html(t("details.pekCsv")) + "</button></div></div>" +
-    '<div id="seal-slot">' + seal(r.dataset.sha256) + "</div>" +
-    (r.gateway_evidence ? '<p id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p><p>' + html(t('gateway.rowReference')) + '</p><p class="mono">' + html(t('gateway.run') + ': ' + r.gateway_evidence.run_id + ' · ' + t('gateway.profileHash') + ': ' + r.gateway_evidence.profile_sha256) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>' : '') +
+    '<div id="seal-slot" aria-live="polite">' + seal(r.dataset.sha256) + "</div>" +
+    (r.gateway_evidence ? '<p class="note" id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p>' +
+      techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]], '<p>' + html(t('gateway.rowReference')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>') : '') +
     '<dl class="facts">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
     fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
     (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
@@ -694,6 +718,7 @@ function formError(form, message, field = null) {
   note.textContent = message;
   form.append(note);
   if (field) {
+    field.closest("details:not([open])")?.setAttribute("open", "");
     field.setAttribute("aria-invalid", "true");
     field.setAttribute("aria-describedby", [...new Set([...(field.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean), note.id])].join(" "));
     field.focus({ preventScroll: true });
@@ -785,9 +810,10 @@ async function verifyIntegrity() {
       // Insert unconfirmed, then confirm, so the groups light up left to right.
       slot.innerHTML = seal(state.detail.dataset.sha256, false);
       void slot.offsetWidth;
-      $("#seal").classList.add(state.seal);
+      $("#seal").classList.add(state.seal); $("#seal-result").classList.add(state.seal);
     }
-    notify(t(ok ? "msg.verified" : "msg.mismatch"), !ok);
+    // The result is written next to the button; only a mismatch is also raised as an alert.
+    if (ok) clearNotice(); else notify(t("msg.mismatch"), true);
   } catch (error) { if (state.detail?.id === id) notify(errorText(error, t("msg.verifyFailed")), true); }
 }
 
@@ -796,7 +822,7 @@ document.addEventListener("invalid", event => { if (event.target.validity?.value
 document.addEventListener("input", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("change", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("click", async event => {
-  if (event.target.closest("#notice-close")) { clearNotice(); return; }
+  if (event.target.closest("#notice-close")) { dismissNotice(); return; }
   if (event.target.closest(".skip-link")) { $("#page-title").focus(); return; }
   const lang = event.target.closest("[data-lang]");
   if (lang) { const kept = keepInputs(); await savePreferences({ language: lang.dataset.lang }); restoreInputs(kept); return; }
@@ -1023,7 +1049,9 @@ const CORE_FORMS = {
 };
 const coreLabel = key => t("core."+key);
 const coreField = (name,control) => '<label class="input-field">'+html(coreLabel(name))+control+'</label>';
-const coreInput = (id,value="",optional=false) => '<input class="form-input" id="'+id+'" maxlength="1000" value="'+html(value)+'"'+(optional?'':' required')+'>';
+const coreInput = (id,value="",optional=false,placeholder="") => '<input class="form-input" id="'+id+'" maxlength="1000" value="'+html(value)+'"'+(placeholder?' placeholder="'+html(placeholder)+'"':'')+(optional?'':' required')+'>';
+// Dates are typed with their offset; the example replaces a line of format notation under every field.
+const TIME_EXAMPLE = "2026-10-01T00:00+05:00";
 function coreSelect(id,items,selected="",blank=false,multiple=false) {
   return '<select class="form-input" id="'+id+'"'+(multiple?' multiple':'')+'>'+(blank?'<option value="">—</option>':'')+items.map(x=>{
     const [value,label]=Array.isArray(x)?x:[x,x];return '<option value="'+html(value)+'"'+(value===selected?' selected':'')+'>'+html(label)+'</option>';
@@ -1032,7 +1060,7 @@ function coreSelect(id,items,selected="",blank=false,multiple=false) {
 function currentRevisions() { const replaced=new Set(state.coreRevisions.map(r=>r.supersedes_id)); return state.coreRevisions.filter(r=>!replaced.has(r.id)); }
 function coreRefs(type) {
   if(type==='sources')return state.sources.map(r=>[r.id,r.code+' · '+r.name]);
-  if(type==='periods')return state.periods.map(r=>[r.id,r.name+' · '+r.time_zone]);
+  if(type==='periods')return state.periods.map(r=>[r.id,r.name]);
   // New work uses current versions only; a superseded version is history (reviews may still target it).
   return (type==='targets'?state.coreRevisions:currentRevisions()).filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
 }
@@ -1044,39 +1072,44 @@ function coreView() {
     let value=p[name]??(name==='source_id'?state.sourceId:name==='period_id'?state.periodId:'');
     if(Array.isArray(value))value=value.join('; ');
     return coreField(name,Array.isArray(type)?coreSelect('core-f-'+name,type.map(v=>[v,coreLabel(v)]),value):
-      ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value)+
-      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':type==='time'?'<small>ISO 8601 · 2026-10-01T00:00:00Z</small>':''));
+      ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value,false,type==='time'?TIME_EXAMPLE:'')+
+      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':''));
   }).join('');
   const configuration='<section class="panel"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',coreSelect('core-kind',Object.keys(CORE_FORMS).map(k=>[k,coreLabel(k)]),kind))+
     '<form id="core-revision-form" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
     (kind==='catalog'?'':coreField('evidenceReference',coreInput('core-evidence-reference',p.evidence?.reference||''))+coreField('evidenceHash',coreInput('core-evidence-hash',p.evidence?.sha256||'')))+
-    '<p>'+html(edit?coreLabel('appendRevision')+' '+edit.code+' v'+edit.version:coreLabel('newRevision'))+'</p><button class="btn secondary" type="submit">'+html(coreLabel('save'))+'</button></form></section>';
+    (edit?'<p>'+html(coreLabel('appendRevision')+' '+edit.code+' v'+edit.version)+'</p>':'')+'<button class="btn secondary" type="submit">'+html(coreLabel('save'))+'</button></form></section>';
   const context='<section class="panel"><div class="inline-form">'+coreField('source_id',coreSelect('core-source',coreRefs('sources'),state.sourceId))+
-    coreField('period_id',coreSelect('core-period',coreRefs('periods'),state.periodId))+coreField('catalog_revision_id',coreSelect('core-catalog',coreRefs('catalog'),state.coreCatalogId))+
+    coreField('period_id',coreSelect('core-period',coreRefs('periods'),state.periodId))+coreField('catalog_revision_id',coreSelect('core-catalog',currentRevisions().filter(r=>r.kind==='catalog').map(r=>[r.id,r.code+(r.payload?.name&&r.payload.name!==r.code?' — '+r.payload.name:'')]),state.coreCatalogId))+
     '<button type="button" class="btn primary" id="core-calculate"'+(!state.sourceId||!state.periodId||!state.coreCatalogId||state.coreBusy?' disabled':'')+'>'+html(coreLabel('calculate'))+'</button></div></section>';
   const bind=state.sourceId&&state.periodId&&state.coreCatalogId&&state.imports.length?'<section class="panel"><h2>'+html(coreLabel('binding'))+'</h2><form class="inline-form" id="core-fact-form">'+
     coreField('file',coreSelect('core-import',state.imports.map(r=>[r.id,r.dataset.filename])))+coreField('row',rowInput('core-row',state.imports[0]?.id))+
     coreField('fact_type',coreSelect('core-fact-type',['instantaneous','interval_mass','interval_rate','interval_concentration','cumulative_meter','estimated'].map(k=>[k,coreLabel(k)])))+
-    coreField('start',coreInput('core-start','',true))+coreField('end',coreInput('core-end','',true))+
+    coreField('start',coreInput('core-start','',true,TIME_EXAMPLE))+coreField('end',coreInput('core-end','',true,TIME_EXAMPLE))+
     coreField('method',coreSelect('core-method',coreRefs('method'),'',true))+
-    coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h'].map(u=>[u,unitLabel(u)])))+
-    coreField('flowReference',coreInput('core-flow-reference','',true))+coreField('flowHash',coreInput('core-flow-hash','',true))+
     coreField('uncertainty',coreInput('core-uncertainty'))+coreField('reason',coreInput('core-reason'))+
-    '<p>'+html(coreLabel('rebindHint'))+'</p><button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
-  const revisions='<section class="panel"><h2>'+html(coreLabel('revisions'))+'</h2><p>'+html(coreLabel('limited'))+'</p><ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
-    '<li>'+html(revisionLabel(r))+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></section>';
+    // Gas flow is needed only for a concentration; it opens by itself when that type is chosen.
+    '<details class="more" id="core-flow"><summary>'+html(coreLabel('flowGroup'))+'</summary><div class="inline-form">'+
+    coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h'].map(u=>[u,unitLabel(u)])))+
+    coreField('flowReference',coreInput('core-flow-reference','',true))+coreField('flowHash',coreInput('core-flow-hash','',true))+'</div></details>'+
+    '<button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
+  const revisions=state.coreRevisions.length?'<section class="panel"><details><summary>'+html(coreLabel('revisions')+' · '+fmt(state.coreRevisions.length))+'</summary>'+(state.coreRevisions.length>100?'<p class="muted">'+html(coreLabel('limited'))+'</p>':'')+'<ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
+    '<li>'+html(revisionLabel(r))+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></details></section>':'';
   const run=state.coreResult, result=run?.result;
   // The result names its source and substance; a missing total carries no unit.
   const limitName=id=>{const l=state.coreRevisions.find(r=>r.id===id);return l?l.code+' v'+l.version+' · '+formatDecimal(l.payload.value)+' '+unitLabel(l.payload.unit):id;};
   const none=key=>'<p class="muted">'+html(coreLabel(key))+'</p>';
-  const output=result?'<section class="panel" id="core-result" aria-live="polite"><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p>'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p>'+
-    '<p>'+html(coreLabel('mass'))+': <strong>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</strong></p>'+
-    '<p>'+html(coreLabel('missing'))+': '+fmt(result.coverage.missing_ms/3600000)+'</p><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
+  const output=result?'<section class="panel" id="core-result" aria-live="polite"><div><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p class="muted">'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p></div>'+
+    '<dl class="facts"><div><dt>'+html(coreLabel('mass'))+'</dt><dd>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</dd></div>'+
+    '<div><dt>'+html(coreLabel('missing'))+'</dt><dd>'+fmt(result.coverage.missing_ms/3600000)+'</dd></div></dl><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
     '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
     '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?'<ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+limitName(l.revision_id))+'</li>').join('')+'</ul>':none('noLimit'))+
-    '<details><summary>'+html(coreLabel('provenance'))+'</summary><p class="mono">'+html(run.algorithm_version)+' · '+html(run.output_sha256)+'</p><p class="mono">'+html(result.input_sha256)+' · '+html(result.parameter_sha256)+'</p><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+' · <span class="mono">'+html(f.source_sha256)+'</span></li>').join('')+'</ul></details></section>':'';
-  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button> <span class="mono muted">'+html(r.output_sha256.slice(0,12))+'</span></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
-  return '<p class="disclaimer">'+html(coreLabel('disclaimer'))+'</p>'+ (state.corePeriodState?.status==='closed_snapshot'?'<p class="disclaimer">'+html(coreLabel('periodClosed'))+' · SHA-256: '+html(state.corePeriodState.output_sha256)+' · '+html(state.corePeriodState.source_state?coreLabel(state.corePeriodState.source_state):'')+' <button type="button" class="link" id="core-verify-closure">'+html(coreLabel('provenance'))+'</button></p>':'')+context+output+bind+configuration+revisions+history;
+    '<details><summary>'+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
+    techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+'</section>':'';
+  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
+  const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
+    (state.corePeriodState.source_state?'<p>'+html(coreLabel(state.corePeriodState.source_state))+'</p>':'')+techDetails([[t('ui.checkCode'),state.corePeriodState.output_sha256]])+'</section>':'';
+  return note(coreLabel('disclaimer'))+closed+context+output+bind+history+configuration+revisions;
 }
 // `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
 // `formId`: a failure is shown next to that form's button and the typed values are kept.
@@ -1093,6 +1126,7 @@ async function coreAction(action, quiet = false, formId = null) {
 document.addEventListener('change',async event=>{
   const id=event.target.id;
   if(id==='core-kind'){state.coreKind=event.target.value;state.coreEdit='';render();}
+  if(id==='core-fact-type'&&event.target.value==='interval_concentration')$('#core-flow')?.setAttribute('open','');
   if(['core-source','core-period','core-catalog'].includes(id)){
     state[{'core-source':'sourceId','core-period':'periodId','core-catalog':'coreCatalogId'}[id]]=event.target.value;state.coreResult=null;await reload();
   }
@@ -1131,6 +1165,8 @@ document.addEventListener('submit',async event=>{
 });
 
 const reportLabel=key=>t('report.'+key);
+/** "Download Excel" and "Download data" for a saved result; the attribute names the export handler. */
+const downloadButtons=(attribute,extra='')=>'<div class="actions"><button type="button" class="btn secondary" '+attribute+'="xlsx">'+html(t('ui.downloadExcel'))+'</button><button type="button" class="btn secondary" '+attribute+'="json">'+html(t('ui.downloadData'))+'</button>'+extra+'</div>';
 const financeLabel = (key) => t("finance." + key);
 const financeField = (key, control) =>
   '<label class="input-field">' +
@@ -1161,9 +1197,7 @@ function financeView() {
       "period",
       coreSelect("finance-period", coreRefs("periods"), state.periodId),
     ) +
-    "<p>" +
-    html(financeLabel("coverageHint")) +
-    '</p><button type="button" class="link" data-nav="core">' +
+    '<button type="button" class="link" data-nav="core">' +
     html(t("nav.core")) +
     "</button></section>";
   const history =
@@ -1181,10 +1215,7 @@ function financeView() {
           r.version +
           " · " +
           html(date(r.created_at)) +
-          "</button> " +
-          '<span class="mono muted">' +
-          html(r.output_sha256.slice(0, 12)) +
-          "</span></li>",
+          "</button></li>",
       )
       .join("") +
     "</ul></section>";
@@ -1203,30 +1234,29 @@ function financeView() {
           ": " +
           financeLabel(draft.rule_state),
       ) +
-      '</p><p class="mono">SHA-256: ' +
-      html(draft.output_sha256) +
-      "</p><p>" +
-      html(financeLabel("exact") + ": ") +
+      '</p><dl class="facts"><div><dt>' +
+      html(financeLabel("exact")) +
+      "</dt><dd>" +
       quantity(result.scenario_kzt, "KZT", { minPlaces: 2, missing: financeLabel("missing") }) +
-      "</p><p>" +
+      "</dd></div><div><dt>" +
+      html(financeLabel("rounded")) +
+      "</dt><dd>" +
       html(
-        financeLabel("rounded") +
-          ": " +
-          (result.rounded_scenario_kzt != null
-            ? formatDecimal(result.rounded_scenario_kzt) + " KZT"
-            : financeLabel("missing")),
+        result.rounded_scenario_kzt != null
+          ? formatDecimal(result.rounded_scenario_kzt) + " " + unitLabel("KZT")
+          : financeLabel("missing"),
       ) +
-      "</p><p>" +
-      html(financeLabel("paymentBlocked")) +
-      '</p><div class="table-wrap"><table><thead><tr><th>' +
+      "</dd></div></dl>" +
+      note(financeLabel("paymentBlocked")) +
+      '<div class="table-wrap"><table><thead><tr><th>' +
       html(financeLabel("source")) +
       "</th><th>" +
       html(financeLabel("catalog")) +
       "</th><th>" +
       html(unitLabel("kg")) +
       "</th><th>" +
-      html(financeLabel("exact")) +
-      " KZT</th><th>" +
+      html(financeLabel("exact") + ", " + unitLabel("KZT")) +
+      "</th><th>" +
       html(reportLabel("trace")) +
       "</th></tr></thead><tbody>" +
       result.lines
@@ -1287,15 +1317,22 @@ function financeView() {
                 " · " +
                 r.evidence.reference,
             ) +
-            '<p class="mono">SHA-256: ' +
-            html(i.rule.output_sha256) +
-            "</p></li>"
+            "</li>"
           );
         })
         .join("") +
-      "</ul><p>" +
-      html(m.actor + " · " + date(m.created_at) + " · " + m.reason) +
-      '</p></details><div class="inline-form"><button class="btn secondary" type="button" data-finance-export="xlsx">XLSX</button><button class="btn secondary" type="button" data-finance-export="json">JSON</button></div></section>'
+      "</ul></details>" +
+      techDetails([
+        [t("ui.checkCode"), draft.output_sha256],
+        ...result.input_manifest.items.map((i) => [
+          i.rule.manifest.code + " v" + i.rule.manifest.version,
+          i.rule.output_sha256,
+        ]),
+        [t("ui.author"), m.actor + " · " + date(m.created_at)],
+        [t("ui.reason"), m.reason],
+      ]) +
+      downloadButtons("data-finance-export") +
+      "</section>"
     : "";
   const runs = [
     ...state.coreRuns,
@@ -1320,9 +1357,7 @@ function financeView() {
       ? choose
       : '<section class="panel"><h2>' +
         html(financeLabel("newScenario")) +
-        '</h2><form id="finance-scenario-form"><p>' +
-        html(financeLabel("selectHint")) +
-        '</p><div class="table-wrap"><table><thead><tr><th>' +
+        '</h2><form id="finance-scenario-form"><div class="table-wrap"><table><thead><tr><th>' +
         html(financeLabel("use")) +
         "</th><th>" +
         html(financeLabel("run")) +
@@ -1357,9 +1392,7 @@ function financeView() {
                   " · " +
                   date(run.created_at),
               ) +
-              '<p class="mono">' +
-              html(run.output_sha256) +
-              "</p></td><td>" +
+              "</td><td>" +
               coreSelect(
                 "finance-rule-" + run.id,
                 available.map((r) => [
@@ -1419,9 +1452,9 @@ function financeView() {
   const rulesPanel =
     '<section class="panel"><h2>' +
     html(financeLabel("rules")) +
-    "</h2><p>" +
-    html(financeLabel("rulesHint")) +
-    "</p><ul>" +
+    "</h2>" +
+    note(financeLabel("rulesHint")) +
+    "<ul>" +
     rules
       .map(
         (r) =>
@@ -1435,9 +1468,7 @@ function financeView() {
               " · " +
               formatDecimal(r.rate) +
               " " +
-              financeLabel(r.basis) +
-              " · " +
-              financeLabel("EXAMPLE_ONLY"),
+              financeLabel(r.basis),
           ) +
           "</button></li>",
       )
@@ -1488,9 +1519,7 @@ function financeView() {
       : "") +
     "</form></section>";
   return (
-    '<p class="disclaimer">' +
-    html(financeLabel("disclaimer")) +
-    "</p>" +
+    note(financeLabel("disclaimer")) +
     context +
     preview +
     scenarioForm +
@@ -1636,22 +1665,25 @@ function reportsView(){
  const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),draft=state.reportDraft,m=draft?.manifest,r=m?.result;
  const entries=m?.result.input_manifest.manual_entries||[];
  const context='<section class="panel"><div class="inline-form">'+reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType))+
-  reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+'</div><p>'+html(reportLabel('periodHint'))+'</p><div class="panel-head"><button type="button" class="link" data-nav="accounting">'+html(t('nav.accounting'))+'</button><button type="button" class="link" data-nav="core">'+html(t('nav.core'))+'</button></div></section>';
+  reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+'</div>'+note(reportLabel('periodHint'))+'</section>';
  if(!definition)return context;
  const selected=new Set(m?.result.input_manifest.runs.map(r=>r.id)||[]);
  const savedRuns=m?.result.input_manifest.runs||[],availableRuns=[...state.coreRuns,...savedRuns.filter(r=>!state.coreRuns.some(current=>current.id===r.id))];
- const runOptions=availableRuns.map(run=>[run.id,(state.sources.find(s=>s.id===run.source_id)?.code||run.source_id)+' · '+(state.coreRevisions.find(c=>c.id===run.catalog_revision_id)?.code||'')+' · '+date(run.created_at)+' · '+run.output_sha256.slice(0,12)]);
+ const runOptions=availableRuns.map(run=>[run.id,(state.sources.find(s=>s.id===run.source_id)?.code||run.source_id)+' · '+(state.coreRevisions.find(c=>c.id===run.catalog_revision_id)?.code||'')+' · '+date(run.created_at)]);
  const runSelect=coreSelect('report-runs',runOptions,'',false,true).replace(/<option value="([^"]+)"/g,(match,id)=>match+(selected.has(id)?' selected':''));
  const latest=state.reportRevisions.filter(row=>row.report_type===state.reportType).sort((a,b)=>b.version-a.version)[0];
  const chooseLatest=latest&&(!m||m.version<latest.version)?'<section class="panel"><p>'+html(reportLabel('chooseLatest'))+'</p><button type="button" class="link" data-report-open="'+html(latest.id)+'">v'+latest.version+'</button></section>':'';
  const inputForm=chooseLatest|| (state.periodId?'<section class="panel"><h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2><form id="report-draft-form" class="inline-form">'+
   reportField('runs',runSelect)+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+
-  reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+
-  reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+reportField('reason',coreInput('report-reason'))+
+  reportField('reason',coreInput('report-reason'))+
+  // Where the typed company details come from: optional, so kept folded.
+  '<details class="more"><summary>'+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
+  reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>'+
   '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
- const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+m.version+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><p>'+html(date(m.created_at))+' · '+html(reportLabel('actor'))+': '+html(m.actor)+'</p><p class="mono">SHA-256: '+html(draft.output_sha256)+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+html(reportLabel(i.severity)+' · '+reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul><p>'+html(reportLabel('limited'))+'</p><details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details><div class="inline-form"><button type="button" class="btn secondary" data-report-export="xlsx">XLSX · '+html(reportLabel('export'))+'</button><button type="button" class="btn secondary" data-report-export="json">JSON · '+html(reportLabel('export'))+'</button></div>'+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><p>'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</p>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+m.version+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li><span class="badge '+(i.severity==='blocking'?'error':'plain')+'">'+html(reportLabel(i.severity))+'</span> '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
+  techDetails([[t('ui.checkCode'),draft.output_sha256],[t('ui.author'),m.actor+' · '+date(m.created_at)]])+downloadButtons('data-report-export')+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><h3 class="subhead">'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</h3>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
  const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
- return '<p class="disclaimer">'+html(reportLabel('disclaimer'))+'</p>'+context+preview+inputForm+history;
+ return note(reportLabel('disclaimer'))+context+preview+inputForm+history;
 }
 async function reportAction(action, quiet = false, formId = null){
   const sameContext = contextGuard();
@@ -1708,24 +1740,26 @@ function approvalsView() {
   const field = (key, control) => '<label class="input-field">' + html(approvalLabel(key)) + control + '</label>';
   const latest = state.reportRevisions.filter(r => !state.reportRevisions.some(n => n.report_type === r.report_type && n.version > r.version));
   const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
-  const context = '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
-    '<p>' + html(approvalLabel('disclaimer')) + '</p><p>' + html(approvalLabel('signingBlocked')) + '</p><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button>' +
-    (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') +
-    '<button type="button" class="btn secondary" id="approval-sign" disabled>' + html(approvalLabel('sign')) + '</button></section>';
-  const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><p>' + html(approvalLabel('currentOnly')) + '</p><form id="approval-create-form">' +
-    field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + r.output_sha256.slice(0, 12)]), choices[0].id)) +
+  const context = note(approvalLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
+    // Electronic signature stays visibly unavailable; the connection check is there for the specialist.
+    '<details><summary>' + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button>' +
+    '<button type="button" class="btn secondary" id="approval-sign" disabled>' + html(approvalLabel('sign')) + '</button></div>' +
+    (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') + '</details></section>';
+  const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><form id="approval-create-form">' +
+    field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + date(r.created_at)]), choices[0].id)) +
     field('reason', coreInput('approval-create-reason', '')) + '<button class="btn primary">' + html(approvalLabel('prepare')) + '</button></form></section>' : '';
-  const history = '<section class="panel"><h2>' + html(approvalLabel('packets')) + '</h2><ul>' + state.approvalPackets.map(p => '<li><button type="button" class="link" data-approval-open="' + html(p.id) + '">' + html(date(p.created_at) + ' · ' + approvalLabel(p.state) + ' · ' + p.output_sha256.slice(0, 12)) + '</button></li>').join('') + '</ul><button type="button" class="link" data-nav="reports">' + html(t('nav.reports')) + '</button></section>';
+  const history = '<section class="panel"><h2>' + html(approvalLabel('packets')) + '</h2><ul>' + state.approvalPackets.map(p => '<li><button type="button" class="link" data-approval-open="' + html(p.id) + '">' + html(date(p.created_at) + ' · ' + approvalLabel(p.state)) + '</button></li>').join('') + '</ul>' + (state.approvalPackets.length ? '' : '<p class="muted">' + html(approvalLabel('noPackets')) + '</p>') + '</section>';
   const p = state.approvalDraft;
   if (!p) return context + create + history;
   const r = p.root, next = ({ PREPARED: ['REQUESTED'], REQUESTED: ['RETURNED', 'REVIEWED_INTERNALLY'], RETURNED: ['REQUESTED'], REVIEWED_INTERNALLY: [] })[p.state];
   const decision = next.length && p.source_state === 'unchanged' ? '<form id="approval-decision-form">' + field('decision', coreSelect('approval-decision', next.map(k => [k, approvalLabel(k)]), next[0])) +
     field('reason', coreInput('approval-decision-reason', '')) + '<button class="btn primary">' + html(approvalLabel('append')) + '</button></form>' : '';
-  const preview = '<section class="panel" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p><p>' + html(approvalLabel('osAttribution')) + '</p>' +
-    '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button>' +
-    '<dl><dt>' + html(approvalLabel('rootHash')) + '</dt><dd class="mono">' + html(p.root_sha256) + '</dd><dt>' + html(approvalLabel('headHash')) + '</dt><dd class="mono">' + html(p.head_sha256) + '</dd><dt>JSON SHA-256</dt><dd class="mono">' + html(r.report_json_sha256) + '</dd><dt>XLSX SHA-256</dt><dd class="mono">' + html(r.report_xlsx_sha256) + '</dd></dl><p>' + html(r.actor + ' · ' + date(r.created_at) + ' · ' + r.reason) + '</p><ol>' +
-    p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '<p class="mono">' + html(d.output_sha256) + '</p></li>').join('') +
-    '</ol>' + decision + '<button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></section>';
+  const preview = '<section class="panel" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p>' +
+    '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button><ol>' +
+    p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '</li>').join('') + '</ol>' + decision +
+    techDetails([[approvalLabel('rootHash'), p.root_sha256], [approvalLabel('headHash'), p.head_sha256], [approvalLabel('reportData'), r.report_json_sha256], [approvalLabel('reportExcel'), r.report_xlsx_sha256],
+      [t('ui.author'), r.actor + ' · ' + date(r.created_at)], [t('ui.reason'), r.reason], ...p.decisions.map(d => [approvalLabel(d.payload.decision), d.output_sha256])], '<p>' + html(approvalLabel('osAttribution')) + '</p>') +
+    '<div class="actions"><button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></div></section>';
   return context + preview + create + history;
 }
 async function approvalAction(action, quiet = false, formId = null) {
@@ -1790,18 +1824,20 @@ function forecastView() {
   const catalogCode = state.coreRevisions.find(x => x.id === selected?.catalog_revision_id)?.code;
   const catalogIds = new Set(state.coreRevisions.filter(x => x.kind === 'catalog' && x.code === catalogCode).map(x => x.id));
   const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && catalogIds.has(x.payload.catalog_revision_id) && !state.coreRevisions.some(n => n.supersedes_id === x.id));
-  const context = '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '<p>' + html(forecastLabel('disclaimer')) + '</p><p>' + html(forecastLabel('policy')) + '</p></section>';
+  const context = note(forecastLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '</section>';
   const form = runs.length ? '<section class="panel"><h2>' + html(forecastLabel('create')) + '</h2><form id="forecast-form">' +
-    field('run', coreSelect('forecast-run', runs.map(x => [x.id, runLabel(x) + ' · ' + date(x.created_at) + ' · ' + x.output_sha256.slice(0, 8)]), state.forecastCoreId)) +
-    field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of.replace(/\.000Z$/, 'Z') : '')) +
+    field('run', coreSelect('forecast-run', runs.map(x => [x.id, runLabel(x) + ' · ' + date(x.created_at)]), state.forecastCoreId)) +
+    field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of.replace(/\.000Z$/, 'Z') : '', false, TIME_EXAMPLE)) +
     field('limit', coreSelect('forecast-limit', [['', forecastLabel('not_selected')], ...limits.map(x => [x.id, x.code + ' · ' + formatDecimal(x.payload.value) + ' ' + unitLabel(x.payload.unit)])], same ? r.input_manifest.limit_revision_id || '' : '')) +
     field('reason', coreInput('forecast-reason', '')) + '<button class="btn primary">' + html(forecastLabel('create')) + '</button></form></section>' : '<section class="panel"><p>' + html(forecastLabel('needRun')) + '</p><button class="link" type="button" data-nav="core">' + html(t('nav.core')) + '</button></section>';
-  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2>' + (state.forecastRuns.length ? '<ul>' + state.forecastRuns.map(x => '<li><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(runLabel(x) + ' · ' + date(x.created_at)) + '</button> <span class="mono muted">' + html(x.output_sha256.slice(0, 12)) + '</span></li>').join('') + '</ul>' : '<p class="muted">' + html(forecastLabel('noHistory')) + '</p>') + '</section>';
+  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2>' + (state.forecastRuns.length ? '<ul>' + state.forecastRuns.map(x => '<li><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(runLabel(x) + ' · ' + date(x.created_at)) + '</button></li>').join('') + '</ul>' : '<p class="muted">' + html(forecastLabel('noHistory')) + '</p>') + '</section>';
   if (!r) return context + form + history;
   const value = v => quantity(v, '', { missing: forecastLabel('unavailable') });
   const preview = '<section class="panel" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
     ['history_mass_kg','baseline_mass_kg','lower_mass_kg','upper_mass_kg','rate_kg_per_hour'].map(k => '<dt>' + html(forecastLabel(k)) + '</dt><dd>' + value(r[k]) + '</dd>').join('') +
-    '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p>' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p><p class="mono">SHA-256 · ' + html(draft.output_sha256) + '</p><p class="mono">' + html(forecastLabel('coreHash')) + ' · ' + html(m.core_run_sha256) + '</p><p>' + html(m.actor + ' · ' + date(m.created_at) + ' · ' + m.reason) + '</p><div class="inline-form"><button type="button" class="btn secondary" data-forecast-export="xlsx">XLSX</button><button type="button" class="btn secondary" data-forecast-export="json">JSON</button><button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button></div></section>';
+    '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p class="muted">' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p>' + note(forecastLabel('policy')) +
+    techDetails([[t('ui.checkCode'), draft.output_sha256], [forecastLabel('coreHash'), m.core_run_sha256], [t('ui.author'), m.actor + ' · ' + date(m.created_at)], [t('ui.reason'), m.reason]]) +
+    downloadButtons('data-forecast-export', '<button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button>') + '</section>';
   return context + preview + form + history;
 }
 async function forecastAction(action, quiet = false, formId = null) {

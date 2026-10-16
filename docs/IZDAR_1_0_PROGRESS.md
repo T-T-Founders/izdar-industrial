@@ -6,7 +6,7 @@ Current stage: final stabilization and user-authorized main integration/release
 engineering delivery. Stage 7 #46 and Stage 8 #47 are technically accepted.
 Stage 8 source b753022 passed all 11 applicable checks and ordinary merge
 964360555b51cd8b5639c4fb45fe81a9021007d1 preserves its full history.
-Versions: Desktop 1.0.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15.
+Versions: Desktop 1.0.1 (interface update, [notes](releases/1.0.1.md)); Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15.
 [Final acceptance record](progress/FINAL_1_0_ACCEPTANCE.md) and
 [delivery/recovery notes](releases/1.0.0.md) distinguish engineering receipts from
 independent signing, legal, language, accessibility and industrial-pilot gates.

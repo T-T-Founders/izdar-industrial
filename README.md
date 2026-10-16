@@ -41,7 +41,7 @@ The Desktop edition works offline for its core workflows and does **not** requir
 
 | | **Desktop — primary product** | **Web + API — separate development edition** |
 | --- | --- | --- |
-| Version | **1.0.0 engineering preview** | Web **0.5.0-alpha**, API **0.4.1-alpha** |
+| Version | **1.0.1 engineering preview (beta)** | Web **0.5.0-alpha**, API **0.4.1-alpha** |
 | Platform | Electron + local SQLite; Windows-first / macOS | Next.js + FastAPI + PostgreSQL |
 | Identity | Local OS attribution; **not authenticated employee identity** | Tenant-aware server accounts, role checks and sessions |
 | Two-factor / MFA | **Not implemented** | **API** supports TOTP codes from authenticator apps, recovery codes and session revocation |
@@ -52,7 +52,7 @@ The Desktop edition works offline for its core workflows and does **not** requir
 
 ## Releases and product status
 
-**Current:** [IZDAR Industrial Desktop v1.0.0-preview.1](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases/tag/v1.0.0-preview.1) · [Roadmap and acceptance gates](docs/ROADMAP.md).
+**Current:** [IZDAR Industrial Desktop v1.0.1-preview.1](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases/tag/v1.0.1-preview.1) — interface update ([notes](docs/releases/1.0.1.md)) · [Roadmap and acceptance gates](docs/ROADMAP.md).
 
 The repository is **private**. Source code and GitHub Release downloads require the relevant repository access; general product information is available at **[izdar.org](https://izdar.org)**.
 

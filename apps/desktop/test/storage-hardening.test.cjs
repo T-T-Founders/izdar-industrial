@@ -86,3 +86,36 @@ test("corrections need a visible reason and a real row and action; names stay un
   const limits = await store.setFacilityLimits(site.id, [{ indicator: "CO2", max_kg_per_observation: 10, junk: "x".repeat(1000) }]);
   assert.deepEqual(limits.limits, [{ indicator: "CO2", max_kg_per_observation: 10 }]);
 });
+
+// Windows: a rename over a file that is open elsewhere fails with EPERM until the handle closes.
+async function withWindowsRename(t, failures) {
+  const { atomicWrite } = require("../src/storage.cjs");
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-rename-"));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "preferences.json");
+  await fs.writeFile(file, "old\n");
+  const realRename = fs.rename, platform = Object.getOwnPropertyDescriptor(process, "platform");
+  let calls = 0;
+  fs.rename = async (...args) => {
+    if (calls++ < failures) throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+    return realRename(...args);
+  };
+  Object.defineProperty(process, "platform", { value: "win32" });
+  t.after(() => { fs.rename = realRename; Object.defineProperty(process, "platform", platform); });
+  return { atomicWrite, file, folder, calls: () => calls };
+}
+
+test("a locked file is replaced once the Windows rename succeeds", async t => {
+  const { atomicWrite, file, folder, calls } = await withWindowsRename(t, 2);
+  await atomicWrite(file, Buffer.from("new\n"));
+  assert.equal(await fs.readFile(file, "utf8"), "new\n");
+  assert.equal(calls(), 3);
+  assert.deepEqual(await fs.readdir(folder), ["preferences.json"]);
+});
+
+test("a file that stays locked keeps its old content and leaves no temp file", async t => {
+  const { atomicWrite, file, folder } = await withWindowsRename(t, 100);
+  await assert.rejects(atomicWrite(file, Buffer.from("new\n")), { code: "EPERM" });
+  assert.equal(await fs.readFile(file, "utf8"), "old\n");
+  assert.deepEqual(await fs.readdir(folder), ["preferences.json"]);
+});
