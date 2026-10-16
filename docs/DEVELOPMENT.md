@@ -69,7 +69,11 @@ corresponding complete second-factor sign-in screen.
 
 CI includes Desktop/SQLite security tests, Windows install/upgrade/restore
 QA, Web build, PostgreSQL migrations and API tests, Gateway tests on
-Windows/Linux, cross-engine parity, dependency audits and CodeQL.
+Windows/Linux, cross-engine parity, dependency audits and focused Semgrep OSS
+security checks. CodeQL is currently
+manual-only because GitHub code scanning is unavailable for the private personal
+repository. See [repository security and review policy](REPOSITORY_SECURITY.md)
+for verified protection limitations and exact owner configuration steps.
 
 Follow [Desktop release guide](DESKTOP_RELEASES.md). Green automation
 does not constitute regulatory approval, real electronic signing or
