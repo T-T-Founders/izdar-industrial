@@ -24,7 +24,7 @@ function runCore(filename, input, operation = "calculate") {
       // essential for deterministic Windows backup/restore and worker limits.
       active--; clearTimeout(timer);
       if (reply?.ok) resolve(reply.result);
-      else reject(new Error(/^(?:core|report|finance|approval|forecast)\.[A-Za-z]+$/.test(reply?.error) ? reply.error : "core.calculationFailed"));
+      else reject(new Error(/^(?:core|report|finance|approval|forecast|accounting)\.[A-Za-z]+$/.test(reply?.error) ? reply.error : "core.calculationFailed"));
     });
   });
 }

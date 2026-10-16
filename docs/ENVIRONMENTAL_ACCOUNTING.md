@@ -58,10 +58,15 @@ referenced import against source bytes, canonical conversion, saved contract,
 original reference time and correction chain. Failure excludes that source with
 `integrity_mismatch`; no mass zero is substituted.
 
-Bindings pin the whole import remediation head and effective row digest. A later
-correction anywhere in that import makes its bindings `stale_measurement` for
-new calculations. Explicit superseding metadata is required. Historical runs and
-facts remain unchanged. This conservative policy is deliberately import-wide.
+Bindings pin their own row: its effective digest and its findings. A binding is
+`stale_measurement` for new calculations when that row changed — corrected, or
+re-evaluated because a correction elsewhere in the file changed the statistical
+screening of this row. A correction of a row no binding uses changes nothing.
+Core snapshot version 3 also pins, per import, the ledger head after the last
+correction of a row the run uses; runs recorded with snapshot versions 1–2 keep
+their import-wide rule when re-checked. Coverage mappings follow the same row
+rule. Explicit superseding metadata is required. Historical runs and facts
+remain unchanged.
 
 - Equal-boundary intervals with identical raw value/unit collapse once, retaining
   all references (`duplicate_interval`). Lexically different values/units are
@@ -74,7 +79,9 @@ facts remain unchanged. This conservative policy is deliberately import-wide.
 - Adjacent intervals are allowed. Exact UTC gaps are the complement of eligible
   intervals. No partial mass allocation occurs.
 - Noninterval facts yield `no_interval_semantics`; outside-period metadata is
-  rejected on entry and excluded defensively during calculation.
+  rejected on entry and excluded defensively during calculation. A noninterval
+  mapping is checked by its observation time against the half-open period; only
+  a cumulative meter may read exactly at the period end.
 
 `complete`, `partial`, `insufficient_data`, `requires_review` describe interval
 coverage only. Even complete coverage supplies no approved emissions total.
@@ -251,6 +258,25 @@ versions, parameter/input/output digests, findings, traces, result and OS
 actor/time. Replaying a run checks hashes and recomputes its original snapshot
 in a worker. Later correction/configuration changes never rewrite it; new runs
 verify current source/canonical/contract/correction integrity first.
+
+### Run currentness: input-manifest schema 2
+
+A run is current when re-deriving its input manifest from today's data gives
+its stored `input_sha256`; closures, report drafts, approval packets, finance
+scenarios and forecasts all use this check. Schema 1 manifests pinned every
+current review decision of the site, so any new review anywhere (for example of
+another reporting period) made all earlier runs, closures and reports stale.
+New runs record `schema_version: 2`, which pins only current review decisions
+whose target is a revision inside that manifest (pinned catalog, source and
+period metadata, methods, limits, permits and permit heads). A review of an
+unrelated period, source or method leaves earlier work current; a new or
+superseding decision on a used revision still marks it changed.
+
+Each run is always re-derived with its own recorded definition. Existing
+schema-1 runs therefore replay, verify and report currentness exactly as before
+(including staleness after any later site review); recalculate to obtain a
+schema-2 run. No stored run, closure or digest is rewritten, and the frozen
+evaluators are unchanged (the reviews they read are always in the narrowed set).
 
 ### Desktop, bounds, upgrade and verification
 

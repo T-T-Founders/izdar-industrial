@@ -8,8 +8,13 @@ function object(v, keys, required = keys) {
   if (!v || Object.getPrototypeOf(v) !== Object.prototype || Object.keys(v).some(k=>!keys.includes(k)) || required.some(k=>!Object.hasOwn(v,k))) fail();
   return v;
 }
+// Free text reaches XLSX/XML exports. Reject C0/C1 controls, the XML-invalid
+// noncharacters U+FFFE/U+FFFF and lone surrogates on entry, so an export can
+// never fail or produce invalid XML later. Stored records are never re-checked.
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f\uFFFE\uFFFF]/;
+const safeText = v => typeof v==="string" && !UNSAFE_TEXT.test(v) && v.isWellFormed();
 function text(v,max=160) {
-  if (typeof v!=="string" || !v.trim() || v.length>max || /[\x00-\x1f\x7f]/.test(v)) fail();
+  if (typeof v!=="string" || !v.trim() || v.length>max || !safeText(v)) fail();
   return v.trim();
 }
 const id = v => { try { return accounting.id(v); } catch { fail(); } };
@@ -26,7 +31,8 @@ function time(v) {
 }
 const enumOf = (v,items) => { if (!items.includes(v)) fail(); return v; };
 const hash = v => { if(typeof v!=="string" || !/^[a-f0-9]{64}$/.test(v)) fail(); return v; };
-function strings(v,max=32) { if (!Array.isArray(v) || !v.length || v.length>max) fail(); const s=v.map(x=>text(x)); if (new Set(s).size!==s.length) fail(); return s; }
+// Holes in an array ([,"kg"]) are not values: every index must be present.
+function strings(v,max=32) { if (!Array.isArray(v) || !v.length || v.length>max || Object.keys(v).length!==v.length) fail(); const s=[...v].map(x=>text(x)); if (new Set(s).size!==s.length) fail(); return s; }
 function validity(v) { const start=time(v.valid_from), end=time(v.valid_to); if(start>=end) fail("invalidTime"); return {valid_from:start,valid_to:end}; }
 function evidence(v) { object(v,["reference","sha256"]); return {reference:text(v.reference,1000),sha256:hash(v.sha256)}; }
 function payload(kind,p) {
@@ -91,4 +97,4 @@ function fact(input) {
     method_revision_id:input.method_revision_id==null?null:id(input.method_revision_id),flow,uncertainty:text(input.uncertainty,500)};
 }
 function scope(input) { object(input,["source_id","period_id","catalog_revision_id"]); return {source_id:id(input.source_id),period_id:id(input.period_id),catalog_revision_id:id(input.catalog_revision_id)}; }
-module.exports = {VERSION,METHODS,KINDS,fail,object,text,id,code,time,hash,evidence,revision,fact,scope};
+module.exports = {VERSION,METHODS,KINDS,fail,object,text,safeText,id,code,time,hash,evidence,revision,fact,scope};

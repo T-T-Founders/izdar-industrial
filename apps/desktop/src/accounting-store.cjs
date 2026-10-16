@@ -2,6 +2,7 @@
 const { randomUUID } = require("node:crypto");
 const os = require("node:os");
 const domain = require("./accounting.cjs");
+const { safeText } = require("./core-domain.cjs");
 
 function all(db, sql, args = []) {
   const statement = db.prepare(sql);
@@ -19,6 +20,12 @@ function insert(db, table, entry) {
   db.run(`INSERT INTO ${table}(${keys.join(",")}) VALUES(${keys.map(() => "?").join(",")})`, Object.values(entry));
 }
 function limited(rows) { if (rows.length > 1000) domain.fail("tooMuchData"); return rows; }
+// The archived accounting domain rejects only C0/DEL. Names and reasons also reach
+// XLSX/XML exports, so C1 controls, U+FFFE/U+FFFF and lone surrogates are refused here.
+function checkedText(value, keys) {
+  for (const key of keys) if (!safeText(value[key])) domain.fail();
+  return value;
+}
 
 class AccountingStore {
   constructor(store) { this.store = store; this.db = store.db; }
@@ -45,7 +52,7 @@ class AccountingStore {
     return limited(all(this.db, "SELECT * FROM emission_sources WHERE facility_id=? ORDER BY code,id LIMIT 1001", [facilityId]));
   }
   createEmissionSource(input) {
-    const value = domain.sourceInput(input);
+    const value = checkedText(domain.sourceInput(input), ["name"]);
     return this.store._mutate(() => {
       this.facility(value.facility_id);
       if (this.listEmissionSources(value.facility_id).length >= 1000) domain.fail("tooMuchData");
@@ -60,7 +67,7 @@ class AccountingStore {
     return limited(all(this.db, "SELECT * FROM reporting_periods WHERE facility_id=? ORDER BY start_utc DESC,id LIMIT 1001", [facilityId]));
   }
   createReportingPeriod(input) {
-    const value = domain.periodInput(input);
+    const value = checkedText(domain.periodInput(input), ["name", "time_zone"]);
     return this.store._mutate(() => {
       this.facility(value.facility_id);
       if (this.listReportingPeriods(value.facility_id).length >= 1000) domain.fail("tooMuchData");
@@ -76,9 +83,11 @@ class AccountingStore {
     return { source, period };
   }
   async createPeriodMeasurement(input) {
-    const value = domain.measurementInput(input);
+    const value = checkedText(domain.measurementInput(input), ["reason"]);
     return this.store._mutate(() => {
       const { source, period } = this.context(value);
+      // A closed period is evidence; new bindings belong to a correction period.
+      if (this.store.core.getCorePeriodState(period.id).status !== "open") domain.fail("periodClosed");
       const imported = this.store.getImport(value.import_id);
       if (imported.facility_id !== source.facility_id) domain.fail("facilityMismatch");
       // Only one bounded source replay per explicit mapping action. Coverage of
@@ -89,6 +98,13 @@ class AccountingStore {
       if (row.source_id !== source.code) domain.fail("sourceMismatch");
       if (!["kg", "g", "t"].includes(row.unit)) domain.fail("incompatibleUnit");
       if (value.start_utc && (value.start_utc < period.start_utc || value.end_utc > period.end_utc)) domain.fail("outsidePeriod");
+      // A point (non-interval) mapping is bound by its observation time. Half-open
+      // period as in Core facts; a cumulative meter may read exactly at the end.
+      if (!value.start_utc) {
+        const observed = Date.parse(row.observed_at_utc), start = Date.parse(period.start_utc), end = Date.parse(period.end_utc);
+        if (!Number.isFinite(observed)) domain.fail("invalidObservation");
+        if (observed < start || observed > end || (observed === end && value.fact_type !== "cumulative_meter")) domain.fail("outsidePeriod");
+      }
       const prior = one(this.db, `SELECT m.* FROM period_measurements m WHERE m.import_id=? AND m.row_number=?
         AND NOT EXISTS(SELECT 1 FROM period_measurements n WHERE n.supersedes_id=m.id)`,
       [value.import_id, value.row_number]);
@@ -136,7 +152,8 @@ class AccountingStore {
       const row = report?.records.find(r => r.row === fact.row_number);
       let issue = null;
       if (!verified || fact.source_sha256 !== report?.dataset.sha256) issue = "integrity_mismatch";
-      else if (fact.remediation_head !== report.remediation_head || !row || domain.recordHash(row) !== fact.record_sha256 ||
+      // A correction of another row of the same file leaves this mapping current unless it re-evaluated this row.
+      else if (!row || domain.recordHash(row) !== fact.record_sha256 ||
         fact.value_text !== row.value || fact.unit !== row.unit || fact.indicator !== row.indicator ||
         fact.observation_id !== row.observation_id || fact.observed_at_utc !== row.observed_at_utc || row.source_id !== source.code) issue = "stale_measurement";
       else if (row.quality === "error" || row.status === "rejected" || !Number.isFinite(row.value_kg)) issue = "invalid_observation";

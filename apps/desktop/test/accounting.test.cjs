@@ -176,6 +176,26 @@ test("one imported row cannot start independent accounting histories in differen
   assert.equal(store.db.exec("SELECT count(*) FROM period_measurements")[0].values[0][0], 1);
 });
 
+test("point mappings are bound by their observation time and refused outside the period", async t => {
+  const { store, source, reporting, importRows } = await setup(t);
+  let n = 0;
+  const point = async (when, fact_type = "instantaneous", indicator = "CO2") => {
+    const imported = await importRows("point" + ++n + ".csv", [`p${n},PLANTA,S1,${when},${indicator},1,kg,raw`]);
+    return store.accounting.createPeriodMeasurement({ source_id: source.id, period_id: reporting.id, import_id: imported.id, row_number: 2,
+      fact_type, reason: "Synthetic point evidence" });
+  };
+  // Period is [00:00, 04:00) UTC; a cumulative meter may read exactly at its end, as in Core.
+  // Distinct pollutants keep the synthetic rows free of cross-file duplicate findings.
+  for (const [when, type, indicator] of [["2026-09-30T23:59:59Z", "instantaneous", "CO2"], [time(5), "instantaneous", "CO2"],
+    [time(5), "estimated", "SO2"], [time(4), "instantaneous", "CO2"], [time(4), "estimated", "SO2"], ["2026-07-05T07:00:00Z", "cumulative_meter", "CO2"]])
+    await assert.rejects(point(when, type, indicator), /accounting\.outsidePeriod/);
+  assert.equal(store.db.exec("SELECT count(*) FROM period_measurements")[0].values[0][0], 0);
+  assert.equal((await point(time(0))).observed_at_utc, time(0));
+  assert.equal((await point(time(3), "estimated")).fact_type, "estimated");
+  assert.equal((await point(time(4), "cumulative_meter", "NOX")).fact_type, "cumulative_meter");
+  assert.equal(store.db.exec("SELECT count(*) FROM period_measurements")[0].values[0][0], 3);
+});
+
 test("calculation rejects over-limit input instead of silently dropping measurements", () => {
   const facts = Array.from({ length: 5001 }, (_, i) => makeFact(String(i), 0, 1));
   assert.throws(() => calculateCoverage(period, facts, {}), /tooMuchData/);

@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'services/gateway/**'
+      - 'apps/desktop/src/**'
       - '.github/workflows/gateway-tests.yml'
   push:
     branches: [release/izdar-1.0]
     paths:
       - 'services/gateway/**'
+      - 'apps/desktop/src/**'
       - '.github/workflows/gateway-tests.yml'
   workflow_dispatch:
 

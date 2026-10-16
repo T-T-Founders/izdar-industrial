@@ -9,14 +9,16 @@ for(const version of [6,7])test(`real intake/accounting schema ${version} upgrad
   const imported=await store.importMapped(site.id,"archive.csv",bytes,store.previewIntake(site.id,"archive.csv",bytes).mapping);
   const fixed=await store.remediateRow(imported.id,2,"replace","2","Synthetic review");
   if(version===6){
+   // Simulate an intake-v1 import: v1 mappings have no v3 fields and no stored file row numbers.
    const m=JSON.parse(store.db.exec("SELECT intake_mapping_json FROM imports")[0].values[0][0]);m.v="intake-v1";
-   store.db.run("UPDATE imports SET conversion_version='intake-v1',intake_mapping_json=?",[JSON.stringify(m)]);
+   for(const key of ["time_column","unit_default","indicator_map"])delete m[key];
+   store.db.run("UPDATE imports SET conversion_version='intake-v1',source_rows_json=NULL,input_seal=NULL,intake_mapping_json=?",[JSON.stringify(m)]);
    require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
   }else{
    require("./helpers/legacy-schema.cjs").removeCoreFixture(store.db);
    // Schema 7 is the Task 0B candidate without intake columns: use a plain CSV
    // import for this old path, retaining the same stored source and correction.
-   store.db.run("UPDATE imports SET canonical_csv=NULL,canonical_sha256=NULL,source_format=NULL,conversion_version=NULL,intake_mapping_json=NULL");
+   store.db.run("UPDATE imports SET canonical_csv=NULL,canonical_sha256=NULL,source_format=NULL,conversion_version=NULL,intake_mapping_json=NULL,source_rows_json=NULL,input_seal=NULL");
    for(const table of ["imports","facilities"])store.db.run("ALTER TABLE "+table+" DROP COLUMN intake_mapping_json");
   }
   const before=store.getImport(imported.id),events=store.remediationHistory(imported.id);
@@ -24,7 +26,7 @@ for(const version of [6,7])test(`real intake/accounting schema ${version} upgrad
   assert.equal(store.verifyImport(imported.id).status,"verified");
   assert.deepEqual(store.getImport(imported.id),before);assert.deepEqual(store.remediationHistory(imported.id),events);
   assert.equal(store.getImport(imported.id).remediation_head,fixed.remediation_head);
-  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0],14);
+  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0],15);
   assert.ok((await fs.readdir(store.backups)).some(f=>f.startsWith("before-upgrade-v"+version+"-")));
  }finally{if(store)await store.close();await fs.rm(dir,{recursive:true,force:true});}
 });

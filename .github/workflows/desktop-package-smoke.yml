@@ -62,6 +62,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: npm run test:forecast-ui
+      - name: Real Windows demo startup and merged save-path guards
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        run: node scripts/smoke-demo-startup.cjs
       - name: Generate local-only runtime settings
         working-directory: apps/desktop
         run: node scripts/configure.cjs

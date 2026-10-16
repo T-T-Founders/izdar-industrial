@@ -8,7 +8,7 @@
 const DICTIONARIES = {
   ru: {
     "nav.label": "Разделы", "nav.overview": "Обзор", "nav.imports": "Файлы", "nav.audit": "Исправления", "nav.organizations": "Предприятия",
-    "ui.backup": "Резервная копия", "ui.language": "Язык", "ui.theme": "Тема",
+    "ui.backup": "Резервная копия", "ui.demo": "ДЕМО", "ui.demoHint": "Демо-режим: отдельная база с синтетическими данными", "ui.language": "Язык", "ui.theme": "Тема",
     "theme.system": "Как в системе", "theme.light": "Светлая", "theme.dark": "Тёмная",
     "scope.organization": "Предприятие", "scope.facility": "Площадка", "scope.noOrganizations": "Нет предприятий", "scope.noFacilities": "Нет площадок",
     "action.template": "Образец CSV", "action.import": "Загрузить файл", "action.add": "Добавить",
@@ -40,7 +40,7 @@ const DICTIONARIES = {
     "msg.imported": "Файл загружен", "msg.verified": "Файл не изменялся после загрузки",
     "msg.mismatch": "Файл изменён после загрузки. Восстановите данные из резервной копии.", "msg.verifyFailed": "Не удалось проверить файл",
     "msg.limitRemoved": "Порог удалён", "msg.backupSaved": "Резервная копия сохранена", "msg.templateSaved": "Образец CSV сохранён",
-    "msg.pekSaved": "Ведомость сохранена", "msg.valueRequired": "Укажите новое значение", "msg.reasonRequired": "Укажите причину исправления",
+    "msg.pekSaved": "Ведомость сохранена", "msg.valueRequired": "Укажите новое значение", "msg.reasonRequired": "Укажите причину исправления", "msg.fieldRequired": "Заполните это поле",
     "msg.fixSaved": "Исправление сохранено в журнале", "msg.fixFailed": "Не удалось сохранить исправление",
     "msg.positiveNumber": "Введите положительное число, например 10 или 0,5", "msg.limitSaved": "Порог сохранён",
     "msg.orgAdded": "Предприятие добавлено", "msg.facilityAdded": "Площадка добавлена",
@@ -48,7 +48,7 @@ const DICTIONARIES = {
   },
   kk: {
     "nav.label": "Бөлімдер", "nav.overview": "Шолу", "nav.imports": "Файлдар", "nav.audit": "Түзетулер", "nav.organizations": "Кәсіпорындар",
-    "ui.backup": "Сақтық көшірме", "ui.language": "Тіл", "ui.theme": "Тақырып",
+    "ui.backup": "Сақтық көшірме", "ui.demo": "ДЕМО", "ui.demoHint": "Демо режимі: синтетикалық деректері бар бөлек база", "ui.language": "Тіл", "ui.theme": "Тақырып",
     "theme.system": "Жүйедегідей", "theme.light": "Ашық", "theme.dark": "Қараңғы",
     "scope.organization": "Кәсіпорын", "scope.facility": "Алаң", "scope.noOrganizations": "Кәсіпорын жоқ", "scope.noFacilities": "Алаң жоқ",
     "action.template": "CSV үлгісі", "action.import": "Файлды жүктеу", "action.add": "Қосу",
@@ -80,7 +80,7 @@ const DICTIONARIES = {
     "msg.imported": "Файл жүктелді", "msg.verified": "Файл жүктелгеннен кейін өзгермеген",
     "msg.mismatch": "Файл жүктелгеннен кейін өзгерген. Деректерді сақтық көшірмеден қалпына келтіріңіз.", "msg.verifyFailed": "Файлды тексеру мүмкін болмады",
     "msg.limitRemoved": "Шек жойылды", "msg.backupSaved": "Сақтық көшірме сақталды", "msg.templateSaved": "CSV үлгісі сақталды",
-    "msg.pekSaved": "Ведомость сақталды", "msg.valueRequired": "Жаңа мәнді енгізіңіз", "msg.reasonRequired": "Түзету себебін көрсетіңіз",
+    "msg.pekSaved": "Ведомость сақталды", "msg.valueRequired": "Жаңа мәнді енгізіңіз", "msg.reasonRequired": "Түзету себебін көрсетіңіз", "msg.fieldRequired": "Бұл өрісті толтырыңыз",
     "msg.fixSaved": "Түзету журналға сақталды", "msg.fixFailed": "Түзетуді сақтау мүмкін болмады",
     "msg.positiveNumber": "Оң сан енгізіңіз, мысалы 10 немесе 0,5", "msg.limitSaved": "Шек сақталды",
     "msg.orgAdded": "Кәсіпорын қосылды", "msg.facilityAdded": "Алаң қосылды",
@@ -88,7 +88,7 @@ const DICTIONARIES = {
   },
   en: {
     "nav.label": "Sections", "nav.overview": "Overview", "nav.imports": "Files", "nav.audit": "Corrections", "nav.organizations": "Companies",
-    "ui.backup": "Backup", "ui.language": "Language", "ui.theme": "Theme",
+    "ui.backup": "Backup", "ui.demo": "DEMO", "ui.demoHint": "Demo mode: a separate database with synthetic data", "ui.language": "Language", "ui.theme": "Theme",
     "theme.system": "Match system", "theme.light": "Light", "theme.dark": "Dark",
     "scope.organization": "Company", "scope.facility": "Site", "scope.noOrganizations": "No companies", "scope.noFacilities": "No sites",
     "action.template": "CSV template", "action.import": "Upload file", "action.add": "Add",
@@ -120,7 +120,7 @@ const DICTIONARIES = {
     "msg.imported": "File uploaded", "msg.verified": "File unchanged since upload",
     "msg.mismatch": "File changed after upload. Restore the data from a backup.", "msg.verifyFailed": "Could not verify the file",
     "msg.limitRemoved": "Threshold removed", "msg.backupSaved": "Backup saved", "msg.templateSaved": "CSV template saved",
-    "msg.pekSaved": "Sheet saved", "msg.valueRequired": "Enter the new value", "msg.reasonRequired": "Enter the reason for the correction",
+    "msg.pekSaved": "Sheet saved", "msg.valueRequired": "Enter the new value", "msg.reasonRequired": "Enter the reason for the correction", "msg.fieldRequired": "Fill in this field",
     "msg.fixSaved": "Correction saved to the log", "msg.fixFailed": "Could not save the correction",
     "msg.positiveNumber": "Enter a positive number, e.g. 10 or 0.5", "msg.limitSaved": "Threshold saved",
     "msg.orgAdded": "Company added", "msg.facilityAdded": "Site added",
@@ -260,9 +260,32 @@ const INTAKE_COPY = {
     "intake.empty": "Файл не выбран",
     "intake.mixedFacilities": "Разделите файл: в нём несколько площадок",
     "intake.bounds": "Таблица превышает предел строк или столбцов",
-    "intake.invalidWorkbook": "Структура XLSX повреждена или не поддерживается",
+    "intake.tooMuchData": "Ведомость ПЭК не сформирована: в ячейке больше 32 767 символов (предел Excel). Исправьте исходный файл и загрузите его снова",
+    "intake.invalidWorkbook": "Файл XLSX повреждён или имеет неподдерживаемую структуру: пересохраните его в Excel",
+    "intake.timeColumn": "Время (отдельный столбец)", "intake.noTimeColumn": "Нет: время в столбце даты",
+    "intake.unitFixed": "Нет столбца: всё в {unit}", "intake.indicators": "Вещества не из справочника",
+    "intake.keepUnknown": "Оставить: строка будет ошибкой", "intake.hidden": "скрытый",
+    "intake.extraCells": "Строка {n}: значений больше, чем столбцов в заголовке. Вероятно, в файле с разделителем «,» есть числа с десятичной запятой: сохраните файл с разделителем «;» или возьмите такие числа в кавычки",
+    "intake.unclosedQuote": "Строка {n}: незакрытая кавычка, следующие строки попали в одну ячейку. Исправьте кавычку и загрузите файл снова",
+    "intake.protectedWorkbook": "Файл защищён паролем или сохранён в старом формате XLS: снимите пароль и сохраните как XLSX",
+    "intake.notWorkbook": "Это не файл XLSX (возможно, CSV с расширением .xlsx): сохраните таблицу как XLSX или CSV",
+    "intake.sheetTooLong": "На листе больше 20 000 строк: оставьте не больше 5000 строк данных",
+    "intake.sheetTooWide": "На листе есть данные правее 128-го столбца: удалите лишние столбцы",
     "intake.invalidMapping": "Проверьте сопоставление столбцов",
-    "intake.timeZoneRequired": "Для локального времени требуется явное смещение UTC"
+    "intake.timeZoneRequired": "Для локального времени требуется явное смещение UTC",
+    "intake.decimalComma": "Строка {n}: похоже, число с десятичной запятой разделилось на две ячейки (разделитель в файле — «,»). Сохраните файл с разделителем «;» или возьмите такие числа в кавычки",
+    "intake.mergedValue": "Строка {n}: значение объединено с ячейками следующих строк. Разъедините ячейки и укажите значение в каждой строке",
+    "intake.damagedText": "Строка {n}: текст повреждён (неизвестные символы). Сохраните файл в кодировке UTF-8 и загрузите снова",
+    "intake.otherSheet": "Из этого файла уже загружен другой лист. Сохраните нужный лист отдельным файлом XLSX и загрузите его",
+    "intake.note.skipped_rows": "Не загружаются строки итогов и повторы заголовка: {rows}",
+    "intake.note.totals_words": "В строках {rows} есть слова «Итого/Всего», но они загружаются как измерения. Если это итоги, удалите их из файла",
+    "intake.note.rows_above_header": "Строки {rows} выше заголовка похожи на измерения и не загружаются: проверьте, где начинается таблица",
+    "intake.note.rate_column": "Столбец {columns} — скорость или концентрация, а не масса. Загружаются только массы (кг, т, г)",
+    "intake.ambiguousNumber": "Строка {n}: число вида «1,234» может быть и тысячей, и дробью. Запишите его без разделителя тысяч или с десятичной запятой и загрузите файл снова",
+    "intake.note.hidden_rows": "В файле скрыты строки {rows}. Они будут загружены, как видимые: если они не нужны, удалите их в файле",
+    "intake.note.hidden_columns": "Выбраны скрытые столбцы {columns}: проверьте, что это нужные данные",
+    "intake.note.several_sheets": "В книге несколько листов с данными: {sheets}. Загружается только выбранный лист; остальные сохраните отдельными файлами",
+    "intake.andMore": "{list} и ещё {n}"
   },
   "kk": {
     "title.intake": "Файлды жүктеу",
@@ -292,9 +315,32 @@ const INTAKE_COPY = {
     "intake.empty": "Файл таңдалмаған",
     "intake.mixedFacilities": "Файлды бөліңіз: бірнеше алаң бар",
     "intake.bounds": "Кестедегі жол не баған саны шектен асады",
-    "intake.invalidWorkbook": "XLSX құрылымы бүлінген не қолдау жоқ",
+    "intake.tooMuchData": "ПЭК ведомосы жасалмады: ұяшықта 32 767 таңбадан көп (Excel шегі). Бастапқы файлды түзетіп, қайта жүктеңіз",
+    "intake.invalidWorkbook": "XLSX файлы бүлінген немесе құрылымына қолдау жоқ: оны Excel-де қайта сақтаңыз",
+    "intake.timeColumn": "Уақыт (бөлек баған)", "intake.noTimeColumn": "Жоқ: уақыт күн бағанында",
+    "intake.unitFixed": "Баған жоқ: бәрі {unit}", "intake.indicators": "Анықтамалықта жоқ заттар",
+    "intake.keepUnknown": "Қалдыру: жол қате болады", "intake.hidden": "жасырын",
+    "intake.extraCells": "{n}-жол: мәндер тақырыптағы бағандардан көп. «,» бөлгішті файлда ондық үтірі бар сандар болуы мүмкін: файлды «;» бөлгішпен сақтаңыз немесе сандарды тырнақшаға алыңыз",
+    "intake.unclosedQuote": "{n}-жол: тырнақша жабылмаған, келесі жолдар бір ұяшыққа түсті. Тырнақшаны түзетіп, файлды қайта жүктеңіз",
+    "intake.protectedWorkbook": "Файл құпиясөзбен қорғалған немесе ескі XLS форматында: құпиясөзді алып, XLSX ретінде сақтаңыз",
+    "intake.notWorkbook": "Бұл XLSX файлы емес (мүмкін, .xlsx кеңейтімді CSV): кестені XLSX немесе CSV ретінде сақтаңыз",
+    "intake.sheetTooLong": "Парақта 20 000-нан көп жол бар: 5000 жолдан аспайтын деректер қалдырыңыз",
+    "intake.sheetTooWide": "Парақта 128-бағаннан оң жақта деректер бар: артық бағандарды жойыңыз",
     "intake.invalidMapping": "Бағандардың сәйкестігін тексеріңіз",
-    "intake.timeZoneRequired": "Жергілікті уақытқа нақты UTC ығысуы қажет"
+    "intake.timeZoneRequired": "Жергілікті уақытқа нақты UTC ығысуы қажет",
+    "intake.decimalComma": "{n}-жол: ондық үтірі бар сан екі ұяшыққа бөлінген сияқты (файлдағы бөлгіш — «,»). Файлды «;» бөлгішпен сақтаңыз немесе сандарды тырнақшаға алыңыз",
+    "intake.mergedValue": "{n}-жол: мән келесі жолдардың ұяшықтарымен біріктірілген. Ұяшықтарды бөліп, әр жолға мән жазыңыз",
+    "intake.damagedText": "{n}-жол: мәтін бүлінген (белгісіз таңбалар). Файлды UTF-8 кодтауында сақтап, қайта жүктеңіз",
+    "intake.otherSheet": "Бұл файлдан басқа парақ жүктелген. Қажетті парақты бөлек XLSX файлы ретінде сақтап, жүктеңіз",
+    "intake.note.skipped_rows": "Қорытынды жолдар мен қайталанған тақырыптар жүктелмейді: {rows}",
+    "intake.note.totals_words": "{rows} жолдарында «Итого/Всего» сөздері бар, бірақ олар өлшем ретінде жүктеледі. Бұл қорытынды болса, файлдан жойыңыз",
+    "intake.note.rows_above_header": "Тақырыптан жоғары {rows} жолдары өлшемге ұқсайды және жүктелмейді: кесте қай жерден басталатынын тексеріңіз",
+    "intake.note.rate_column": "{columns} бағаны — масса емес, жылдамдық немесе концентрация. Тек массалар жүктеледі (кг, т, г)",
+    "intake.ambiguousNumber": "{n}-жол: «1,234» түріндегі сан мың да, бөлшек те болуы мүмкін. Оны мың бөлгішінсіз немесе ондық үтірмен жазып, файлды қайта жүктеңіз",
+    "intake.note.hidden_rows": "Файлда {rows} жолдары жасырылған. Олар көрінетін жолдар сияқты жүктеледі: қажет болмаса, файлдан жойыңыз",
+    "intake.note.hidden_columns": "Жасырын бағандар таңдалды: {columns}. Бұл қажетті деректер екенін тексеріңіз",
+    "intake.note.several_sheets": "Кітапта деректері бар бірнеше парақ бар: {sheets}. Тек таңдалған парақ жүктеледі; қалғанын бөлек файл ретінде сақтаңыз",
+    "intake.andMore": "{list} және тағы {n}"
   },
   "en": {
     "title.intake": "Load file",
@@ -324,9 +370,32 @@ const INTAKE_COPY = {
     "intake.empty": "No file selected",
     "intake.mixedFacilities": "Split the file: it contains multiple sites",
     "intake.bounds": "Table exceeds row or column bounds",
-    "intake.invalidWorkbook": "Invalid or unsupported workbook structure",
+    "intake.tooMuchData": "PEK statement not created: a cell has more than 32,767 characters (the Excel limit). Correct the source file and import it again",
+    "intake.invalidWorkbook": "The XLSX file is damaged or has an unsupported structure: save it again in Excel",
+    "intake.timeColumn": "Time (separate column)", "intake.noTimeColumn": "None: time is in the date column",
+    "intake.unitFixed": "No column: all in {unit}", "intake.indicators": "Substances not in the list",
+    "intake.keepUnknown": "Keep: the row will be an error", "intake.hidden": "hidden",
+    "intake.extraCells": "Row {n}: more values than header columns. A comma-separated file probably has decimal commas: save it with a «;» separator or quote such numbers",
+    "intake.unclosedQuote": "Row {n}: an unclosed quote pulled the following lines into one cell. Fix the quote and load the file again",
+    "intake.protectedWorkbook": "The file is password-protected or in the old XLS format: remove the password and save it as XLSX",
+    "intake.notWorkbook": "This is not an XLSX file (perhaps a CSV named .xlsx): save the table as XLSX or CSV",
+    "intake.sheetTooLong": "The sheet has more than 20,000 rows: keep at most 5,000 data rows",
+    "intake.sheetTooWide": "The sheet has data beyond column 128: delete the extra columns",
     "intake.invalidMapping": "Check column mapping",
-    "intake.timeZoneRequired": "Local timestamps require an explicit UTC offset"
+    "intake.timeZoneRequired": "Local timestamps require an explicit UTC offset",
+    "intake.decimalComma": "Row {n}: a number with a decimal comma seems split into two cells (the file uses «,» as separator). Save the file with a «;» separator or quote such numbers",
+    "intake.mergedValue": "Row {n}: the value is merged with cells of the following rows. Unmerge the cells and give each row its value",
+    "intake.damagedText": "Row {n}: the text is damaged (unknown characters). Save the file as UTF-8 and load it again",
+    "intake.otherSheet": "Another sheet of this file is already loaded. Save the sheet you need as a separate XLSX file and load it",
+    "intake.note.skipped_rows": "Totals rows and repeated headers are not loaded: {rows}",
+    "intake.note.totals_words": "Rows {rows} contain «Итого/Всего» but are loaded as measurements. If they are totals, delete them from the file",
+    "intake.note.rows_above_header": "Rows {rows} above the header look like measurements and are not loaded: check where the table starts",
+    "intake.note.rate_column": "Column {columns} is a rate or concentration, not a mass. Only masses (kg, t, g) are loaded",
+    "intake.ambiguousNumber": "Row {n}: a number like «1,234» may be a thousand or a fraction. Write it without a thousands separator or with a decimal comma and load the file again",
+    "intake.note.hidden_rows": "Rows {rows} are hidden in the file. They are loaded like visible rows; delete them in the file if they are not needed",
+    "intake.note.hidden_columns": "Hidden columns are selected: {columns}. Check that this is the right data",
+    "intake.note.several_sheets": "The workbook has several data sheets: {sheets}. Only the selected sheet is loaded; save the others as separate files",
+    "intake.andMore": "{list} and {n} more"
   }
 };
 for (const lang of Object.keys(INTAKE_COPY)) Object.assign(DICTIONARIES[lang], INTAKE_COPY[lang]);
@@ -415,17 +484,41 @@ const SERVER_ERRORS = [
   [/^Целостность нарушена: экспорт ПЭК заблокирован$/, { kk: "Тұтастық бұзылған: ӨЭБ экспорты бұғатталды", en: "Integrity is broken; PEK export is blocked" }],
   [/^Подтвердить можно только статистическую аномалию$/, { kk: "Тек статистикалық аномалияны растауға болады", en: "Only a statistical anomaly can be confirmed" }],
   [/^Неверный часовой пояс отчётных суток$/, { kk: "Есептік тәуліктің уақыт белдеуі қате", en: "Invalid reporting day time zone" }],
+  // The field name comes from the intake converter in Russian; it is translated like the mapping labels.
+  [/^Не выбран столбец: (.+)$/, { kk: match => "Баған таңдалмаған: " + intakeFieldName(match[1], "kk"), en: match => "No column selected: " + intakeFieldName(match[1], "en") }],
+  [/^Неверный лист$/, { kk: "Парақ қате", en: "Invalid sheet" }],
+  [/^Неверный формат экспорта$/, { kk: "Экспорт пішімі қате", en: "Invalid export format" }],
+  [/^Один столбец выбран для двух полей$/, { kk: "Бір баған екі өріске таңдалған", en: "One column is selected for two fields" }],
+  [/^Неверная схема сопоставления$/, { kk: "Бағандарды сәйкестендіру қате", en: "Invalid column mapping" }],
+  [/^Источники «(.+)» и «(.+)» дают одинаковый код (\S+)\. Переименуйте один из них в файле$/,
+    { kk: "«$1» және «$2» көздері бірдей $3 кодын береді. Файлда біреуінің атын өзгертіңіз", en: "Sources “$1” and “$2” produce the same code $3. Rename one of them in the file" }],
+  [/^Под строкой заголовков нет данных$/, { kk: "Тақырып жолының астында деректер жоқ", en: "There is no data under the header row" }],
+  [/^Ячейка (\S+) на листе «(.+)» содержит формулу\./, { kk: "«$2» парағындағы $1 ұяшығында формула бар. Онда мәнді сақтап, файлды қайта жүктеңіз", en: "Cell $1 on sheet “$2” contains a formula. Store its value and load the file again" }],
+  [/^В файле не найдена таблица с данными$|^В книге нет листов с данными$|^В файле нет данных$|^Пустой файл$/,
+    { kk: "Файлда деректері бар кесте табылмады", en: "No data table was found in the file" }],
+  [/^Файлы с макросами не принимаются$/, { kk: "Макростары бар файлдар қабылданбайды", en: "Files with macros are not accepted" }],
+  [/^Файлы с внешними ссылками не принимаются$/, { kk: "Сыртқы сілтемелері бар файлдар қабылданбайды", en: "Files with external links are not accepted" }],
+  [/^Поддерживаются файлы CSV и XLSX$/, { kk: "CSV және XLSX файлдарына қолдау бар", en: "CSV and XLSX files are supported" }],
+  [/^Неверное имя файла$/, { kk: "Файл атауы қате", en: "Invalid file name" }],
+  [/^Таблица после преобразования превышает 2 МиБ$/, { kk: "Түрлендірілген кесте 2 МиБ-тан асады", en: "The converted table exceeds 2 MiB" }],
+  [/^Не удалось разобрать CSV: проверьте кавычки$/, { kk: "CSV талданбады: тырнақшаларды тексеріңіз", en: "The CSV could not be parsed: check the quotes" }],
+  [/^Выберите файл заново$/, { kk: "Файлды қайта таңдаңыз", en: "Choose the file again" }],
+  [/^В файле площадка (.+), а выбрана (\S+)\./, { kk: "Файлда $1 алаңы, ал таңдалғаны $2. Қажетті алаңды таңдаңыз немесе файл $2 алаңына жататынын көрсетіңіз", en: "The file is for site $1, but $2 is selected. Choose the right site or state that the file belongs to $2" }],
   [/^Укажите новое значение$/, { kk: "Жаңа мәнді енгізіңіз", en: "Enter the new value" }],
   [/^Исправление должно быть допустимым числом$/, { kk: "Түзету жарамды сан болуы керек", en: "The correction must be a valid number" }],
   [/^Нельзя перезаписать рабочую базу$/, { kk: "Жұмыс дерекқорын қайта жазуға болмайды", en: "The working database cannot be overwritten" }],
   [/^Локальная база повреждена/, { kk: "Жергілікті дерекқор зақымдалған. Файлды жоймаңыз; сақтық көшірмеден қалпына келтіріңіз.", en: "The local database is damaged. Do not delete the file; restore it from a backup." }],
-  [/^Название: необходимо от 1 до (\d+) символов$/, { kk: "Атауы: 1–$1 таңба", en: "Name: 1–$1 characters" }],
+  [/^(?:Название|Предприятие|Название площадки): необходимо от 1 до (\d+) символов(?: без служебных знаков)?$/, { kk: "Атауы: 1–$1 таңба, басқару таңбаларынсыз", en: "Name: 1–$1 characters, no control characters" }],
+  [/^Предприятие с таким названием уже есть$/, { kk: "Мұндай атаумен кәсіпорын бар", en: "A company with this name already exists" }],
+  [/^Неизвестное действие исправления$/, { kk: "Түзетудің белгісіз әрекеті", en: "Unknown correction action" }],
+  [/^Данные импорта повреждены/, { kk: "Импорт деректері бүлінген: дерекқорды сақтық көшірмеден қалпына келтіріңіз", en: "Import data is damaged: restore the database from a backup" }],
+  [/^Неверный запрос$/, { kk: "Сұрау қате", en: "Invalid request" }],
 ];
 
 const LOCALES = { ru: "ru-RU", kk: "kk-KZ", en: "en-GB" };
-// Some ICU builds lack kk-KZ data; Kazakhstan uses the same number/date conventions as ru-RU.
-const supported = locale => Intl.DateTimeFormat.supportedLocalesOf([locale]).length > 0;
-const FORMAT_LOCALES = { ...LOCALES, kk: supported("kk-KZ") ? "kk-KZ" : "ru-RU" };
+// Kazakhstan uses the same number/date conventions as ru-RU. Chromium reports kk-KZ as supported
+// but formats it like English ("12,138.68", "2026-10-15"), so ru-RU formats numbers and dates in KK.
+const FORMAT_LOCALES = { ...LOCALES, kk: "ru-RU" };
 const LANGUAGES = Object.keys(LOCALES);
 let language = "ru";
 
@@ -446,20 +539,35 @@ function tn(key, count, format) {
   return interpolate(forms[form] ?? forms.other, { n: format ? format(count) : count });
 }
 const formatNumber = value => new Intl.NumberFormat(FORMAT_LOCALES[language], { maximumFractionDigits: 2 }).format(Number(value || 0));
-function formatDate(value) {
+/** A plain decimal string ("8559673.60") in the UI locale, every digit kept; other text is returned as is. */
+function formatDecimal(text) {
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(text ?? "").trim());
+  if (!match) return String(text ?? "");
+  const locale = FORMAT_LOCALES[language];
+  const separator = new Intl.NumberFormat(locale).formatToParts(1.5).find(part => part.type === "decimal")?.value || ".";
+  return match[1] + BigInt(match[2]).toLocaleString(locale) + (match[3] ? separator + match[3] : "");
+}
+// `timeZone` (e.g. "UTC") shows the instant in that zone instead of the computer's.
+function formatDate(value, timeZone) {
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ?
-    parsed.toLocaleString(FORMAT_LOCALES[language], { dateStyle: "short", timeStyle: "short" }) : String(value || "");
+    // Local time always carries its zone, so it cannot be confused with UTC values nearby.
+    parsed.toLocaleString(FORMAT_LOCALES[language], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+      ...(typeof timeZone === "string" ? { timeZone } : {}) }) : String(value || "");
 }
 const issueText = (code, fallback) => (language === "ru" ? fallback : ISSUES[language]?.[code]) || fallback;
 function serverText(message) {
   if (language === "ru") return message;
   for (const [pattern, translations] of SERVER_ERRORS) {
-    const match = message.match(pattern);
-    if (match) return translations[language].replace(/\$(\d)/g, (_, index) => match[index] ?? "");
+    const match = message.match(pattern), text = match && translations[language];
+    if (match) return typeof text === "function" ? text(match) : text.replace(/\$(\d)/g, (_, index) => match[index] ?? "");
   }
   return message;
 }
+// Russian field names used in intake messages (intake-v3 LABELS) → the mapping label in the UI language.
+const INTAKE_FIELD_NAMES = { "ID измерения": "observation_id", "Площадка": "facility_id", "Источник": "source_id", "Дата и время": "observed_at_utc",
+  "Вещество": "indicator", "Значение": "value", "Единица": "unit", "Статус": "status" };
+const intakeFieldName = (name, lang) => DICTIONARIES[lang]["intake." + INTAKE_FIELD_NAMES[name]] || name;
 function applyStatic(root = document) {
   for (const node of root.querySelectorAll("[data-i18n]")) node.textContent = t(node.dataset.i18n);
   for (const node of root.querySelectorAll("[data-i18n-aria]")) node.setAttribute("aria-label", t(node.dataset.i18nAria));
@@ -573,7 +681,10 @@ const CORE_COPY = {
     "core.incompatibleUnit": "Размерность или единица не поддерживается.",
     "core.facilityMismatch": "Объекты принадлежат разным площадкам или источникам.",
     "core.revisionRequired": "Выберите актуальную предыдущую версию. История не перезаписывается.",
+    "core.supersededRevision": "Эта версия заменена новой. Выберите действующую версию.",
     "core.periodClosed": "Период закрыт. Создайте новый период корректировки.",
+    "core.schemaMismatch": "Структура данных учёта повреждена: нужна доверенная резервная копия",
+    "accounting.periodClosed": "Период закрыт. Создайте новый период корректировки.",
     "core.integrityMismatch": "Целостность доказательств не подтверждена.",
     "core.ambiguousCatalog": "Синоним уже принадлежит другому веществу.",
     "core.invalidObservation": "Исходная строка отклонена или содержит блокирующие ошибки.",
@@ -733,7 +844,10 @@ const CORE_COPY = {
     "core.incompatibleUnit": "Өлшем немесе бірлік қолдау көрсетілмейді.",
     "core.facilityMismatch": "Нысандар әртүрлі алаңдарға немесе көздерге тиесілі.",
     "core.revisionRequired": "Өзекті алдыңғы нұсқаны таңдаңыз. Тарих қайта жазылмайды.",
+    "core.supersededRevision": "Бұл нұсқа жаңасымен ауыстырылған. Қолданыстағы нұсқаны таңдаңыз.",
     "core.periodClosed": "Кезең жабық. Жаңа түзету кезеңін жасаңыз.",
+    "core.schemaMismatch": "Есеп деректерінің құрылымы бүлінген: сенімді сақтық көшірме қажет",
+    "accounting.periodClosed": "Кезең жабық. Жаңа түзету кезеңін жасаңыз.",
     "core.integrityMismatch": "Дәлелдердің тұтастығы расталмады.",
     "core.ambiguousCatalog": "Синоним басқа затқа тиесілі.",
     "core.invalidObservation": "Бастапқы жол қабылданбаған немесе бөгейтін қателері бар.",
@@ -893,7 +1007,10 @@ const CORE_COPY = {
     "core.incompatibleUnit": "Incompatible or unsupported unit.",
     "core.facilityMismatch": "Entities belong to different facilities or sources.",
     "core.revisionRequired": "Select the current predecessor. History cannot be overwritten.",
+    "core.supersededRevision": "This version has been superseded. Choose the current version.",
     "core.periodClosed": "Period is closed. Create a new correction period.",
+    "core.schemaMismatch": "Accounting data structure is damaged: a trusted backup is required",
+    "accounting.periodClosed": "Period is closed. Create a new correction period.",
     "core.integrityMismatch": "Evidence integrity verification failed.",
     "core.ambiguousCatalog": "Alias already belongs to another pollutant.",
     "core.invalidObservation": "Source row is rejected or has blocking errors.",
@@ -1762,8 +1879,75 @@ const NCALAYER_COPY = {
 };
 for(const lang of Object.keys(NCALAYER_COPY))Object.assign(DICTIONARIES[lang],NCALAYER_COPY[lang]);
 
+// File row numbers, readable quantities and labels that replaced internal ids on screen.
+const UNIT_SYMBOLS = {
+  ru: { kg: "кг", t: "т", g: "г", "g/s": "г/с", "kg/h": "кг/ч", "kg/s": "кг/с", "mg/m3": "мг/м³", "g/m3": "г/м³", "kg/m3": "кг/м³", "m3/s": "м³/с", "m3/h": "м³/ч" },
+  kk: { kg: "кг", t: "т", g: "г", "g/s": "г/с", "kg/h": "кг/сағ", "kg/s": "кг/с", "mg/m3": "мг/м³", "g/m3": "г/м³", "kg/m3": "кг/м³", "m3/s": "м³/с", "m3/h": "м³/сағ" },
+  en: { kg: "kg", t: "t", g: "g", "g/s": "g/s", "kg/h": "kg/h", "kg/s": "kg/s", "mg/m3": "mg/m³", "g/m3": "g/m³", "kg/m3": "kg/m³", "m3/s": "m³/s", "m3/h": "m³/h" },
+};
+const DISPLAY_COPY = {
+  ru: {
+    "ui.close": "Закрыть", "ui.exactValue": "Точное значение: {value}",
+    "audit.confirmed": "подтверждено без изменения: {value}",
+    "accounting.row": "Строка в файле", "core.row": "Строка в файле", "core.file": "Файл",
+    "accounting.rowNotInFile": "В файле нет измерения в строке {n}. Номер строки — как на экране «Файлы».",
+    "core.rowNotInFile": "В файле нет измерения в строке {n}. Номер строки — как на экране «Файлы».",
+    "core.noGaps": "Непокрытых интервалов нет.", "core.noLimit": "Норматив для этого источника, вещества и периода не задан.",
+    "forecast.noHistory": "Сохранённых сценариев за этот период нет.", "forecast.coreHash": "SHA-256 расчёта промышленного учёта",
+    "finance.noHistory": "Сохранённых версий сценария нет.", "finance.mrpShort": "МРП, KZT",
+    "finance.trace": "Открыть расчёт промышленного учёта", "finance.missingRuns": "Не выбраны расчёты промышленного учёта.",
+    "finance.staleRun": "Расчёт промышленного учёта устарел.",
+    "report.field.IZDAR.payment_kzt": "Сумма платы, KZT", "report.field.IZDAR.unmapped.treatment_columns": "Графы об очистке выбросов",
+    "report.field.IZDAR.unmapped.monitoring_program_fields": "Поля программы ПЭК",
+    "org.codeHint": "Код площадки в файлах, например PLANT_A", "accounting.code": "Код источника (как в файле)",
+    "title.reports": "Черновики отчётов", "title.approvals": "Согласование", "title.forecast": "Прогноз", "title.organizations": "Предприятия",
+    "records.count": "Строк с измерениями", "issues.count": "Замечаний",
+  },
+  kk: {
+    "ui.close": "Жабу", "ui.exactValue": "Нақты мән: {value}",
+    "audit.confirmed": "өзгеріссіз расталды: {value}",
+    "accounting.row": "Файлдағы жол", "core.row": "Файлдағы жол", "core.file": "Файл",
+    "accounting.rowNotInFile": "Файлдың {n}-жолында өлшем жоқ. Жол нөмірі «Файлдар» экранындағыдай.",
+    "core.rowNotInFile": "Файлдың {n}-жолында өлшем жоқ. Жол нөмірі «Файлдар» экранындағыдай.",
+    "core.noGaps": "Жабылмаған аралықтар жоқ.", "core.noLimit": "Осы көз, зат және кезең үшін норматив берілмеген.",
+    "forecast.noHistory": "Осы кезеңде сақталған сценарийлер жоқ.", "forecast.coreHash": "Өндірістік есеп нәтижесінің SHA-256",
+    "finance.noHistory": "Сценарийдің сақталған нұсқалары жоқ.", "finance.mrpShort": "АЕК, KZT",
+    "finance.trace": "Өндірістік есеп нәтижесін ашу", "finance.missingRuns": "Өндірістік есеп нәтижелері таңдалмаған.",
+    "finance.staleRun": "Өндірістік есеп нәтижесі ескірген.",
+    "report.field.IZDAR.payment_kzt": "Төлем сомасы, KZT", "report.field.IZDAR.unmapped.treatment_columns": "Шығарындыларды тазарту бағандары",
+    "report.field.IZDAR.unmapped.monitoring_program_fields": "ӨЭБ бағдарламасының өрістері",
+    "org.codeHint": "Файлдардағы алаң коды, мысалы PLANT_A", "accounting.code": "Көз коды (файлдағыдай)",
+    "title.reports": "Есеп жобалары", "title.approvals": "Келісу", "title.forecast": "Болжам", "title.organizations": "Кәсіпорындар",
+    "records.count": "Өлшемі бар жолдар", "issues.count": "Ескертулер",
+  },
+  en: {
+    "ui.close": "Close", "ui.exactValue": "Exact value: {value}",
+    "audit.confirmed": "confirmed unchanged: {value}",
+    "accounting.row": "Row in the file", "core.row": "Row in the file", "core.file": "File",
+    "accounting.rowNotInFile": "The file has no measurement in row {n}. Use the row number shown on the Files screen.",
+    "core.rowNotInFile": "The file has no measurement in row {n}. Use the row number shown on the Files screen.",
+    "core.noGaps": "No uncovered intervals.", "core.noLimit": "No permit limit is set for this source, substance and period.",
+    "forecast.noHistory": "No saved scenarios for this period.", "forecast.coreHash": "Industrial accounting run SHA-256",
+    "finance.noHistory": "No saved scenario versions.", "finance.mrpShort": "MRP, KZT",
+    "finance.trace": "Open the industrial accounting run", "finance.missingRuns": "No industrial accounting runs selected.",
+    "finance.staleRun": "The industrial accounting run is stale.",
+    "forecast.run": "Industrial accounting run", "forecast.needRun": "Create an industrial accounting run for this period first.",
+    "forecast.changed_since_snapshot": "Source data changed. Recalculate industrial accounting.",
+    "forecast.staleRun": "Stale calculation. Recalculate industrial accounting first.",
+    "report.field.IZDAR.payment_kzt": "Payment amount, KZT", "report.field.IZDAR.unmapped.treatment_columns": "Emission treatment columns",
+    "report.field.IZDAR.unmapped.monitoring_program_fields": "PEK programme fields",
+    "org.codeHint": "The site code used in files, e.g. PLANT_A", "accounting.code": "Source code (as in the file)",
+    "title.reports": "Report drafts", "title.approvals": "Approvals", "title.forecast": "Forecast", "title.organizations": "Companies",
+    "records.count": "Rows with measurements", "issues.count": "Findings",
+  },
+};
+for (const lang of Object.keys(DISPLAY_COPY)) {
+  Object.assign(DICTIONARIES[lang], DISPLAY_COPY[lang]);
+  for (const [code, symbol] of Object.entries(UNIT_SYMBOLS[lang])) DICTIONARIES[lang]["unit." + code] = DICTIONARIES[lang]["core." + code] = symbol;
+}
+
 window.I18N = Object.freeze({
-  LANGUAGES, setLanguage, t, tn, formatNumber, formatDate, issueText, serverText, applyStatic,
+  LANGUAGES, setLanguage, t, tn, formatNumber, formatDecimal, formatDate, issueText, serverText, applyStatic,
   get language() { return language; },
 });
 })();

@@ -123,7 +123,7 @@ class FinanceStore {
     const v = d.rule(input);
     return this.store._mutate(() => {
       const source = this.store.accounting.source(v.source_id),
-        catalog = this.store.core.ref(
+        catalog = this.store.core.head(
           v.catalog_revision_id,
           "catalog",
           v.facility_id,

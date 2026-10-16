@@ -85,7 +85,7 @@ test("a tampered or misplaced screening snapshot fails closed", async t => withS
   assert.equal(store.verifyImport(report.id).status, "mismatch");
 }));
 
-test("schema 13 databases upgrade to 14 without changing stored imports", async t => {
+test("schema 13 databases upgrade to the current schema without changing stored imports", async t => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-v14-"));
   t.after(() => fs.rm(folder, { recursive: true, force: true }));
   let store = await LocalStore.open(folder);
@@ -95,7 +95,7 @@ test("schema 13 databases upgrade to 14 without changing stored imports", async 
   store.db.run("PRAGMA user_version=13"); await store.close();
   store = await LocalStore.open(folder);
   try {
-    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 14);
+    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 15);
     assert.deepEqual(store.getImport(report.id), before);
     assert.equal(store.verifyImport(report.id).status, "verified");
     assert.ok((await fs.readdir(store.backups)).some(name => name.startsWith("before-upgrade-v13-")));
