@@ -4,6 +4,7 @@ import copy
 import base64
 import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -12,6 +13,8 @@ from app.remediation import new_event
 from app.validation import CONTRACT, CSVValidationError, build_validator
 from app.validation_v4 import CSVValidationError as CSVValidationErrorV4
 from app.validation_v4 import build_validator as build_v4
+from app.validation_v5 import CSVValidationError as CSVValidationErrorV5
+from app.validation_v5 import build_validator as build_v5
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = ",".join(CONTRACT["columns"]) + "\n"
@@ -78,6 +81,75 @@ def v4_cases(v3_cases):
     return inputs
 
 
+def v5_cases(v3_cases):
+    """Desktop-only v5 ruleset: every v3/v4 case is replayed through v5 plus the v5 corpus."""
+    v4_corpus = json.loads((ROOT / "data/synthetic/validator-parity-v4.json").read_text())
+    v5_corpus = json.loads((ROOT / "data/synthetic/validator-parity-v5.json").read_text())
+    inputs = []
+    for case in [*({**c, "options": None} for c in v3_cases), *v4_corpus, *v5_corpus]:
+        contract = copy.deepcopy(CONTRACT)
+        patch = case.get("contract_patch") or {}
+        contract["indicators"] += patch.get("indicators", [])
+        for field, aliases in patch.get("aliases", {}).items():
+            contract["columns"][field] += aliases
+        raw = (
+            (ROOT / case["file"]).read_bytes()
+            if case.get("file")
+            else (case.get("header", HEADER) + case["rows"]).encode(case.get("encoding", "utf-8"))
+        )
+        filename = "parity.xlsx" if case.get("file", "").endswith(".xlsx") else "parity.csv"
+        reference = case.get("reference", REFERENCE)
+        try:
+            report = build_v5(contract).validate_csv_bytes(
+                raw, filename, case.get("profile"), reference, case.get("options")
+            )
+            expected = semantic_v4(report)
+            assert not case.get("error") and not case.get("options_error"), (
+                f"Expected rejection: {case['name']}"
+            )
+        except CSVValidationErrorV5:
+            assert case.get("error"), f"Unexpected file rejection: {case['name']}"
+            expected = None
+        except ValueError:
+            assert case.get("options_error"), f"Unexpected option rejection: {case['name']}"
+            expected = None
+        inputs.append(
+            {
+                "name": case["name"],
+                "facility": case.get("facility"),
+                "profile": case.get("profile"),
+                "options": case.get("options"),
+                "error": bool(case.get("error") or case.get("options_error")),
+                "bytes": base64.b64encode(raw).decode(),
+                "filename": filename,
+                "reference": reference,
+                "expected": expected,
+                "contract": contract,
+            }
+        )
+    return inputs
+
+
+def run_node(package, *flags, env=None):
+    result = subprocess.run(
+        [
+            "node",
+            str(ROOT / "apps/web/node_modules/tsx/dist/cli.mjs"),
+            str(ROOT / "scripts/check-validator-parity.ts"),
+            *flags,
+        ],
+        input=json.dumps(package, ensure_ascii=False),
+        text=True,
+        cwd=ROOT,
+        capture_output=True,
+        env=env,
+    )
+    print(result.stdout, end="")
+    if result.returncode:
+        print(result.stderr, end="")
+        result.check_returncode()
+
+
 def main():
     corpus = json.loads((ROOT / "data/synthetic/validator-parity.json").read_text())
     inputs = []
@@ -128,22 +200,20 @@ def main():
         [],
         "a" * 64,
     )
-    package = {"cases": inputs, "event": event, "v4": v4_cases(corpus), "contract": CONTRACT}
-    result = subprocess.run(
-        [
-            "node",
-            str(ROOT / "apps/web/node_modules/tsx/dist/cli.mjs"),
-            str(ROOT / "scripts/check-validator-parity.ts"),
-        ],
-        input=json.dumps(package, ensure_ascii=False),
-        text=True,
-        cwd=ROOT,
-        capture_output=True,
+    package = {
+        "cases": inputs,
+        "event": event,
+        "v4": v4_cases(corpus),
+        "v5": v5_cases(corpus),
+        "contract": CONTRACT,
+    }
+    run_node(package)
+    # v5 must not depend on the process locale: repeat the v5 corpus under a Turkish locale.
+    run_node(
+        package,
+        "--v5-only",
+        env={**os.environ, "LANG": "tr_TR.UTF-8", "LC_ALL": "tr_TR.UTF-8"},
     )
-    print(result.stdout, end="")
-    if result.returncode:
-        print(result.stderr, end="")
-        result.check_returncode()
     frozen = json.loads((ROOT / "data/contracts/archive-sha256.json").read_text())
     for name, digest in frozen.items():
         assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest, (

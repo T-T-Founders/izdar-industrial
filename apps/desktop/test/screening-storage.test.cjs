@@ -24,7 +24,7 @@ async function withStore(t, fn) {
 
 test("later imports are screened against the facility history and stay reproducible", async t => withStore(t, async (store, site) => {
   const first = await store.importCsv(site.id, "day1.csv", day(1));
-  assert.equal(first.validation_ruleset, "unified-2026-10-14-v4");
+  assert.equal(first.validation_ruleset, "unified-2026-10-14-v5");
   assert.equal(first.reporting_utc_offset_minutes, 300);
   assert.deepEqual(first.confirmable_codes, ["relative_outlier", "relative_drop", "scale_suspect", "flatline"]);
   // Two rows are too few for a file-only median; history still catches the spike.

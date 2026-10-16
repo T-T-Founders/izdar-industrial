@@ -125,7 +125,7 @@ test("v3 imports keep rejecting future observations relative to the stored impor
     const org=await store.addOrganization("Synthetic future"), site=await store.addFacility(org.id,"PLANTA","Synthetic site");
     const input=Buffer.from(head+"o1,PLANTA,s,2026-10-01T10:00:00Z,CO2,-1,kg,raw\no2,PLANTA,s,2099-01-01T00:00:00Z,CO2,5,kg,raw\no3,PLANTA,s,2026-10-01T11:00:00Z,CO2,3,kg,raw\n");
     const imported=await store.importCsv(site.id,"future.csv",input);
-    assert.equal(imported.validation_ruleset,"unified-2026-10-14-v4");
+    assert.equal(imported.validation_ruleset,"unified-2026-10-14-v5");
     assert.equal(imported.issues.find(i=>i.code==="future_timestamp").row,3);
     // Simulate an import stored by Desktop 0.7 (v3): no screening snapshot.
     const v3=require("../src/validation-v3.cjs").createValidator(CONTRACT).validateCsv(input,"future.csv","PLANTA",null,imported.created_at);

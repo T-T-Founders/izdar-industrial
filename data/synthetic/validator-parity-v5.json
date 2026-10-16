@@ -1,0 +1,54 @@
+[
+ {
+  "name": "v5-thousands-separator-ambiguous",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,\"1,000\",kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,\"1,5\",kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,1.000,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,CO2,\"12,345,678\",kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,CO2,\"0,001\",kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,CO2,\"1,000\",t,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,CO2,\"1000,000\",kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,CO2,\" 999,999 \",kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,CO2,\"1,0000\",kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,CO2,\"1,000,000,000,000,000\",kg,raw\n"
+ },
+ {
+  "name": "v5-thousands-separator-semicolon-file",
+  "header": "observation_id;facility_id;source_id;observed_at_utc;indicator;value;unit;status\n",
+  "rows": "o0;PLANTA;S1;2026-10-01T00:00:00Z;SO2;1,000;kg;raw\no1;PLANTA;S1;2026-10-01T01:00:00Z;SO2;2,50;kg;raw\no2;PLANTA;S1;2026-10-01T02:00:00Z;SO2;<1,000;kg;raw\n"
+ },
+ {
+  "name": "v5-sort-binary-order",
+  "contract_patch": {
+   "indicators": [
+    "PM_2",
+    "PMX",
+    "Ä",
+    "ПЫЛЬ",
+    "2X",
+    "SS",
+    "ｱ",
+    "𐐀"
+   ]
+  },
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,pm_2,1,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,pmx,2,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,ä,3,kg,raw\no3,PLANTA,S1,2026-10-01T03:00:00Z,пыль,4,kg,raw\no4,PLANTA,S1,2026-10-01T04:00:00Z,2x,5,kg,raw\no5,PLANTA,S1,2026-10-01T05:00:00Z,ß,6,kg,raw\no6,PLANTA,S1,2026-10-01T06:00:00Z,co2,7,kg,raw\no7,PLANTA,S1,2026-10-01T07:00:00Z,NOX,8,kg,raw\no8,PLANTA,S1,2026-10-01T08:00:00Z,ｱ,9,kg,raw\no9,PLANTA,S1,2026-10-01T09:00:00Z,𐐨,10,kg,raw\no10,PLANTA,S1,2026-10-01T10:00:00Z,pm10,11,kg,raw\no11,PLANTA,S1,2026-10-01T11:00:00Z,pm2.5,12,kg,raw\no12,PLANTA,S1,2026-10-02T12:00:00Z,pm_2,1.0005,kg,raw\no13,PLANTA,S1,2026-10-02T13:00:00Z,ä,2,kg,raw\no14,PLANTA,S1,2026-10-02T14:00:00Z,2x,3,kg,raw\no15,PLANTA,S1,2026-10-02T15:00:00Z,ｱ,4,kg,raw\no16,PLANTA,S1,2026-10-02T16:00:00Z,𐐨,5,kg,raw\n"
+ },
+ {
+  "name": "v5-turkish-i-uppercase-header",
+  "header": "OBSERVATION_ID,FACILITY_ID,SOURCE_ID,OBSERVED_AT_UTC,INDICATOR,VALUE,UNIT,STATUS\n",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,co2,3,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,4,kg,raw\n"
+ },
+ {
+  "name": "v5-turkish-dotted-capital-i-header-rejected",
+  "error": true,
+  "header": "observation_id,facility_id,source_id,observed_at_utc,İNDICATOR,value,unit,status\n",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,3,kg,raw\n"
+ },
+ {
+  "name": "v5-nfd-header-alias-matches-nfc",
+  "contract_patch": {
+   "aliases": {
+    "value": [
+     "Значение й"
+    ]
+   }
+  },
+  "header": "observation_id,facility_id,source_id,observed_at_utc,indicator,Значение й,unit,status\n",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,3,kg,raw\n"
+ },
+ {
+  "name": "v5-rounding-half-up-binary",
+  "rows": "o0,PLANTA,S1,2026-10-01T00:00:00Z,CO2,1.0005,kg,raw\no1,PLANTA,S1,2026-10-01T01:00:00Z,CO2,2.0015,kg,raw\no2,PLANTA,S1,2026-10-01T02:00:00Z,CO2,0.0004,kg,raw\no3,PLANTA,S1,2026-10-01T01:00:00Z,SO2,1.0005,g,raw\no4,PLANTA,S1,2026-10-01T02:00:00Z,SO2,0.0015,t,raw\n"
+ }
+]

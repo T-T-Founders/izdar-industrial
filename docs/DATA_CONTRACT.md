@@ -45,6 +45,7 @@ English and Russian header aliases are enumerated in `data/data-contract.json`. 
 | `простой`, `ремонт` | `facility_offline` | error | Raw string preserved, `value_kg=null`, excluded |
 | Malformed or unsupported number | `invalid_number` | error | Raw preserved, excluded |
 | Rejected source status | `source_rejected` | warning | Stored but excluded from aggregates |
+| `1,000` (comma and exactly three digits; v5, Desktop) | `ambiguous_thousands_separator` | warning | Read as 1.000 as before, kept in totals; the operator should check whether one thousand was meant |
 
 No arbitrary substitution of detection limits with zero or half the detection threshold occurs. Row findings keep `row`, `field`, `code`, `severity`, `message`. In v3 the `message` is the Russian text from the bound contract's `messages` map (one entry per issue code, enforced at engine construction), so all three platforms produce byte-identical findings; the stable `code` remains the machine key. File-level errors are Russian too, and a schema mismatch lists the missing canonical columns. The `error` severity for an unquantified reading denotes missing verifiable numerical mass; it is **not** evidence of a regulatory breach.
 

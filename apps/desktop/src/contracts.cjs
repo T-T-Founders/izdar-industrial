@@ -16,8 +16,8 @@ function contractHash(contract) {
   }
   return createHash("sha256").update(JSON.stringify(node(contract))).digest("hex");
 }
-const SNAPSHOT_RULESETS = new Set(["unified-2026-10-14-v2", "unified-2026-10-14-v3", "unified-2026-10-14-v4"]);
-const SCREENING_RULESETS = new Set(["unified-2026-10-14-v4"]);
+const SNAPSHOT_RULESETS = new Set(["unified-2026-10-14-v2", "unified-2026-10-14-v3", "unified-2026-10-14-v4", "unified-2026-10-14-v5"]);
+const SCREENING_RULESETS = new Set(["unified-2026-10-14-v4", "unified-2026-10-14-v5"]);
 function importContract(row) {
   if (SNAPSHOT_RULESETS.has(row.validation_ruleset)) {
     const contract = JSON.parse(row.contract_snapshot_json || "null");
