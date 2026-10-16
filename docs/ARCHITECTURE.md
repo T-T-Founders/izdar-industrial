@@ -1,6 +1,32 @@
 # IZDAR Industrial architecture
 
-## Current implementation
+## Current architecture — 1.0 engineering preview
+
+**Website:** https://izdar.org
+
+- **Desktop 1.0.0** is the primary Windows-first offline Electron product,
+  with an available macOS engineering build and local SQLite schema 15.
+  It includes reviewed CSV/XLSX intake, versioned Core accounting,
+  internal reporting drafts, inactive financial scenarios, approval
+  evidence packages, forecasts and backups/recovery.
+- **Gateway** is a separately operated Python read-only Modbus TCP FC04
+  acquisition tool, with durable evidence journaling and explicit manual
+  import into Desktop. It does not write to industrial devices.
+- **Web 0.5.0-alpha / API 0.4.1-alpha** are a separate Next.js/
+  FastAPI/PostgreSQL development edition. The API supports optional TOTP
+  authenticator-app two-factor login and recovery codes; the Web
+  login flow does **not** yet expose MFA challenges.
+  Desktop and server data are not automatically synchronized.
+- **Distribution** has real Windows 0.7→1.0 installed upgrade/recovery
+  testing, CI and unsigned engineering installers. Signed publisher
+  identity, legal/regulatory acceptance, genuine NCA signing and an
+  authorized industrial pilot remain independent gates.
+
+For the current product scope see [PRODUCT.md](PRODUCT.md), for authentication
+see [API_MFA.md](API_MFA.md) and for acceptance evidence see
+[IZDAR_1_0_PROGRESS.md](IZDAR_1_0_PROGRESS.md).
+
+## Historical 0.7 Desktop / 0.4 API baseline (retained for compatibility reference)
 
 Desktop 0.7.0 is an offline Electron workstation. Web 0.5.0-alpha with API 0.4.1-alpha is a separate multi-user preview backed by PostgreSQL. They share data-quality semantics but do not synchronize databases. Synthetic demonstrations are supported; neither product is certified for environmental reporting or approved for confidential production data.
 
@@ -26,7 +52,7 @@ Audit/decision tables are append-only, with PostgreSQL and Desktop triggers. Sou
 
 ## Delivery and verification
 
-### IZDAR 1.0 industrial foundation (integration work, not released)
+### IZDAR 1.0 industrial foundation (historical engineering implementation record)
 
 Sources, timezone-aware periods and explicitly typed row bindings are separate
 append-only domain entities in SQLite schema 8 (introduced in 7). Coverage uses replay-verified
