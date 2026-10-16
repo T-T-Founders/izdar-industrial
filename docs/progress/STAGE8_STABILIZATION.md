@@ -24,6 +24,10 @@ not supply legal, signing-identity or industrial-pilot acceptance.
   pre-update backup. New ASAR migrates 5→15 and verifies exact records,
   source bytes, SHA, remediation and audit. Additional exact Core closure,
   report/finance/approval/forecast exports survive reopen and recovery.
+- Launch the installed executable normally, without test IPC/debugger, observe
+  its actual ready main window on the default synthetic profile, close normally
+  and verify persisted evidence again. Ten existing UI workflows provide deeper
+  renderer/IPC coverage; human interactive installer/update QA stays separate.
 - Four independent restores: current manual backup, current pre-update backup,
   automatic pre-migration backup and the old application's pre-update backup.
   A committed WAL witness must survive current backups. Corrupt/future-schema

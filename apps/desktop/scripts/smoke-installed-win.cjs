@@ -29,9 +29,15 @@ function fixture(binary, mode) {
   delete env.IZDAR_INSTALL_QA_SOURCE;
   execute(binary, [path.join(__dirname, "installed-fixture.cjs")], { env });
 }
+function installedUi() {
+  const env = { ...process.env, IZDAR_INSTALL_QA_EXECUTABLE: exe };
+  delete env.ELECTRON_RUN_AS_NODE;
+  execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", path.join(__dirname, "smoke-installed-ui.ps1")], { env });
+}
 try {
   install(legacyInstaller); fixture(exe, "seed");
   install(candidateInstaller); fixture(exe, "verify");
+  installedUi(); fixture(exe, "verify");
   install(candidateInstaller); fixture(exe, "verify");
   const uninstaller = fs.readdirSync(installDir).find(n => /^Uninstall .*\.exe$/i.test(n));
   assert.ok(uninstaller, "NSIS uninstaller missing");
