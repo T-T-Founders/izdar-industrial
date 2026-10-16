@@ -1,7 +1,7 @@
 {
   "name": "@izdar/desktop",
-  "version": "1.0.0",
-  "description": "IZDAR Industrial \u2014 offline local-first workstation",
+  "version": "1.0.1",
+  "description": "IZDAR Industrial — offline local-first workstation",
   "private": true,
   "main": "src/main.cjs",
   "author": "IZDAR Industrial",
@@ -32,7 +32,7 @@
   "build": {
     "appId": "kz.izdar.industrial.desktop",
     "productName": "IZDAR Industrial",
-    "copyright": "Copyright \u00a9 IZDAR Industrial. All rights reserved.",
+    "copyright": "Copyright © IZDAR Industrial. All rights reserved.",
     "asar": true,
     "directories": {
       "output": "release",
