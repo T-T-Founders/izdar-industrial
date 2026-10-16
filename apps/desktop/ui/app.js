@@ -304,7 +304,7 @@ function overviewView() {
 
 // Unit and status codes of the canonical row are shown in the interface language.
 const previewCell = (index, value) => index === 6 ? unitLabel(value) : index === 7 ? t(STATUS_LABELS.find(([code]) => code === value)?.[1] ?? "") || value : value;
-const NOTE_KEYS = { hidden_rows: "intake.note.hidden_rows", hidden_columns: "intake.note.hidden_columns", several_sheets: "intake.note.several_sheets" };
+const NOTE_KEYS = { totals_words: "intake.note.totals_words", rows_above_header: "intake.note.rows_above_header", rate_column: "intake.note.rate_column", hidden_rows: "intake.note.hidden_rows", hidden_columns: "intake.note.hidden_columns", several_sheets: "intake.note.several_sheets" };
 function intakeView() {
   const r = state.intake;
   if (!r) return empty(t("intake.empty"), importAction());

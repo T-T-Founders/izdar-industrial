@@ -19,8 +19,8 @@ const journal = (rows = ["ИЗА-1;01.10.2026 08:00;Диоксид серы;1,25
   Buffer.from("Журнал ПЭК за октябрь;;;;\r\nИсточник;Дата;Вещество;Значение;Ед. изм.\r\n" + rows.join("\r\n") + "\r\n");
 
 test("Cyrillic plant identifiers become stable Latin codes", () => {
-  const cases = { "ИЗА-1": "IZA-1", "ИЗА №0001": "IZA-0001", "Источник №1": "Istochnik-1", "ЖУК": "ZHUK", "Жук": "Zhuk",
-    "Қазақ-Ұ": "Qazaq-U", "SRC-1": "SRC-1", "src_1": "src_1", "12.0": "12", "Котёл 2 (труба)": "Kotel-2-truba" };
+  const cases = { "ИЗА-1": "IZA-1", "ИЗА №0001": "IZA-0001", "Источник №1": "ISTOCHNIK-1", "ЖУК": "ZHUK", "Жук": "ZHUK",
+    "Қазақ-Ұ": "QAZAQ-U", "SRC-1": "SRC-1", "src_1": "src_1", "12.0": "12", "Котёл 2 (труба)": "KOTEL-2-TRUBA" };
   for (const [raw, code] of Object.entries(cases)) assert.equal(intake.identifier(raw), code, raw);
   assert.equal(intake.identifier("—"), "—", "nothing to keep: the validator reports it");
   const long = intake.identifier("Ә".repeat(80));

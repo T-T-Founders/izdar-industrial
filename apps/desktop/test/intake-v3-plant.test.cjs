@@ -67,8 +67,8 @@ test("CO₂, CO² and Cyrillic look-alikes are never read as CO", async () => {
 test("a decimal comma in a comma-separated file stops the import instead of losing digits", async () => {
   const bytes = csv("ID,Площадка,Источник,Дата и время,Вещество,Ед. изм.,Статус,Значение\n1,PLANT_A,S1,2026-10-01T08:00:00Z,SO2,т,raw,0,75\n");
   const { mapping } = store.previewIntake(site.id, "comma.csv", bytes);
-  await assert.rejects(store.importMapped(site.id, "comma.csv", bytes, mapping), /intake\.extraCells:2/);
-  assert.match(store.previewMapping(site.id, "comma.csv", bytes, mapping).error, /intake\.extraCells:2/);
+  await assert.rejects(store.importMapped(site.id, "comma.csv", bytes, mapping), /intake\.decimalComma:2/);
+  assert.match(store.previewMapping(site.id, "comma.csv", bytes, mapping).error, /intake\.decimalComma:2/);
 });
 
 test("an unclosed quote that swallows rows stops the import; a real multi-line note is fine", async () => {

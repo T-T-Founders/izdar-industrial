@@ -72,9 +72,9 @@ test("a totals word in a comment or a source code never drops a measurement; rea
     "Всего;;;;971;кг;;\n");
   const { proposal: p, report } = await load(august);
   assert.equal(p.needsReview, true, "a remembered layout still shows skipped rows");
-  assert.deepEqual(p.notes, [{ code: "skipped_rows", rows: [6, 7], count: 2 }]);
+  assert.deepEqual(p.notes, [{ code: "skipped_rows", rows: [6, 7], count: 2 }, { code: "totals_words", rows: [2, 3], count: 2 }]);
   assert.equal(p.rows, 4);
-  assert.deepEqual(report.records.map(r => [r.source_id, r.value]), [["IZA-1", "950"], ["IZA-1", "6"], ["Itogo-1", "7"], ["SUM-1", "8"]]);
+  assert.deepEqual(report.records.map(r => [r.source_id, r.value]), [["IZA-1", "950"], ["IZA-1", "6"], ["ITOGO-1", "7"], ["SUM-1", "8"]]);
   // Kazakh "Жалпы шаң" (total dust) is a substance name, not a totals line.
   const kazakh = proposal(csv(JOURNAL + "1;ИЗА-1;01.07.2026 08:00;Жалпы шаң;5;кг;;\n"));
   assert.equal(kazakh.rows, 1);
@@ -86,9 +86,14 @@ test("a decimal comma in a comma-separated file is refused even when a later col
   assert.throws(() => rows(csv(head + "S1,2026-10-02T08:00:00Z,SO2,kg,1,25\n")), /intake\.decimalComma:2/);
   assert.throws(() => rows(csv(head + "S1,2026-10-02T08:00:00Z,SO2,kg,1,25,\n")), /intake\.decimalComma:2/);
   assert.throws(() => rows(csv("source,timestamp utc,indicator,unit,value,\nS1,2026-10-02T08:00:00Z,SO2,kg,1,25\n")), /intake\.decimalComma:2/);
-  assert.throws(() => rows(csv("timestamp utc,value,source,indicator,unit\n2026-10-02T08:00:00Z,1,25,S1,SO2,kg\n")), /intake\.extraCells:2/);
-  // Digit status codes and numeric source codes after an integer value are ordinary data; a trailing comma on data rows too.
-  assert.deepEqual(rows(csv("source,timestamp utc,indicator,unit,value,status\nS1,2026-10-02T08:00:00Z,SO2,kg,5,reviewed,\n")).length, 1);
+  assert.throws(() => rows(csv("timestamp utc,value,source,indicator,unit\n2026-10-02T08:00:00Z,1,25,S1,SO2,kg\n")), /intake\.decimalComma:2/);
+  // Numeric columns after an integer value, numeric source codes and a trailing comma on every line are ordinary data.
+  assert.deepEqual(rows(csv("source,timestamp utc,indicator,unit,value,status,\nS1,2026-10-02T08:00:00Z,SO2,kg,5,reviewed,\n")).length, 1);
+  assert.deepEqual(rows(csv("source,timestamp utc,indicator,unit,value,limit_kg\nS1,2026-10-02T08:00:00Z,SO2,kg,5,100\nS1,2026-10-02T09:00:00Z,SO2,kg,0,100\n")).length, 2);
+  // A row wider than the others is a split number; "1,234" is a thousand where decimals use a point, refused where nothing tells.
+  assert.throws(() => rows(csv("source,timestamp utc,indicator,unit,value,status,comment\nS1,2026-10-02T08:00:00Z,SO2,kg,12,reviewed,\nS1,2026-10-02T09:00:00Z,SO2,kg,12,5,reviewed,\n")), /intake\.decimalComma:3/);
+  assert.deepEqual(rows(csv('source,timestamp utc,indicator,unit,value\nS1,2026-10-02T08:00:00Z,SO2,kg,"1,234"\nS1,2026-10-02T09:00:00Z,SO2,kg,12.5\n')).map(r => r[4]), ["1234", "12.5"]);
+  assert.throws(() => rows(csv('source,timestamp utc,indicator,unit,value\nS1,2026-10-02T08:00:00Z,SO2,kg,"1,234"\n')), /intake\.ambiguousNumber:2/);
   assert.deepEqual(rows(csv("timestamp utc,indicator,unit,value,source\n2026-10-02T08:00:00Z,SO2,kg,5,0001\n")).map(r => r[1]), ["0001"]);
   // Ordinary comma files still load: text after the value, a pandas index column without a name.
   assert.deepEqual(rows(csv(head + "S1,2026-10-02T08:00:00Z,SO2,kg,1.25,ok\nS1,2026-10-02T09:00:00Z,SO2,kg,2,\n")),
@@ -162,7 +167,9 @@ test("look-alike Cyrillic letters give the Latin code; other scripts are reporte
   const limited = report.issues.filter(i => i.code === "limit_exceeded").map(i => i.row);
   assert.deepEqual(limited, [2, 3]);
   assert.ok(report.issues.some(i => i.row === 5 && i.code === "invalid_identifier"));
-  assert.throws(() => rows(csv("Источник;Дата и время UTC;Вещество;Значение;Ед\nИЗА 1/1;2026-10-01T00:00:00Z;SO2;1;кг\nИЗА-1.1;2026-10-01T01:00:00Z;SO2;1;кг\n")), /одинаковый код IZA-1-1/);
+  assert.throws(() => rows(csv("Источник;Дата и время UTC;Вещество;Значение;Ед\nИЗА-1;2026-10-01T00:00:00Z;SO2;1;кг\nІЗА-1;2026-10-01T01:00:00Z;SO2;1;кг\n")), /одинаковый код IZA-1/);
+  // Spellings of one name (case, ё, separators) are one source.
+  assert.deepEqual(rows(csv("Источник;Дата и время UTC;Вещество;Значение;Ед\nКотёл 1;2026-10-01T00:00:00Z;SO2;1;кг\nкотел-1;2026-10-01T01:00:00Z;SO2;1;кг\n")).map(r => r[1]), ["KOTEL-1", "KOTEL-1"]);
 });
 
 test("a value merged over rows is refused; identifiers are read as their number format shows them", () => {
