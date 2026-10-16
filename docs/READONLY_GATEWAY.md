@@ -3,8 +3,9 @@
 This engineering increment implements a deterministic simulator and a real Modbus
 TCP FC04 input-register reader, with a durable independent SQLite journal and a
 Windows/Linux CLI. It follows ADR 0001's separate opt-in process boundary. It does
-not modify Electron, Desktop schema 14, API, frozen import/remediation algorithms,
-or the active Draft #43/schema-15 work. No background service is installed.
+not modify the API or frozen import/remediation algorithms. Stage 6b adds
+Desktop evidence review below, preserving the accepted schema 15 from #43.
+The collector remains separate; no background service is installed.
 
 There is no API sender, network listener, device write, automatic synchronization,
 credential, model request or new dependency. The gateway is not an industrial
@@ -132,3 +133,29 @@ Import into the selected matching facility code through the existing validator;
 normal remediation, original-file SHA and immutable audit rules continue to apply.
 Native Desktop controls, authenticated within-tenant site permissions, approved
 service lifecycle, device pilot and Stage 6 full industrial acceptance remain open.
+
+## Desktop evidence review (Stage 6b)
+
+Use Desktop **Gateway / Шлюз** to open a canonical JSON page produced by the
+`export` command (2 MiB maximum). Review site, run, quality, quantity, source/
+package/profile SHA-256 and declared chain root. Explicitly confirm synthetic
+imports. Each page is a separate import; disjoint pages are allowed and
+overlapping observation IDs are refused. All-good mass observations only enter
+the existing validator; quality failures, counters, rates and concentrations
+remain evidence for review. They are never filled with zeros or integrated
+without a versioned calculation method.
+
+The exact JSON becomes the immutable source and the converter generates a
+separate canonical CSV for replay/remediation. Saved file details retain the
+synthetic warning and provenance. JSON line numbers are not table row numbers:
+canonical row 2 is the first tick/channel observation, then tick/channel order.
+The original values remain in evidence when a correction changes report values.
+No gateway SQLite file is opened by Desktop, no collector is spawned, and
+Python is not required for this Desktop workflow.
+
+Package digest and value replay do not attest device identity or prove the
+entire multi-run gateway journal. Available links are checked; the global chain
+root is explicitly labelled as declared, since intervening entries may belong
+to other runs/pages. No digital signature, regulator submission, automatic Core
+fact binding or background service is enabled. See
+[Stage 6b progress](progress/STAGE6_GATEWAY_DESKTOP.md).

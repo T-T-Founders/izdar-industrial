@@ -103,3 +103,15 @@ XLSX/JSON snapshots. It does not publish alarms, synchronize with the API, creat
 measured observations or write to plant systems. NCALayer diagnostics remain a
 separate optional local TLS read-only action; EDS needs external certificate and
 validation acceptance. See INTERVAL_FORECAST.md and NCALAYER.md.
+
+## Desktop gateway evidence boundary
+
+Stage 6b adds explicit review/manual import of canonical acquisition-v1 JSON.
+The separately frozen gateway-evidence-v1 converter preserves original JSON
+SHA-256 and derives canonical CSV for existing validation/remediation/replay.
+SQLite remains 15; existing archives and ledger hashes are unchanged. Only
+all-good mass observations are eligible; other quantities/quality states remain
+inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
+Package consistency is not device attestation or proof of the full external
+journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
+and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).

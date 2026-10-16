@@ -2,8 +2,8 @@
 
 Baseline main SHA: `206a0e604acd791565f9eeecb7f00a9e7974a1a1` (PR #26).
 Integration branch: `release/izdar-1.0`, initially the same SHA.
-Current stage: Stage 6a isolated read-only gateway technically accepted in #44; #43 intake/demo/schema-15 integration undergoing current-head acceptance. Stage 5 internal interval rate scenarios accepted in #39; Stage 4 internal engineering accepted and NCALayer diagnostics integrated in #38. Signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
-Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15 on #43 (integration baseline 14, original baseline 5); Stage 5/6a acceptance evidence recorded below and in docs/progress/STAGE6_GATEWAY.md.
+Current stage: Stage 6a isolated read-only gateway accepted in #44; #43 intake/demo/schema-15 integration accepted at 138a1c6. Stage 6b Desktop gateway evidence review/manual import implemented, awaiting exact-head CI acceptance (docs/progress/STAGE6_GATEWAY_DESKTOP.md). Stage 5 internal interval rate scenarios accepted in #39; Stage 4 internal engineering accepted and NCALayer diagnostics integrated in #38. Signature acceptance remains external. Stage 1/2 internal drafts and Stage 3 inactive scenarios retain their separate legal gates.
+Versions: Desktop 0.7.0; Web 0.5.0-alpha; API 0.4.1-alpha; SQLite 15 (accepted #43; original baseline 5); Stage 5/6a acceptance evidence recorded below and in docs/progress/STAGE6_GATEWAY.md.
 
 ## Verified baseline
 

@@ -211,3 +211,15 @@ Desktop reads plant CSV/XLSX files through an operator-confirmed column mapping 
 - **Row numbers.** Findings and records are shown with the row number of the plant file (`source_rows_json`).
 - **Integrity.** Each import stores an `input_seal` over the stored inputs a replay depends on (history snapshot, contract digest, reporting offset, mapping, file rows, created_at); verification reports `mismatch` when any of them changes, even if today's result would not.
 
+
+## Desktop gateway evidence boundary
+
+Stage 6b adds explicit review/manual import of canonical acquisition-v1 JSON.
+The separately frozen gateway-evidence-v1 converter preserves original JSON
+SHA-256 and derives canonical CSV for existing validation/remediation/replay.
+SQLite remains 15; existing archives and ledger hashes are unchanged. Only
+all-good mass observations are eligible; other quantities/quality states remain
+inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
+Package consistency is not device attestation or proof of the full external
+journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
+and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).

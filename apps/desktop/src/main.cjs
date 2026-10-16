@@ -47,7 +47,7 @@ const exportName = (...parts) => parts.filter(Boolean).join(" ").replace(/[\u000
 
 // Messages for people are Russian sentences or domain codes; anything else (a SQLite
 // binding error from a malformed call) is an internal detail and is not shown.
-const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast)\.[A-Za-z]+(?::\d+)?$/.test(message);
+const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+(?::\d+)?$/.test(message);
 function guarded(handler) {
   return guardIpc(async (...args) => {
     try { return await handler(...args); }
@@ -74,6 +74,13 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
+  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guarded, localStore, async () => {
+    const selected = await dialog.showOpenDialog(mainWindow, {
+      title: "IZDAR — Gateway evidence / Пакет шлюза",
+      properties: ["openFile"], filters: [{ name: "IZDAR gateway JSON", extensions: ["json"] }],
+    });
+    return selected.canceled ? null : selected.filePaths[0] || null;
+  });
   require("./forecast-ipc.cjs").bindForecastIpc(ipcMain, guarded, localStore.forecasts, async (revision, format, bytes) => {
     const choice = await dialog.showSaveDialog(mainWindow, {
       title: "IZDAR — Rate scenario / Сценарный прогноз",
