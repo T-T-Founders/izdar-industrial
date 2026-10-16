@@ -1,0 +1,122 @@
+[
+ {
+  "id": "G-01",
+  "area": "G",
+  "severity": "Medium",
+  "confidence": "Confirmed",
+  "file": "AGENTS.md",
+  "line": 28,
+  "title": "Ветка main не защищена: нет rulesets/branch protection, PR сливаются автором без ревью, «required checks» не обязательны",
+  "scenario": "GitHub Free для private-репозитория не даёт rulesets; ни parity, ни archive-SHA, ни CodeQL не являются обязательными на уровне платформы; CODEOWNERS не создаёт обязательного ревью. Практика это подтверждает: PR #64, #63, #49, #48, #47, #46 слиты собственным автором с пустым списком reviews; #63/#64 — при красном CodeQL. Один аккаунт с правом write может править архивированный эвалюатор + строку манифеста в одном коммите, пройти CI и опубликовать инсталлятор (G-06).",
+  "evidence": "gh api repos/.../rulesets -> 403 'Upgrade to GitHub Pro or make this repository public' (перепроверено оркестратором); pulls/64 -> user=merged_by=adaybekovt-boop, reviews=[] (перепроверено); check-runs 786a083: CodeQL javascript-typescript/python failure.",
+  "recommendation": "Перевести репозиторий на план с rulesets или в public, либо честно переписать AGENTS.md:28/38 ('проверяется в CI, не блокирует слияние'). При rulesets: PR + >=1 approve не-автора, required checks api-tests/web-build/desktop-security/Gateway, запрет force-push, ограничение тегов v*. До этого — ручное правило 'автор не сливает свой PR' (SLSA source: two-person review)."
+ },
+ {
+  "id": "G-02",
+  "area": "G",
+  "severity": "Medium",
+  "confidence": "Confirmed",
+  "file": ".github/workflows/codeql.yml",
+  "line": 27,
+  "title": "CodeQL не работает с момента перевода репозитория в private; документация продолжает заявлять «CodeQL pass»",
+  "scenario": "Code scanning для private-репозитория недоступен без GHAS; с 2026-10-16T15:47Z каждый запуск CodeQL падает на шаге analyze, включая релизный коммит 786a083. Из-за G-01 красный статус ничего не блокирует, а IZDAR_1_0_PROGRESS.md:509, DEVELOPMENT.md:72, progress/STAGE8_STABILIZATION.md:49 описывают работающий статический анализ. Заявленный контроль отсутствует, читатель due-diligence вводится в заблуждение.",
+  "evidence": "gh api .../actions/workflows/codeql.yml/runs (перепроверено оркестратором): 4 последних запуска 2026-10-16 18:23-18:56Z — все conclusion=failure (head 4fe04f9, 786a083, 26118dd, b136bcf); лог job: 'Code scanning is not enabled for this repository'.",
+  "recommendation": "Включить code scanning (GHAS/public) или временно отключить workflow и исправить три документа с пометкой 'CodeQL недоступен с момента перевода в private'. Постоянно красный job приучает игнорировать статусы."
+ },
+ {
+  "id": "G-03",
+  "area": "G",
+  "severity": "Medium",
+  "confidence": "Confirmed",
+  "file": "services/api/requirements.txt",
+  "line": 8,
+  "title": "cryptography==44.0.3 с шестью advisories; апгрейд заблокирован ограничением <45; Python-зависимости не аудитируются в CI (дубль E-09)",
+  "scenario": "pip-audit по обоим lock-файлам: PYSEC-2026-2141, PYSEC-2026-35, PYSEC-2026-3552/3553/3554, GHSA-537c-gmf6-5ccf (статически слинкованный OpenSSL в wheel). В API используется только AESGCM (mfa.py:18), поэтому X.509/PKCS7-ветки недостижимы, но OpenSSL-advisory касается всей wheel. Верхняя граница <45 делает Dependabot бесполезным для пакета; CI выполняет npm audit для JS (ci.yml:74,103) и ни одной проверки для Python.",
+  "evidence": "venv/bin/pip-audit -r services/api/requirements.lock --no-deps -> cryptography 44.0.3: GHSA-537c-gmf6-5ccf (fix 48.0.1), PYSEC-2026-2141 (46.0.5), PYSEC-2026-35 (46.0.6), PYSEC-2026-3552 (50.0.0), PYSEC-2026-3553 (49.0.0), PYSEC-2026-3554 (49.0.0) — воспроизведено оркестратором; grep pip-audit .github/workflows -> пусто.",
+  "recommendation": "Поднять ограничение (cryptography>=50,<51), перегенерировать оба lock с хешами, добавить pip-audit -r requirements-dev.lock --require-hashes в ci.yml и gateway-tests.yml с тем же статусом, что npm audit (ASVS 14.2.1, CWE-1395)."
+ },
+ {
+  "id": "G-04",
+  "area": "G",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": ".github/workflows/desktop-release.yml",
+  "line": 60,
+  "title": "Signed-release workflow требует visibility == public при private-репозитории; документация противоречит себе; сигнинг-секреты выданы всему job'у",
+  "scenario": "validate делает test \"$visibility\" = 'public' -> гарантированный отказ (единственный запуск f6e0a84 failure). DESKTOP_RELEASES.md:5 'repository is private' vs :10 'uses the existing public source repository'. Семь сигнинг-секретов объявлены как env job'а validate (:29-35) и доступны шагам checkout/setup-node (пинованы по тегу, G-07).",
+  "evidence": "desktop-release.yml:60-61 visibility=\"$(gh api \"repos/$GITHUB_REPOSITORY\" --jq '.visibility')\"; test \"$visibility\" = 'public'. gh api runs -> conclusion failure 2026-10-16T13:35Z.",
+  "recommendation": "Зафиксировать канал распространения, привести DESKTOP_RELEASES.md и workflow к одному состоянию; secrets.* перенести в env конкретного шага preflight."
+ },
+ {
+  "id": "G-05",
+  "area": "G",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": "README.md",
+  "line": 59,
+  "title": "«Provenance» в README — неподписанный JSON, сгенерированный тем же publish-job'ом; верифицируемой цепочки нет",
+  "scenario": "release-manifest.json и SHA256SUMS.txt вычисляются в job publish после download-artifact тем же GITHUB_TOKEN; ни attest-build-provenance, ни sigstore, ни внешней подписи; id-token: write не запрошен. Скомпрометированный build-job выпускает инсталлятор и «provenance» одновременно. Манифест честно оговаривает platform_signatures_verified:false, но слово 'provenance' в README сильнее того, что выдаётся.",
+  "evidence": "release-manifest.cjs:39-48; desktop-preview-release.yml:133-136; скачанный release-manifest.json: \"platform_signatures_verified\": false, \"disclaimer\": \"Unsigned preview installers; automatic updates disabled. SHA-256 is not a digital signature.\"",
+  "recommendation": "actions/attest-build-provenance (id-token/attestations: write; доступность на текущем плане проверить) или подпись SHA256SUMS.txt ключом мейнтейнера вне CI; в README заменить на 'unsigned build manifest' (SLSA Build L1->L2)."
+ },
+ {
+  "id": "G-06",
+  "area": "G",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": ".github/workflows/desktop-preview-release.yml",
+  "line": 24,
+  "title": "Preview-релиз публикует любой write-коллаборатор без environment-гейта; релиз автоматически выходит из draft",
+  "scenario": "В отличие от desktop-release.yml (environment: desktop-release), preview-workflow не имеет approval-гейта: workflow_dispatch на main + тег -> через ~15 минут неподписанный инсталлятор опубликован как prerelease. v1.0.1-preview.1 запущен adaybekovt-boop (не владелец CODEOWNERS). Смягчение: репозиторий private.",
+  "evidence": "gh api runs -> actor adaybekovt-boop, event workflow_dispatch, head 786a083, success; desktop-preview-release.yml:160 gh release edit \"$RELEASE_TAG\" --draft=false --prerelease.",
+  "recommendation": "Job publish на environment с required reviewer либо оставлять draft и снимать вручную после проверки SHA256SUMS.txt вне раннера."
+ },
+ {
+  "id": "G-07",
+  "area": "G",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": ".github/workflows/ci.yml",
+  "line": 31,
+  "title": "Сторонние actions пинованы подвижными major-тегами, а не SHA",
+  "scenario": "34 вхождения actions/checkout@v4, setup-node@v4, setup-python@v5, upload/download-artifact@v4 во всех шести workflow (исключение codeql.yml:23,27 — SHA). Компрометация action немедленно попадает в release-job'ы с contents: write и в validate с сигнинг-секретами. dependabot.yml уже следит за github-actions, SHA-пиннинг не добавляет ручной нагрузки.",
+  "evidence": "grep -rn 'uses:' .github/workflows | grep -vc '@[0-9a-f]{40}' -> 34.",
+  "recommendation": "uses: actions/checkout@<full-sha> # v4.x.y для всех action (OpenSSF Scorecard Pinned-Dependencies, CWE-829)."
+ },
+ {
+  "id": "G-08",
+  "area": "G",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": "apps/desktop/src/main.cjs",
+  "line": 7,
+  "title": "electron-updater загружается в main-процессе безусловно, хотя в preview обновления выключены; переключатель лежит вне asar",
+  "scenario": "require('./updater.cjs') -> require('electron-updater') выполняется при старте всегда; gating только в main.cjs:294. runtime-config.json лежит в resources/ вне asar; любой процесс с правами пользователя (perMachine:false -> %LOCALAPPDATA%) может выставить updatesEnabled:true, после чего приложение опрашивает GitHub Releases. Ущерб ограничен (allowPrerelease=false, стабильных релизов нет) — гигиена.",
+  "evidence": "main.cjs:7 'const { scheduleUpdates } = require(\"./updater.cjs\");' main.cjs:294 'if (app.isPackaged && config.updatesEnabled) scheduleUpdates(...)'; package.json:98-102 extraResources runtime-config.json.",
+  "recommendation": "Ленивый require внутри ветки if; для preview-канала рассмотреть исключение electron-updater; документировать незащищённость runtime-config.json."
+ },
+ {
+  "id": "G-09",
+  "area": "G",
+  "severity": "Low",
+  "confidence": "Confirmed",
+  "file": "docs/LICENSING.md",
+  "line": 36,
+  "title": "Копилефт-компоненты (LGPL) в деревьях web и API не инвентаризованы в документации о лицензировании",
+  "scenario": "apps/web: @img/sharp-libvips-* 1.3.4 и sharp-win32/wasm32 0.35.5 — LGPL-3.0-or-later (optional, 14 пакетов); API: psycopg/psycopg-binary 3.3.6 — LGPL-3.0-only. LGPL при динамическом связывании совместим с проприетарным использованием, но требует сохранения уведомлений и права замены библиотеки. Дерево Desktop (дистрибутируемое) чистое: 283 пакета MIT/ISC/BSD/Apache/BlueOak/0BSD/WTFPL/Python-2.0. GPL/AGPL/SSPL не найдено.",
+  "evidence": "Скан license-полей package-lock и importlib.metadata: 'psycopg==3.3.6 | LGPL-3.0-only', '@img/sharp-libvips-linux-x64 1.3.4 LGPL-3.0-or-later optional'.",
+  "recommendation": "Добавить в docs/LICENSING.md перечень копилефт-компонентов с указанием редакции; при on-prem поставке Web/API приложить notices."
+ },
+ {
+  "id": "G-10",
+  "area": "G",
+  "severity": "Nit",
+  "confidence": "Confirmed",
+  "file": "apps/desktop/package.json",
+  "line": 30,
+  "title": "Мелкая гигиена G",
+  "scenario": "sql.js '^1.13.0' — единственный диапазонный спецификатор (lock 1.14.2), используется только в test/storage.test.cjs:101; ci.yml:68 web-build на Node 20, api-tests гоняет apps/web на Node 22, desktop требует >=22.16; корневой .gitignore не содержит *.sqlite*/release/backups/ (закрыто только apps/desktop/.gitignore); electron 44.7.1 — актуальность major на октябрь 2026 не подтверждаю; git-метаданные содержат личные e-mail авторов (обычная практика).",
+  "evidence": "См. места в описании.",
+  "recommendation": "Пинить точно; один major Node для всех job'ов; расширить корневой .gitignore."
+ }
+]
