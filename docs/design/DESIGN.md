@@ -27,6 +27,7 @@ A measurement register that reads like a well-kept lab journal printed on blue-r
 | `--ok` | `oklch(50% .12 155)` | `oklch(76% .13 155)` | accepted, verified |
 | `--warn` | `oklch(55% .12 70)` | `oklch(81% .12 80)` | warnings |
 | `--danger` | `oklch(52% .19 27)` | `oklch(71% .16 25)` | errors, mismatch |
+| `--shadow-sm` | `0 1px 2px oklch(25% .045 262 / .05)` | `0 1px 2px oklch(0% 0 0 / .3)` | resting panels only |
 
 The status colours earn their place because a findings list is the product. Each one is used only on status marks, never as decoration.
 
@@ -45,24 +46,29 @@ No webfonts: Desktop is offline and its CSP is `font-src 'self'`. The system sta
 | Token | Value | Used on |
 |---|---|---|
 | `--r-0` | 0 | tables, the digest seal groups |
-| `--r-sm` | 4px | buttons, inputs, badges |
-| `--r-md` | 8px | panels |
+| `--r-sm` | 6px | buttons, inputs, badges |
+| `--r-md` | 10px | panels |
 
 ## Density
 
-Regular. The unit is 4px, and spacing steps are 4/8/12/16/24/32.
+Regular. The unit is 4px, and spacing steps are 4/8/12/16/20/24/32/40. Panels have 22/24px padding and 20px between them; the main column stops at 1200px so forms do not stretch across wide monitors.
 
 ## Motion philosophy
 
 Motion appears only when state changes, and it shows what changed.
 
 Allowed:
-- view change: content fades in with a 4px rise (160 ms, ease-out)
-- notice arrives from the top (180 ms) and leaves the same way
+- view change: the first panels fade in with a 4px rise (200 ms, ease-out), 30 ms apart, capped at 90 ms
+- the selected sidebar item grows a 3px accent bar (`scaleY`, 180 ms)
+- a disclosure (`<details>`) rotates its chevron and fades its content in (160 ms); a section kept open across a redraw does not replay it
+- notice arrives from the top (180 ms) and leaves the same way (160 ms)
+- the overview bars grow from the baseline once when the screen opens (450 ms)
 - the edited row flashes `--accent-soft` once after a remediation is saved
-- **signature:** after "Check file", the digest groups confirm one by one (40 ms stagger)
+- **signature:** after "Check file", the check-code groups confirm one by one (40 ms stagger)
 - theme switch: colours transition over 200 ms
-- button press: 1px translate (feedback)
+- controls: border, focus ring and background transition over 120 ms; button press is a 1px translate
+
+Budget: CSS only, `transform`/`opacity`/colour only, never layout properties, no `infinite` animation, no permanent `will-change`, nothing runs while the screen is idle.
 
 Forbidden: hover scale, fade-up on scroll, looping shimmer on loaded data, pulsing dots. Everything collapses to instant under `prefers-reduced-motion: reduce`.
 
@@ -70,7 +76,7 @@ Forbidden: hover scale, fade-up on scroll, looping shimmer on loaded data, pulsi
 
 **Name:** Digest seal.
 
-**What it is:** after the user presses "Check file" on the file report, the 64-hex SHA-256 of the source file appears in the data face as eight groups of eight characters, the way a notary writes a register number. The groups light up `--ok` left to right, or turn `--danger` on a mismatch. The digest is never shown as standing text, because the worker does not need it until they ask for proof.
+**What it is:** after the user presses "Check file" on the file report, a sentence says whether the file is unchanged, and the file's check code (SHA-256, 64 hex characters) appears in the data face as eight groups of eight characters, the way a notary writes a register number. The groups light up `--ok` left to right, or turn `--danger` on a mismatch. The code is never shown as standing text, because the worker does not need it until they ask for proof.
 
 **Why a competitor cannot take it:** it is the product's own proof of evidence made visible. Without stored source bytes and a re-hash there is nothing to animate.
 
@@ -78,20 +84,22 @@ Forbidden: hover scale, fade-up on scroll, looping shimmer on loaded data, pulsi
 
 ## Layout concept
 
-A sidebar with four sections, then a header row with the page title, the scope selectors and one primary action, then the content. There is no breadcrumb because the sidebar already says where you are.
+A sidebar grouped in the order of the work — Overview, then **Data** (files, sources & periods, equipment data, corrections), **Calculations** (emissions calculation, forecast, cost scenarios), **Reporting** (reports, approvals) and **Settings** (companies & sites) — with one line icon per item. Then a header row with the page title and one primary action ("Upload file", only on the file screens), the company and site selectors under it, then the content. There is no breadcrumb because the sidebar already says where you are.
 
 ```
-+--------+---------------------------------------------+
-| IZDAR  | Title                 [org ▾][site ▾] [Import]|
-|        |---------------------------------------------|
-| ▦ Overv| 4 numbers in one strip                      |
-| ▤ Impor| +-----------------------------+ +---------+ |
-| ≡ Audit| | recent imports (table)      | | accepted| |
-| ▥ Sites| |                             | | % bars  | |
-|        | +-----------------------------+ +---------+ |
-| RU KK EN|                                            |
-| ◐ theme|                                             |
-+--------+---------------------------------------------+
++------------+------------------------------------------+
+| IZDAR      | Title                          [Upload]  |
+| ▦ Overview | [company ▾] [site ▾]                     |
+| Data       |------------------------------------------|
+|  Files     | one-line note (what this is not)         |
+|  Sources   | +--------------------------------------+ |
+|  Equipment | | result: numbers, table               | |
+|  Corrections| | > Technical details  [Download …]    | |
+| Calculations| +--------------------------------------+ |
+| Reporting  | +--------------------------------------+ |
+| Settings   | | form                                  | |
+| RU KK EN ◐ | +--------------------------------------+ |
++------------+------------------------------------------+
 ```
 
 ## Content model
@@ -152,6 +160,25 @@ Every visible string must pass one question: would a plant worker who loads a fi
 - Removed: version and "offline" line, the regulatory disclaimer footer, the database path, hash snippets in lists, import UUIDs, contract codes (`negative_value`) and column badges on findings, the hash and import-ID columns in the correction log, explanatory notes under thresholds, the audit chain and remediation, totals that add up rows across overlapping files, "норма" badges on every valid row.
 - Renamed: "Импорт" → "Файл / Загрузить файл", "Проверить целостность" → "Проверить файл", "Журнал исправлений" → "Исправления".
 - Kept: what tells the worker which rows are broken and lets them fix those rows.
+
+### Plain words (1.0 simplification)
+
+The audience is environmental engineers, not developers. Visible labels use their words:
+
+| Instead of | Say |
+|---|---|
+| SHA-256, hash, digest | check code — only inside "Technical details", as «Контрольный код (SHA-256)» |
+| Export JSON / XLSX · Export snapshot | Download data / Download Excel |
+| Sheet XLSX / Sheet CSV | PEK sheet · Excel / PEK sheet for import (CSV) |
+| Save JSON package / Open JSON package | Download review package / Open equipment file |
+| snapshot, run, stream, binding, revision, successor | calculation, source and pollutant, what a row measures, version |
+| Industrial accounting / Gateway / Report drafts | Emissions calculation / Equipment data / Reports |
+| ISO 8601, UTC offset, IANA zone | an example placeholder (`2026-10-01T00:00+05:00`) and "time zone" |
+| `interval-mass-v1` and other algorithm ids | Mass per interval, Concentration × flow, … |
+
+**Technical details pattern.** Check codes, algorithm versions, authors and chain information live in one collapsed «Технические сведения» block per result. Optional evidence fields (gas flow, document check codes for typed company details) sit in a collapsed group inside their form; required fields are never collapsed. Dropdowns and history lines name items by date, never by a hash prefix.
+
+**One-line notes.** Each screen states once, in one short muted line, what its result is not (not official, not signed, not a tax). These lines are required by the product policy and are shortened, never removed. Standing hints that repeat a label are removed; a "first N shown" note appears only when the limit is actually reached.
 
 ## Stage 7 desktop workflow and accessibility
 

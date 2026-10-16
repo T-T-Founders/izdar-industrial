@@ -54,7 +54,7 @@ if (!process.versions.electron) {
             field('period-name','Four hours'); field('period-start','2026-10-01T00:00:00'); field('period-end','2026-10-01T04:00:00Z');
             submit('period-form');
             await wait(() => document.querySelector('#period-form [role="alert"]'));
-            assert(document.querySelector('#period-form [role="alert"]').textContent.includes('ISO'), "Time error not localized");
+            assert(document.querySelector('#period-form [role="alert"]').textContent.includes('+05:00'), "Time error not localized");
             field('period-start','2026-10-01T00:00:00Z'); submit('period-form');
             await wait(() => document.getElementById('measurement-form'));
             const sources = await window.izdar.listEmissionSources(siteId), periods = await window.izdar.listReportingPeriods(siteId);

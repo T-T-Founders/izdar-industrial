@@ -15,17 +15,25 @@
   <aside class="sidebar">
     <div class="brand"><svg class="brand-mark" viewBox="0 0 298 302" aria-hidden="true" focusable="false"><rect width="72" height="302" rx="6" fill="currentColor"/><rect x="113" width="72" height="97" rx="6" fill="currentColor"/><rect x="113" y="122" width="72" height="60" rx="6" fill="#2475FE"/><rect x="113" y="206" width="72" height="96" rx="6" fill="currentColor"/><rect x="226" width="72" height="302" rx="6" fill="currentColor"/></svg><strong>IZDAR</strong><span id="demo-badge" class="demo-badge hidden" data-i18n="ui.demo" data-i18n-title="ui.demoHint"></span></div>
     <nav class="nav" data-i18n-aria="nav.label">
-      <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" aria-hidden="true">▦</span><span data-i18n="nav.overview"></span></button>
-      <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" aria-hidden="true">▤</span><span data-i18n="nav.imports"></span></button>
-      <button type="button" class="nav-item" data-nav="reports"><span class="nav-icon" aria-hidden="true">▧</span><span data-i18n="nav.reports"></span></button>
-      <button type="button" class="nav-item" data-nav="approvals"><span class="nav-icon" aria-hidden="true">✓</span><span data-i18n="nav.approvals"></span></button>
-      <button type="button" class="nav-item" data-nav="core"><span class="nav-icon" aria-hidden="true">Σ</span><span data-i18n="nav.core"></span></button>
-      <button type="button" class="nav-item" data-nav="finance"><span class="nav-icon" aria-hidden="true">₸</span><span data-i18n="nav.finance"></span></button>
-      <button type="button" class="nav-item" data-nav="forecast"><span class="nav-icon" aria-hidden="true">↗</span><span data-i18n="nav.forecast"></span></button>
-      <button type="button" class="nav-item" data-nav="gateway"><span class="nav-icon" aria-hidden="true">⇄</span><span data-i18n="nav.gateway"></span></button>
-      <button type="button" class="nav-item" data-nav="accounting"><span class="nav-icon" aria-hidden="true">◷</span><span data-i18n="nav.accounting"></span></button>
-      <button type="button" class="nav-item" data-nav="audit"><span class="nav-icon" aria-hidden="true">≡</span><span data-i18n="nav.audit"></span></button>
-      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" aria-hidden="true">⌂</span><span data-i18n="nav.organizations"></span></button>
+      <button type="button" class="nav-item active" data-nav="overview"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="nav.overview"></span></button>
+      <div class="nav-group" role="group" aria-labelledby="nav-data"><span class="nav-group-label" id="nav-data" data-i18n="nav.group.data"></span>
+        <button type="button" class="nav-item" data-nav="imports"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 2.5h6l4 4v11H5z"/><path d="M11 2.5v4h4"/></svg><span data-i18n="nav.imports"></span></button>
+        <button type="button" class="nav-item" data-nav="accounting"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3"/></svg><span data-i18n="nav.accounting"></span></button>
+        <button type="button" class="nav-item" data-nav="gateway"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 7h12l-3-3M17 13H5l3 3"/></svg><span data-i18n="nav.gateway"></span></button>
+        <button type="button" class="nav-item" data-nav="audit"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 16l1-4 8-8 3 3-8 8z"/><path d="M11 6l3 3"/></svg><span data-i18n="nav.audit"></span></button>
+      </div>
+      <div class="nav-group" role="group" aria-labelledby="nav-calculations"><span class="nav-group-label" id="nav-calculations" data-i18n="nav.group.calculations"></span>
+        <button type="button" class="nav-item" data-nav="core"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 17V9l4 3V9l4 3V4h3v13z"/><path d="M2 17h16"/></svg><span data-i18n="nav.core"></span></button>
+        <button type="button" class="nav-item" data-nav="forecast"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 15l4-4 3 3 7-7"/><path d="M12 7h5v5"/></svg><span data-i18n="nav.forecast"></span></button>
+        <button type="button" class="nav-item" data-nav="finance"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7"/><path d="M7 7h6M7 9.5h6M10 9.5V14"/></svg><span data-i18n="nav.finance"></span></button>
+      </div>
+      <div class="nav-group" role="group" aria-labelledby="nav-reporting"><span class="nav-group-label" id="nav-reporting" data-i18n="nav.group.reporting"></span>
+        <button type="button" class="nav-item" data-nav="reports"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 2.5h10v15H5z"/><path d="M8 7h4M8 10h4M8 13h2"/></svg><span data-i18n="nav.reports"></span></button>
+        <button type="button" class="nav-item" data-nav="approvals"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7"/><path d="M7 10l2 2 4-4"/></svg><span data-i18n="nav.approvals"></span></button>
+      </div>
+      <div class="nav-group" role="group" aria-labelledby="nav-settings"><span class="nav-group-label" id="nav-settings" data-i18n="nav.group.settings"></span>
+        <button type="button" class="nav-item" data-nav="organizations"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 17V6l6-3v14M9 8h8v9"/><path d="M2 17h16M12 11h2M12 14h2M5 8h1M5 11h1M5 14h1"/></svg><span data-i18n="nav.organizations"></span></button>
+      </div>
     </nav>
     <div class="sidebar-foot">
       <div class="segmented" role="group" data-i18n-aria="ui.language">
@@ -40,13 +48,12 @@
   <main class="main" aria-labelledby="page-title">
     <header class="page-head">
       <h1 id="page-title" tabindex="-1"></h1>
+      <div class="page-actions">
+        <button class="btn primary" type="button" id="import-button" data-i18n="action.import"></button>
+      </div>
       <div class="scope">
         <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
         <label class="scope-field"><span data-i18n="scope.facility"></span><select id="facility-picker"></select></label>
-      </div>
-      <div class="page-actions">
-        <button class="btn secondary" type="button" id="template-button" data-i18n="action.template"></button>
-        <button class="btn primary" type="button" id="import-button" data-i18n="action.import"></button>
       </div>
     </header>
     <div id="notice" class="notice hidden" role="status" aria-live="polite"><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close">×</button></div>
