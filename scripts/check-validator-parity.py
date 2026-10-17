@@ -7,7 +7,10 @@ import json
 import subprocess
 from pathlib import Path
 
+from converter_acceptance import hand_cases, mutation_cases, stress_cases
+
 from app.contracts import contract_hash
+from app.ingestion_v3 import add_excel_date_warnings, xlsx_canonical
 from app.remediation import new_event
 from app.validation import CONTRACT, CSVValidationError, build_validator
 from app.validation_v4 import CSVValidationError as CSVValidationErrorV4
@@ -78,6 +81,59 @@ def v4_cases(v3_cases):
     return inputs
 
 
+MUTATION_SEED = 20261016
+MUTANTS = 300
+# The seven Python/JS disagreements of audit finding B-02 plus the Excel serial date (B-01).
+REQUIRED_CONVERTER_CASES = {
+    "b02-1-negative-style-index",
+    "b02-2-whitespace-in-v",
+    "b02-3-overflowing-number",
+    "b02-4-xml-nesting-70",
+    "b02-5-underscore-row-number",
+    "b02-6-non-ascii-digit-shared-index",
+    "b02-7-strict-ooxml-namespace",
+    "excel-date-time-column",
+}
+
+
+def converter_cases():
+    """Converter-acceptance class: every live XLSX engine must agree on accept/reject and output."""
+    cases = [*hand_cases(), *stress_cases()]
+    cases += [(name, data, None) for name, data in mutation_cases(MUTATION_SEED, MUTANTS)]
+    assert REQUIRED_CONVERTER_CASES <= {name for name, _, _ in cases}
+    assert len({name for name, _, _ in cases}) == len(cases), "Duplicate converter case names"
+    inputs = []
+    for name, data, expectation in cases:
+        try:
+            result = xlsx_canonical(data, CONTRACT)
+            expected = {
+                "ok": True,
+                "csv": base64.b64encode(result.csv).decode(),
+                "rows": result.excel_date_rows,
+            }
+        except ValueError as exc:  # any other exception type is a crash and fails the run
+            expected = {"ok": False, "error": str(exc)}
+        reason = ""
+        if expectation is not None:
+            if expectation["expect"] == "accept":
+                assert expected["ok"], f"Python rejected {name}: {expected.get('error')}"
+                assert base64.b64decode(expected["csv"]).decode() == expectation["csv"], name
+                assert expected["rows"] == expectation["excel_date_rows"], name
+            else:
+                assert not expected["ok"], f"Python accepted {name}"
+                reason = expectation["reason"]
+                assert reason in expected["error"], f"{name}: {expected['error']}"
+        inputs.append(
+            {
+                "name": name,
+                "bytes": base64.b64encode(data).decode(),
+                "expected": expected,
+                "reason": reason,
+            }
+        )
+    return inputs
+
+
 def main():
     corpus = json.loads((ROOT / "data/synthetic/validator-parity.json").read_text())
     inputs = []
@@ -104,6 +160,13 @@ def main():
         except CSVValidationError:
             assert case.get("error"), f"Unexpected file rejection: {case['name']}"
             expected = None
+        # The frozen validators (Python v3, Desktop v3) keep their embedded converters; the live web
+        # facade converts with openxml-v3 and adds the Excel-date warning, so its expectation differs.
+        expected_web = expected
+        if expected is not None and filename.endswith(".xlsx"):
+            expected_web = add_excel_date_warnings(
+                copy.deepcopy(expected), xlsx_canonical(raw, contract).excel_date_rows
+            )
         inputs.append(
             {
                 **case,
@@ -111,6 +174,7 @@ def main():
                 "filename": filename,
                 "reference": reference,
                 "expected": expected,
+                "expected_web": expected_web,
                 "source_sha256": hashlib.sha256(raw).hexdigest(),
                 "contract": contract,
                 "contract_hash": contract_hash(contract),
@@ -128,7 +192,13 @@ def main():
         [],
         "a" * 64,
     )
-    package = {"cases": inputs, "event": event, "v4": v4_cases(corpus), "contract": CONTRACT}
+    package = {
+        "cases": inputs,
+        "event": event,
+        "v4": v4_cases(corpus),
+        "contract": CONTRACT,
+        "converter": converter_cases(),
+    }
     result = subprocess.run(
         [
             "node",

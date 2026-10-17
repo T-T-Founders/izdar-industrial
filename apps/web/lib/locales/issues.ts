@@ -21,6 +21,7 @@ export const issueMessages: Record<"kk" | "en", Record<string, string>> = {
     relative_outlier: "Көз медианасына қатысты статистикалық аномалия; заңды белгі емес",
     approaching_limit: "Мән оператор шегіне жақын; нормативті бұзушылық емес",
     limit_exceeded: "Бір өлшемге оператор шегінен асқан; нормативті бұзушылық емес",
+    excel_date_assumed_utc: "Уақыт Excel күнінен алынды (белдеу жоқ) және UTC деп қабылданды: журнал жергілікті уақытпен жүргізілсе, мәндер ығысқан",
   },
   en: {
     invalid_identifier: "Identifier: 1–64 characters — Latin letters, digits, “_” or “-”",
@@ -43,5 +44,6 @@ export const issueMessages: Record<"kk" | "en", Record<string, string>> = {
     relative_outlier: "Statistical anomaly against the source median; not a legal signal",
     approaching_limit: "Value is close to the operator threshold; not a regulatory breach",
     limit_exceeded: "Operator threshold exceeded for one measurement; not a regulatory breach",
+    excel_date_assumed_utc: "Time came from an Excel date with no time zone and was read as UTC: if the log was kept in local time the values are shifted",
   },
 };

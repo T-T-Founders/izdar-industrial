@@ -16,7 +16,10 @@ const { contractHash, importContract, importScreening, confirmableCodes } = requ
 const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
-const { xlsxCsv } = require("./xlsx.cjs");
+// openxml-v1/v2 imports replay through the frozen lenient reader; new imports use openxml-v3.
+const { xlsxCsv } = require("./xlsx-v1.cjs");
+const { xlsxCsv: xlsxCsvV3 } = require("./xlsx-v2.cjs");
+const XLSX_CONVERSION = "openxml-v3";
 const { ACCOUNTING_SCHEMA_VERSION, migrateAccounting, verifyAccountingSchema } = require("./accounting-schema.cjs");
 const { AccountingStore } = require("./accounting-store.cjs");
 const { CoreStore } = require("./core-store.cjs");
@@ -434,7 +437,12 @@ class LocalStore {
   async importCsv(facilityId, filename, originalBytes) {
     checkedFilename(filename);
     if (!selectOne(this.db, "SELECT id FROM facilities WHERE id=?", [facilityId])) throw new Error("Площадка не найдена");
-    const canonical = typeof filename === "string" && filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
+    const isXlsx = typeof filename === "string" && filename.toLowerCase().endsWith(".xlsx");
+    let canonical = null;
+    if (isXlsx) {
+      if (!Buffer.isBuffer(originalBytes) || !originalBytes.length || originalBytes.length > CONTRACT.max_bytes) throw new Error("Требуется XLSX размером до 2 МиБ без пути в имени");
+      try { canonical = xlsxCsvV3(originalBytes, CONTRACT); } catch (error) { throw new Error("Не удалось прочитать XLSX: " + error.message); }
+    }
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     // Site settings and the history snapshot are read inside the serialized write, so two
     // imports in flight see each other and a settings change made just before applies.
@@ -443,7 +451,9 @@ class LocalStore {
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       // The same instant is the stored created_at and the future-timestamp reference.
       const createdAt = now();
-      const { report, screening } = this._screenedReport(originalBytes, filename, facility, profile, createdAt);
+      // XLSX: the validator sees the canonical CSV produced above (same bytes that are stored and replayed).
+      const { report, screening } = this._screenedReport(canonical || originalBytes, canonical ? "canonical.csv" : filename, facility, profile, createdAt);
+      if (canonical) { report.dataset.filename = filename; report.dataset.sha256 = createHash("sha256").update(originalBytes).digest("hex"); }
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256])) {
         throw new Error("Этот файл уже сохранён для выбранной площадки");
       }
@@ -452,7 +462,7 @@ class LocalStore {
         summary_json: JSON.stringify(report.summary), records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues),
         totals_json: JSON.stringify(report.totals), timeline_json: JSON.stringify(report.timeline), created_at: createdAt,
         limit_profile_json: profile ? JSON.stringify(profile) : null, validation_ruleset: RULESET, canonical_csv: canonical, canonical_sha256: canonicalHash,
-        source_format: canonical ? "xlsx" : null, conversion_version: canonical ? "openxml-v2" : null,
+        source_format: canonical ? "xlsx" : null, conversion_version: canonical ? XLSX_CONVERSION : null,
         contract_snapshot_json: JSON.stringify(CONTRACT), contract_sha256: contractHash(CONTRACT), screening_options_json: JSON.stringify(screening) });
       return this.getImport(id);
     });
@@ -615,10 +625,11 @@ class LocalStore {
     const events=this.remediationHistory(id);
     const checksChain=verifyChain(events,original.remediation_head,original.sha256);
     let canonicalValid = original.source_format === null && original.canonical_csv === null && original.canonical_sha256 === null && original.conversion_version === null;
-    if (original.source_format === "xlsx" && ["openxml-v1", "openxml-v2"].includes(original.conversion_version) && original.canonical_csv) {
+    if (original.source_format === "xlsx" && ["openxml-v1", "openxml-v2", XLSX_CONVERSION].includes(original.conversion_version) && original.canonical_csv) {
       try {
         const contract = importContract(original);
-        const converted = xlsxCsv(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
+        const reader = original.conversion_version === XLSX_CONVERSION ? xlsxCsvV3 : xlsxCsv;
+        const converted = reader(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
       } catch { canonicalValid = false; }

@@ -36,8 +36,8 @@ jobs:
         run: pip install --require-hashes -r services/api/requirements-dev.lock
       - name: Python lint, format and types
         run: |
-          ruff check services/api scripts/check-validator-parity.py
-          ruff format --check services/api scripts/check-validator-parity.py
+          ruff check services/api scripts/check-validator-parity.py scripts/converter_acceptance.py scripts/check-archive-imports.py
+          ruff format --check services/api scripts/check-validator-parity.py scripts/converter_acceptance.py scripts/check-archive-imports.py
           pyright
       - name: Verify PostgreSQL schema migration
         run: alembic -c services/api/alembic.ini upgrade head
@@ -54,10 +54,12 @@ jobs:
         run: |
           npm --prefix apps/web ci --ignore-scripts --no-audit --no-fund
           npm --prefix apps/desktop ci --ignore-scripts --no-audit --no-fund
-      - name: Cross-platform golden corpus and frozen replay archives
+      - name: Cross-platform golden corpus, converter acceptance and frozen replay archives
         env:
           PYTHONPATH: services/api
         run: python scripts/check-validator-parity.py
+      - name: Archived modules import only archived modules (replay closure)
+        run: python scripts/check-archive-imports.py
 
   web-build:
     runs-on: ubuntu-latest

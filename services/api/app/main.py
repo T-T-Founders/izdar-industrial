@@ -51,13 +51,13 @@ from .mfa import (
 from .integrity import build_evidence_manifest, check_integrity
 from .remediation import RULESET, GENESIS, new_event, revalidate
 from .ingestion import (
-    xlsx_csv,
     telemetry_csv,
     canonical_json,
     replay_input,
-    CONVERSION_XLSX,
+    converter_warnings,
     CONVERSION_TELEMETRY,
 )
+from .xlsx_import import prepare_xlsx
 from .pek_export import export_pek
 from .history import compare_imports, facility_history
 from .models import (
@@ -274,7 +274,10 @@ def validate_ephemeral(file: UploadFile = File(...)) -> dict:
     if not file.filename:
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     try:
-        return validate_csv_bytes(file.file.read(MAX_BYTES + 1), file.filename)
+        raw = file.file.read(MAX_BYTES + 1)
+        if file.filename.lower().endswith(".xlsx"):
+            return prepare_xlsx(validate_csv_bytes, CONTRACT, raw, file.filename, None, None)[0]
+        return validate_csv_bytes(raw, file.filename)
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -779,9 +782,19 @@ def create_import(
     created_at = import_moment()
     try:
         raw = file.file.read(MAX_BYTES + 1)
-        report = validate_csv_bytes(
-            raw, file.filename, facility.limit_profile_json, reference_time(created_at)
-        )
+        reference = reference_time(created_at)
+        canonical = source_format = conversion_version = None
+        if file.filename.lower().endswith(".xlsx"):
+            report, canonical, source_format, conversion_version = prepare_xlsx(
+                validate_csv_bytes,
+                CONTRACT,
+                raw,
+                file.filename,
+                facility.limit_profile_json,
+                reference,
+            )
+        else:
+            report = validate_csv_bytes(raw, file.filename, facility.limit_profile_json, reference)
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -801,7 +814,6 @@ def create_import(
         raise HTTPException(
             status_code=409, detail="This exact file was already imported for the facility"
         )
-    canonical = xlsx_csv(raw) if file.filename.lower().endswith(".xlsx") else None
     return persist_import(
         db,
         user,
@@ -810,8 +822,8 @@ def create_import(
         raw,
         report,
         canonical,
-        "xlsx" if canonical is not None else None,
-        CONVERSION_XLSX if canonical is not None else None,
+        source_format,
+        conversion_version,
         created_at=created_at,
     )
 
@@ -1153,6 +1165,7 @@ def remediate_import_row(
             batch_contract(batch),
             reference_time(batch.created_at),
         )
+        converter_warnings(batch, result)
     except (ValueError, CSVValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     updated = next((r for r in result["records"] if r["row"] == request.row_number), None)

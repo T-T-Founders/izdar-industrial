@@ -8,7 +8,7 @@ import { telemetryInput } from "./telemetry";
 import { ApiError } from "./errors";
 import type { AuditEvent, AuditPage, DataSource, Facility, ImportListItem, ImportReport, ImportSnapshot, LoginResponse, Page, Role, User } from "./types";
 import { validateCsvBytes as validateV1 } from "./validate-csv-v1";
-import { createValidator, CsvValidationError, validateCsvBytes } from "./validate-csv";
+import { addExcelDateWarnings, createValidator, CsvValidationError, EXCEL_DATE_CODE, validateCsvBytes } from "./validate-csv";
 
 const RULESET = "unified-2026-10-14-v3";
 const TENANT_ID = "00000000-0000-4000-8000-00000000a001";
@@ -246,6 +246,8 @@ export const mockApi: DataSource = {
       const mapping = new Map(effective.records.map((r, i) => [r.row, modified[i].row]));
       for (const r of effective.records) r.row = mapping.get(r.row)!;
       for (const i of effective.issues) i.row = mapping.get(i.row) ?? i.row;
+      // The canonical CSV rebuilt above no longer knows which timestamps were Excel serial dates.
+      addExcelDateWarnings(effective, report.issues.filter(i => i.code === EXCEL_DATE_CODE).map(i => i.row));
       const invalid = effective.issues.some(i => i.row === row.row && ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected"].includes(i.code));
       if (invalid) throw new ApiError(422, "Replacement must contain a quantified number");
       report.records = effective.records; report.issues = effective.issues;
