@@ -46,8 +46,24 @@ approved reverse-proxy deployment. Follow [API MFA guide](API_MFA.md)
 for enrollment, recovery, concurrency, key custody and revocation.
 
 For admin bootstrapping, use [the API setup documentation](V03_BACKEND.md)
-with a fresh synthetic tenant and a private password. The local API docs
-are available at `http://localhost:8000/docs` using Uvicorn's default port.
+with a fresh synthetic tenant and a private password.
+
+The interactive API docs (`/docs`, `/redoc`, `/openapi.json`) are **disabled by
+default**. For local development only, start the API with `IZDAR_ENABLE_DOCS=1`
+to serve them at `http://localhost:8000/docs`.
+
+**PostgreSQL only.** The API refuses to start with a non-PostgreSQL
+`IZDAR_DATABASE_URL`: one-time-code consumption and login throttling depend on
+PostgreSQL row and advisory locks, which SQLite does not provide. Run
+`docker compose up -d postgres` before `pytest`; the PostgreSQL-only concurrency
+tests then execute instead of being skipped. The test suite alone sets
+`IZDAR_ALLOW_SQLITE_TESTS=1` (see `services/api/tests/conftest.py`) to run its
+SQLite parametrization; never set it for a real deployment.
+
+Alembic revisions are frozen: never edit an existing file in
+`services/api/alembic/versions/`. Add a new revision and append its SHA-256 to
+`services/api/alembic/migrations-sha256.json` (`python scripts/check-migration-manifest.py --write`
+prints the manifest); CI fails on any edited, removed or unlisted revision.
 
 ## Web
 
@@ -69,7 +85,21 @@ corresponding complete second-factor sign-in screen.
 
 CI includes Desktop/SQLite security tests, Windows install/upgrade/restore
 QA, Web build, PostgreSQL migrations and API tests, Gateway tests on
-Windows/Linux, cross-engine parity, dependency audits and CodeQL.
+Windows/Linux, cross-engine parity and dependency audits. A CodeQL workflow
+is configured, but it is skipped while the repository is private (code
+scanning there requires GitHub Advanced Security); do not cite CodeQL
+results until it actually runs. Third-party GitHub Actions are pinned to
+full commit SHAs.
+
+### Branch protection
+
+Not currently enforced by the platform on this plan; the intended rulesets
+(repository settings, applied by an owner) are: pull request required with
+at least one approval from a non-author; required status checks `api-tests`,
+`web-build`, `desktop-security` and the gateway jobs; no force pushes or
+branch deletion on `main` and `release/izdar-1.0`; protected `v*` tags
+(no update or delete). Until then these are project policy and an author
+does not merge their own pull request without a second reviewer.
 
 Follow [Desktop release guide](DESKTOP_RELEASES.md). Green automation
 does not constitute regulatory approval, real electronic signing or

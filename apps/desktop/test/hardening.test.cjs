@@ -94,8 +94,9 @@ test("historical insertion-order hashes remain readable without rewriting",()=>{
   const event={sequence:1,import_id:"synthetic",row_number:2,field:"value",old_value:"1",new_value:"2",reason:"old",actor:"qa",timestamp:"2026-10-14T00:00:00Z",kind:"replace",source_sha256:"a".repeat(64),previous_hash:"0".repeat(64)};
   event.hash=createHash("sha256").update(JSON.stringify(event)).digest("hex");
   assert.equal(payloadHash(event),event.hash);
-  assert.ok(verifyChain([event],event.hash,event.source_sha256));
-  assert.equal(verifyChain([{...event,hash_version:"unknown"}],event.hash,event.source_sha256),false);
+  assert.ok(verifyChain([event],event.hash,event.source_sha256,"synthetic"));
+  assert.equal(verifyChain([event],event.hash,event.source_sha256,"other-import"),false);
+  assert.equal(verifyChain([{...event,hash_version:"unknown"}],event.hash,event.source_sha256,"synthetic"),false);
 });
 
 test("v2 imports keep their archived engine after the v3 switch",async()=>{
@@ -124,7 +125,7 @@ test("v3 imports keep rejecting future observations relative to the stored impor
     const org=await store.addOrganization("Synthetic future"), site=await store.addFacility(org.id,"PLANTA","Synthetic site");
     const input=Buffer.from(head+"o1,PLANTA,s,2026-10-01T10:00:00Z,CO2,-1,kg,raw\no2,PLANTA,s,2099-01-01T00:00:00Z,CO2,5,kg,raw\no3,PLANTA,s,2026-10-01T11:00:00Z,CO2,3,kg,raw\n");
     const imported=await store.importCsv(site.id,"future.csv",input);
-    assert.equal(imported.validation_ruleset,"unified-2026-10-14-v4");
+    assert.equal(imported.validation_ruleset,"unified-2026-10-14-v5");
     assert.equal(imported.issues.find(i=>i.code==="future_timestamp").row,3);
     // Simulate an import stored by Desktop 0.7 (v3): no screening snapshot.
     const v3=require("../src/validation-v3.cjs").createValidator(CONTRACT).validateCsv(input,"future.csv","PLANTA",null,imported.created_at);
@@ -146,4 +147,55 @@ test("v3 imports keep rejecting future observations relative to the stored impor
     store.db.run("UPDATE imports SET created_at='2100-01-01T00:00:00.000Z' WHERE id=?",[report.id]);
     assert.equal(store.verifyImport(report.id).status,"mismatch");
   } finally {if(store)await store.close();await fs.rm(folder,{recursive:true,force:true});}
+});
+
+test("a remediation chain copied from another import fails verification",async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),"izdar-chain-"));let store;
+  try {
+    store=await LocalStore.open(folder);
+    const org=await store.addOrganization("Synthetic chain A"), org2=await store.addOrganization("Synthetic chain B");
+    const siteA=await store.addFacility(org.id,"PLANTA","Synthetic site"), siteB=await store.addFacility(org2.id,"PLANTA","Synthetic site");
+    // The same source file in two places: only the import identity differs.
+    const a=await store.importCsv(siteA.id,"same.csv",csv), b=await store.importCsv(siteB.id,"same.csv",csv);
+    await store.remediateRow(a.id,2,"replace","0.0006","Synthetic correction");
+    assert.equal(store.verifyImport(a.id).status,"verified");
+    const raw=store.db.native;
+    const copied=raw.prepare("SELECT payload_json FROM row_remediations WHERE import_id=?").get(a.id);
+    const headA=raw.prepare("SELECT remediation_head FROM imports WHERE id=?").get(a.id).remediation_head;
+    raw.prepare("INSERT INTO row_remediations VALUES(?,?,?,?)").run("copied-event",b.id,1,copied.payload_json);
+    raw.prepare("UPDATE imports SET remediation_head=? WHERE id=?").run(headA,b.id);
+    assert.notEqual(store.verifyImport(b.id).status,"verified");
+  } finally { await store?.close(); await fs.rm(folder,{recursive:true,force:true}); }
+});
+
+test("protected destinations are resolved through links; data folder and backups are refused",async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),"izdar-paths-")), outside=await fs.mkdtemp(path.join(os.tmpdir(),"izdar-out-"));let store;
+  try {
+    store=await LocalStore.open(folder);
+    const link=path.join(outside,"alias.sqlite");
+    await fs.symlink(store.path,link);
+    assert.equal(store.isDatabasePath(link),true);
+    // A not-yet-existing sibling of the real database resolves through its parent directory.
+    await fs.symlink(folder,path.join(outside,"dir-alias"));
+    assert.equal(store.isDatabasePath(path.join(outside,"dir-alias","izdar-data.sqlite-wal")),true);
+    assert.equal(store.isDatabasePath(path.join(outside,"copy.sqlite")),false);
+    assert.equal(store.isInsideDataFolder(path.join(outside,"dir-alias","x.csv")),true);
+    assert.equal(store.isInsideDataFolder(path.join(outside,"x.csv")),false);
+    // Missing folders below a linked ancestor still resolve to the real location.
+    assert.equal(store.isInsideDataFolder(path.join(outside,"dir-alias","not","yet","x.csv")),true);
+    await assert.rejects(store.backupTo(path.join(store.backups,"backup-2026-10-16.sqlite")),/автоматических/);
+    await assert.rejects(store.backupTo(link),/рабочую базу/);
+    assert.equal((await store.backupTo(path.join(outside,"ok.sqlite"))).success,true);
+  } finally { await store?.close(); await fs.rm(folder,{recursive:true,force:true}); await fs.rm(outside,{recursive:true,force:true}); }
+});
+
+test("mapping preview hides internal exception text",async()=>{
+  const folder=await fs.mkdtemp(path.join(os.tmpdir(),"izdar-preview-"));let store;
+  try {
+    store=await LocalStore.open(folder);
+    const org=await store.addOrganization("Synthetic preview"), site=await store.addFacility(org.id,"PLANTA","Synthetic site");
+    const result=store.previewMapping(site.id,"x.csv",csv,null);
+    assert.deepEqual([result.rows,result.skipped],[[],[]]);
+    assert.doesNotMatch(result.error,/Cannot|undefined|TypeError/);
+  } finally { await store?.close(); await fs.rm(folder,{recursive:true,force:true}); }
 });

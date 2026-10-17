@@ -1,4 +1,5 @@
 "use strict";
+const FIXED_AT = "2026-10-01T00:00:00.000Z"; // frozen: fixtures must not depend on the clock
 const test = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs/promises"),
@@ -238,7 +239,7 @@ test("versioned approval protocol bounds decisions and refuses fabricated signin
         {
           id: require("node:crypto").randomUUID(),
           actor: "synthetic",
-          created_at: new Date().toISOString(),
+          created_at: FIXED_AT,
         },
       ),
     );
@@ -287,7 +288,7 @@ test("SQLite independently refuses a skipped decision or cross-facility decision
     {
       id: require("node:crypto").randomUUID(),
       actor: "synthetic",
-      created_at: new Date().toISOString(),
+      created_at: FIXED_AT,
     },
   );
   function attempt(payload, facility) {

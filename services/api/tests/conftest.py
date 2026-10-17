@@ -70,7 +70,7 @@ def workspace(tmp_path, monkeypatch, request):
 
     app.dependency_overrides[get_db] = db_override
     try:
-        with TestClient(app) as client:
+        with TestClient(app, client=("127.0.0.1", 50000)) as client:
             yield client, session_factory, facility_a, facility_b
     finally:
         app.dependency_overrides.clear()
@@ -79,6 +79,12 @@ def workspace(tmp_path, monkeypatch, request):
             with administrator.begin() as connection:
                 connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
             administrator.dispose()
+
+
+@pytest.fixture(autouse=True)
+def allow_sqlite_for_tests(monkeypatch):
+    # engine() refuses non-PostgreSQL URLs unless this opt-in is set (tests only).
+    monkeypatch.setenv("IZDAR_ALLOW_SQLITE_TESTS", "1")
 
 
 @pytest.fixture(autouse=True)

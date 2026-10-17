@@ -30,7 +30,9 @@ if (!process.versions.electron) {
   const { app, BrowserWindow, dialog } = require("electron"),
     { LocalStore } = require("../src/storage.cjs");
   const dir = process.env.IZDAR_APPROVAL_UI_DIR;
-  app.setPath("userData", dir);
+  // Exports go next to, never inside, the data folder (saving into it is refused).
+  const profile = path.join(dir, "profile");
+  app.setPath("userData", profile);
   app.disableHardwareAcceleration();
   const timer = setTimeout(() => {
     console.error("Approval UI timeout");
@@ -44,7 +46,7 @@ if (!process.versions.electron) {
   process.on("unhandledRejection", fail);
   process.on("uncaughtException", fail);
   (async () => {
-    const store = await LocalStore.open(dir),
+    const store = await LocalStore.open(profile),
       fixture = require("../test/helpers/report-fixture.cjs").reportFixture;
     const x = await fixture(store, "A"),
       other = await fixture(store, "B"),
@@ -88,7 +90,7 @@ if (!process.versions.electron) {
             canceled: false,
             filePath:
               saveMode === "database"
-                ? path.join(dir, "izdar-data.sqlite")
+                ? path.join(profile, "izdar-data.sqlite")
                 : path.join(dir, path.basename(options.defaultPath)),
           };
     app.once("browser-window-created", (_e, win) =>
@@ -101,9 +103,9 @@ if (!process.versions.electron) {
           await wait(()=>document.getElementById('facility-picker')?.value);document.querySelector('[data-lang="ru"]').click();await wait(async()=>document.documentElement.lang==='ru'&&(await window.izdar.getPreferences()).language==='ru');
           change('org-picker',c.organization);await wait(()=>document.getElementById('facility-picker').value===c.facility&&ready());
           document.querySelector('[data-nav="approvals"]').click();change('approval-period',c.period);await wait(()=>document.getElementById('approval-period')?.value===c.period&&ready());
-          assert(document.getElementById('approval-sign').disabled,'Signing must remain blocked');assert((await window.izdar.signingStatus()).available===false,'Fake signing capability');
+          assert(!document.getElementById('approval-sign'),'No signing control until a verified integration exists');assert((await window.izdar.signingStatus()).available===false,'Fake signing capability');
           document.getElementById('approval-probe').click();await wait(()=>ready()&&document.getElementById('approval-connection'));
-          assert(document.getElementById('approval-sign').disabled,'Connection probe enabled unverified signing');
+          assert(!document.getElementById('approval-sign'),'Connection probe exposed unverified signing');
           field('approval-report',c.report);field('approval-create-reason','Synthetic internal review');assert(document.getElementById('approval-create-form').checkValidity(),'Invalid package form');submit('approval-create-form');await wait(()=>document.getElementById('approval-preview')&&ready());
           let packet=(await window.izdar.listApprovalPackets(c.period))[0];assert((await window.izdar.getApprovalPacket(packet.id)).root.report_sha256===c.reportHash,'Wrong artifact pin');
           for(const decision of ['REQUESTED','RETURNED','REQUESTED','REVIEWED_INTERNALLY']){

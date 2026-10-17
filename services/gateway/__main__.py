@@ -24,6 +24,20 @@ from .gateway_v1 import (
 from .spool import Spool
 
 
+BACKOFF_CAP_MS = 60000
+UNREACHABLE = {"timeout", "offline"}
+
+
+def backoff_ms(interval_ms: int, unreachable_ticks: int) -> int:
+    """Delay before the next poll: interval, doubled per consecutive unreachable tick.
+
+    Capped at max(interval, BACKOFF_CAP_MS) so a down device is not hammered with
+    reconnect attempts; one tick with any answer resets it. The delay only spaces
+    future ticks; past slots are never re-polled.
+    """
+    return min(interval_ms * 2 ** min(unreachable_ticks, 16), max(interval_ms, BACKOFF_CAP_MS))
+
+
 def export_destination(path: Path, spool: Path):
     path = path.resolve()
     protected = {
@@ -133,24 +147,32 @@ def cli(argv=None):
         spool = Spool(args.spool, args.max_ticks)
         if args.command == "collect":
             spool.create_run(args.run, config)
+            unreachable_ticks = 0
             for index in range(args.count):
                 last = spool.db.execute(
                     "SELECT MAX(sequence) FROM ticks WHERE run_id=?", (args.run,)
                 ).fetchone()[0]
                 sequence = last + 1 if last is not None else 0
                 planned = synthetic_time(config, sequence) if simulated else now()
-                result = capture(spool, args.run, sequence, planned, args.allow_read_only_network)
-                print(
-                    canonical(
-                        {
-                            "sequence": result["sequence"],
-                            "synthetic": result["synthetic"],
-                            "qualities": [s["quality"] for s in result["samples"]],
-                        }
-                    ).decode()
+                notes = []
+                result = capture(
+                    spool, args.run, sequence, planned, args.allow_read_only_network, notes
                 )
+                line = {
+                    "sequence": result["sequence"],
+                    "synthetic": result["synthetic"],
+                    "qualities": [s["quality"] for s in result["samples"]],
+                }
+                if notes:
+                    # Transient console diagnostic only; not part of the journal.
+                    line["modbus_exceptions"] = notes
+                print(canonical(line).decode())
+                if all(s["quality"] in UNREACHABLE for s in result["samples"]):
+                    unreachable_ticks += 1
+                else:
+                    unreachable_ticks = 0
                 if not simulated and index + 1 < args.count:
-                    time.sleep(args.interval_ms / 1000)
+                    time.sleep(backoff_ms(args.interval_ms, unreachable_ticks) / 1000)
         elif args.command == "recover":
             print(canonical({"interrupted_results_recorded": spool.recover(args.run)}).decode())
         elif args.command == "verify":

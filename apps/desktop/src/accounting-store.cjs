@@ -136,7 +136,7 @@ class AccountingStore {
     const imports = new Map(ids.map(id => {
       let report = null, verified = false;
       try { verified = this.store.verifyImport(id).status === "verified"; report = this.store.getImport(id); }
-      catch { /* Failed provenance is a blocked input, never a zero. */ }
+      catch { console.warn("IZDAR: import provenance check failed (provenance_unreadable)"); /* A blocked input, never a zero. */ }
       return [id, { verified, report }];
     }));
     const valid = [], findings = [];

@@ -1,11 +1,13 @@
 "use strict";
 const { createHash } = require("node:crypto");
+const { createValidator: createV5 } = require("./validation-v5.cjs");
 const { createValidator: createV4 } = require("./validation-v4.cjs");
 const { createValidator } = require("./validation-v3.cjs");
 const { validateCsv: validateV2, createValidator: createV2 } = require("./validation-v2.cjs");
 const { validateCsv: validateLegacy } = require("./validation-legacy.cjs");
 const { validateCsv: validateV1 } = require("./validation-v1.cjs");
-const RULESET = "unified-2026-10-14-v4";
+const RULESET = "unified-2026-10-14-v5";
+const RULESET_V4 = "unified-2026-10-14-v4";
 const RULESET_V3 = "unified-2026-10-14-v3";
 const RULESET_V2 = "unified-2026-10-14-v2";
 const GENESIS = "0".repeat(64);
@@ -17,13 +19,14 @@ const payloadHash = entry => {
   const canonical = fields.hash_version ? Object.fromEntries(Object.keys(fields).sort().map(k => [k, fields[k]])) : fields;
   return hash(JSON.stringify(canonical));
 };
-function verifyChain(events, head, source) {
+// Each event must belong to the import being verified: a chain copied from another import fails.
+function verifyChain(events, head, source, importId) {
   let previous=GENESIS;
   for (let i=0; i<events.length; i++) {
     const e=events[i];
     let digest;
     try { digest=payloadHash(e); } catch { return false; }
-    if (e.sequence!==i+1 || e.previous_hash!==previous || e.source_sha256!==source || e.hash!==digest) return false;
+    if (e.sequence!==i+1 || e.previous_hash!==previous || e.source_sha256!==source || e.import_id!==importId || e.hash!==digest) return false;
     previous=e.hash;
   }
   return previous===(head || GENESIS);
@@ -40,7 +43,7 @@ function newEvent(importId,row,oldValue,newValue,reason,actor,stamp,kind,events,
   return event;
 }
 // v3 depends on the import's own reference time; replay never substitutes "now".
-// v4 also depends on the screening snapshot (history, reporting offset) stored with the import.
+// v4/v5 also depend on the screening snapshot (history, reporting offset) stored with the import.
 function baseline(bytes,filename,facility,profile,ruleset,contract=null,reference=null,screening=null) {
   if (ruleset===null) return validateLegacy(bytes,filename,facility);
   if (ruleset==="unified-2026-10-14") return validateV1(bytes,filename,facility,profile);
@@ -49,10 +52,12 @@ function baseline(bytes,filename,facility,profile,ruleset,contract=null,referenc
     if (!contract || typeof reference!=="string") throw Error("Import contract snapshot and reference time are required");
     return createValidator(contract).validateCsv(bytes,filename,facility,profile,reference);
   }
-  if (ruleset===RULESET) {
+  if (ruleset===RULESET_V4 || ruleset===RULESET) {
     if (!contract || typeof reference!=="string" || !screening || typeof screening!=="object")
       throw Error("Import contract, reference time and screening snapshot are required");
-    return createV4(contract).validateCsv(bytes,filename,facility,profile,reference,screening);
+    // Each tag binds its own frozen module; v5 never replays a v4 import or the reverse.
+    const create = ruleset===RULESET ? createV5 : createV4;
+    return create(contract).validateCsv(bytes,filename,facility,profile,reference,screening);
   }
   throw Error("Unknown validation ruleset");
 }
@@ -75,8 +80,8 @@ function replay(bytes,filename,facility,profile,ruleset,events,contract=null,ref
   const escape=s => /[",\r\n]/.test(String(s)) ? '"'+String(s).replace(/"/g,'""')+'"' : String(s);
   const csv=[HEAD.join(","),...[...rows.values()].sort((a,b)=>a.row-b.row).map(row=>HEAD.map(key=>escape(row[key])).join(","))].join("\n")+"\n";
   const oldRows=[...rows.keys()].sort((a,b)=>a-b);
-  if (ruleset===RULESET) {
-    // v4: confirmations are an engine input (rebuilt CSV row = position + 2), so every
+  if (ruleset===RULESET_V4 || ruleset===RULESET) {
+    // v4/v5: confirmations are an engine input (rebuilt CSV row = position + 2), so every
     // screening finding, quality and total is recomputed by the same code path.
     const confirmed=oldRows.map((row,i)=>confirmations.has(row)?i+2:null).filter(row=>row!==null);
     const result=baseline(Buffer.from(csv),filename,facility,profile,ruleset,contract,reference,{...screening,confirmed});
@@ -101,4 +106,4 @@ function replay(bytes,filename,facility,profile,ruleset,events,contract=null,ref
   effective.dataset=source.dataset;
   return effective;
 }
-module.exports={RULESET,RULESET_V3,baseline,GENESIS,payloadHash,verifyChain,newEvent,replay};
+module.exports={RULESET,RULESET_V3,RULESET_V4,baseline,GENESIS,payloadHash,verifyChain,newEvent,replay};

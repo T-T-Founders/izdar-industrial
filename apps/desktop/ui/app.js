@@ -114,7 +114,7 @@ function canonicalRowOf(imported, fileRow) {
 // A row field starts at the first measurement row of the chosen file and follows a file change until edited.
 const rowInput = (id, importId) => {
   const first = importId ? String(fileRowOf(importId, 2)) : "";
-  return '<input class="form-input" id="' + id + '" required type="number" min="1" step="1" inputmode="numeric" value="' + first + '" data-auto="' + first + '" />';
+  return '<input class="form-input" id="' + id + '" required type="number" min="1" step="1" inputmode="numeric" value="' + html(first) + '" data-auto="' + html(first) + '" />';
 };
 document.addEventListener("change", event => {
   // A period chosen by hand is kept when the forecast screen is left.
@@ -527,7 +527,7 @@ function intakeView() {
     (statuses.length ? '<h3 class="subhead">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
       STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
-    '<h3 class="subhead">' + html(t("intake.preview")) + '</h3>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
+    '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
       preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
     '<div class="actions subhead"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
@@ -1254,7 +1254,7 @@ function financeView() {
           '><button type="button" class="link" data-finance-open="' +
           html(r.id) +
           '">v' +
-          r.version +
+          html(r.version) +
           " · " +
           html(date(r.created_at)) +
           "</button></li>",
@@ -1267,7 +1267,7 @@ function financeView() {
       '" id="finance-preview" aria-live="polite"><h2>' +
       html(financeLabel(result.status)) +
       " · v" +
-      m.version +
+      html(m.version) +
       "</h2><p>" +
       html(
         financeLabel("sourceState") +
@@ -1344,7 +1344,7 @@ function financeView() {
             html(
               r.code +
                 " v" +
-                r.version +
+                html(r.version) +
                 " · " +
                 formatDecimal(r.rate) +
                 " " +
@@ -1393,7 +1393,7 @@ function financeView() {
       '</p><button type="button" class="link" data-finance-open="' +
       html(latest.id) +
       '">v' +
-      latest.version +
+      html(latest.version) +
       "</button></section>"
     : "";
   const scenarioForm =
@@ -1443,7 +1443,7 @@ function financeView() {
                   r.id,
                   r.code +
                     " v" +
-                    r.version +
+                    html(r.version) +
                     " · " +
                     formatDecimal(r.rate) +
                     " " +
@@ -1508,7 +1508,7 @@ function financeView() {
           html(
             r.code +
               " v" +
-              r.version +
+              html(r.version) +
               " · " +
               formatDecimal(r.rate) +
               " " +
@@ -1724,7 +1724,7 @@ function reportsView(){
   '<details class="more"><summary>'+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
   reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>'+
   '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
- const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+m.version+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li><span class="badge '+(i.severity==='blocking'?'error':'plain')+'">'+html(reportLabel(i.severity))+'</span> '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li><span class="badge '+(i.severity==='blocking'?'error':'plain')+'">'+html(reportLabel(i.severity))+'</span> '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
   techDetails([[t('ui.checkCode'),draft.output_sha256],[t('ui.author'),m.actor+' · '+date(m.created_at)]])+downloadButtons('data-report-export')+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><h3 class="subhead">'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</h3>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
  const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
  return note(reportLabel('disclaimer'))+context+preview+inputForm+history;
@@ -1786,8 +1786,7 @@ function approvalsView() {
   const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
   const context = note(approvalLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
     // Electronic signature stays visibly unavailable; the connection check is there for the specialist.
-    '<details><summary>' + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button>' +
-    '<button type="button" class="btn secondary" id="approval-sign" disabled>' + html(approvalLabel('sign')) + '</button></div>' +
+    '<details><summary>' + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
     (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') + '</details></section>';
   const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><form id="approval-create-form">' +
     field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + date(r.created_at)]), choices[0].id)) +

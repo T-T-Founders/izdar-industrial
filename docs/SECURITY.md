@@ -1,6 +1,6 @@
 # IZDAR Industrial — security and trust boundaries
 
-**Current editions:** Desktop **1.0.0 engineering preview**;
+**Current editions:** Desktop **1.0.x engineering preview** (current: see `apps/desktop/package.json`);
 Web **0.5.0-alpha** and API **0.4.1-alpha** are separate.
 **Website:** https://izdar.org
 
@@ -86,7 +86,7 @@ WAL-aware restore, limits and remaining methodology requirements.
 - Only authenticated `admin`/`engineer` roles may submit a correction. Read-only `auditor` users can inspect the audit record but not alter it; every operation remains scoped to the caller's tenant.
 - The correction must specify an existing row and a nonempty human explanation (up to 1000 characters). Replacement must be a valid quantified numeric value. A confirm action can acknowledge a statistical anomaly without changing the measurement, but cannot confirm arbitrary format errors.
 - Source CSV bytes, source SHA-256, the import-time ruleset and source-specific limit profile are never overwritten by a correction. A correction appends a linked event, updates the effective report and creates an audit record in the same transaction. Older ledger entries must never be modified or deleted.
-- The per-import hash head, event sequence and `previous_hash` are checked on integrity verification and before subsequent corrections; tampering blocks further remediation. The PostgreSQL event table has an UPDATE/DELETE prevention trigger. SQLite applies checks at the application layer; OS-level access controls and backups are still necessary.
+- The per-import hash head, event sequence and `previous_hash` are checked on integrity verification and before subsequent corrections; tampering blocks further remediation. The PostgreSQL event table has an UPDATE/DELETE prevention trigger. SQLite additionally denies UPDATE/DELETE on the ledger through local triggers and applies chain checks at the application layer (each event must also carry the verified import's own `import_id`; the API checks `import_id` and `tenant_id` the same way); OS-level access controls and backups are still necessary.
 - A malicious database superuser, a tampered binary, or full database replacement can bypass these application-level controls. This is **not cryptographic nonrepudiation or immutable storage in the regulatory/legal sense**. True tamper resistance requires external signatures, independently stored signed checkpoints and governed log retention.
 - The Electron renderer's restricted IPC bridge remains the only way to edit local records; the web frontend never uses an unrestricted mutation endpoint. Audit summaries should avoid exposing tokens or passwords. This workflow is not permission to use IZDAR for certified Kazakhstan environmental compliance reporting.
 
@@ -104,6 +104,10 @@ WAL-aware restore, limits and remaining methodology requirements.
 ### Database write-once controls
 
 Alembic migration `20261014_0004` installs PostgreSQL `BEFORE UPDATE OR DELETE` guards on **both** `row_remediations` and `audit_events`. Application roles must not own or disable these triggers; the CI migration test checks their presence. SQLite offline remediation events are likewise protected against update/delete through local triggers. Append-only rows remain vulnerable to privileged database replacement or trigger disabling, so verification is explicitly tamper-evident rather than independently signed nonrepudiation.
+
+### Desktop facility settings are not evidence records
+
+On Desktop, changes to a facility's QC limit profile, reporting-day offset and remembered file layouts are plain `UPDATE`s without an append-only change record (the API logs `facility.limits_updated`). Each import snapshots the profile, offset and layout it was made with and seals them, so historical results stay reproducible, but who changed a threshold and when is **not** provable on Desktop. Treat the QC profile as operator configuration, not as an evidence record.
 
 ### New bounded formats and inert exports
 
@@ -188,3 +192,39 @@ inputs; native export protects database sidecars. Forecast records are append-on
 Core bindings and replay hashes checked, stale inputs cannot create new estimates.
 No renderer networking, new dependency or source/correction mutation. OS attribution
 and external methodology/pilot limits are documented in INTERVAL_FORECAST.md.
+
+
+## API account identifiers and early pilot databases
+
+**E-mail uniqueness is global across tenants.** Sign-in takes only an e-mail and a
+password, so the account must be resolved without a tenant; per-tenant uniqueness
+would make that ambiguous. Consequence (accepted, CWE-204): a tenant administrator
+who tries to create a user with an address that already exists in another tenant
+receives HTTP 409 where a fresh address returns 201, which reveals that the address
+is registered somewhere and blocks it for the other tenant. The 409 text is generic
+and names neither the tenant nor the cause. Where this matters, issue accounts from
+unique per-tenant mailbox names or deploy one API/database per tenant. A tenant
+selector in the login request plus a `(tenant_id, email)` unique constraint would
+remove the leak but changes the sign-in contract and needs its own migration.
+
+**Alembic history.** Revisions `20261014_0001` to `0008` are frozen by
+`services/api/alembic/migrations-sha256.json` and a CI check. Revisions 0003 and
+0004 were edited after first being committed (the `import_batches.validation_ruleset`
+column and the `izdar_audit_events_immutable` trigger were added late). A database
+migrated with the earliest form of those files reports the same `alembic_version`
+but may lack them. Verify every early pilot database once:
+
+```sql
+SELECT EXISTS (SELECT 1 FROM information_schema.columns
+               WHERE table_name = 'import_batches' AND column_name = 'validation_ruleset')
+       AS has_validation_ruleset;
+SELECT EXISTS (SELECT 1 FROM pg_trigger
+               WHERE tgname = 'izdar_audit_events_immutable' AND NOT tgisinternal)
+       AS has_audit_trigger;
+```
+
+Both must be `true`. Revision `20261016_0008` (re)creates the audit trigger with its own
+function (`audit_events is append-only`), so `alembic upgrade head` repairs a missing
+trigger. A missing column is not repaired by it: add
+`ALTER TABLE import_batches ADD COLUMN validation_ruleset VARCHAR(32);` by hand (nullable,
+as in 0003) or re-create the pilot database from `head`.

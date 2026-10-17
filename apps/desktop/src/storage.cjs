@@ -16,7 +16,11 @@ const { contractHash, importContract, importScreening, confirmableCodes } = requ
 const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
-const { xlsxCsv } = require("./xlsx.cjs");
+// openxml-v1/v2 imports replay through the frozen lenient reader; new imports use openxml-v3.
+const { xlsxCsv } = require("./xlsx-v1.cjs");
+const { xlsxCsv: xlsxCsvV3 } = require("./xlsx-v2.cjs");
+const XLSX_CONVERSION = "openxml-v3";
+const { userFacing } = require("./security.cjs");
 const { ACCOUNTING_SCHEMA_VERSION, migrateAccounting, verifyAccountingSchema } = require("./accounting-schema.cjs");
 const { AccountingStore } = require("./accounting-store.cjs");
 const { CoreStore } = require("./core-store.cjs");
@@ -51,7 +55,7 @@ function reportingOffset(facility) {
 // A facility remembers its last 10 confirmed file layouts, newest first.
 function rememberedLayouts(facility) {
   try { const value = JSON.parse(facility.intake_mapping_json || "[]"); return Array.isArray(value) ? value : []; }
-  catch { return []; }
+  catch { console.warn("IZDAR: remembered layouts unreadable (layouts_unreadable)"); return []; }
 }
 
 // Every stored input a replay depends on, sealed at import time: an edit that leaves
@@ -102,6 +106,24 @@ async function atomicWrite(destination, bytes) {
     if (handle) await handle.close().catch(() => {});
     await fsp.rm(temp, { force: true }).catch(() => {});
   }
+}
+
+// Real location of a path (links resolved); missing trailing parts resolve through the nearest existing ancestor.
+function canonicalPath(file) {
+  let base = path.resolve(file), rest = [], real;
+  for (;;) {
+    try { real = path.join(fs.realpathSync.native(base), ...rest); break; }
+    catch {
+      const parent = path.dirname(base);
+      if (parent === base) { real = path.resolve(file); break; }
+      rest.unshift(path.basename(base)); base = parent;
+    }
+  }
+  return process.platform === "win32" ? real.toLowerCase() : real;
+}
+function isInside(directory, file) {
+  const relative = path.relative(canonicalPath(directory), canonicalPath(file));
+  return !!relative && !relative.startsWith("..") && !path.isAbsolute(relative);
 }
 
 function validateLabel(value, field) {
@@ -303,7 +325,7 @@ class LocalStore {
       if (process.platform !== "win32") await fsp.chmod(temp, 0o600);
       const handle = await fsp.open(temp, "r+");
       try { await handle.sync(); } finally { await handle.close(); }
-      await fsp.rename(temp, destination);
+      await replaceFile(temp, destination);
     } finally { await fsp.rm(temp, { force: true }); }
   }
   async _dailyBackup(force = false) {
@@ -445,7 +467,12 @@ class LocalStore {
   async importCsv(facilityId, filename, originalBytes) {
     checkedFilename(filename);
     if (!selectOne(this.db, "SELECT id FROM facilities WHERE id=?", [facilityId])) throw new Error("Площадка не найдена");
-    const canonical = typeof filename === "string" && filename.toLowerCase().endsWith(".xlsx") ? xlsxCsv(originalBytes, CONTRACT) : null;
+    const isXlsx = typeof filename === "string" && filename.toLowerCase().endsWith(".xlsx");
+    let canonical = null;
+    if (isXlsx) {
+      if (!Buffer.isBuffer(originalBytes) || !originalBytes.length || originalBytes.length > CONTRACT.max_bytes) throw new Error("Требуется XLSX размером до 2 МиБ без пути в имени");
+      try { canonical = xlsxCsvV3(originalBytes, CONTRACT); } catch (error) { throw new Error("Не удалось прочитать XLSX: " + error.message); }
+    }
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     // Site settings and the history snapshot are read inside the serialized write, so two
     // imports in flight see each other and a settings change made just before applies.
@@ -454,7 +481,9 @@ class LocalStore {
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       // The same instant is the stored created_at and the future-timestamp reference.
       const createdAt = now();
-      const { report, screening } = this._screenedReport(originalBytes, filename, facility, profile, createdAt);
+      // XLSX: the validator sees the canonical CSV produced above (same bytes that are stored and replayed).
+      const { report, screening } = this._screenedReport(canonical || originalBytes, canonical ? "canonical.csv" : filename, facility, profile, createdAt);
+      if (canonical) { report.dataset.filename = filename; report.dataset.sha256 = createHash("sha256").update(originalBytes).digest("hex"); }
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256])) {
         throw new Error("Этот файл уже сохранён для выбранной площадки");
       }
@@ -463,7 +492,7 @@ class LocalStore {
         summary_json: JSON.stringify(report.summary), records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues),
         totals_json: JSON.stringify(report.totals), timeline_json: JSON.stringify(report.timeline), created_at: createdAt,
         limit_profile_json: profile ? JSON.stringify(profile) : null, validation_ruleset: RULESET, canonical_csv: canonical, canonical_sha256: canonicalHash,
-        source_format: canonical ? "xlsx" : null, conversion_version: canonical ? "openxml-v2" : null,
+        source_format: canonical ? "xlsx" : null, conversion_version: canonical ? XLSX_CONVERSION : null,
         contract_snapshot_json: JSON.stringify(CONTRACT), contract_sha256: contractHash(CONTRACT), screening_options_json: JSON.stringify(screening) });
       return this.getImport(id);
     });
@@ -521,7 +550,7 @@ class LocalStore {
       const { rows, skipped } = intake.inspect(intake.readSource(bytes, filename), mapping, facility.code);
       // The preview must fail exactly where the import would.
       return { rows: rows.slice(0, 5), skipped, error: foreignFacilities(rows.map(r => r.values[1]), facility.code) || undefined };
-    } catch (error) { return { rows: [], skipped: [], error: error.message }; }
+    } catch (error) { return { rows: [], skipped: [], error: userFacing(String(error?.message || error)) ? error.message : "Неверный запрос" }; }
   }
   async importMapped(facilityId, filename, originalBytes, mapping) {
     checkedFilename(filename);
@@ -601,7 +630,7 @@ class LocalStore {
     for (const key of ["summary_json", "records_json", "issues_json", "totals_json", "timeline_json", "source_rows_json", "limit_profile_json"])
       if (row[key] !== null && parsed(row[key]) === undefined) throw new Error("Данные импорта повреждены: восстановите базу из резервной копии");
     let confirmable = [], reportingDay = null;
-    try { confirmable = confirmableCodes(row); reportingDay = importScreening(row)?.reporting_utc_offset_minutes ?? null; } catch { confirmable = []; }
+    try { confirmable = confirmableCodes(row); reportingDay = importScreening(row)?.reporting_utc_offset_minutes ?? null; } catch { console.warn("IZDAR: import contract unreadable (contract_unreadable)"); confirmable = []; }
     return {
       id: row.id, facility_id: row.facility_id, created_at: row.created_at,
       dataset: { filename: row.filename, sha256: row.sha256, schema: "demo-observations-v0.1", mode: "local", canonical_sha256: row.canonical_sha256, source_format: row.source_format || "csv" },
@@ -624,15 +653,16 @@ class LocalStore {
     const bytes = Buffer.from(original.original_csv);
     const hash = createHash("sha256").update(bytes).digest("hex");
     const events=this.remediationHistory(id);
-    const checksChain=verifyChain(events,original.remediation_head,original.sha256);
+    const checksChain=verifyChain(events,original.remediation_head,original.sha256,id);
     let canonicalValid = original.source_format === null && original.canonical_csv === null && original.canonical_sha256 === null && original.conversion_version === null;
-    if (original.source_format === "xlsx" && ["openxml-v1", "openxml-v2"].includes(original.conversion_version) && original.canonical_csv) {
+    if (original.source_format === "xlsx" && ["openxml-v1", "openxml-v2", XLSX_CONVERSION].includes(original.conversion_version) && original.canonical_csv) {
       try {
         const contract = importContract(original);
-        const converted = xlsxCsv(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
+        const reader = original.conversion_version === XLSX_CONVERSION ? xlsxCsvV3 : xlsxCsv;
+        const converted = reader(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
-      } catch { canonicalValid = false; }
+      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
     }
     if (CONVERTERS.has(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
       try {
@@ -643,7 +673,7 @@ class LocalStore {
           createHash("sha256").update(converted).digest("hex") === original.canonical_sha256 &&
           (original.source_rows_json === null ? !converter.sourceRows :
             Boolean(converter.sourceRows) && JSON.stringify(converter.sourceRows(source, mapping, facility.code)) === original.source_rows_json);
-      } catch { canonicalValid = false; }
+      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
     }
     const replayBytes = original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes;
     const replayFilename = original.canonical_csv ? "canonical.csv" : original.filename;
@@ -652,9 +682,9 @@ class LocalStore {
       recalculated = replay(replayBytes,replayFilename,facility.code,
         original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null,
         original.validation_ruleset,events,importContract(original),original.created_at,importScreening(original));
-    } catch { recalculated = {}; }
+    } catch { console.warn("IZDAR: import replay failed (replay_failed)"); recalculated = {}; }
     let saved;
-    try { saved = this.getImport(id); } catch { saved = {}; }
+    try { saved = this.getImport(id); } catch { console.warn("IZDAR: stored import unreadable (import_unreadable)"); saved = {}; }
     const checks = {
       // Imports made by intake-v3 always carry a seal; older ones never had one.
       inputs: original.input_seal ? inputSeal(original) === original.input_seal : ![intake.VERSION, gateway.VERSION].includes(original.conversion_version),
@@ -727,15 +757,19 @@ class LocalStore {
     for (const name of old.slice(0, -5)) await fsp.rm(path.join(this.backups, name));
     return { destination: dest, persisted: true };
   }
-  /** True for the database file and its WAL/shared-memory companions (case-insensitive on Windows). */
+  /** True for the database file and its WAL/shared-memory companions; symlinks, junctions and 8.3 names are resolved first. */
   isDatabasePath(destination) {
-    const normalized = value => process.platform === "win32" ? value.toLowerCase() : value, target = normalized(path.resolve(destination));
-    return [this.path, this.path + "-wal", this.path + "-shm", this.path + "-journal"].some(file => normalized(file) === target);
+    const target = canonicalPath(destination);
+    return ["", "-wal", "-shm", "-journal"].some(suffix => canonicalPath(this.path + suffix) === target);
   }
+  /** True when the destination lies inside the application data folder (database, backups, preferences). */
+  isInsideDataFolder(destination) { return isInside(path.dirname(this.path), destination); }
   async backupTo(destination) {
     await this.flush();
     const resolved = path.resolve(destination);
     if (this.isDatabasePath(resolved)) throw new Error("Нельзя перезаписать рабочую базу");
+    // A manual copy named like a daily backup would be rotated away with the automatic ones.
+    if (isInside(this.backups, resolved)) throw new Error("Нельзя сохранять копию в папку автоматических резервных копий");
     await this._snapshot(resolved);
     return { success: true, destination };
   }

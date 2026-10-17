@@ -14,14 +14,16 @@ from .models import ImportBatch
 from .validation import CSVValidationError, reference_time
 from .remediation import revalidate, verify_chain
 from .contracts import batch_contract
-from .ingestion import check_conversion, replay_input
+from .ingestion import check_conversion, converter_warnings, replay_input
 
 
 def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any]:
     source_sha256 = hashlib.sha256(batch.original_bytes).hexdigest()
     checks: dict[str, bool] = {"original_sha256": source_sha256 == batch.sha256}
     events = detail.get("remediations", [])
-    checks["remediation_chain"] = verify_chain(events, batch.remediation_head, batch.sha256)
+    checks["remediation_chain"] = verify_chain(
+        events, batch.remediation_head, batch.sha256, batch.id, batch.tenant_id
+    )
     try:
         facility_code = detail["records"][0]["facility_id"] if detail["records"] else ""
         checks["canonical_source"] = check_conversion(batch, facility_code)
@@ -35,6 +37,7 @@ def check_integrity(batch: ImportBatch, detail: dict[str, Any]) -> dict[str, Any
             batch_contract(batch),
             reference_time(batch.created_at),
         )
+        converter_warnings(batch, regenerated)
     except (CSVValidationError, ValueError, KeyError, TypeError):
         checks.update(
             {

@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import secrets
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import (
@@ -22,6 +23,9 @@ from fastapi import (
     Request,
     Response,
 )
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
@@ -36,14 +40,18 @@ from .login_guard import (
     clear_login_failures,
     enforce_login_limit,
     enforce_mfa_limit,
+    ip_throttle_retry_after,
     register_login_failure,
     resolve_client_ip,
+    validate_login_limit_config,
+    validate_trusted_proxies_config,
 )
 from .mfa import (
     decrypt_totp_secret,
     encrypt_totp_secret,
     generate_recovery_codes,
     generate_totp_secret,
+    token_key_version,
     get_otpauth_uri,
     verify_and_consume_recovery_code,
     verify_totp_code,
@@ -51,13 +59,13 @@ from .mfa import (
 from .integrity import build_evidence_manifest, check_integrity
 from .remediation import RULESET, GENESIS, new_event, revalidate
 from .ingestion import (
-    xlsx_csv,
     telemetry_csv,
     canonical_json,
     replay_input,
-    CONVERSION_XLSX,
+    converter_warnings,
     CONVERSION_TELEMETRY,
 )
+from .xlsx_import import prepare_xlsx
 from .pek_export import export_pek
 from .history import compare_imports, facility_history
 from .models import (
@@ -81,6 +89,7 @@ from .security import (
     verify_password,
     locked_auth_user,
 )
+from .body_limit import UploadSizeLimitMiddleware
 from .security_headers import SecurityHeadersMiddleware
 from .contracts import batch_contract, contract_hash
 from .validation import (
@@ -92,11 +101,43 @@ from .validation import (
     _profiles,
 )
 
+
+def _startup_checks() -> None:
+    """Fail closed on malformed proxy-trust / throttling configuration."""
+    validate_trusted_proxies_config()
+    validate_login_limit_config()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    _startup_checks()
+    yield
+
+
+# Interactive docs and the schema map are opt-in (IZDAR_ENABLE_DOCS=1).
+_docs = os.getenv("IZDAR_ENABLE_DOCS") == "1"
 app = FastAPI(
     title="IZDAR Industrial API",
     version="0.4.1-alpha",
     description="Restricted development API for CSV/XLSX/telemetry quality validation, authorization and import history",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """422 body without the rejected `input`, which may be a password or OTP."""
+    errors = [
+        {k: v for k, v in e.items() if k not in ("input", "ctx", "url")} for e in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
+# Innermost: oversized uploads are refused before multipart parsing.
+app.add_middleware(UploadSizeLimitMiddleware, max_body_bytes=MAX_BYTES)
 app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(administration_router)
 origins = [
@@ -115,6 +156,7 @@ app.add_middleware(
 
 
 class LoginInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
 
@@ -132,7 +174,7 @@ class MfaCodeInput(BaseModel):
 
 class MfaSetupInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    password: str | None = Field(default=None, min_length=1, max_length=256)
+    password: str = Field(min_length=1, max_length=256)
     code: str | None = Field(default=None, min_length=6, max_length=64)
 
 
@@ -274,7 +316,10 @@ def validate_ephemeral(file: UploadFile = File(...)) -> dict:
     if not file.filename:
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     try:
-        return validate_csv_bytes(file.file.read(MAX_BYTES + 1), file.filename)
+        raw = file.file.read(MAX_BYTES + 1)
+        if file.filename.lower().endswith(".xlsx"):
+            return prepare_xlsx(validate_csv_bytes, CONTRACT, raw, file.filename, None, None)[0]
+        return validate_csv_bytes(raw, file.filename)
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -291,7 +336,15 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
     if user is None or not user.active or not password_valid:
         register_login_failure(db, subject, client_ip=client_ip, email=email, commit=False)
         distributed = check_distributed_spray(db, email)
+        ip_retry = ip_throttle_retry_after(db, client_ip)
         db.commit()
+        if ip_retry is not None:
+            # Soft per-IP limit: applies only to FAILED credentials, never to correct ones.
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed sign-in attempts from this IP address. Try again later.",
+                headers={"Retry-After": str(ip_retry)},
+            )
         if distributed:
             raise HTTPException(
                 status_code=429,
@@ -325,7 +378,6 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
             "mfa_required": True,
             "mfa_token": raw_challenge,
             "expires_at": expires.isoformat(),
-            "user": user_payload(user),
         }
 
     clear_login_failures(db, subject, client_ip=client_ip, email=email)
@@ -448,7 +500,7 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
 
 @app.post("/api/v1/auth/mfa/setup", tags=["auth"])
 def setup_mfa(
-    payload: MfaSetupInput | None = None,
+    payload: MfaSetupInput,
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -456,15 +508,20 @@ def setup_mfa(
     if u is None:
         raise HTTPException(status_code=404, detail="User not found")
 
+    # Initial enrollment also needs the current password: a stolen bearer token alone
+    # must not bind an attacker's authenticator (which revokes the owner's sessions).
+    if not verify_password(u.password_hash, payload.password):
+        store_audit(db, u, "auth.mfa_setup_rejected", "user", u.id, {"reason": "bad_password"})
+        db.commit()
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
     # If MFA is already enabled, re-authentication is mandatory to initiate factor rotation (R1)
     if u.totp_enabled:
-        if not payload or not payload.password or not payload.code:
+        if not payload.code:
             raise HTTPException(
                 status_code=400,
                 detail="Password and current MFA code required to reconfigure MFA",
             )
-        if not verify_password(u.password_hash, payload.password):
-            raise HTTPException(status_code=401, detail="Invalid credentials")
 
         code = payload.code.strip()
         verified = False
@@ -490,11 +547,11 @@ def setup_mfa(
 
     secret = generate_totp_secret()
     plain_recovery, hashed_recovery = generate_recovery_codes()
-    enc = encrypt_totp_secret(secret, u.tenant_id, u.id, u.totp_key_version)
+    enc = encrypt_totp_secret(secret, u.tenant_id, u.id)
 
     u.pending_totp_secret_enc = enc
     u.pending_recovery_codes_json = hashed_recovery
-    store_audit(db, u, "auth.mfa_setup_initiated", "user", u.id)
+    store_audit(db, u, "auth.mfa_setup_initiated", "user", u.id, {"password_verified": True})
     db.commit()
 
     uri = get_otpauth_uri(secret, u.email)
@@ -516,9 +573,8 @@ def enable_mfa(
         raise HTTPException(status_code=400, detail="MFA setup has not been initiated")
 
     try:
-        secret = decrypt_totp_secret(
-            u.pending_totp_secret_enc, u.tenant_id, u.id, u.totp_key_version
-        )
+        pending_version = token_key_version(u.pending_totp_secret_enc)
+        secret = decrypt_totp_secret(u.pending_totp_secret_enc, u.tenant_id, u.id, pending_version)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Corrupted pending MFA secret") from exc
 
@@ -528,6 +584,7 @@ def enable_mfa(
 
     u.totp_enabled = True
     u.totp_secret_enc = u.pending_totp_secret_enc
+    u.totp_key_version = pending_version
     u.recovery_codes_json = u.pending_recovery_codes_json
     u.totp_last_used_step = step
     u.pending_totp_secret_enc = None
@@ -684,6 +741,7 @@ def facilities(user: User = Depends(auth_user), db: Session = Depends(get_db)) -
 
 
 class FacilityLimitEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     indicator: str = Field(min_length=1, max_length=32)
     source_id: str | None = Field(default=None, max_length=64)
     max_kg_per_observation: float = Field(gt=0)
@@ -779,9 +837,19 @@ def create_import(
     created_at = import_moment()
     try:
         raw = file.file.read(MAX_BYTES + 1)
-        report = validate_csv_bytes(
-            raw, file.filename, facility.limit_profile_json, reference_time(created_at)
-        )
+        reference = reference_time(created_at)
+        canonical = source_format = conversion_version = None
+        if file.filename.lower().endswith(".xlsx"):
+            report, canonical, source_format, conversion_version = prepare_xlsx(
+                validate_csv_bytes,
+                CONTRACT,
+                raw,
+                file.filename,
+                facility.limit_profile_json,
+                reference,
+            )
+        else:
+            report = validate_csv_bytes(raw, file.filename, facility.limit_profile_json, reference)
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -801,7 +869,6 @@ def create_import(
         raise HTTPException(
             status_code=409, detail="This exact file was already imported for the facility"
         )
-    canonical = xlsx_csv(raw) if file.filename.lower().endswith(".xlsx") else None
     return persist_import(
         db,
         user,
@@ -810,8 +877,8 @@ def create_import(
         raw,
         report,
         canonical,
-        "xlsx" if canonical is not None else None,
-        CONVERSION_XLSX if canonical is not None else None,
+        source_format,
+        conversion_version,
         created_at=created_at,
     )
 
@@ -1078,6 +1145,7 @@ def create_telemetry_import(
 
 
 class RemediationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     row_number: int = Field(ge=2, le=5001)
     action: str = Field(default="replace", pattern="^(replace|confirm)$")
     new_value: str | None = Field(default=None, max_length=128)
@@ -1153,6 +1221,7 @@ def remediate_import_row(
             batch_contract(batch),
             reference_time(batch.created_at),
         )
+        converter_warnings(batch, result)
     except (ValueError, CSVValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     updated = next((r for r in result["records"] if r["row"] == request.row_number), None)

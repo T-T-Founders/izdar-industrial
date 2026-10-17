@@ -19,7 +19,9 @@ def enroll(client, monkeypatch):
     step = int(time.time()) // 30
     monkeypatch.setattr(mfa, "current_time_step", lambda: step)
     header = auth(client, "engineer-a@test.invalid")
-    setup = client.post("/api/v1/auth/mfa/setup", headers=header).json()
+    setup = client.post(
+        "/api/v1/auth/mfa/setup", headers=header, json={"password": PASSWORD}
+    ).json()
     assert (
         client.post(
             "/api/v1/auth/mfa/enable",
@@ -264,7 +266,7 @@ def test_pending_authenticated_action_rechecks_revoked_session(workspace, monkey
 def test_non_ascii_totp_is_rejected_and_auth_responses_are_not_cacheable(workspace):
     client, _, _, _ = workspace
     header = auth(client, "engineer-a@test.invalid")
-    response = client.post("/api/v1/auth/mfa/setup", headers=header)
+    response = client.post("/api/v1/auth/mfa/setup", headers=header, json={"password": PASSWORD})
     assert response.status_code == 200
     assert response.headers["Cache-Control"] == "no-store"
     assert (

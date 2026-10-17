@@ -28,24 +28,30 @@ jobs:
     env:
       IZDAR_DATABASE_URL: postgresql+psycopg://izdar:ci_ephemeral_only@localhost:5432/izdar
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
       - name: Install dependencies
         run: pip install --require-hashes -r services/api/requirements-dev.lock
+      - name: Audit Python dependencies
+        run: |
+          pip-audit -r services/api/requirements.lock --require-hashes --disable-pip
+          pip-audit -r services/api/requirements-dev.lock --require-hashes --disable-pip
       - name: Python lint, format and types
         run: |
-          ruff check services/api scripts/check-validator-parity.py
-          ruff format --check services/api scripts/check-validator-parity.py
+          ruff check services/api scripts/check-validator-parity.py scripts/check-migration-manifest.py scripts/converter_acceptance.py scripts/check-archive-imports.py
+          ruff format --check services/api scripts/check-validator-parity.py scripts/check-migration-manifest.py scripts/converter_acceptance.py scripts/check-archive-imports.py
           pyright
+      - name: Alembic revisions are frozen
+        run: python scripts/check-migration-manifest.py
       - name: Verify PostgreSQL schema migration
         run: alembic -c services/api/alembic.ini upgrade head
       - name: Test API and tenant isolation
         env:
           PYTHONPATH: services/api
         run: pytest -q services/api/tests
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Install portable validator test dependencies
@@ -54,18 +60,20 @@ jobs:
         run: |
           npm --prefix apps/web ci --ignore-scripts --no-audit --no-fund
           npm --prefix apps/desktop ci --ignore-scripts --no-audit --no-fund
-      - name: Cross-platform golden corpus and frozen replay archives
+      - name: Cross-platform golden corpus, converter acceptance and frozen replay archives
         env:
           PYTHONPATH: services/api
         run: python scripts/check-validator-parity.py
+      - name: Archived modules import only archived modules (replay closure)
+        run: python scripts/check-archive-imports.py
 
   web-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '20'
+          node-version: '22'
       - name: Install dependencies
         working-directory: apps/web
         run: npm ci --no-audit --no-fund
@@ -89,8 +97,8 @@ jobs:
   desktop-security:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
       - name: Install local-workstation test dependencies (without downloading Electron)

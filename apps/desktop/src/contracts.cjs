@@ -16,8 +16,8 @@ function contractHash(contract) {
   }
   return createHash("sha256").update(JSON.stringify(node(contract))).digest("hex");
 }
-const SNAPSHOT_RULESETS = new Set(["unified-2026-10-14-v2", "unified-2026-10-14-v3", "unified-2026-10-14-v4"]);
-const SCREENING_RULESETS = new Set(["unified-2026-10-14-v4"]);
+const SNAPSHOT_RULESETS = new Set(["unified-2026-10-14-v2", "unified-2026-10-14-v3", "unified-2026-10-14-v4", "unified-2026-10-14-v5"]);
+const SCREENING_RULESETS = new Set(["unified-2026-10-14-v4", "unified-2026-10-14-v5"]);
 function importContract(row) {
   if (SNAPSHOT_RULESETS.has(row.validation_ruleset)) {
     const contract = JSON.parse(row.contract_snapshot_json || "null");
@@ -31,7 +31,7 @@ function importContract(row) {
 function importScreening(row) {
   if (SCREENING_RULESETS.has(row.validation_ruleset)) {
     let value = null;
-    try { value = JSON.parse(row.screening_options_json || "null"); } catch { value = null; }
+    try { value = JSON.parse(row.screening_options_json || "null"); } catch { console.warn("IZDAR: screening snapshot is not JSON (screening_unreadable)"); value = null; }
     if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Missing or corrupted import screening snapshot");
     return value;
   }
