@@ -12,7 +12,8 @@ const EXPECTED = {
   EnableNodeCliInspectArguments: FuseState.DISABLE,
   EnableEmbeddedAsarIntegrityValidation: FuseState.ENABLE,
   OnlyLoadAppFromAsar: FuseState.ENABLE,
-  GrantFileProtocolExtraPrivileges: FuseState.DISABLE,
+  // Kept enabled: the renderer loads from app.asar over file:// (loadFile).
+  GrantFileProtocolExtraPrivileges: FuseState.ENABLE,
 };
 async function assertProductionFuses(executable) {
   const wire = await getCurrentFuseWire(path.resolve(executable));
