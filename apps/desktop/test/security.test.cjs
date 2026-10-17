@@ -78,7 +78,9 @@ test("electron fuses harden the packaged binary", () => {
   assert.deepEqual(build.electronFuses, {
     runAsNode: false, enableCookieEncryption: true, enableNodeOptionsEnvironmentVariable: false,
     enableNodeCliInspectArguments: false, enableEmbeddedAsarIntegrityValidation: true,
-    onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: false,
+    // The renderer is loaded with loadFile() from app.asar; file:// needs its ASAR URL loader
+    // (disabling grantFileProtocolExtraPrivileges causes the installed app to fail with ERR_FILE_NOT_FOUND).
+    onlyLoadAppFromAsar: true, grantFileProtocolExtraPrivileges: true,
   });
 });
 test("renderer accepts only explicit bundled assets and never remote or arbitrary files", () => {

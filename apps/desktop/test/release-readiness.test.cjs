@@ -18,3 +18,84 @@ test("SBOM must bind the release version and distributed Electron, including bui
   const oldVersion = structuredClone(bom); oldVersion.metadata.component.version = "0.7.0";
   assert.throws(() => validateSbom(oldVersion), /identity/);
 });
+test("packaged QA harness binds packaged resources across worker threads and blocks source-tree fallback", () => {
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { spawnSync } = require("node:child_process");
+  const {
+    REQUIRED_PACKAGED_RESOURCES,
+    resolvePackagedResources,
+    assertPackagedResources,
+    nodeModeElectron,
+    nodeModeElectronArgs,
+  } = require("../scripts/qa-electron.cjs");
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-packaged-qa-test-"));
+  try {
+    const winDir = path.join(tempRoot, "win-unpacked");
+    const winResources = path.join(winDir, "resources");
+    fs.mkdirSync(path.join(winResources, "contracts"), { recursive: true });
+    const macMacOS = path.join(tempRoot, "IZDAR Industrial.app", "Contents", "MacOS");
+    const macResources = path.join(tempRoot, "IZDAR Industrial.app", "Contents", "Resources");
+    fs.mkdirSync(macMacOS, { recursive: true });
+    fs.mkdirSync(macResources, { recursive: true });
+    assert.equal(resolvePackagedResources(path.join(winDir, "IZDAR Industrial.exe")), path.resolve(winResources));
+    assert.equal(resolvePackagedResources(path.join(macMacOS, "IZDAR Industrial")), path.resolve(macResources));
+    assert.throws(() => assertPackagedResources(winResources), /Missing required packaged resource/);
+
+    for (const rel of REQUIRED_PACKAGED_RESOURCES) {
+      const target = path.join(winResources, rel);
+      if (rel === "app.asar") {
+        fs.mkdirSync(target, { recursive: true });
+      } else {
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, "{}");
+      }
+    }
+    assert.equal(assertPackagedResources(winResources), path.resolve(winResources));
+
+    const probeScript = path.join(tempRoot, "probe.cjs");
+    const sourceContract = path.resolve(__dirname, "../../../data/data-contract.json");
+    fs.writeFileSync(
+      probeScript,
+      `"use strict";
+const assert = require("node:assert/strict"), fs = require("node:fs"), { Worker, isMainThread, parentPort } = require("node:worker_threads");
+if (!isMainThread) {
+  let blocked = false;
+  try {
+    fs.readFileSync(${JSON.stringify(sourceContract)}, "utf8");
+  } catch (err) {
+    blocked = /Refusing to substitute source-tree contract resource in packaged QA/.test(err.message);
+  }
+  parentPort.postMessage({ resourcesPath: process.resourcesPath, blocked });
+} else {
+  assert.throws(
+    () => fs.readFileSync(${JSON.stringify(sourceContract)}, "utf8"),
+    /Refusing to substitute source-tree contract resource in packaged QA/,
+  );
+  const worker = new Worker(__filename);
+  worker.once("message", (msg) => {
+    console.log(JSON.stringify({ mainResourcesPath: process.resourcesPath, workerResourcesPath: msg.resourcesPath, workerBlocked: msg.blocked }));
+  });
+}
+`,
+    );
+    const run = spawnSync(nodeModeElectron(), nodeModeElectronArgs(probeScript), {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_PACKAGED_RESOURCES: winResources },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const parsed = JSON.parse(run.stdout.trim());
+    assert.equal(parsed.mainResourcesPath, path.resolve(winResources));
+    assert.equal(parsed.workerResourcesPath, path.resolve(winResources));
+    assert.equal(parsed.workerBlocked, true);
+
+    fs.rmSync(path.join(winResources, "data-contract.json"));
+    const missingRun = spawnSync(nodeModeElectron(), nodeModeElectronArgs(probeScript), {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_PACKAGED_RESOURCES: winResources },
+      encoding: "utf8",
+    });
+    assert.notEqual(missingRun.status, 0);
+    assert.match(missingRun.stderr, /Missing required packaged resource/);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+

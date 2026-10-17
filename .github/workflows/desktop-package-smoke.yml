@@ -11,6 +11,10 @@ on:
         description: 'Manual installed Windows reproducer; pull requests always run full QA'
         type: boolean
         default: false
+      upload_qa_artifacts:
+        description: 'Upload temporary unsigned QA installer artifacts (1-day retention)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -95,6 +99,10 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: apps/desktop
         run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"
+      - name: Verify accounting workers inside the packaged macOS app.asar
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: node scripts/smoke-packaged-accounting.cjs "release/mac-universal/IZDAR Industrial.app/Contents/MacOS/IZDAR Industrial"
       - name: Fetch pinned published 0.7 Windows baseline installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -116,22 +124,44 @@ jobs:
         working-directory: apps/desktop
         run: |
           set -euo pipefail
-          if [[ "$RUNNER_OS" = "Windows" ]]; then
-            test -n "$(find release -maxdepth 1 -name '*-Setup.exe' -print -quit)"
-          else
-            test -n "$(find release -maxdepth 1 -name '*.dmg' -print -quit)"
-            test -n "$(find release -maxdepth 1 -name '*.zip' -print -quit)"
-          fi
+          node -e '
+            const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+            const files = fs.readdirSync("release").filter((name) =>
+              process.env.RUNNER_OS === "Windows" ? name.endsWith("-Setup.exe") : (name.endsWith(".dmg") || name.endsWith(".zip"))
+            ).sort();
+            if (process.env.RUNNER_OS === "Windows" && !files.some((f) => f.endsWith("-Setup.exe"))) {
+              throw new Error("Missing Windows Setup.exe installer in apps/desktop/release");
+            }
+            if (process.env.RUNNER_OS !== "Windows" && (!files.some((f) => f.endsWith(".dmg")) || !files.some((f) => f.endsWith(".zip")))) {
+              throw new Error("Missing macOS .dmg or .zip installer in apps/desktop/release");
+            }
+            const lines = ["### Unsigned QA Installer Manifest (" + process.env.RUNNER_OS + ")", "| File | Size (bytes) | SHA-256 |", "| --- | ---: | --- |"];
+            for (const name of files) {
+              const full = path.join("release", name);
+              const stat = fs.statSync(full);
+              if (stat.size <= 0) throw new Error("Empty installer artifact: " + full);
+              const sha256 = crypto.createHash("sha256").update(fs.readFileSync(full)).digest("hex");
+              console.log("Verified installer: " + name + " | bytes=" + stat.size + " | sha256=" + sha256);
+              lines.push("| `" + name + "` | " + stat.size + " | `" + sha256 + "` |");
+            }
+            lines.push("", "Temporary QA artifact upload: " + ((process.env.IZDAR_UPLOAD_QA === "true") ? "enabled (1-day retention)" : "skipped by default on routine PR runs (opt-in via workflow_dispatch upload_qa_artifacts or IZDAR_UPLOAD_QA_ARTIFACTS=true)"));
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+            }
+          '
+        env:
+          IZDAR_UPLOAD_QA: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload_qa_artifacts && 'true') || vars.IZDAR_UPLOAD_QA_ARTIFACTS }}
       - name: Upload unsigned QA artifacts (NOT a public release)
+        if: (github.event_name == 'workflow_dispatch' && inputs.upload_qa_artifacts) || vars.IZDAR_UPLOAD_QA_ARTIFACTS == 'true'
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: UNSIGNED-QA-ONLY-${{ matrix.os }}
           path: |
-            apps/desktop/release/*.exe
+            apps/desktop/release/*-Setup.exe
             apps/desktop/release/*.dmg
-            apps/desktop/release/*.zip
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 1
   installed-windows-diagnostics:
     if: github.event_name == 'workflow_dispatch' && inputs.installed_diagnostics_only
     runs-on: windows-latest
