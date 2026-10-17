@@ -3,15 +3,19 @@ name: Private Microsoft Store candidate delivery
 # Manual-only delivery for the repository owner; no public release is published.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/microsoft-store-direct-delivery.yml"
 
 permissions:
   contents: read
 
 jobs:
   store-package:
+    if: github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
-    name: Store AppX / Windows x64
+    name: Manual private Store delivery / Windows x64
     runs-on: windows-latest
     timeout-minutes: 30
     defaults:
