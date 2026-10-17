@@ -18,6 +18,22 @@ const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_u
 const STATUS_LABELS = ["raw","reviewed","rejected"].map(s => [s,"intake."+s]);
 const TIME_ZONES = Array.from({length: 57}, (_,i) => (i-28)*30).map(v => [v, "UTC" + (v<0?"-":"+") + String(Math.floor(Math.abs(v)/60)).padStart(2,"0")+":"+String(Math.abs(v)%60).padStart(2,"0")]);
 
+let renderedView = null, intakePreviewVersion = 0, detailRequest = 0, navigationSequence = 0, animatingView = false;
+const revealedKeys = new Map();
+function isScreenBusy() {
+  return Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading || state.coverageLoading);
+}
+function revealOnce(slot, token) {
+  if (!token) {
+    if (!isScreenBusy()) revealedKeys.delete(slot);
+    return "";
+  }
+  const prev = revealedKeys.get(slot);
+  revealedKeys.set(slot, token);
+  const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
+  return !animatingView && renderedView === viewKey && prev !== token ? " result-reveal" : "";
+}
+
 function discardGatewayReview() {
   if (state.gatewayReview) api.cancelGateway(state.gatewayReview.token).catch(() => {});
   state.gatewayReview = null;
@@ -26,10 +42,10 @@ function gatewayView() {
   const r = state.gatewayReview;
   const pick = '<button type="button" class="btn ' + (r ? 'secondary' : 'primary') + '" id="gateway-pick"' + (!state.facilityId ? ' disabled' : '') + '>' + html(t("gateway.pick")) + '</button>';
   const controls = '<section class="panel">' + (r ? pick : empty(t("gateway.policy"), pick)) + '</section>';
-  if (!r) return controls;
+  if (!r) { revealOnce("gateway", null); return controls; }
   const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd>' + html(value) + '</dd>';
   const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td class="nowrap">' + html(date(s.observed_at_utc)) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
-  return controls + '<section class="panel" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
+  return controls + '<section class="panel' + revealOnce("gateway", r.token) + '" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
     fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) + '</dl><ul>' +
     r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
     ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
@@ -64,7 +80,6 @@ document.addEventListener('click', async event => {
   finally { state.gatewayBusy = false; render(); }
 });
 
-let renderedView = null, intakePreviewVersion = 0, detailRequest = 0, navigationSequence = 0;
 const $ = sel => document.querySelector(sel);
 const html = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -161,8 +176,9 @@ function notify(message, error = false) {
   el.setAttribute("role", error ? "alert" : "status");
   el.setAttribute("aria-live", error ? "assertive" : "polite");
   $("#notice-text").textContent = String(message || "");
-  // Re-trigger the arrival animation for consecutive notices.
-  el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden");
+  // Re-trigger the arrival animation unless an identical-severity notice is already steady on screen.
+  const steady = !el.classList.contains("hidden") && !el.classList.contains("leaving") && el.classList.contains("error") === Boolean(error);
+  if (!steady) { el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden"); }
   el.classList.toggle("error", error);
   el.classList.remove("leaving");
   if (!error) noticeTimer = window.setTimeout(dismissNotice, 6500);
@@ -343,7 +359,9 @@ function render(animate = false) {
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   // A section the user opened stays open when the same screen is drawn again.
   const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
+  animatingView = Boolean(animate || viewKey !== renderedView);
   content.innerHTML = views[state.view]();
+  animatingView = false;
   for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
@@ -385,6 +403,22 @@ function accessibleContent() {
     const wrap = table.closest(".table-wrap");
     if (wrap) { wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", label + " · " + (i + 1)); }
   }
+  const intakeWrap = $("#intake-form .table-wrap");
+  if (intakeWrap && state.intake && !state.intake.preview?.error) {
+    if (revealOnce("intake-preview", state.intake.token + ":" + intakePreviewVersion)) intakeWrap.classList.add("result-reveal");
+  } else revealOnce("intake-preview", null);
+  const reportPreview = $("#report-preview");
+  if (reportPreview && state.reportDraft) {
+    if (revealOnce("report", state.reportDraft.output_sha256)) reportPreview.classList.add("result-reveal");
+  } else revealOnce("report", null);
+  if (state.reportDraft?.manifest?.id) {
+    const activeReport = $(`[data-report-open="${CSS.escape(state.reportDraft.manifest.id)}"]`)?.closest("li");
+    activeReport?.classList.add("active-item");
+  }
+  const ncaConn = $("#approval-connection");
+  if (ncaConn && state.ncalayerStatus) {
+    if (revealOnce("ncalayer", state.ncalayerStatus.checked_at)) ncaConn.classList.add("result-reveal");
+  } else revealOnce("ncalayer", null);
   updateTableScrolling();
 }
 function updateTableScrolling() {
@@ -500,6 +534,7 @@ function intakeView() {
 }
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
+  $("#intake-form")?.setAttribute("data-preview-busy", "true");
   let preview;
   try { preview = await api.previewMapping(r.token, r.mapping); }
   catch (error) { preview = { rows: [], error: errorText(error, t("intake.previewFailed")) }; }
@@ -609,7 +644,7 @@ function accountingView() {
       return file ? '<button type="button" class="link" data-open="' + html(file.id) + '">' + html(file.dataset.filename) +
         " · " + html(t("issues.row", { n: fmt(fileRowOf(file.id, f.row_number)) })) + "</button>" : html(id);
     }).join(", ");
-    report = '<section class="panel" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
+    report = '<section class="panel' + revealOnce("coverage", result.output_sha256) + '" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
       html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
       "</dt><dd>" + fmt(result.covered_ms / 3600000) + "</dd></div><div><dt>" + html(t("accounting.missing")) + "</dt><dd>" +
       fmt(result.missing_ms / 3600000) + "</dd></div></dl><h3>" + html(t("accounting.gaps")) + "</h3><ul>" +
@@ -621,7 +656,7 @@ function accountingView() {
       result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
         " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
       techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
-  }
+  } else revealOnce("coverage", null);
   return controls + report + mapping + create;
 }
 
@@ -663,15 +698,15 @@ function detailsView() {
     '<div id="seal-slot" aria-live="polite">' + seal(r.dataset.sha256) + "</div>" +
     (r.gateway_evidence ? '<p class="note" id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p>' +
       techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]], '<p>' + html(t('gateway.rowReference')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>') : '') +
-    '<dl class="facts">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
+    '<dl class="facts' + (state.flashRow !== null ? " facts-updated" : "") + '">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
     fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
-    (state.fixRow !== null ? '<div class="panel" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
+    (state.fixRow !== null ? '<div class="panel' + revealOnce("remediation", r.id + ":" + state.fixRow) + '" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
       '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
       (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
       '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" value="' +
       html(recs.find(rec => rec.row === state.fixRow)?.value ?? "") + '" /></label>' +
       '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
-      '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : "") +
+      '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : (revealOnce("remediation", null), "")) +
     '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count" title="' + html(t("issues.count")) + '">' + fmt(r.issues.length) + "</span></div>" +
     // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
     (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
@@ -780,6 +815,7 @@ async function importFile() {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
   if (importing) return;
   importing = true;
+  $("#import-button")?.classList.add("is-busy");
   clearNotice();
   const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
   const current = () => facility === state.facilityId && navigation === navigationSequence && sequence === reloadSequence;
@@ -795,7 +831,7 @@ async function importFile() {
     state.intake = picked.review; state.view = "intake"; state.detail = null; render();
     window.scrollTo({ top: 0 });
   } catch (error) { if (current()) notify(errorText(error, t("msg.openFailed")), true); }
-  finally { importing = false; }
+  finally { importing = false; $("#import-button")?.classList.remove("is-busy"); }
 }
 
 async function verifyIntegrity() {
@@ -971,10 +1007,14 @@ document.addEventListener("change", async event => {
   const r = state.intake, target = event.target;
   if (r && target.id === "map-sheet") {
     const version = ++intakePreviewVersion;
+    $("#intake-form")?.setAttribute("data-preview-busy", "true");
     try {
       const review = await api.reviewSheet(r.token, Number(target.value));
       if (state.intake === r && version === intakePreviewVersion) { state.intake = review; render(); }
-    } catch (error) { if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true); }
+    } catch (error) {
+      $("#intake-form")?.removeAttribute("data-preview-busy");
+      if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true);
+    }
     return;
   }
   if (r && target.dataset.map) {
@@ -1099,14 +1139,14 @@ function coreView() {
   // The result names its source and substance; a missing total carries no unit.
   const limitName=id=>{const l=state.coreRevisions.find(r=>r.id===id);return l?l.code+' v'+l.version+' · '+formatDecimal(l.payload.value)+' '+unitLabel(l.payload.unit):id;};
   const none=key=>'<p class="muted">'+html(coreLabel(key))+'</p>';
-  const output=result?'<section class="panel" id="core-result" aria-live="polite"><div><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p class="muted">'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p></div>'+
+  const output=result?'<section class="panel'+revealOnce("core",run.output_sha256)+'" id="core-result" aria-live="polite"><div><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p class="muted">'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p></div>'+
     '<dl class="facts"><div><dt>'+html(coreLabel('mass'))+'</dt><dd>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</dd></div>'+
     '<div><dt>'+html(coreLabel('missing'))+'</dt><dd>'+fmt(result.coverage.missing_ms/3600000)+'</dd></div></dl><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
     '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
     '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?'<ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+limitName(l.revision_id))+'</li>').join('')+'</ul>':none('noLimit'))+
     '<details><summary>'+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
-    techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+'</section>':'';
-  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
+    techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+'</section>':(revealOnce("core",null),'');
+  const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li'+(run?.id===r.id?' class="active-item"':'')+'><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
     (state.corePeriodState.source_state?'<p>'+html(coreLabel(state.corePeriodState.source_state))+'</p>':'')+techDetails([[t('ui.checkCode'),state.corePeriodState.output_sha256]])+'</section>':'';
   return note(coreLabel('disclaimer'))+closed+context+output+bind+history+configuration+revisions;
@@ -1209,7 +1249,9 @@ function financeView() {
     state.financeScenarios
       .map(
         (r) =>
-          '<li><button type="button" class="link" data-finance-open="' +
+          '<li' +
+          (m?.id === r.id ? ' class="active-item"' : "") +
+          '><button type="button" class="link" data-finance-open="' +
           html(r.id) +
           '">v' +
           r.version +
@@ -1220,7 +1262,9 @@ function financeView() {
       .join("") +
     "</ul></section>";
   const preview = result
-    ? '<section class="panel" id="finance-preview" aria-live="polite"><h2>' +
+    ? '<section class="panel' +
+      revealOnce("finance", draft.output_sha256) +
+      '" id="finance-preview" aria-live="polite"><h2>' +
       html(financeLabel(result.status)) +
       " · v" +
       m.version +
@@ -1333,7 +1377,7 @@ function financeView() {
       ]) +
       downloadButtons("data-finance-export") +
       "</section>"
-    : "";
+    : (revealOnce("finance", null), "");
   const runs = [
     ...state.coreRuns,
     ...(result?.input_manifest.items.map((i) => i.run) || []).filter(
@@ -1748,13 +1792,13 @@ function approvalsView() {
   const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><form id="approval-create-form">' +
     field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + date(r.created_at)]), choices[0].id)) +
     field('reason', coreInput('approval-create-reason', '')) + '<button class="btn primary">' + html(approvalLabel('prepare')) + '</button></form></section>' : '';
-  const history = '<section class="panel"><h2>' + html(approvalLabel('packets')) + '</h2><ul>' + state.approvalPackets.map(p => '<li><button type="button" class="link" data-approval-open="' + html(p.id) + '">' + html(date(p.created_at) + ' · ' + approvalLabel(p.state)) + '</button></li>').join('') + '</ul>' + (state.approvalPackets.length ? '' : '<p class="muted">' + html(approvalLabel('noPackets')) + '</p>') + '</section>';
+  const history = '<section class="panel"><h2>' + html(approvalLabel('packets')) + '</h2><ul>' + state.approvalPackets.map(p => '<li' + (state.approvalDraft?.root.id === p.id ? ' class="active-item"' : '') + '><button type="button" class="link" data-approval-open="' + html(p.id) + '">' + html(date(p.created_at) + ' · ' + approvalLabel(p.state)) + '</button></li>').join('') + '</ul>' + (state.approvalPackets.length ? '' : '<p class="muted">' + html(approvalLabel('noPackets')) + '</p>') + '</section>';
   const p = state.approvalDraft;
-  if (!p) return context + create + history;
+  if (!p) { revealOnce("approval", null); return context + create + history; }
   const r = p.root, next = ({ PREPARED: ['REQUESTED'], REQUESTED: ['RETURNED', 'REVIEWED_INTERNALLY'], RETURNED: ['REQUESTED'], REVIEWED_INTERNALLY: [] })[p.state];
   const decision = next.length && p.source_state === 'unchanged' ? '<form id="approval-decision-form">' + field('decision', coreSelect('approval-decision', next.map(k => [k, approvalLabel(k)]), next[0])) +
     field('reason', coreInput('approval-decision-reason', '')) + '<button class="btn primary">' + html(approvalLabel('append')) + '</button></form>' : '';
-  const preview = '<section class="panel" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p>' +
+  const preview = '<section class="panel' + revealOnce("approval", p.head_sha256) + '" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p>' +
     '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button><ol>' +
     p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '</li>').join('') + '</ol>' + decision +
     techDetails([[approvalLabel('rootHash'), p.root_sha256], [approvalLabel('headHash'), p.head_sha256], [approvalLabel('reportData'), r.report_json_sha256], [approvalLabel('reportExcel'), r.report_xlsx_sha256],
@@ -1830,10 +1874,10 @@ function forecastView() {
     field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of.replace(/\.000Z$/, 'Z') : '', false, TIME_EXAMPLE)) +
     field('limit', coreSelect('forecast-limit', [['', forecastLabel('not_selected')], ...limits.map(x => [x.id, x.code + ' · ' + formatDecimal(x.payload.value) + ' ' + unitLabel(x.payload.unit)])], same ? r.input_manifest.limit_revision_id || '' : '')) +
     field('reason', coreInput('forecast-reason', '')) + '<button class="btn primary">' + html(forecastLabel('create')) + '</button></form></section>' : '<section class="panel"><p>' + html(forecastLabel('needRun')) + '</p><button class="link" type="button" data-nav="core">' + html(t('nav.core')) + '</button></section>';
-  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2>' + (state.forecastRuns.length ? '<ul>' + state.forecastRuns.map(x => '<li><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(runLabel(x) + ' · ' + date(x.created_at)) + '</button></li>').join('') + '</ul>' : '<p class="muted">' + html(forecastLabel('noHistory')) + '</p>') + '</section>';
-  if (!r) return context + form + history;
+  const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2>' + (state.forecastRuns.length ? '<ul>' + state.forecastRuns.map(x => '<li' + (m?.id === x.id ? ' class="active-item"' : '') + '><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(runLabel(x) + ' · ' + date(x.created_at)) + '</button></li>').join('') + '</ul>' : '<p class="muted">' + html(forecastLabel('noHistory')) + '</p>') + '</section>';
+  if (!r) { revealOnce("forecast", null); return context + form + history; }
   const value = v => quantity(v, '', { missing: forecastLabel('unavailable') });
-  const preview = '<section class="panel" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
+  const preview = '<section class="panel' + revealOnce("forecast", draft.output_sha256) + '" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
     ['history_mass_kg','baseline_mass_kg','lower_mass_kg','upper_mass_kg','rate_kg_per_hour'].map(k => '<dt>' + html(forecastLabel(k)) + '</dt><dd>' + value(r[k]) + '</dd>').join('') +
     '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p class="muted">' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p>' + note(forecastLabel('policy')) +
     techDetails([[t('ui.checkCode'), draft.output_sha256], [forecastLabel('coreHash'), m.core_run_sha256], [t('ui.author'), m.actor + ' · ' + date(m.created_at)], [t('ui.reason'), m.reason]]) +

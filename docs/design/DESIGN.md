@@ -12,30 +12,46 @@ A measurement register that reads like a well-kept lab journal printed on blue-r
 - **Not Cyber-Dark:** dark mode is a deep blue-grey of the same hue as the accent. Status colours are muted and never acid.
 - **Not Broadsheet:** radius is 4–8 px rather than 0, there are no hairline column rules or tracked mono eyebrows, and the mono face is reserved for data such as digests, codes and IDs.
 
-## Color tokens (OKLCH, hue 255–262)
+## Color tokens (OKLCH, hue 255–263)
 
 | Token | Light | Dark | Job |
 |---|---|---|---|
-| `--bg` | `oklch(97.4% .007 255)` | `oklch(17.5% .018 258)` | page |
-| `--surface` | `oklch(100% 0 0)` | `oklch(21.5% .022 258)` | panels, tables, sidebar |
-| `--fg` | `oklch(25% .045 262)` | `oklch(94% .012 255)` | primary text |
-| `--mute` | `oklch(49% .03 258)` | `oklch(73% .025 255)` | secondary text, column heads |
-| `--line` | `oklch(90.5% .016 255)` | `oklch(31% .025 258)` | borders, dividers |
+| `--bg` | `oklch(96.8% .008 255)` | `oklch(16.8% .018 258)` | base page canvas |
+| `--bg-tint` | `oklch(95.4% .013 255)` | `oklch(15.2% .02 258)` | top ambient canvas tint |
+| `--surface` | `oklch(100% 0 0)` | `oklch(21.2% .022 258)` | opaque panels, tables, inputs |
+| `--surface-subtle` | `oklch(98.4% .005 255)` | `oklch(19.2% .02 258)` | table headers, stat cards, technical details |
+| `--surface-glass` | `oklch(99% .004 255 / .84)` | `oklch(20.5% .022 258 / .82)` | translucent sidebar & sticky notice |
+| `--fg` | `oklch(24% .042 262)` | `oklch(94% .012 255)` | primary text |
+| `--mute` | `oklch(48% .028 258)` | `oklch(73% .025 255)` | secondary text, column heads |
+| `--line` | `oklch(89.5% .015 255)` | `oklch(30% .024 258)` | borders, dividers |
+| `--line-strong` | `oklch(82% .022 255)` | `oklch(38% .03 258)` | control hover borders, active accents |
+| `--hover-soft` | `oklch(95.2% .014 256)` | `oklch(25% .028 258)` | restrained row, nav, and button hover |
 | `--accent` | `oklch(48% .19 263)` | `oklch(73% .13 258)` | the one action, the selected item |
 | `--accent-fg` | `oklch(99% 0 0)` | `oklch(18% .04 262)` | text on accent |
-| `--accent-soft` | `oklch(95.5% .025 258)` | `oklch(29% .05 260)` | active nav, hover |
+| `--accent-soft` | `oklch(94.8% .028 258)` | `oklch(28.5% .048 260)` | active nav, focus halo, selected history item |
 | `--ok` | `oklch(50% .12 155)` | `oklch(76% .13 155)` | accepted, verified |
+| `--ok-soft` | `oklch(95.5% .028 155)` | `oklch(25% .04 155)` | verified seal & valid quality fill |
 | `--warn` | `oklch(55% .12 70)` | `oklch(81% .12 80)` | warnings |
+| `--warn-soft` | `oklch(96% .03 75)` | `oklch(26% .04 80)` | warning badge & intake note fill |
 | `--danger` | `oklch(52% .19 27)` | `oklch(71% .16 25)` | errors, mismatch |
-| `--shadow-sm` | `0 1px 2px oklch(25% .045 262 / .05)` | `0 1px 2px oklch(0% 0 0 / .3)` | resting panels only |
+| `--danger-soft` | `oklch(95.8% .028 27)` | `oklch(25.5% .045 25)` | error badge & alert banner fill |
+| `--shadow-sm` | `0 1px 2px oklch(22% .03 258 / .04), 0 2px 6px oklch(22% .03 258 / .03)` | `0 1px 2px oklch(0% 0 0 / .22), 0 2px 6px oklch(0% 0 0 / .16)` | resting panels |
+| `--shadow` | `0 2px 6px oklch(22% .03 258 / .06), 0 8px 20px oklch(22% .03 258 / .05)` | `0 4px 12px oklch(0% 0 0 / .32), 0 10px 24px oklch(0% 0 0 / .24)` | sticky notice, mobile drawer |
 
 The status colours earn their place because a findings list is the product. Each one is used only on status marks, never as decoration.
+
+## Surface & glassmorphism policy (Industrial Fluent UI)
+
+- **Mica-inspired canvas:** `body` uses a top-to-bottom subtle ambient tint (`--bg-tint` → `--bg` over 260px) so `--surface` panels sit clearly above the workspace without heavy drop shadows.
+- **Selective frosted glass:** `backdrop-filter: blur(14px) saturate(1.15)` with `--surface-glass` is applied only to the persistent `.sidebar` and floating `.notice` / `.topbar` via `@supports`.
+- **Opaque data surfaces:** tables, forms, calculation outputs, reports, and remediation panels always use opaque `--surface` / `--surface-subtle` for readability and GPU efficiency on ordinary Windows business hardware.
+- **Fallbacks:** unsupported engines, `@media (prefers-reduced-transparency: reduce)`, and `@media (forced-colors: active)` fall back automatically to solid `--surface` with `backdrop-filter: none`.
 
 ## Type roles
 
 | Role | Family | Weights | Size | Used for |
 |---|---|---|---|---|
-| Body | `system-ui, "Segoe UI", Roboto, sans-serif` | 400/600/700 | 14px / 1.5 | UI, forms, tables |
+| Body | `system-ui, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif` | 400/500/600/700 | 14px / 1.5 | UI, forms, tables |
 | Title | same | 700, tracking −0.02em | `clamp(20px, 1.2rem + .6vw, 26px)` | page title only |
 | Data | `ui-monospace, "Cascadia Mono", Consolas, monospace` | 400/600 | 12.5px, `tabular-nums` | digests, IDs, codes |
 
@@ -51,24 +67,27 @@ No webfonts: Desktop is offline and its CSP is `font-src 'self'`. The system sta
 
 ## Density
 
-Regular. The unit is 4px, and spacing steps are 4/8/12/16/20/24/32/40. Panels have 22/24px padding and 20px between them; the main column stops at 1200px so forms do not stretch across wide monitors.
+Regular. The unit is 4px, and spacing steps are 4/8/12/16/20/24/32/40. Panels have 20/22px padding and 18px between them; the main column stops at 1200px so forms do not stretch across wide monitors.
 
 ## Motion philosophy
 
 Motion appears only when state changes, and it shows what changed.
 
 Allowed:
-- view change: the first panels fade in with a 4px rise (200 ms, ease-out), 30 ms apart, capped at 90 ms
+- view change: the first panels fade in with a 5px rise (200 ms, ease-out), 25 ms apart, capped at 75 ms
+- same-screen result reveal (`.result-reveal`): when a calculation, coverage check, report draft, finance scenario, approval packet, forecast run, gateway preview, intake mapping preview, or row-remediation form is newly loaded on the current screen, that single section fades in with a 4px rise once (180 ms) and does not replay on unrelated redraws or exports
+- active history selection (`.active-item`): the currently inspected calculation run, report revision, finance scenario, approval packet, or forecast run is highlighted in its history list
+- busy feedback: `#content[aria-busy=true]` gently accents `.page-head`; `#intake-form[data-preview-busy=true]` dims the preview table during column-mapping recalculation
 - the selected sidebar item grows a 3px accent bar (`scaleY`, 180 ms)
 - a disclosure (`<details>`) rotates its chevron and fades its content in (160 ms); a section kept open across a redraw does not replay it
-- notice arrives from the top (180 ms) and leaves the same way (160 ms)
-- the overview bars grow from the baseline once when the screen opens (450 ms)
-- the edited row flashes `--accent-soft` once after a remediation is saved
+- notice arrives from the top (180 ms) and leaves the same way (160 ms); consecutive notices of the same severity update text without re-triggering layout reflow
+- the overview bars grow from the baseline once when the screen opens (400 ms, 18 ms stagger)
+- the edited row flashes `--accent-soft` once after a remediation is saved, and `.facts-updated` subtly highlights the updated summary counters
 - **signature:** after "Check file", the check-code groups confirm one by one (40 ms stagger)
 - theme switch: colours transition over 200 ms
 - controls: border, focus ring and background transition over 120 ms; button press is a 1px translate
 
-Budget: CSS only, `transform`/`opacity`/colour only, never layout properties, no `infinite` animation, no permanent `will-change`, nothing runs while the screen is idle.
+Budget: CSS only, `transform`/`opacity`/colour only, never layout properties, no `infinite` animation on Desktop, no permanent `will-change`, nothing runs while the screen is idle.
 
 Forbidden: hover scale, fade-up on scroll, looping shimmer on loaded data, pulsing dots. Everything collapses to instant under `prefers-reduced-motion: reduce`.
 
