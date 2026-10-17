@@ -87,8 +87,22 @@ preserve it and the original profile, then explicitly restore a **copy** into th
 destination edition's separate **empty** profile while that app is closed. If a
 destination profile already exists, stop: preserve an external snapshot and move
 the entire closed profile to a distinct archival folder before restoring into a
-new folder. Never overwrite an existing database, including a destination one. Use the data
-location displayed by that edition; do not guess a package-family path. Restart
+new folder. Never overwrite an existing database, including a destination one. The displayed
+Store data path can be logical/virtualized; do not blindly use it in Explorer or
+an external restore script. Resolve the registered package family and check the
+physical namespace first (read-only example for the tested Windows layout):
+
+```powershell
+$storePackage = Get-AppxPackage -Name TTLabs.IZDARIndustrial
+if (-not $storePackage) { throw "Install the destination edition before locating its profile" }
+$localData = [Environment]::GetFolderPath("LocalApplicationData")
+$storeData = Join-Path $localData ("Packages\" + $storePackage.PackageFamilyName + "\LocalCache\Roaming\TTLabs.IZDARIndustrial")
+Get-ChildItem -LiteralPath $storeData -Filter izdar-data.sqlite -Recurse
+```
+
+If this layout does not contain the expected database, stop and confirm the
+actual OS layout; do not create a guessed recovery location. Use the normal
+`profile` database, not the separate synthetic demo. Restart
 and verify imports/audit evidence before adopting the copy. Newer schema backups
 cannot be opened by an older edition. IZDAR has no one-click in-place restore UI;
 recovery remains an operator procedure. Never overwrite the original database.
