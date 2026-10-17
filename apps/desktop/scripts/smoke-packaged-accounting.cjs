@@ -1,27 +1,31 @@
 "use strict";
-// Verify native SQLite/worker resolution from app.asar using the packaged binary.
+// Verify native SQLite/worker resolution from the packaged app.asar. The packaged
+// binary has RunAsNode disabled, so the same-version Electron runs the checks.
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const assert = require("node:assert/strict");
 if (!process.versions.electron) {
   const executable = process.argv[2];
   if (!executable) throw new Error("Pass the locally packaged executable path");
+  const { assertProductionFuses, nodeModeElectron } = require("./qa-electron.cjs");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-asar-accounting-"));
   try {
-    const result = require("node:child_process").spawnSync(path.resolve(executable), [__filename], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_ACCOUNTING_ASAR_TEST_DIR: directory },
+    const resources = path.join(path.dirname(path.resolve(executable)), "resources");
+    const result = require("node:child_process").spawnSync(nodeModeElectron(), [__filename], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_ACCOUNTING_ASAR_TEST_DIR: directory, IZDAR_PACKAGED_RESOURCES: resources },
       timeout: 30000, stdio: "inherit",
     });
     if (result.error) throw result.error;
     process.exitCode = result.status ?? 1;
+    if (!process.exitCode) assertProductionFuses(executable).catch(error => { console.error(error); process.exitCode = 1; });
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 } else {
   (async () => {
-    const directory = process.env.IZDAR_ACCOUNTING_ASAR_TEST_DIR;
-    if (!directory) throw new Error("QA temporary directory required");
-    const updaterRequire=require("node:module").createRequire(path.join(process.resourcesPath,"app.asar","node_modules/electron-updater/package.json"));
+    const directory = process.env.IZDAR_ACCOUNTING_ASAR_TEST_DIR, resources = process.env.IZDAR_PACKAGED_RESOURCES;
+    if (!directory || !resources) throw new Error("QA temporary directory and packaged resources required");
+    const updaterRequire=require("node:module").createRequire(path.join(resources,"app.asar","node_modules/electron-updater/package.json"));
     for(const dependency of Object.keys(updaterRequire("./package.json").dependencies))updaterRequire.resolve(dependency);
     console.log("Packaged app.asar: updater production dependency paths resolve");
-    const { LocalStore } = require(path.join(process.resourcesPath, "app.asar", "src/storage.cjs"));
+    const { LocalStore } = require(path.join(resources, "app.asar", "src/storage.cjs"));
     const store = await LocalStore.open(directory);
     try {
       const org = await store.addOrganization("Synthetic ASAR"), facility = await store.addFacility(org.id, "PLANTA", "Test");

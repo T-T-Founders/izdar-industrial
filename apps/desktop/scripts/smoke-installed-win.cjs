@@ -2,6 +2,7 @@
 // Hosted Windows CI only: real NSIS 0.7→1.0, using an isolated synthetic profile.
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process"), { createHash } = require("node:crypto");
+const { assertProductionFuses, nodeModeElectron } = require("./qa-electron.cjs");
 if (process.platform !== "win32") throw Error("This drill requires a Windows runner");
 const [legacyInstaller, candidateInstaller, unpackedExecutable] = process.argv.slice(2).map(p => path.resolve(p));
 const sourceHash = "447a466296025e23f7d9bd7223de23ec023669475f9b1105b35eee4e1b9d711e";
@@ -26,19 +27,23 @@ function install(installer) {
   execute(installer, ["/S", "/D=" + installDir], { windowsVerbatimArguments: true });
   assert.ok(fs.existsSync(exe), "Installer did not produce the expected application executable");
 }
-function fixture(binary, mode) {
+// The published 0.7 binary still allows RUN_AS_NODE and seeds with its own code.
+// Candidate builds have that fuse disabled: the same-version development Electron
+// runs the fixture against the candidate's installed (or unpacked) app.asar.
+function fixture(binary, mode, legacy = false) {
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_INSTALL_QA_DIR: directory, IZDAR_INSTALL_QA_MODE: mode, IZDAR_INSTALL_QA_PROFILE: profile };
-  delete env.IZDAR_INSTALL_QA_SOURCE;
-  execute(binary, [path.join(__dirname, "installed-fixture.cjs")], { env });
+  delete env.IZDAR_INSTALL_QA_SOURCE; delete env.IZDAR_INSTALL_QA_RESOURCES;
+  if (!legacy) env.IZDAR_INSTALL_QA_RESOURCES = path.join(path.dirname(binary), "resources");
+  execute(legacy ? binary : nodeModeElectron(), [path.join(__dirname, "installed-fixture.cjs")], { env });
 }
 function installedUi() {
   const env = { ...process.env, IZDAR_INSTALL_QA_EXECUTABLE: exe, IZDAR_INSTALL_QA_DIR: directory };
   delete env.ELECTRON_RUN_AS_NODE;
   execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-File", path.join(__dirname, "smoke-installed-ui.ps1")], { env });
 }
-try {
-  install(legacyInstaller); fixture(exe, "seed");
-  install(candidateInstaller); fixture(exe, "verify");
+(async () => { try {
+  install(legacyInstaller); fixture(exe, "seed", true);
+  install(candidateInstaller); await assertProductionFuses(exe); fixture(exe, "verify");
   installedUi(); fixture(exe, "verify");
   install(candidateInstaller); fixture(exe, "verify");
   const uninstaller = fs.readdirSync(installDir).find(n => /^Uninstall .*\.exe$/i.test(n));
@@ -54,4 +59,4 @@ try {
 } finally {
   fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-}
+} })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -50,6 +50,19 @@ def test_ip_limit_does_not_block_correct_credentials_behind_nat(workspace, monke
     assert ok.status_code == 200 and "access_token" in ok.json()
 
 
+def test_ip_hard_ceiling_blocks_even_correct_credentials(workspace, monkeypatch):
+    client, _, _, _ = workspace
+    monkeypatch.setenv("IZDAR_LOGIN_FAILURES_IP", "3")
+    monkeypatch.setenv("IZDAR_LOGIN_FAILURES_IP_HARD", "5")
+    for i in range(5):  # spraying many accounts from one address
+        assert login(client, f"spray{i}@test.invalid", "wrong-password").status_code in (401, 429)
+    blocked = login(client, ADMIN_B, PASSWORD)
+    assert blocked.status_code == 429 and "Retry-After" in blocked.headers
+    monkeypatch.setenv("IZDAR_LOGIN_FAILURES_IP_HARD", "2")
+    with pytest.raises(RuntimeError, match="IZDAR_LOGIN_FAILURES_IP_HARD"):
+        validate_login_limit_config()
+
+
 def test_account_ip_pair_stays_hard_locked(workspace, monkeypatch):
     client, _, _, _ = workspace
     monkeypatch.setenv("IZDAR_LOGIN_FAILURES_ACCOUNT_IP", "3")

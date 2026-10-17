@@ -25,11 +25,15 @@ from .models import LoginAttempt, MfaChallenge
 FAILURES_ALLOWED_ACCOUNT_IP = 5
 FAILURES_ALLOWED = FAILURES_ALLOWED_ACCOUNT_IP
 FAILURES_ALLOWED_IP = 20
+# Hard per-IP ceiling: bounds password spraying from one address across many
+# accounts once the soft limit no longer blocks correct credentials (NAT).
+FAILURES_ALLOWED_IP_HARD = 100
 DISTRIBUTED_SPRAY_THRESHOLD = 15
 WINDOW = timedelta(minutes=15)
 
 ENV_FAILURES_ACCOUNT_IP = "IZDAR_LOGIN_FAILURES_ACCOUNT_IP"
 ENV_FAILURES_IP = "IZDAR_LOGIN_FAILURES_IP"
+ENV_FAILURES_IP_HARD = "IZDAR_LOGIN_FAILURES_IP_HARD"
 ENV_SPRAY_THRESHOLD = "IZDAR_LOGIN_SPRAY_THRESHOLD"
 ENV_WINDOW_MINUTES = "IZDAR_LOGIN_WINDOW_MINUTES"
 
@@ -55,6 +59,13 @@ def ip_limit() -> int:
     return _env_positive_int(ENV_FAILURES_IP, FAILURES_ALLOWED_IP)
 
 
+def ip_hard_limit() -> int:
+    hard = _env_positive_int(ENV_FAILURES_IP_HARD, FAILURES_ALLOWED_IP_HARD)
+    if hard < ip_limit():
+        raise RuntimeError(f"{ENV_FAILURES_IP_HARD} must not be lower than {ENV_FAILURES_IP}")
+    return hard
+
+
 def spray_threshold() -> int:
     return _env_positive_int(ENV_SPRAY_THRESHOLD, DISTRIBUTED_SPRAY_THRESHOLD)
 
@@ -67,7 +78,7 @@ def window() -> timedelta:
 
 def validate_login_limit_config() -> None:
     """Fail fast at startup on malformed throttling settings."""
-    for read in (account_ip_limit, ip_limit, spray_threshold, window):
+    for read in (account_ip_limit, ip_limit, ip_hard_limit, spray_threshold, window):
         read()
 
 
@@ -202,11 +213,11 @@ def _retry_after(first: datetime) -> int:
 
 
 def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -> str:
-    """Hard-lock only the account+IP pair (default 5 failures / 15 min).
+    """Hard-lock the account+IP pair (default 5 failures / 15 min) and an IP past
+    the hard ceiling (default 100 failures / 15 min).
 
-    The per-IP counter is deliberately NOT enforced here: many users share one
-    NAT address, and a hard per-IP block would stop correct credentials for
-    every account behind it. See ip_throttle_retry_after for the soft limit.
+    Between the soft per-IP limit and the hard ceiling correct credentials are
+    still accepted: many users share one NAT address. See ip_throttle_retry_after.
     """
     subject_digest = identifier_hash(email)
     ip_hash_val = ip_digest(client_ip)
@@ -232,6 +243,19 @@ def enforce_login_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -
             status_code=429,
             detail="Too many sign-in attempts from this location. Try again later.",
             headers={"Retry-After": str(_retry_after(account_ip_failures[0].attempted_at))},
+        )
+    hard = ip_hard_limit()
+    ip_failures = db.scalars(
+        select(LoginAttempt)
+        .where(LoginAttempt.ip_hash == ip_hash_val, LoginAttempt.attempted_at >= earliest_allowed)
+        .order_by(LoginAttempt.attempted_at)
+        .limit(hard)
+    ).all()
+    if len(ip_failures) >= hard:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many sign-in attempts from this IP address. Try again later.",
+            headers={"Retry-After": str(_retry_after(ip_failures[0].attempted_at))},
         )
     return subject_digest
 

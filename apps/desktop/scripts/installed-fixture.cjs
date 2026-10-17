@@ -1,10 +1,10 @@
 "use strict";
-// Invoked by the real installed Electron exe in RUN_AS_NODE mode. Synthetic only.
+// Runs in RUN_AS_NODE mode against an installed app.asar (IZDAR_INSTALL_QA_RESOURCES, else this binary's own). Synthetic only.
 const fs = require("node:fs/promises"), sync = require("node:fs"), path = require("node:path"), assert = require("node:assert/strict");
 const { createHash } = require("node:crypto"), { DatabaseSync } = require("node:sqlite");
 const directory = process.env.IZDAR_INSTALL_QA_DIR, mode = process.env.IZDAR_INSTALL_QA_MODE;
 if (!directory || !["seed", "verify"].includes(mode)) throw Error("Isolated install QA context required");
-const storage = process.env.IZDAR_INSTALL_QA_SOURCE ? path.join(process.env.IZDAR_INSTALL_QA_SOURCE, "apps/desktop/src/storage.cjs") : path.join(process.resourcesPath, "app.asar/src/storage.cjs");
+const storage = process.env.IZDAR_INSTALL_QA_SOURCE ? path.join(process.env.IZDAR_INSTALL_QA_SOURCE, "apps/desktop/src/storage.cjs") : path.join(process.env.IZDAR_INSTALL_QA_RESOURCES || process.resourcesPath, "app.asar/src/storage.cjs");
 const { LocalStore, SCHEMA_VERSION } = require(storage), appModule = name => require(path.join(path.dirname(storage), name));
 const TARGET_VERSION = require("../package.json").version;
 const data = process.env.IZDAR_INSTALL_QA_PROFILE || path.join(directory, "profile"), receiptFile = path.join(directory, "receipt.json");

@@ -79,8 +79,12 @@ Behavior behind NAT (one egress address for a whole plant):
   cannot lock everybody out. The trade-off is that, past the threshold, 200 versus
   429 distinguishes a correct guess; the per-pair lock and the distributed-spray
   guard (15 failures for one account from any addresses) still bound guessing.
+- A **hard per-IP ceiling** (100 failures in 15 minutes) blocks every sign-in from
+  that address, correct or not, so spraying many accounts from one address stays
+  bounded. Raise it only for very large sites behind one NAT address.
 - Thresholds are configurable (positive integers; invalid values stop startup):
   `IZDAR_LOGIN_FAILURES_ACCOUNT_IP` (default 5), `IZDAR_LOGIN_FAILURES_IP` (20),
+  `IZDAR_LOGIN_FAILURES_IP_HARD` (100, not lower than the soft limit),
   `IZDAR_LOGIN_SPRAY_THRESHOLD` (15) and `IZDAR_LOGIN_WINDOW_MINUTES` (15).
 MFA failure budgets survive challenge replacement. This is application throttling,
 not a certified WAF or unlimited distributed-attack defense. Trusted proxies must

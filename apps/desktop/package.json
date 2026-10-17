@@ -25,6 +25,7 @@
     "electron-updater": "6.8.10"
   },
   "devDependencies": {
+    "@electron/fuses": "1.8.0",
     "electron": "44.7.1",
     "electron-builder": "26.17.0",
     "sql.js": "1.14.2"
