@@ -51,14 +51,16 @@ async function evidence(store) {
       }
     }
     await evidence(store);
-    const digest = snapshot(store);
-    if (mode === "capture") fs.writeFileSync(receiptFile, JSON.stringify({ digest, schema: SCHEMA_VERSION }));
-    else assert.equal(digest, JSON.parse(fs.readFileSync(receiptFile)).digest, "Restart/package update must preserve all source, audit and calculation rows");
+    let digest;
     // Open a separate writer while backing up: committed WAL pages must survive.
     store.db.run("PRAGMA wal_autocheckpoint=0");
     const writer = new DatabaseSync(store.path);
     try {
-      writer.exec("BEGIN IMMEDIATE; PRAGMA user_version=" + SCHEMA_VERSION + "; COMMIT;");
+      writer.prepare("INSERT INTO organizations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name")
+        .run("store-wal-witness", "Synthetic Store committed WAL witness", "2026-10-17T00:00:00.000Z");
+      digest = snapshot(store);
+      if (mode === "capture") fs.writeFileSync(receiptFile, JSON.stringify({ digest, schema: SCHEMA_VERSION }));
+      else assert.equal(digest, JSON.parse(fs.readFileSync(receiptFile)).digest, "Restart/package update must preserve all source, audit and calculation rows");
       assert.ok(fs.statSync(store.path + "-wal").size > 0);
       assert.ok(fs.existsSync(store.path + "-shm"));
       const backup = path.join(path.dirname(receiptFile), "store-external-backup.sqlite");

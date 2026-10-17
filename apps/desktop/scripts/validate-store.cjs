@@ -19,6 +19,10 @@ const { assertPackagedResources, assertProductionFuses } = require("./qa-electro
   assert.equal(fs.existsSync(path.join(resources, "app-update.yml")), false, "Store must not contain a GitHub update feed");
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
   for (const file of walk(root)) assert.ok(!/\.(?:pfx|p12|pem|key|sqlite|db)$/i.test(file), "Unexpected key/database in package: " + file);
-  await assertProductionFuses(path.join(root, "app", "IZDAR Industrial.exe"));
+  const executable = path.join(root, "app", "IZDAR Industrial.exe");
+  const pe = fs.readFileSync(executable), header = pe.readUInt32LE(0x3c);
+  assert.equal(pe.subarray(header, header + 4).toString(), "PE\0\0");
+  assert.equal(pe.readUInt16LE(header + 4), 0x8664, "Packaged executable must be AMD64, not only labelled x64");
+  await assertProductionFuses(executable);
   console.log("AppX ASAR, immutable Store marker, offline config, resources, development-file exclusion and production fuses verified.");
 })().catch(e => { console.error(e); process.exitCode = 1; });
