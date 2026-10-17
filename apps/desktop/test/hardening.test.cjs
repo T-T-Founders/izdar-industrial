@@ -181,6 +181,8 @@ test("protected destinations are resolved through links; data folder and backups
     assert.equal(store.isDatabasePath(path.join(outside,"copy.sqlite")),false);
     assert.equal(store.isInsideDataFolder(path.join(outside,"dir-alias","x.csv")),true);
     assert.equal(store.isInsideDataFolder(path.join(outside,"x.csv")),false);
+    // Missing folders below a linked ancestor still resolve to the real location.
+    assert.equal(store.isInsideDataFolder(path.join(outside,"dir-alias","not","yet","x.csv")),true);
     await assert.rejects(store.backupTo(path.join(store.backups,"backup-2026-10-16.sqlite")),/автоматических/);
     await assert.rejects(store.backupTo(link),/рабочую базу/);
     assert.equal((await store.backupTo(path.join(outside,"ok.sqlite"))).success,true);

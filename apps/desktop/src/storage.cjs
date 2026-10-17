@@ -108,14 +108,16 @@ async function atomicWrite(destination, bytes) {
   }
 }
 
-// Real location of a path (links resolved); a destination that does not exist yet resolves through its parent.
+// Real location of a path (links resolved); missing trailing parts resolve through the nearest existing ancestor.
 function canonicalPath(file) {
-  const full = path.resolve(file);
-  let real;
-  try { real = fs.realpathSync.native(full); }
-  catch {
-    try { real = path.join(fs.realpathSync.native(path.dirname(full)), path.basename(full)); }
-    catch { real = full; }
+  let base = path.resolve(file), rest = [], real;
+  for (;;) {
+    try { real = path.join(fs.realpathSync.native(base), ...rest); break; }
+    catch {
+      const parent = path.dirname(base);
+      if (parent === base) { real = path.resolve(file); break; }
+      rest.unshift(path.basename(base)); base = parent;
+    }
   }
   return process.platform === "win32" ? real.toLowerCase() : real;
 }

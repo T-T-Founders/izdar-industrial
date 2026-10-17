@@ -794,6 +794,9 @@ class GatewayTests(unittest.TestCase):
         listener.close()
         config = modbus()
         config["endpoint"]["port"] = port
+        # Windows retries a refused loopback SYN for about two seconds before
+        # reporting it; allow the maximum so refusal, not the deadline, decides.
+        config["endpoint"]["timeout_ms"] = 5000
         self.spool.create_run("down", config)
         result = capture(self.spool, "down", 0, "2026-10-01T00:00:00Z", True)
         self.assertEqual(result["samples"][0]["quality"], "offline")
