@@ -30,7 +30,9 @@ if (!process.versions.electron) {
   const { app, BrowserWindow, dialog } = require("electron"),
     { LocalStore } = require("../src/storage.cjs");
   const folder = process.env.IZDAR_REPORTS_UI_DIR;
-  app.setPath("userData", folder);
+  // Exports go next to, never inside, the data folder (saving into it is refused).
+  const profile = path.join(folder, "profile");
+  app.setPath("userData", profile);
   app.disableHardwareAcceleration();
   const timer = setTimeout(() => {
     console.error("Report UI timed out");
@@ -44,7 +46,7 @@ if (!process.versions.electron) {
   process.on("unhandledRejection", fail);
   process.on("uncaughtException", fail);
   (async () => {
-    const store = await LocalStore.open(folder),
+    const store = await LocalStore.open(profile),
       fixtures = [];
     for (const [type, period, year] of [
       ["pek", "quarter", 2026],
