@@ -56,9 +56,9 @@ using System;
 using System.Runtime.InteropServices;
 [ComImport, Guid("2e941141-7f97-4756-ba1d-9decde894a3d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface IApplicationActivationManager {
-  int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appId, [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint processId);
-  int ActivateForFile(IntPtr items, string verb, out uint processId);
-  int ActivateForProtocol(IntPtr items, out uint processId);
+  [PreserveSig] int ActivateApplication([MarshalAs(UnmanagedType.LPWStr)] string appId, [MarshalAs(UnmanagedType.LPWStr)] string arguments, uint options, out uint processId);
+  [PreserveSig] int ActivateForFile([MarshalAs(UnmanagedType.LPWStr)] string appId, IntPtr items, [MarshalAs(UnmanagedType.LPWStr)] string verb, out uint processId);
+  [PreserveSig] int ActivateForProtocol([MarshalAs(UnmanagedType.LPWStr)] string appId, IntPtr items, out uint processId);
 }
 public static class StoreActivation {
   public static int Start(string id, string args) {
@@ -78,10 +78,10 @@ function Launch([string]$Aumid, [bool]$Demo) {
     do {
         $process.Refresh()
         if ($process.HasExited) { throw 'Installed Store app exited before UI became ready' }
-        if ($process.MainWindowTitle -eq 'IZDAR Industrial' -or ($Demo -and $process.MainWindowTitle -match 'IZDAR Industrial.*(?:DEMO|ДЕМО|ДЕМО)')) { break }
+        if ($process.MainWindowTitle -eq 'IZDAR Industrial' -or ($Demo -and $process.MainWindowTitle -match '^IZDAR Industrial.+\(.+\)$')) { break }
         Start-Sleep -Milliseconds 300
     } while ((Get-Date) -lt $deadline)
-    if (-not $process.MainWindowTitle.StartsWith('IZDAR Industrial')) { throw 'Installed Store main/preload/renderer did not load' }
+    if (($Demo -and $process.MainWindowTitle -notmatch '^IZDAR Industrial.+\(.+\)$') -or (-not $Demo -and $process.MainWindowTitle -ne 'IZDAR Industrial')) { throw 'Installed Store main/preload/renderer did not load' }
     if (-not $process.CloseMainWindow()) { throw 'Installed Store window refused normal close' }
     if (-not $process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw 'Installed Store app did not exit normally' }
     Write-Output "Native Store identity launch/exit passed: demo=$Demo"
