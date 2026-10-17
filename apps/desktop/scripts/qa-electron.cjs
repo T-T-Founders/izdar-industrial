@@ -3,7 +3,8 @@
 // run inside it. Those checks run the pinned, same-version development Electron
 // against the packaged app.asar; the packaged binary's fuses are asserted here.
 const path = require("node:path"), assert = require("node:assert/strict");
-const { getCurrentFuseWire, FuseV1Options, FuseState } = require("@electron/fuses");
+const { getCurrentFuseWire, FuseV1Options } = require("@electron/fuses");
+const { FuseState } = require("@electron/fuses/dist/constants");
 const EXPECTED = {
   RunAsNode: FuseState.DISABLE,
   EnableCookieEncryption: FuseState.ENABLE,
