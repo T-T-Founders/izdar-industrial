@@ -4,6 +4,7 @@ const fs = require("node:fs/promises"), sync = require("node:fs"), path = requir
 const { createHash } = require("node:crypto"), { DatabaseSync } = require("node:sqlite");
 const directory = process.env.IZDAR_INSTALL_QA_DIR, mode = process.env.IZDAR_INSTALL_QA_MODE;
 if (!directory || !["seed", "verify"].includes(mode)) throw Error("Isolated install QA context required");
+if (!process.env.IZDAR_INSTALL_QA_SOURCE && process.env.IZDAR_INSTALL_QA_RESOURCES) require("./qa-electron.cjs");
 const storage = process.env.IZDAR_INSTALL_QA_SOURCE ? path.join(process.env.IZDAR_INSTALL_QA_SOURCE, "apps/desktop/src/storage.cjs") : path.join(process.env.IZDAR_INSTALL_QA_RESOURCES || process.resourcesPath, "app.asar/src/storage.cjs");
 const { LocalStore, SCHEMA_VERSION } = require(storage), appModule = name => require(path.join(path.dirname(storage), name));
 const TARGET_VERSION = require("../package.json").version;

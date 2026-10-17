@@ -6,25 +6,71 @@ const assert = require("node:assert/strict");
 if (!process.versions.electron) {
   const executable = process.argv[2];
   if (!executable) throw new Error("Pass the locally packaged executable path");
-  const { assertProductionFuses, nodeModeElectron } = require("./qa-electron.cjs");
+  const {
+    assertPackagedResources,
+    assertProductionFuses,
+    nodeModeElectron,
+    nodeModeElectronArgs,
+    resolvePackagedResources,
+  } = require("./qa-electron.cjs");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-asar-accounting-"));
-  try {
-    const resources = path.join(path.dirname(path.resolve(executable)), "resources");
-    const result = require("node:child_process").spawnSync(nodeModeElectron(), [__filename], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_ACCOUNTING_ASAR_TEST_DIR: directory, IZDAR_PACKAGED_RESOURCES: resources },
-      timeout: 30000, stdio: "inherit",
-    });
-    if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
-    if (!process.exitCode) assertProductionFuses(executable).catch(error => { console.error(error); process.exitCode = 1; });
-  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  (async () => {
+    try {
+      await assertProductionFuses(executable);
+      const resources = assertPackagedResources(resolvePackagedResources(executable));
+      const result = require("node:child_process").spawnSync(
+        nodeModeElectron(),
+        nodeModeElectronArgs(__filename),
+        {
+          env: {
+            ...process.env,
+            ELECTRON_RUN_AS_NODE: "1",
+            IZDAR_ACCOUNTING_ASAR_TEST_DIR: directory,
+            IZDAR_PACKAGED_RESOURCES: resources,
+          },
+          timeout: 30000,
+          stdio: "inherit",
+        },
+      );
+      if (result.error) throw result.error;
+      process.exitCode = result.status ?? 1;
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  })().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 } else {
   (async () => {
+    const { assertPackagedResources, bindPackagedResources } = require("./qa-electron.cjs");
     const directory = process.env.IZDAR_ACCOUNTING_ASAR_TEST_DIR, resources = process.env.IZDAR_PACKAGED_RESOURCES;
     if (!directory || !resources) throw new Error("QA temporary directory and packaged resources required");
+    const resolvedResources = bindPackagedResources(resources);
+    assert.equal(process.resourcesPath, resolvedResources, "Packaged QA must bind process.resourcesPath to packaged resources");
+    assert.throws(
+      () => assertPackagedResources(directory),
+      /Missing required packaged resource/,
+      "Missing packaged resource must fail with a clear diagnostic",
+    );
+    assert.throws(
+      () => fs.readFileSync(path.resolve(__dirname, "../../../data/data-contract.json"), "utf8"),
+      /Refusing to substitute source-tree contract resource in packaged QA/,
+      "Packaged QA must not silently substitute source-tree data-contract.json",
+    );
     const updaterRequire=require("node:module").createRequire(path.join(resources,"app.asar","node_modules/electron-updater/package.json"));
     for(const dependency of Object.keys(updaterRequire("./package.json").dependencies))updaterRequire.resolve(dependency);
     console.log("Packaged app.asar: updater production dependency paths resolve");
+    const { contractHash } = require(path.join(resources, "app.asar", "src/contracts.cjs"));
+    const { CONTRACT, validateCsv } = require(path.join(resources, "app.asar", "src/validation.cjs"));
+    const { CONTRACT: contractV1 } = require(path.join(resources, "app.asar", "src/validation-v1.cjs"));
+    const packagedContractJson = JSON.parse(fs.readFileSync(path.join(process.resourcesPath, "data-contract.json"), "utf8"));
+    const packagedV1Json = JSON.parse(fs.readFileSync(path.join(process.resourcesPath, "contracts", "unified-2026-10-14.json"), "utf8"));
+    assert.equal(contractHash(CONTRACT), contractHash(packagedContractJson));
+    assert.equal(contractHash(contractV1), contractHash(packagedV1Json));
+    const sampleCsv = Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no,PLANTA,S1,2026-10-01T01:00:00Z,CO2,1,kg,raw\n");
+    assert.equal(validateCsv(sampleCsv, "synthetic.csv", "PLANTA").summary.accepted_rows, 1);
+    console.log("Packaged app.asar: canonical data-contract.json and archived contract resources verified");
     const { LocalStore } = require(path.join(resources, "app.asar", "src/storage.cjs"));
     const store = await LocalStore.open(directory);
     try {
@@ -32,7 +78,7 @@ if (!process.versions.electron) {
       const source = await store.accounting.createEmissionSource({ facility_id: facility.id, code: "S1", name: "Test source" });
       const period = await store.accounting.createReportingPeriod({ facility_id: facility.id, name: "Two hours", time_zone: "UTC",
         start: "2026-10-01T00:00:00Z", end: "2026-10-01T02:00:00Z" });
-      const imported = await store.importCsv(facility.id, "synthetic.csv", Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no,PLANTA,S1,2026-10-01T01:00:00Z,CO2,1,kg,raw\n"));
+      const imported = await store.importCsv(facility.id, "synthetic.csv", sampleCsv);
       await store.accounting.createPeriodMeasurement({ source_id: source.id, period_id: period.id, import_id: imported.id, row_number: 2,
         fact_type: "interval_mass", start: "2026-10-01T00:00:00Z", end: "2026-10-01T01:00:00Z", reason: "Synthetic interval" });
       const result = await store.accounting.getPeriodCoverage({ source_id: source.id, period_id: period.id, indicator: "CO2" });
