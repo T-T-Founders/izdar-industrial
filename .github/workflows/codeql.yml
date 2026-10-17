@@ -1,10 +1,7 @@
 name: CodeQL security analysis
+# Private-repository code scanning is currently unavailable. See
+# docs/REPOSITORY_SECURITY.md before manually running or restoring automatic triggers.
 on:
-  pull_request:
-  push:
-    branches: [main, release/izdar-1.0]
-  schedule:
-    - cron: '32 4 * * 1'
   workflow_dispatch:
 permissions:
   contents: read

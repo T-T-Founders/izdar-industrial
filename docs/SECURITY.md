@@ -7,6 +7,9 @@ Web **0.5.0-alpha** and API **0.4.1-alpha** are separate.
 **Production status:** not independently approved to process confidential
 plant datasets or connect to industrial-control networks.
 
+For GitHub branch protection, review requirements, CodeQL availability and OSS CI
+scanning, see [Repository security and review policy](REPOSITORY_SECURITY.md).
+
 ## Implemented controls by edition
 
 | Control | Offline Desktop | Web / FastAPI |
