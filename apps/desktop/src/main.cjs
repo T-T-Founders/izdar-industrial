@@ -13,7 +13,13 @@ let mainWindow = null;
 let localStore = null;
 // `--demo` opens a separate synthetic demo database; plant data is never touched.
 const DEMO = process.argv.includes("--demo");
-if (DEMO) app.setPath("userData", path.join(app.getPath("appData"), require("./demo-seed.cjs").DEMO_PROFILE));
+const { isMicrosoftStore, storeProfile } = require("./distribution.cjs");
+if (isMicrosoftStore()) {
+  const folder = storeProfile(app.getPath("appData"), DEMO);
+  require("node:fs").mkdirSync(folder, { recursive: true });
+  app.setPath("userData", folder);
+}
+if (DEMO && !isMicrosoftStore()) app.setPath("userData", path.join(app.getPath("appData"), require("./demo-seed.cjs").DEMO_PROFILE));
 // Demo records are attributed to a fixed synthetic operator, never to the presenter's OS login.
 if (DEMO) {
   const os = require("node:os"), userInfo = os.userInfo;
@@ -68,7 +74,8 @@ function runtimeConfig() {
   // Packaged builds must explicitly enable updates; no private token bundled.
   const file = path.join(process.resourcesPath, "runtime-config.json");
   const cfg = require("node:fs").readFileSync(file, "utf8");
-  return validateConfig(JSON.parse(cfg));
+  const config = validateConfig(JSON.parse(cfg));
+  return isMicrosoftStore() ? { ...config, updatesEnabled: false } : config;
 }
 
 function bindDesktopApi() {
@@ -289,7 +296,7 @@ async function createWindow(config) {
   win.webContents.session.setPermissionCheckHandler(() => false);
   await win.loadFile(rendererPaths.entrypoint);
   win.show();
-  if (app.isPackaged && config.updatesEnabled) require("./updater.cjs").scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
+  if (app.isPackaged && !isMicrosoftStore() && config.updatesEnabled) require("./updater.cjs").scheduleUpdates(win, version => localStore.prepareUpdateBackup(version));
   return win;
 }
 
