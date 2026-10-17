@@ -57,7 +57,11 @@ async function evidence(store) {
     const writer = new DatabaseSync(store.path);
     try {
       writer.prepare("INSERT INTO organizations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name")
-        .run("store-wal-witness", "Synthetic Store committed WAL witness", "2026-10-17T00:00:00.000Z");
+        .run("store-wal-witness", "Synthetic Store WAL transition", new Date().toISOString());
+      // Two actual commits also on verify: SQLite can optimize an unchanged
+      // UPSERT away. Return the witness to its pinned value before hashing.
+      writer.prepare("UPDATE organizations SET name=? WHERE id=?")
+        .run("Synthetic Store committed WAL witness", "store-wal-witness");
       digest = snapshot(store);
       if (mode === "capture") fs.writeFileSync(receiptFile, JSON.stringify({ digest, schema: SCHEMA_VERSION }));
       else assert.equal(digest, JSON.parse(fs.readFileSync(receiptFile)).digest, "Restart/package update must preserve all source, audit and calculation rows");
