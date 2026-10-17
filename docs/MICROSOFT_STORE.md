@@ -84,7 +84,10 @@ retain daily snapshots and external backups rather than relying on that callback
 There is **no automatic cross-channel migration**. To move between NSIS and Store:
 close the original app, create an application-managed external SQLite backup,
 preserve it and the original profile, then explicitly restore a **copy** into the
-destination edition's separate profile while that app is closed. Use the data
+destination edition's separate **empty** profile while that app is closed. If a
+destination profile already exists, stop: preserve an external snapshot and move
+the entire closed profile to a distinct archival folder before restoring into a
+new folder. Never overwrite an existing database, including a destination one. Use the data
 location displayed by that edition; do not guess a package-family path. Restart
 and verify imports/audit evidence before adopting the copy. Newer schema backups
 cannot be opened by an older edition. IZDAR has no one-click in-place restore UI;

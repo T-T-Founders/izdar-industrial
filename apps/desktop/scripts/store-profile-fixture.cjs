@@ -38,6 +38,18 @@ async function evidence(store) {
   const store = await LocalStore.open(profile);
   try {
     assert.equal(Number(store.db.native.prepare("PRAGMA user_version").get().user_version), SCHEMA_VERSION);
+    if (mode === "capture") {
+      const appModule = name => require(path.join(process.resourcesPath, "app.asar", "src", name));
+      const files = appModule("demo-seed.cjs").demoFiles();
+      const site = store.facilities().find(f => f.code === "DEMO-01");
+      for (const [filename, bytes] of Object.entries(files).filter(([name]) => name.startsWith("1 ") || name.endsWith(".xlsx"))) {
+        const file = path.join(path.dirname(receiptFile), filename); fs.writeFileSync(file, bytes);
+        const read = await appModule("intake-boundary.cjs").readLocalTable(file);
+        const preview = store.previewIntake(site.id, filename, read);
+        const imported = await store.importMapped(site.id, filename, read, { ...preview.mapping, utc_offset_minutes: 300 });
+        assert.equal(store.verifyImport(imported.id).status, "verified");
+      }
+    }
     await evidence(store);
     const digest = snapshot(store);
     if (mode === "capture") fs.writeFileSync(receiptFile, JSON.stringify({ digest, schema: SCHEMA_VERSION }));

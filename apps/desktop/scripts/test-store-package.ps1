@@ -6,8 +6,17 @@ $Package = (Resolve-Path $Package).Path
 $root = Join-Path $env:RUNNER_TEMP 'izdar-store-qa'
 New-Item -ItemType Directory -Force $root | Out-Null
 function Run([string]$Exe, [string[]]$Arguments) {
-    & $Exe @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "Failed ($LASTEXITCODE): $Exe" }
+    # Electron is a GUI-subsystem exe. PowerShell's & invocation can return
+    # before it exits, leaving LASTEXITCODE stale. Always wait on its real handle.
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Exe
+    $info.UseShellExecute = $false
+    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    $child = [Diagnostics.Process]::Start($info)
+    try {
+        if (-not $child.WaitForExit(180000)) { $child.Kill($true); throw "Timed out: $Exe" }
+        if ($child.ExitCode -ne 0) { throw "Failed ($($child.ExitCode)): $Exe" }
+    } finally { $child.Dispose() }
 }
 $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
 $sdk = Get-ChildItem $kits -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'x64\makeappx.exe') } | Sort-Object Name -Descending | Select-Object -First 1
@@ -86,12 +95,12 @@ function Launch([string]$Aumid, [bool]$Demo) {
     if (-not $process.WaitForExit(30000) -or $process.ExitCode -ne 0) { throw 'Installed Store app did not exit normally' }
     Write-Output "Native Store identity launch/exit passed: demo=$Demo"
 }
-function Fixture([string]$Mode, [string]$Profile, [string]$Resources) {
+function Fixture([string]$Mode, [string]$ProfileDirectory, [string]$Resources) {
     $env:IZDAR_PACKAGED_RESOURCES = $Resources
     $env:ELECTRON_RUN_AS_NODE = '1'
     try {
         $electron = & node -p "require('electron')"
-        Run $electron @('--require',(Join-Path $PSScriptRoot 'qa-electron.cjs'),(Join-Path $PSScriptRoot 'store-profile-fixture.cjs'),$Mode,$Profile,(Join-Path $root 'receipt.json'))
+        Run $electron @('--require',(Join-Path $PSScriptRoot 'qa-electron.cjs'),(Join-Path $PSScriptRoot 'store-profile-fixture.cjs'),$Mode,$ProfileDirectory,(Join-Path $root 'receipt.json'))
     } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue; Remove-Item Env:IZDAR_PACKAGED_RESOURCES -ErrorAction SilentlyContinue }
 }
 try {
@@ -111,12 +120,12 @@ try {
     $candidates += @(Get-ChildItem $packageData -Directory -Recurse | Where-Object { $_.Name -ceq 'TTLabs.IZDARIndustrial' } | ForEach-Object FullName)
     $profiles = @($candidates | Sort-Object -Unique | Where-Object { Test-Path (Join-Path $_ 'IZDAR Industrial Demo\izdar-data.sqlite') })
     if ($profiles.Count -ne 1) { throw ('Cannot unambiguously locate Store data: ' + ($profiles -join ', ')) }
-    $profile = Join-Path $profiles[0] 'IZDAR Industrial Demo'
+    $ProfileDirectory = Join-Path $profiles[0] 'IZDAR Industrial Demo'
     if (-not (Test-Path (Join-Path $profiles[0] 'profile\izdar-data.sqlite'))) { throw 'Normal Store profile did not initialize' }
     $resources = Join-Path $installed.InstallLocation 'app\resources'
-    Fixture 'capture' $profile $resources
+    Fixture 'capture' $ProfileDirectory $resources
     Launch $aumid $true
-    Fixture 'verify' $profile $resources
+    Fixture 'verify' $ProfileDirectory $resources
     # Private QA update only: same payload and identity, next revision. It is
     # NEVER an upload artifact or a product-version/release change.
     $updateContents = Join-Path $root 'update-contents'
@@ -133,12 +142,12 @@ try {
     $installed = Get-AppxPackage -Name 'TTLabs.IZDARIndustrial'
     if ($installed.Version.ToString() -ne '1.0.1.1' -or $installed.PackageFamilyName -ne $family) { throw 'In-place Store identity update did not occur' }
     Launch $aumid $true
-    Fixture 'verify' $profile (Join-Path $installed.InstallLocation 'app\resources')
+    Fixture 'verify' $ProfileDirectory (Join-Path $installed.InstallLocation 'app\resources')
     if ((Get-FileHash $sentinel).Hash -ne $witness) { throw 'Store touched the original NSIS database' }
     Remove-AppxPackage -Package $installed.PackageFullName
     if (Get-AppxPackage -Name 'TTLabs.IZDARIndustrial') { throw 'Store uninstall did not complete' }
-    $retained = Test-Path (Join-Path $profile 'izdar-data.sqlite')
-    Write-Output "Observed Store uninstall data retention on $env:RUNNER_OS : $retained; data path=$profile"
+    $retained = Test-Path (Join-Path $ProfileDirectory 'izdar-data.sqlite')
+    Write-Output "Observed Store uninstall data retention on $env:RUNNER_OS : $retained; data path=$ProfileDirectory"
     # Regardless of uninstall cleanup, recovery must work from an external backup.
     $restore = Join-Path $root 'post-uninstall-restore'; New-Item -ItemType Directory $restore | Out-Null
     Copy-Item (Join-Path $root 'store-external-backup.sqlite') (Join-Path $restore 'izdar-data.sqlite')
