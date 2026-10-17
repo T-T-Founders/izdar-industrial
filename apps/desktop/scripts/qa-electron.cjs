@@ -13,7 +13,9 @@ const EXPECTED = {
   EnableNodeCliInspectArguments: FuseState.DISABLE,
   EnableEmbeddedAsarIntegrityValidation: FuseState.ENABLE,
   OnlyLoadAppFromAsar: FuseState.ENABLE,
-  GrantFileProtocolExtraPrivileges: FuseState.DISABLE,
+  // Kept enabled: the renderer loads from app.asar over file:// (loadFile), while
+  // session.webRequest.onBeforeRequest restricts requests to the 4 exact UI assets.
+  GrantFileProtocolExtraPrivileges: FuseState.ENABLE,
 };
 
 const REQUIRED_PACKAGED_RESOURCES = Object.freeze([

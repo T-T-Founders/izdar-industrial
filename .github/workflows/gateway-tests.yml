@@ -53,11 +53,36 @@ jobs:
       - name: Build standalone Python QA archive
         run: python services/gateway/build.py --output izdar-readonly-gateway.pyz
       - name: Verify standalone Python QA archive
+        shell: bash
         env:
           IZDAR_UPLOAD_QA: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload_qa_artifacts && 'true') || vars.IZDAR_UPLOAD_QA_ARTIFACTS }}
         run: |
+          set -euo pipefail
           python izdar-readonly-gateway.pyz --help
-          python -c "import hashlib, os, pathlib; p = pathlib.Path('izdar-readonly-gateway.pyz'); size = p.stat().st_size; assert size > 0, 'Empty gateway archive'; sha = hashlib.sha256(p.read_bytes()).hexdigest(); print(f'Verified gateway archive: {p.name} | bytes={size} | sha256={sha}'); summary = os.environ.get('GITHUB_STEP_SUMMARY'); summary and pathlib.Path(summary).open('a', encoding='utf-8').write(f'### Gateway QA Archive ({os.environ.get(\"RUNNER_OS\", \"unknown\")})\n- File: `{p.name}`\n- Size (bytes): `{size}`\n- SHA-256: `{sha}`\n- Temporary QA artifact upload: ' + ('enabled (1-day retention)' if os.environ.get('IZDAR_UPLOAD_QA') == 'true' else 'skipped by default on routine CI runs (opt-in via workflow_dispatch upload_qa_artifacts or IZDAR_UPLOAD_QA_ARTIFACTS=true)') + '\n')"
+          python - <<'PY'
+          import hashlib, os, pathlib
+          p = pathlib.Path("izdar-readonly-gateway.pyz")
+          size = p.stat().st_size
+          assert size > 0, "Empty gateway archive"
+          sha = hashlib.sha256(p.read_bytes()).hexdigest()
+          print(f"Verified gateway archive: {p.name} | bytes={size} | sha256={sha}")
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              runner_os = os.environ.get("RUNNER_OS", "unknown")
+              upload_status = (
+                  "enabled (1-day retention)"
+                  if os.environ.get("IZDAR_UPLOAD_QA") == "true"
+                  else "skipped by default on routine CI runs (opt-in via workflow_dispatch upload_qa_artifacts or IZDAR_UPLOAD_QA_ARTIFACTS=true)"
+              )
+              with pathlib.Path(summary).open("a", encoding="utf-8") as fh:
+                  fh.write(
+                      f"### Gateway QA Archive ({runner_os})\n"
+                      f"- File: `{p.name}`\n"
+                      f"- Size (bytes): `{size}`\n"
+                      f"- SHA-256: `{sha}`\n"
+                      f"- Temporary QA artifact upload: {upload_status}\n"
+                  )
+          PY
       - name: Upload gateway QA archive (NOT a public release)
         if: (github.event_name == 'workflow_dispatch' && inputs.upload_qa_artifacts) || vars.IZDAR_UPLOAD_QA_ARTIFACTS == 'true'
         continue-on-error: true
