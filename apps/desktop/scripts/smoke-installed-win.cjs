@@ -2,7 +2,7 @@
 // Hosted Windows CI only: real NSIS 0.7→1.0, using an isolated synthetic profile.
 const fs = require("node:fs"), path = require("node:path"), os = require("node:os"), assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process"), { createHash } = require("node:crypto");
-const { assertProductionFuses, nodeModeElectron } = require("./qa-electron.cjs");
+const { assertProductionFuses, nodeModeElectron, packagedResourcesLaunch } = require("./qa-electron.cjs");
 if (process.platform !== "win32") throw Error("This drill requires a Windows runner");
 const [legacyInstaller, candidateInstaller, unpackedExecutable] = process.argv.slice(2).map(p => path.resolve(p));
 const sourceHash = "447a466296025e23f7d9bd7223de23ec023669475f9b1105b35eee4e1b9d711e";
@@ -33,8 +33,11 @@ function install(installer) {
 function fixture(binary, mode, legacy = false) {
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_INSTALL_QA_DIR: directory, IZDAR_INSTALL_QA_MODE: mode, IZDAR_INSTALL_QA_PROFILE: profile };
   delete env.IZDAR_INSTALL_QA_SOURCE; delete env.IZDAR_INSTALL_QA_RESOURCES;
-  if (!legacy) env.IZDAR_INSTALL_QA_RESOURCES = path.join(path.dirname(binary), "resources");
-  execute(legacy ? binary : nodeModeElectron(), [path.join(__dirname, "installed-fixture.cjs")], { env });
+  const script = path.join(__dirname, "installed-fixture.cjs");
+  if (legacy) return execute(binary, [script], { env });
+  const resources = path.join(path.dirname(binary), "resources"), launch = packagedResourcesLaunch(resources, script);
+  env.IZDAR_INSTALL_QA_RESOURCES = resources;
+  execute(nodeModeElectron(), launch.args, { env: { ...env, ...launch.env } });
 }
 function installedUi() {
   const env = { ...process.env, IZDAR_INSTALL_QA_EXECUTABLE: exe, IZDAR_INSTALL_QA_DIR: directory };

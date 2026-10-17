@@ -6,12 +6,13 @@ const assert = require("node:assert/strict");
 if (!process.versions.electron) {
   const executable = process.argv[2];
   if (!executable) throw new Error("Pass the locally packaged executable path");
-  const { assertProductionFuses, nodeModeElectron } = require("./qa-electron.cjs");
+  const { assertProductionFuses, nodeModeElectron, packagedResourcesLaunch } = require("./qa-electron.cjs");
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-asar-accounting-"));
   try {
     const resources = path.join(path.dirname(path.resolve(executable)), "resources");
-    const result = require("node:child_process").spawnSync(nodeModeElectron(), [__filename], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_ACCOUNTING_ASAR_TEST_DIR: directory, IZDAR_PACKAGED_RESOURCES: resources },
+    const launch = packagedResourcesLaunch(resources, __filename);
+    const result = require("node:child_process").spawnSync(nodeModeElectron(), launch.args, {
+      env: { ...process.env, ...launch.env, ELECTRON_RUN_AS_NODE: "1", IZDAR_ACCOUNTING_ASAR_TEST_DIR: directory, IZDAR_PACKAGED_RESOURCES: resources },
       timeout: 30000, stdio: "inherit",
     });
     if (result.error) throw result.error;

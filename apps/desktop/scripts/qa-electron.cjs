@@ -12,7 +12,8 @@ const EXPECTED = {
   EnableNodeCliInspectArguments: FuseState.DISABLE,
   EnableEmbeddedAsarIntegrityValidation: FuseState.ENABLE,
   OnlyLoadAppFromAsar: FuseState.ENABLE,
-  GrantFileProtocolExtraPrivileges: FuseState.DISABLE,
+  // Kept enabled: the renderer loads from app.asar over file:// (loadFile).
+  GrantFileProtocolExtraPrivileges: FuseState.ENABLE,
 };
 async function assertProductionFuses(executable) {
   const wire = await getCurrentFuseWire(path.resolve(executable));
@@ -26,4 +27,9 @@ function nodeModeElectron() {
   assert.equal(require("electron/package.json").version, pinned, "QA Electron must match the packaged version");
   return require("electron");
 }
-module.exports = { assertProductionFuses, nodeModeElectron };
+// Arguments and environment that make the QA Electron (and its workers) see the
+// packaged resources directory as process.resourcesPath.
+function packagedResourcesLaunch(resources, script) {
+  return { args: ["--require", path.join(__dirname, "qa-resources-preload.cjs"), script], env: { IZDAR_QA_PACKAGED_RESOURCES: resources } };
+}
+module.exports = { assertProductionFuses, nodeModeElectron, packagedResourcesLaunch };
