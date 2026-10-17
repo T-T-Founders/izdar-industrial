@@ -140,6 +140,19 @@ without uploads. GitHub artifact quota may prevent optional retrieval; do not by
 tests or publish a release as a workaround. Download artifacts before expiry and
 verify the checksum. Artifact ZIP download is not a Store submission.
 
+## Owner-authorized private delivery
+
+If Actions artifact quota prevents retrieval, the manually dispatched
+`microsoft-store-direct-delivery.yml` workflow runs the same mandatory build,
+security and installed-package tests, then saves only the unsigned `.appx`,
+`SHA256SUMS.txt` and provenance to a **draft** release in the private repository.
+This delivery path was explicitly authorized by the owner. It uses a job-scoped
+`contents: write` token, refuses public repositories, publishes no release and
+uploads no test certificates or signed QA copies. Only repository collaborators
+with the appropriate access can retrieve the draft assets. Download the `.appx`
+itself for Partner Center; keep the checksum and provenance for verification.
+No existing release, tag, application version or runtime behavior is changed.
+
 ## Separate Store submission gate
 
 After green exact-head CI and independent PR review, merge normally. Do not publish
