@@ -83,7 +83,7 @@ from .ingestion import (
 )
 from .openxml_v3 import lossless
 from .value_literals import correction_problem, upload_problem
-from .input_profile import canonical_refusal, upload_refusal
+from .input_profile import canonical_refusal, correction_value_problem, upload_refusal
 from .demo_validation import demo_report
 from .xlsx_import import convert_xlsx, xlsx_report
 from .pek_export import export_pek
@@ -1477,6 +1477,11 @@ def remediate_import_row(
             )
         proposed = current["value"]
     else:
+        # Accepted input profile of the value as typed, before it is trimmed: a literal the profile
+        # refuses in a file (a character only one runtime trims, a non-ASCII digit) is refused as a
+        # correction with the same message, as on Desktop and Web (input_profile.correction_value_problem).
+        if found := correction_value_problem(request.new_value or "", request.row_number):
+            raise HTTPException(status_code=422, detail=found["message"])
         proposed = (request.new_value or "").strip()
         if proposed == current["value"]:
             raise HTTPException(

@@ -1270,6 +1270,10 @@ class LocalStore {
       const confirmable=confirmableCodes(row);
       if (action==="confirm" && !current.issues.some(x=>x.row===rowNumber&&confirmable.includes(x.code)))
         throw Error("Подтвердить можно только статистическую аномалию");
+      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (a character
+      // only one runtime trims, a non-ASCII digit, the storage bound): refused with the same message as the API.
+      const typed=action==="replace"?inputProfile.correctionValueProblem(String(newValue??""),this._sourceRows(importId)?.[rowNumber-2]??rowNumber):null;
+      if (typed) throw Error(typed.message);
       const proposed=action==="confirm"?record.value:String(newValue??"").trim();
       if (action==="replace" && (!proposed || proposed===record.value)) throw Error("Укажите новое значение");
       // A literal the engine would read as 0 or infinity (1e-400 -> a valid 0 kg row) is refused, never revalidated.

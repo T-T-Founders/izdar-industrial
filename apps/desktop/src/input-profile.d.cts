@@ -12,5 +12,6 @@ export function decode(bytes: Uint8Array): string | ProfileProblem | null;
 export function csvProblem(bytes: Uint8Array, contract: ProfileContract): ProfileProblem | null;
 export function filenameProblem(filename: string): ProfileProblem | null;
 export function storageProblem(records: readonly { row: number }[], filename: string): ProfileProblem | null;
+export function correctionValueProblem(text: string, row: number): ProfileProblem | null;
 export function uploadRefusal(bytes: Uint8Array, filename: string, contract: ProfileContract): string | null;
 export function canonicalRefusal(bytes: Uint8Array, contract: ProfileContract): string | null;

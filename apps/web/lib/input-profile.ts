@@ -6,4 +6,4 @@
 import * as profile from "../../desktop/src/input-profile.cjs";
 
 export type { ProfileProblem } from "../../desktop/src/input-profile.cjs";
-export const { VERSION, MESSAGES, csvProblem, filenameProblem, storageProblem, uploadRefusal, canonicalRefusal } = profile;
+export const { VERSION, MESSAGES, csvProblem, filenameProblem, storageProblem, correctionValueProblem, uploadRefusal, canonicalRefusal } = profile;

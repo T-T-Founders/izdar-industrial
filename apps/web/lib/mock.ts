@@ -11,7 +11,7 @@ import type { AuditChainFailureReason, AuditEvent, AuditIntegrity, AuditPage, Da
 import { validateCsvBytes as validateV1 } from "./validate-csv-v1";
 import { CONVERSION_XLSX } from "./xlsx";
 import { valueCorrectionRefusal } from "./value-literals";
-import { storageProblem } from "./input-profile";
+import { correctionValueProblem, storageProblem } from "./input-profile";
 import { addExcelDateWarnings, compareCodePoints, createValidator, CsvValidationError, EXCEL_DATE_CODE, validateCsvBytes } from "./validate-csv";
 
 const RULESET = "unified-2026-10-14-v5";
@@ -295,6 +295,9 @@ export const mockApi: MockDataSource = {
       throw new ApiError(422, "Only statistical anomalies can be confirmed");
     }
     if (request.action === "replace") {
+      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (as the API).
+      const typed = correctionValueProblem(request.new_value ?? "", row.row);
+      if (typed) throw new ApiError(422, typed.message);
       const numeric = Number(next.replace(",", "."));
       if (next === old || !next || Number.isNaN(numeric)) {
         throw new ApiError(422, "A changed finite numeric value is required");
