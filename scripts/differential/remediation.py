@@ -92,10 +92,10 @@ STEP_REFUSALS = [
     ("not_confirmable", r"Only statistical anomalies can be confirmed|Подтвердить можно только статистическую аномалию"),
     ("lossy", r"cannot be represented as a number|нельзя представить числом"),
     ("range", r"too close to a range bound|слишком близко к границе диапазона"),
-    # The API request bound (pydantic max_length) and the profile's correction_too_long.
-    ("too_long", r"string_too_long|at most 128 characters|^Исправление длиннее 128 символов"),
-    ("profile:whitespace", r"^Символ U\+[0-9A-F]{4,6} в исправлении программы читают по-разному"),
-    ("profile:digits", r"^Цифры не из набора 0–9 в исправлении"),
+    # The API request bound (pydantic max_length) and the profile's value storage bound (storage_field).
+    ("too_long", r"string_too_long|at most 128 characters|^Текст не помещается в хранилище: поле value в строке \d+ длиннее 128"),
+    ("profile:whitespace", r"^Символ U\+[0-9A-F]{4,6} в строке \d+ программы читают по-разному"),
+    ("profile:digits", r"^Цифры не из набора 0–9 в поле value \(строка \d+\)"),
     ("unchanged", r"Use confirm to acknowledge an unchanged value|^Значение не изменилось"),
     ("missing_value", r"A reason and new numeric value are required|^Укажите новое значение$"),
     ("invalid", r"valid quantified number|допустимым числом|changed finite numeric value"),
