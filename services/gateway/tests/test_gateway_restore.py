@@ -161,9 +161,49 @@ class GatewayRestoreTests(unittest.TestCase):
                 code, _, _ = self.cli(
                     "collect", "--config", str(SIMULATOR), "--run", "synthetic", "--count", "1"
                 )
+                self.assertNotEqual(code, 0, f"{label}: collect started a new journal on it")
+                self.assertEqual(self.spool.read_bytes(), content)
+                # The reinitialization flag covers an empty file only, never a damaged one.
+                code, _, _ = self.cli(
+                    "collect",
+                    "--config",
+                    str(SIMULATOR),
+                    "--run",
+                    "synthetic",
+                    "--count",
+                    "1",
+                    "--reinitialize-empty-spool",
+                )
                 if content:
-                    self.assertNotEqual(code, 0, f"{label}: collect started a new journal on it")
+                    self.assertNotEqual(code, 0, f"{label}: the flag reinitialized a damaged file")
                     self.assertEqual(self.spool.read_bytes(), content)
+
+    def test_empty_spool_is_reinitialized_only_with_the_explicit_flag(self):
+        self.collect(3)
+        for suffix in SIDE:
+            Path(str(self.spool) + suffix).unlink(missing_ok=True)
+        self.spool.write_bytes(b"")
+        code, _, err = self.cli(
+            "collect", "--config", str(SIMULATOR), "--run", "synthetic", "--count", "1"
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("empty_spool_requires_reinitialize_flag", err)
+        self.assertEqual(self.spool.read_bytes(), b"")
+        code, _, err = self.cli(
+            "collect",
+            "--config",
+            str(SIMULATOR),
+            "--run",
+            "synthetic",
+            "--count",
+            "2",
+            "--reinitialize-empty-spool",
+        )
+        self.assertEqual(code, 0, err)
+        code, out, _ = self.cli("verify")
+        self.assertEqual(code, 0, out)
+        summary = json.loads(out)
+        self.assertEqual(summary["result_count"] + summary["pending_count"], 2)
 
 
 if __name__ == "__main__":

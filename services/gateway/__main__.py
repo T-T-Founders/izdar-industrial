@@ -42,20 +42,24 @@ def backoff_ms(interval_ms: int, unreachable_ticks: int) -> int:
 SQLITE_HEADER = b"SQLite format 3\x00"
 
 
-def check_existing_spool(path: Path, command: str):
+def check_existing_spool(path: Path, command: str, reinitialize_empty: bool = False):
     """Refuse an existing spool file that is not a complete SQLite database.
 
     SQLite opens a file shorter than its 100-byte header as a new, empty database, and Spool
     then initializes a fresh journal in it: a backup copy cut short and restored would verify
-    as an empty, valid spool (and be overwritten). Only `collect` may continue an empty file,
-    which is what an interrupted spool creation leaves (spool.private_file creates it empty).
+    as an empty, valid spool (and be overwritten). An empty file is what an interrupted spool
+    creation leaves (spool.private_file creates it empty), but also what a spool truncated to
+    zero bytes looks like; only `collect --reinitialize-empty-spool` starts a new journal in it,
+    so the operator states that no evidence is lost.
     """
     with path.open("rb") as stream:
         header = stream.read(100)
     if len(header) == 100 and header.startswith(SQLITE_HEADER):
         return
-    if command == "collect" and not header:
-        return
+    if not header:
+        if command == "collect" and reinitialize_empty:
+            return
+        raise GatewayError("empty_spool_requires_reinitialize_flag")
     raise GatewayError("not_a_supported_gateway_database")
 
 
@@ -190,6 +194,11 @@ def cli(argv=None):
     collect.add_argument("--count", type=int, default=1)
     collect.add_argument("--interval-ms", type=int, default=1000)
     collect.add_argument("--allow-read-only-network", action="store_true")
+    collect.add_argument(
+        "--reinitialize-empty-spool",
+        action="store_true",
+        help="Start a new journal in an existing zero-byte spool file (never a damaged one)",
+    )
     for name in ("recover", "export"):
         sub = commands.add_parser(name)
         sub.add_argument("--run", required=True)
@@ -221,7 +230,9 @@ def cli(argv=None):
         if args.command != "collect" and not args.spool.is_file():
             raise GatewayError("spool_not_found")
         if args.spool.is_file():
-            check_existing_spool(args.spool, args.command)
+            check_existing_spool(
+                args.spool, args.command, getattr(args, "reinitialize_empty_spool", False)
+            )
         spool = Spool(args.spool, args.max_ticks)
         if args.command == "collect":
             spool.create_run(args.run, config)

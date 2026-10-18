@@ -123,8 +123,11 @@ policy. `backup` uses SQLite's WAL-inclusive backup API, verifies the actual cop
 then publishes it exclusively. Stop collectors before replacing a live spool with
 a separately verified backup. Do not copy just an open `.sqlite` file without WAL.
 The CLI refuses an existing spool file that is not a complete SQLite database (empty or cut
-inside its 100-byte header) instead of starting a new journal in it; only `collect` continues an
-empty file, which is what an interrupted spool creation leaves.
+inside its 100-byte header) instead of starting a new journal in it. A zero-byte file is what an
+interrupted spool creation leaves, but it is also what a spool truncated by damage looks like, so
+the CLI refuses it with `empty_spool_requires_reinitialize_flag`; only `collect
+--reinitialize-empty-spool` starts a new journal in it, after the operator has confirmed that no
+evidence was lost. The flag never applies to a non-empty damaged file.
 
 JSON exports are paged (`--limit` 1–250, `--after` sequence) and include the explicit
 `next_after`; they do not cap a run at 100 observations. Pin subsequent pages and
