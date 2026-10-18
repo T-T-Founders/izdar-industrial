@@ -53,9 +53,7 @@ def locked_actor(db, actor, *, serialize_tenant=False):
         # then wait for us while we wait for its User row: a deadlock (PostgreSQL aborts one,
         # a 500). NO KEY UPDATE still serializes these admin actions with each other.
         db.scalar(
-            select(Tenant.id)
-            .where(Tenant.id == actor.tenant_id)
-            .with_for_update(key_share=True)
+            select(Tenant.id).where(Tenant.id == actor.tenant_id).with_for_update(key_share=True)
         )
     return locked_role_user(db, actor, "admin")
 
