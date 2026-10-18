@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import random
+import re
 import sys
 from pathlib import Path
 from typing import Callable
@@ -921,7 +922,7 @@ def _rich(runs: list[str], styled: bool) -> str:
 
 def workbook_y(sheets: list[tuple[str, list]], *, date1904: bool = False, order: list[int] | None = None,
                hidden: frozenset[int] = frozenset(), sst_order: random.Random | None = None,
-               sst_unused: list[str] | None = None) -> bytes:
+               sst_unused: list[str] | None = None, extra_parts: dict[str, str] | None = None) -> bytes:
     """A workbook with the given sheets (parts sheet1..N in list order). ``order`` lists the sheets in
     workbook.xml order (indices into ``sheets``), ``hidden`` sets state="hidden", ``sst_order``
     shuffles the shared-string table (cell indices follow), ``sst_unused`` adds strings no cell uses.
@@ -982,6 +983,7 @@ def workbook_y(sheets: list[tuple[str, list]], *, date1904: bool = False, order:
             kind, payload = keys[order_map[p]]
             items.append(f'<si><t xml:space="preserve">{esc(payload)}</t></si>' if kind == "t" else f"<si>{_rich(list(payload), True)}</si>")
         parts["xl/sharedStrings.xml"] = f'<sst xmlns="{MAIN}" count="{len(keys)}" uniqueCount="{len(keys)}">' + "".join(items) + "</sst>"
+    parts.update(extra_parts or {})  # parts no relationship names (never read as a worksheet)
     return build(parts)
 
 
@@ -1077,6 +1079,39 @@ def gen_xlsx_date_systems(c: Corpus) -> None:
         c.add("xlsx-date-systems", "case.xlsx", workbook_y([("Журнал", rows)]), note=f"style {style} on time and value")
 
 
+def gen_xlsx_unknown_cells(c: Corpus) -> None:
+    """A cell type outside n/s/inlineStr/b/e/str/d where a converter might not look (a later or hidden
+    sheet, beyond the header width, a title row, a part no relationship names), alone and next to
+    another converter error: the cases desktop-cell-type-first may explain, which every engine must refuse."""
+    rng = c.rng
+    for kind in ("x", "date", "N", "S", "bogus"):
+        for place in ("later sheet", "hidden later sheet", "earlier sheet", "beyond header width", "title row", "orphan part"):
+            for with_error in (False, True):
+                rows = journal(rng, 2)
+                if with_error:  # another converter error in the data sheet: the API/Web name it first
+                    rows[1][1][5] = ("b", "2", None)
+                cell = [(kind, "1", None)]
+                hidden: frozenset[int] = frozenset()
+                extra = None
+                if place == "later sheet":
+                    sheets = [("Журнал", rows), ("Заметки", [(1, cell)])]
+                elif place == "hidden later sheet":
+                    sheets, hidden = [("Журнал", rows), ("Скрыто", [(1, cell)])], frozenset({1})
+                elif place == "earlier sheet":
+                    sheets = [("Заметки", [(1, cell)]), ("Журнал", rows)]
+                elif place == "beyond header width":
+                    rows[2] = (rows[2][0], [*rows[2][1], *cell])
+                    sheets = [("Журнал", rows)]
+                elif place == "title row":
+                    sheets = [("Журнал", [(1, cell), *[(number + 1, cells) for number, cells in rows]])]
+                else:
+                    sheets = [("Журнал", rows)]
+                    extra = {"xl/worksheets/sheet9.xml": f'<worksheet xmlns="{MAIN}"><sheetData><row r="1">'
+                             f'<c r="A1" t="{kind}"><v>1</v></c></row></sheetData></worksheet>'}
+                c.add("xlsx-unknown-cells", "case.xlsx", workbook_y(sheets, hidden=hidden, extra_parts=extra),
+                      note=f"t={kind!r} in {place}{' + boolean 2' if with_error else ''}")
+
+
 def gen_xlsx_typed_values(c: Corpus, n: int) -> None:
     """Booleans, errors, dates and formula results in the value column (and in other columns)."""
     rng = c.rng
@@ -1093,8 +1128,74 @@ def gen_xlsx_typed_values(c: Corpus, n: int) -> None:
         c.add("xlsx-typed", "case.xlsx", workbook_y([("Журнал", rows)]), note=f"{FIELDS[column]} {kind} {payload!r}")
 
 
-def generate(seed: int, scale: int = 1) -> list[dict]:
-    """~2400 cases at scale 1 (deterministic for a given seed)."""
+# ---- imports that later receive corrections (run.py applies a plan from remediation.py) ---------
+ANNOTATIONS = ["<5", "< 0,5", "н/обн", "не обн.", "простой", "ремонт", "-", "abc", "-3", "12kg", "1,000", "2e13", ""]
+
+
+def gen_remediation_imports(c: Corpus, n: int) -> None:
+    """Screened groups (spikes, drops, scale mix-ups, flat runs) with lab annotations, invalid
+    values, duplicates, future timestamps and short rows mixed in, as CSV (',' or ';') or XLSX
+    (with Excel serial dates); run.py corrects and confirms rows of each through every engine."""
+    rng = c.rng
+    for _ in range(n):
+        rows: list[list[str]] = []
+        for g in range(rng.randint(1, 2)):
+            source, indicator = rng.choice(SOURCES[:3]), rng.choice(INDICATORS[:4])
+            base = rng.choice([0.5, 3.0, 47.0, 1200.0])
+            mode = rng.choice(["spike", "drop", "scale", "flat", "spike", "noise"])
+            size = rng.randint(6, 12)
+            for i in range(size):
+                v = base * (1 + rng.uniform(-0.1, 0.1))
+                if mode == "spike" and i == size // 2:
+                    v *= rng.choice([6, 20])
+                elif mode == "drop" and i == size // 2:
+                    v /= 10
+                elif mode == "scale" and i == size - 1:
+                    v *= 1000
+                elif mode == "flat" and i >= 1:
+                    v = round(base, 2)
+                ts = f"2026-09-{1 + g:02d}T{i:02d}:{rng.choice(['00', '30'])}:00Z"
+                rows.append([f"g{g}r{i}", FACILITY, source, ts, indicator, f"{v:.{rng.randint(0, 3)}f}", "kg", "raw"])
+        if mode == "flat":  # MAD must be positive for a flat run to count: add spread rows
+            for i in range(4):
+                rows.append([f"s{i}", FACILITY, rows[0][2], f"2026-08-0{i + 1}T00:00:00Z", rows[0][4], str(base * (0.5 + i / 2)), "kg", "raw"])
+        for _ in range(rng.randint(0, 3)):
+            rows[rng.randrange(len(rows))][5] = rng.choice(ANNOTATIONS)
+        extra = rng.random()
+        if extra < 0.12:
+            a = rng.randrange(len(rows))
+            rows.append([rows[a][0] + "d", FACILITY, rows[a][2], rows[a][3], rows[a][4], "7", "kg", "raw"])
+        elif extra < 0.2:
+            rows[rng.randrange(len(rows))][3] = "2026-10-15T00:00:00Z"  # after the import reference
+        elif extra < 0.25:
+            rows[rng.randrange(len(rows))][7] = "rejected"
+        rng.shuffle(rows)
+        if rng.random() < 0.05:
+            rows.insert(rng.randrange(len(rows)), rows[0][:5])  # a short row: no correction is possible
+        fmt = rng.random()
+        if fmt < 0.2:
+            sheet = [(1, [("inline", f, None) for f in FIELDS])]
+            for i, row in enumerate(rows):
+                cells = [(rng.choice(["inline", "shared"]), v, None) for v in row]
+                if len(row) == len(FIELDS):
+                    if rng.random() < 0.3 and row[3].startswith("2026-09"):
+                        day, hour = int(row[3][8:10]), int(row[3][11:13])
+                        cells[3] = ("n", str(46265 + day + hour / 24), 1)  # 46266 = 2026-09-01
+                    if re.fullmatch(r"\d+(\.\d+)?", row[5]) and rng.random() < 0.6:
+                        cells[5] = ("n", row[5], None)
+                sheet.append((i + 2, cells))
+            c.add("remediation", "case.xlsx", workbook_y([("Журнал", sheet)]), note=f"xlsx {len(rows)} rows")
+        elif fmt < 0.4:
+            for row in rows:
+                if len(row) > 5:
+                    row[5] = row[5].replace(".", ",")
+            c.csv("remediation", csv_text(H, rows, delimiter=";"), note=f"semicolon {len(rows)} rows")
+        else:
+            c.csv("remediation", csv_text(H, rows, eol=rng.choice(["\n", "\r\n"])), note=f"csv {len(rows)} rows")
+
+
+def generate(seed: int, scale: int = 1, remediation: int = 150) -> list[dict]:
+    """~3270 cases at scale 1, ``remediation`` of them corrected after import (deterministic for a seed)."""
     c = Corpus(seed)
     gen_empty(c)
     gen_filenames(c)
@@ -1125,4 +1226,6 @@ def generate(seed: int, scale: int = 1) -> list[dict]:
     gen_xlsx_strings(c, 120 * scale)
     gen_xlsx_date_systems(c)
     gen_xlsx_typed_values(c, 80 * scale)
+    gen_xlsx_unknown_cells(c)
+    gen_remediation_imports(c, remediation)
     return c.cases
