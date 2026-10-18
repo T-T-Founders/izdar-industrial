@@ -131,3 +131,22 @@ console.log(JSON.stringify(out));
         observed = dict(read_workbook(export_pek(detail, None, None, "xlsx")))
         rows = observed["Записи наблюдений"][3:]
         assert [float(r[9]) for r in rows] == [float(x) for x in desktop["observed"]]
+
+
+def test_xlsx_export_bytes_do_not_depend_on_the_server_os(monkeypatch):
+    # zipfile writes the host OS into every entry (0 on Windows, 3 elsewhere); the export must
+    # not, or the same import gets a different PEK SHA-256 on a Linux and a Windows server.
+    import io
+    import sys
+    import zipfile
+
+    from app.openxml import write_workbook
+
+    sheets = [("Лист", [["a", 1.5], ["b", None]])]
+    produced = {}
+    for platform in ("win32", "linux"):
+        monkeypatch.setattr(sys, "platform", platform)
+        produced[platform] = write_workbook(sheets)
+    assert produced["win32"] == produced["linux"]
+    with zipfile.ZipFile(io.BytesIO(produced["linux"])) as archive:
+        assert {i.create_system for i in archive.infolist()} == {0}
