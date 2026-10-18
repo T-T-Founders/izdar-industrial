@@ -8,6 +8,9 @@ killed; the script exits 1 if one survives or if the unmutated copy does not pas
     python services/api/tests/mutation_check.py            # all mutations
     python services/api/tests/mutation_check.py throttle   # names containing "throttle"
 
+Mutations marked postgresql=True are killed only by PostgreSQL-only tests: set IZDAR_DATABASE_URL to
+a PostgreSQL URL, otherwise they are reported NOT RUN and the script exits 1.
+
 The repository itself is never written. Synthetic test data only.
 """
 
@@ -23,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-COPIED = ("services/api", "data", "scripts")
+COPIED = ("services/api", "data", "scripts", "apps/desktop/src")
 IGNORED = shutil.ignore_patterns("__pycache__", ".pytest_cache", "*.pyc", "node_modules")
 
 
@@ -34,6 +37,7 @@ class Mutation:
     original: str
     mutated: str
     tests: tuple[str, ...]  # relative to services/api/tests
+    postgresql: bool = False  # killing tests run only with a PostgreSQL IZDAR_DATABASE_URL
 
 
 T = "test_"
@@ -225,6 +229,138 @@ MUTATIONS = [
         "    pass\n",
         (T + "write_atomicity.py",),
     ),
+    # Acceptance plan items 1-3 (PostgreSQL races, populated upgrades, history reference,
+    # reproducible exports). PostgreSQL-only tests skip on SQLite, so those mutations need it.
+    Mutation(
+        "imports: the facility row is not locked",
+        "main.py",
+        """        .where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id)
+        .with_for_update()
+    )""",
+        """        .where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id)
+    )""",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "limits: the facility row is not locked",
+        "main.py",
+        """            Facility.id == facility_id,
+            Facility.tenant_id == user.tenant_id,
+        )
+        .with_for_update()""",
+        """            Facility.id == facility_id,
+            Facility.tenant_id == user.tenant_id,
+        )""",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "corrections: the facility lock is not taken before the import row",
+        "main.py",
+        """            .where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id)
+            .with_for_update()""",
+        """            .where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id)""",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "readers: the verdict reads the import without a share lock",
+        "main.py",
+        "    return query.with_for_update(read=True)",
+        "    return query",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "imports: no re-authorization under the User lock before the write",
+        "main.py",
+        """    # Validation and conversion can take a while: authorize again right before the write.
+    user = locked_role_user(db, user, "admin", "engineer")""",
+        "    pass",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "corrections: no re-authorization under the User lock before the write",
+        "main.py",
+        """            "errors: " + ", ".join(sorted({e["code"] for e in remaining})),
+        )
+    user = locked_role_user(db, user, "admin", "engineer")""",
+        """            "errors: " + ", ".join(sorted({e["code"] for e in remaining})),
+        )""",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "admin: the tenant lock blocks foreign-key checks (deadlock)",
+        "administration.py",
+        "with_for_update(key_share=True)",
+        "with_for_update(key_share=False)",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "admin: the actor is not re-read under its lock",
+        "administration.py",
+        'return locked_role_user(db, actor, "admin")',
+        "return actor",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "audit chain: the head row is not locked",
+        "audit_chain.py",
+        """        .where(AuditChainHead.tenant_id == tenant_id)
+        .with_for_update()""",
+        """        .where(AuditChainHead.tenant_id == tenant_id)""",
+        (T + "pg_concurrency.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "upgrade: an unversioned remediation hash is refused",
+        "remediation.py",
+        'if event.get("hash_version") not in (None, "sorted-json-v1"):',
+        'if event.get("hash_version") != "sorted-json-v1":',
+        (T + "populated_upgrades.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "export: the PEK group total drops its first row",
+        "pek_export.py",
+        'tidy(_total([r["value_kg"] for r in rows])),',
+        'tidy(_total([r["value_kg"] for r in rows[1:]])),',
+        (T + "populated_upgrades.py",),
+        postgresql=True,
+    ),
+    Mutation(
+        "export: the XLSX bytes depend on the server OS",
+        "openxml.py",
+        "            info.create_system = 0\n",
+        "",
+        (T + "pek_rounding.py", T + "v3_replay_golden.py"),
+    ),
+    Mutation(
+        "history: one value fewer than history_max_values is kept",
+        "screening.py",
+        "[:limit]",
+        "[: limit - 1]",
+        (T + "history_reference_property.py",),
+    ),
+    Mutation(
+        "history: rejected rows feed the baseline",
+        "screening.py",
+        'Measurement.source_status != "rejected",',
+        "True,",
+        (T + "history_reference_property.py",),
+    ),
+    Mutation(
+        "history: a damaged contributor is ignored",
+        "screening_guard.py",
+        "    if damaged:\n        raise HistoryIntegrityError(damaged)",
+        "    if False:\n        raise HistoryIntegrityError(damaged)",
+        (T + "history_reference_property.py",),
+    ),
 ]
 
 
@@ -269,7 +405,14 @@ def main(argv: list[str]) -> int:
             raise SystemExit("the unmutated copy fails its tests; fix that first")
         print(f"baseline: {len(baseline)} test files pass ({seconds:.0f}s)\n")
         rows, survivors = [], []
+        postgresql = os.getenv("IZDAR_DATABASE_URL", "").startswith("postgresql")
         for mutation in selected:
+            if mutation.postgresql and not postgresql:
+                # Its killing tests would be skipped and the mutation would "survive" vacuously.
+                survivors.append(mutation.name)
+                rows.append((mutation.name, mutation.path, ", ".join(mutation.tests), "NOT RUN", 0))
+                print(f"NOT RUN   {mutation.name}  [needs a PostgreSQL IZDAR_DATABASE_URL]")
+                continue
             source = app / mutation.path
             pristine = source.read_text(encoding="utf-8")
             source.write_text(pristine.replace(mutation.original, mutation.mutated), "utf-8")
