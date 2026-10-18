@@ -38,6 +38,10 @@ test("shared corpus: uploads, file names and storage bounds", () => {
   for (const c of CORPUS.filenames) assert.deepEqual(profile.filenameProblem(c.filename), c.expect, c.filename);
   for (const c of CORPUS.storage) assert.deepEqual(profile.storageProblem(c.records, c.filename), c.expect, c.name);
 });
+test("shared corpus: correction values", () => {
+  assert.ok(CORPUS.corrections.length > 0);
+  for (const c of CORPUS.corrections) assert.deepEqual(profile.correctionValueProblem(c.value, c.row, c.action), c.expect, c.name);
+});
 test("the corpus pins this module: version, messages, limits, character sets", () => {
   assert.equal(CORPUS.version, profile.VERSION);
   assert.deepEqual(CORPUS.messages, profile.MESSAGES);
@@ -69,7 +73,7 @@ function loadI18n() {
 }
 test("every refusal of the profile is translated into Kazakh and English", () => {
   const i18n = loadI18n();
-  const samples = [...CORPUS.csv, ...CORPUS.storage].map(c => c.expect?.message).filter(Boolean);
+  const samples = [...CORPUS.csv, ...CORPUS.storage, ...CORPUS.corrections].map(c => c.expect?.message).filter(Boolean);
   samples.push(profile.MESSAGES.storage_filename,
     "В файле есть строка без кода площадки (строка 2), а выбрана KZ-DEMO-A. Укажите код площадки в каждой строке и загрузите файл снова.");
   for (const language of ["kk", "en"]) {

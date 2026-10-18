@@ -183,17 +183,20 @@ function storageProblem(rows, filename) {
 /**
  * The value-cell rules for a correction's new value as typed (before trimming), or null. A correction is replayed
  * through the frozen engine like a file cell, so a literal refused in a file is refused as a correction too, with
- * the same message: a character only one runtime trims (JavaScript trim removes the BOM, Python strip NEL and
- * FS-US: "\uFEFF12" would be 12 kg here and an invalid number on the API), a non-ASCII digit (Python and Web
- * read "١٢" as 12, the Desktop engine as an invalid number) and the 128-character value bound (the API
- * request model bounds the text as typed). Twin of input_profile.correction_value_problem.
+ * the same message, in the API's order and before any other correction rule: the 128-character value bound for
+ * any action (the API request model refuses a longer text before its handler runs); for a replacement a character
+ * only one runtime trims (JavaScript trim removes the BOM, Python strip NEL and FS-US: "\uFEFF12" would be 12 kg
+ * here and an invalid number on the API; checked before the empty-value rule, which trims) and a non-ASCII digit
+ * (Python and Web read "١٢" as 12, the Desktop engine as an invalid number). Twin of
+ * input_profile.correction_value_problem.
  */
-function correctionValueProblem(text, row) {
+function correctionValueProblem(text, row, action = "replace") {
   const chars = Array.from(String(text ?? ""));
+  if (chars.length > STORAGE_LIMITS.value) return problem("storage_field", { field: "value", row, limit: STORAGE_LIMITS.value });
+  if (action !== "replace") return null;
   const odd = chars.find(ch => WHITESPACE_REFUSED.has(ch));
   if (odd !== undefined) return problem("whitespace_character", { char: charName(odd), row });
   if (chars.some(isDigit)) return problem("non_ascii_digits", { field: "value", row });
-  if (chars.length > STORAGE_LIMITS.value) return problem("storage_field", { field: "value", row, limit: STORAGE_LIMITS.value });
   return null;
 }
 

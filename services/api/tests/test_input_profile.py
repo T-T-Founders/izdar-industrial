@@ -54,6 +54,14 @@ def test_corpus_storage(case):
     assert input_profile.storage_problem(case["records"], case["filename"]) == case["expect"]
 
 
+@pytest.mark.parametrize("case", CORPUS["corrections"], ids=lambda c: c["name"])
+def test_corpus_corrections(case):
+    assert (
+        input_profile.correction_value_problem(case["value"], case["row"], case["action"])
+        == case["expect"]
+    )
+
+
 def test_corpus_pins_this_module():
     assert CORPUS["version"] == input_profile.VERSION
     assert CORPUS["messages"] == input_profile.MESSAGES

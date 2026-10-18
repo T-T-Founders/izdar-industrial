@@ -285,6 +285,10 @@ export const mockApi: MockDataSource = {
     if (!request.reason?.trim() || request.reason.length > 1000) throw new ApiError(422, "A nonempty reason is mandatory");
     const report = (await ensureReports()).find(r => r.id === id);
     if (!report) throw new ApiError(404, "Import not found");
+    // The value as typed, before trimming, under the file-cell rules of the accepted input profile, before any other
+    // rule and in the API's order (as the API and Desktop).
+    const typed = typeof request.new_value === "string" ? correctionValueProblem(request.new_value, request.row_number, request.action) : null;
+    if (typed) throw new ApiError(422, typed.message);
     if (isMismatch(report)) throw new ApiError(409, "Import integrity mismatch; remediation blocked");
     if (report.issues.some(i => i.code === "column_count")) throw new ApiError(422, "Cannot remediate malformed CSV rows");
     const row = report.records.find(r => r.row === request.row_number);
@@ -297,10 +301,6 @@ export const mockApi: MockDataSource = {
     if (request.action === "replace") {
       const refusal = valueCorrectionRefusal(next, report.contract_snapshot || contract);
       if (refusal) throw new ApiError(422, refusal);
-      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (as the API
-      // and Desktop, in Desktop's order: the value-literal guard first).
-      const typed = correctionValueProblem(request.new_value ?? "", row.row);
-      if (typed) throw new ApiError(422, typed.message);
       const numeric = Number(next.replace(",", "."));
       if (next === old || !next || Number.isNaN(numeric)) {
         throw new ApiError(422, "A changed finite numeric value is required");

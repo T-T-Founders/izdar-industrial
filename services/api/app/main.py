@@ -1479,6 +1479,13 @@ def remediate_import_row(
     )
     if batch is None:
         raise HTTPException(status_code=404, detail="Import not found")
+    # Accepted input profile of the value as typed, before it is trimmed and before any other rule
+    # (the empty-value rule below trims): a literal the profile refuses in a file is refused as a
+    # correction with the same message and order as on Desktop and Web.
+    if request.new_value is not None and (
+        found := correction_value_problem(request.new_value, request.row_number, request.action)
+    ):
+        raise HTTPException(status_code=422, detail=found["message"])
     if not request.reason.strip() or (
         request.action == "replace" and (request.new_value is None or not request.new_value.strip())
     ):
@@ -1506,11 +1513,6 @@ def remediate_import_row(
             )
         proposed = current["value"]
     else:
-        # Accepted input profile of the value as typed, before it is trimmed: a literal the profile
-        # refuses in a file (a character only one runtime trims, a non-ASCII digit) is refused as a
-        # correction with the same message, as on Desktop and Web (input_profile.correction_value_problem).
-        if found := correction_value_problem(request.new_value or "", request.row_number):
-            raise HTTPException(status_code=422, detail=found["message"])
         proposed = (request.new_value or "").strip()
         if proposed == current["value"]:
             raise HTTPException(

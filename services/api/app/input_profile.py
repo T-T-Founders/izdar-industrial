@@ -363,24 +363,30 @@ def storage_problem(records: Iterable[Mapping], filename: str) -> Problem | None
     return None
 
 
-def correction_value_problem(text: str, row: int) -> Problem | None:
+def correction_value_problem(text: str, row: int, action: str = "replace") -> Problem | None:
     """The value-cell rules of the profile for a correction's new value, as typed (not trimmed).
 
     A correction is replayed through the frozen engine like a file cell, so a literal the profile
-    refuses in a file is refused as a correction too, with the same message on every product: a
-    character only one runtime trims (``str.strip`` removes NEL and FS-US, ``String.prototype.trim``
-    the BOM: "12\\x85" would be 12 kg here and an invalid number on Desktop) and a non-ASCII digit
-    (Python and Web read "١٢" as 12, Desktop as an invalid number). The value storage bound
-    (128 characters) applies to the text as typed, as the request model bounds it.
+    refuses in a file is refused as a correction too, with the same message on every product. In
+    the API's order, checked before any other correction rule:
+
+    1. the value storage bound (128 characters of the text as typed) for any action: the API
+       request model refuses a longer ``new_value`` before the handler runs, so it comes first;
+    2. for a replacement, a character only one runtime trims (``str.strip`` removes NEL and FS-US,
+       ``String.prototype.trim`` the BOM: "12\\x85" would be 12 kg here and an invalid number on
+       Desktop); checked before the empty-value rule, which trims;
+    3. for a replacement, a non-ASCII digit (Python and Web read "١٢" as 12, Desktop as invalid).
     """
+    limit = STORAGE_LIMITS["value"]
+    if len(text) > limit:
+        return _problem("storage_field", field="value", row=row, limit=limit)
+    if action != "replace":
+        return None
     for ch in text:
         if ch in WHITESPACE_REFUSED:
             return _problem("whitespace_character", char=_char_name(ch), row=row)
     if any(_is_digit(ch) for ch in text):
         return _problem("non_ascii_digits", field="value", row=row)
-    limit = STORAGE_LIMITS["value"]
-    if len(text) > limit:
-        return _problem("storage_field", field="value", row=row, limit=limit)
     return None
 
 

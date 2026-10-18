@@ -8,7 +8,7 @@ import corpus from "../../../../data/contracts/input-profile-cases.json";
 import { zipStore } from "../../../desktop/src/openxml.cjs";
 import { ApiError, describeError, profileError } from "../errors";
 import { LANGS, translate } from "../i18n";
-import { MESSAGES, VERSION, canonicalRefusal, csvProblem, filenameProblem, storageProblem, uploadRefusal } from "../input-profile";
+import { MESSAGES, VERSION, canonicalRefusal, correctionValueProblem, csvProblem, filenameProblem, storageProblem, uploadRefusal } from "../input-profile";
 import { ru } from "../locales/ru";
 import { mockApi, mockFacilities } from "../mock";
 import { CsvValidationError, EXCEL_DATE_CODE, validateCsvBytes } from "../validate-csv";
@@ -34,6 +34,8 @@ test("shared corpus: every case gives exactly the listed refusal", () => {
   for (const c of corpus.upload as unknown as (Case & { filename: string })[]) assert.equal(uploadRefusal(caseBytes(c), c.filename, contract), c.expect, c.name);
   for (const c of corpus.filenames) assert.deepEqual(filenameProblem(c.filename), c.expect, c.filename);
   for (const c of corpus.storage) assert.deepEqual(storageProblem(c.records, c.filename), c.expect, c.name);
+  assert.ok(corpus.corrections.length > 0);
+  for (const c of corpus.corrections) assert.deepEqual(correctionValueProblem(c.value, c.row, c.action), c.expect, c.name);
 });
 
 test("the browser runtime's whitespace and digits match the pinned sets", () => {
@@ -96,7 +98,7 @@ test("the mock data source refuses text beyond the API storage bounds as a whole
 
 test("every refusal of the profile is translated; the Russian text is the message itself", () => {
   for (const code of Object.keys(MESSAGES)) assert.equal(ru[("err.profile." + code) as keyof typeof ru], MESSAGES[code], code);
-  const samples = [...corpus.csv, ...corpus.storage].map(c => (c.expect as { message?: string } | null)?.message).filter((m): m is string => Boolean(m));
+  const samples = [...corpus.csv, ...corpus.storage, ...corpus.corrections].map(c => (c.expect as { message?: string } | null)?.message).filter((m): m is string => Boolean(m));
   for (const message of new Set(samples)) {
     assert.equal(describeError(new ApiError(422, message), "import"), message);
     for (const lang of LANGS.filter(l => l !== "ru")) {

@@ -1263,6 +1263,11 @@ class LocalStore {
     return this._mutate(() => {
       const row=selectOne(this.db,"SELECT * FROM imports WHERE id=?",[importId]);
       if (!row) throw Error("Импорт не найден");
+      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (the storage
+      // bound for any action; for a replacement a character only one runtime trims and a non-ASCII digit), before any
+      // other rule and in the API's order (the API request model bounds the length first): the same message as the API.
+      const typed=newValue===null||newValue===undefined?null:inputProfile.correctionValueProblem(String(newValue),this._sourceRows(importId)?.[rowNumber-2]??rowNumber,action);
+      if (typed) throw Error(typed.message);
       if (this.verifyImport(importId).status!=="verified") throw Error("Целостность импорта нарушена, правки заблокированы");
       const current=this.getImport(importId);
       const record=current.records.find(r=>r.row===rowNumber);
@@ -1278,11 +1283,6 @@ class LocalStore {
       // A literal whose exact decimal and double fall on different sides of the range is refused (see value-literals.cjs).
       const ranged=action==="replace"?rangeMismatch(proposed):null;
       if (ranged!==null) throw Error(rangeCorrectionMessage(ranged));
-      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (a character
-      // only one runtime trims, a non-ASCII digit, the storage bound): refused with the same message as the API.
-      // (A literal those rules and the guards above both refuse is refused either way; the guards name it first.)
-      const typed=action==="replace"?inputProfile.correctionValueProblem(String(newValue??""),this._sourceRows(importId)?.[rowNumber-2]??rowNumber):null;
-      if (typed) throw Error(typed.message);
       const event=newEvent(importId,rowNumber,record.value,proposed,reason,
         os.userInfo().username,now(),action,current.remediations,row.sha256);
       const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);

@@ -1,5 +1,5 @@
 {
- "about": "Shared corpus of the accepted input profile input-profile-v1 (services/api/app/input_profile.py, apps/desktop/src/input-profile.cjs, apps/web/lib/input-profile.ts). Run by services/api/tests/test_input_profile.py, apps/desktop/test/input-profile.test.cjs and apps/web/lib/__tests__/input-profile.test.ts: every engine must give exactly the listed refusal (or none). Case bytes: the segments [text, times] joined and encoded with `encoding` (utf-8, cp1251, or bytes = one byte per character U+0000-U+00FF). Synthetic data only.",
+ "about": "Shared corpus of the accepted input profile input-profile-v1 (services/api/app/input_profile.py, apps/desktop/src/input-profile.cjs, apps/web/lib/input-profile.ts). Run by services/api/tests/test_input_profile.py, apps/desktop/test/input-profile.test.cjs and apps/web/lib/__tests__/input-profile.test.ts: every engine must give exactly the listed refusal (or none). `corrections`: the new_value of a remediation (correction_value_problem / correctionValueProblem: API POST /remediations, Desktop remediateRow, Web mock remediateImport), checked before any other correction rule, with the file-cell message keys and the corrected row. Case bytes: the segments [text, times] joined and encoded with `encoding` (utf-8, cp1251, or bytes = one byte per character U+0000-U+00FF). Synthetic data only.",
  "version": "input-profile-v1",
  "limits": {
   "field_characters": 131072,
@@ -1903,6 +1903,243 @@
     "code": "storage_filename",
     "message": "\u0418\u043c\u044f \u0444\u0430\u0439\u043b\u0430 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 255 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432 \u0438\u043b\u0438 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 NUL"
    }
+  }
+ ],
+ "corrections": [
+  {
+   "name": "ok-decimal-comma",
+   "action": "replace",
+   "value": "12,5",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-exponent",
+   "action": "replace",
+   "value": "1e3",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-padded",
+   "action": "replace",
+   "value": " 42 ",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-nbsp-padding",
+   "action": "replace",
+   "value": "\u00a012\u3000",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-lab-annotation",
+   "action": "replace",
+   "value": "<0,5",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-invalid-text-left-to-engine",
+   "action": "replace",
+   "value": "1\u066b5",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-128",
+   "action": "replace",
+   "value": "1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "too-long-129",
+   "action": "replace",
+   "value": "1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
+  },
+  {
+   "name": "too-long-padding-counts",
+   "action": "replace",
+   "value": " 1                                                                                                                               ",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
+  },
+  {
+   "name": "too-long-confirm",
+   "action": "confirm",
+   "value": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
+  },
+  {
+   "name": "ok-128-with-padding",
+   "action": "replace",
+   "value": "1111111111111111111111111111111111111111111111111111111111111111\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "whitespace-fs",
+   "action": "replace",
+   "value": "12\u001c",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001C \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+001C"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-us-alone",
+   "action": "replace",
+   "value": "\u001f",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001F \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+001F"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-nel",
+   "action": "replace",
+   "value": "\u008512",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+0085 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+0085"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-bom",
+   "action": "replace",
+   "value": "\ufeff12",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+FEFF \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+FEFF"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-before-digits",
+   "action": "replace",
+   "value": "\u001e\u0661",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001E \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+001E"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-arabic-indic",
+   "action": "replace",
+   "value": "\u0661\u0662",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-fullwidth",
+   "action": "replace",
+   "value": "\uff11\uff12,\uff15",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-devanagari",
+   "action": "replace",
+   "value": "\u0967\u0968.5",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-astral-100-code-points",
+   "action": "replace",
+   "value": "\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-unicode-16",
+   "action": "replace",
+   "value": "1\ud81b\udd72",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "confirm-ignores-value-text",
+   "action": "confirm",
+   "value": "\u0661\u001c",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "too-long-before-whitespace",
+   "action": "replace",
+   "value": "\u001c11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
   }
  ]
 }

@@ -68,7 +68,15 @@ test("R1: plain CSV, direct XLSX, mapped intake and corrections refuse such a va
   }
   assert.equal(count(store), 0);
   const imported = await store.importCsv(site.id, "day.csv", Buffer.from(HEAD + line("a", "5") + "\n" + line("b", "abc", "EDGE", 1) + "\n"));
-  for (const value of [TINY, LONG]) await assert.rejects(store.remediateRow(imported.id, 3, "replace", value, "Synthetic correction"), LOSSY);
+  // Longer than the stored value (128 characters): the API request model refuses such a text before any other
+  // rule, so every product names the length first (accepted input profile); a short lossy literal still meets the
+  // lossy guard.
+  for (const value of [TINY, LONG]) await assert.rejects(store.remediateRow(imported.id, 3, "replace", value, "Synthetic correction"),
+    /^Error: Текст не помещается в хранилище: поле value в строке 3 длиннее 128 символов\. Сократите его и загрузите файл снова\.$/);
+  for (const value of ["1e-400", "1e999", "5e-324"]) {
+    assert.ok(value.length <= 128);
+    await assert.rejects(store.remediateRow(imported.id, 3, "replace", value, "Synthetic correction"), LOSSY, value);
+  }
   assert.deepEqual(store.remediationHistory(imported.id), []);
 }));
 
