@@ -13,8 +13,12 @@ from typing import Any
 from .validation_v1 import validate_csv_bytes as validate_v1
 from .validation_legacy import validate_csv_bytes as validate_legacy
 
-RULESET = "unified-2026-10-14-v3"
+# New imports use v5 (Desktop parity); every stored import replays its own recorded ruleset.
+RULESET = "unified-2026-10-14-v5"
+RULESET_V3 = "unified-2026-10-14-v3"
 RULESET_V2 = "unified-2026-10-14-v2"
+# Rulesets whose import stores a screening snapshot (history, reporting offset) for replay.
+SCREENING_RULESETS = frozenset({RULESET})
 COLUMNS = (
     "observation_id",
     "facility_id",
@@ -26,6 +30,10 @@ COLUMNS = (
     "status",
 )
 GENESIS = "0" * 64
+# Findings an operator may confirm as real (value unchanged) under the pre-v5 rulesets.
+# v5 imports take the list from their contract snapshot (screening.confirmable); see
+# screening.confirmable_codes, which publishes it with every import report.
+CONFIRMABLE_CODES = ("relative_outlier",)
 
 
 def baseline(
@@ -35,8 +43,10 @@ def baseline(
     ruleset: str | None,
     contract: dict | None = None,
     reference_utc: str | None = None,
+    screening: dict | None = None,
 ) -> dict:
     # v3 depends on the import's own reference time; replay never substitutes "now".
+    # v5 also depends on the screening snapshot (history, reporting offset) stored with the import.
     if ruleset is None:
         return validate_legacy(raw, filename)
     if ruleset == "unified-2026-10-14":
@@ -45,12 +55,20 @@ def baseline(
         from .validation_v2 import CONTRACT, build_validator
 
         return build_validator(contract or CONTRACT).validate_csv_bytes(raw, filename, profile)
-    if ruleset == RULESET:
+    if ruleset == RULESET_V3:
         from .validation_v3 import build_validator as build_v3
 
         if contract is None or reference_utc is None:
             raise ValueError("Import contract snapshot and reference time are required")
         return build_v3(contract).validate_csv_bytes(raw, filename, profile, reference_utc)
+    if ruleset in SCREENING_RULESETS:
+        from .validation_v5 import build_validator as build_v5
+
+        if contract is None or reference_utc is None or not isinstance(screening, dict):
+            raise ValueError("Import contract, reference time and screening snapshot are required")
+        return build_v5(contract).validate_csv_bytes(
+            raw, filename, profile, reference_utc, screening
+        )
     raise ValueError("Unknown import validation ruleset")
 
 
@@ -141,8 +159,9 @@ def revalidate(
     events: list[dict],
     contract: dict | None = None,
     reference_utc: str | None = None,
+    screening: dict | None = None,
 ) -> dict[str, Any]:
-    original = baseline(raw, filename, profile, ruleset, contract, reference_utc)
+    original = baseline(raw, filename, profile, ruleset, contract, reference_utc, screening)
     if not events:
         return original
     if any(issue["code"] == "column_count" for issue in original["issues"]):
@@ -169,6 +188,27 @@ def revalidate(
     writer.writerow(COLUMNS)
     for row in sorted(rows):
         writer.writerow([rows[row][column] for column in COLUMNS])
+    if ruleset in SCREENING_RULESETS:
+        # v5: confirmations are an engine input (rebuilt CSV row = position + 2), so every
+        # screening finding, quality and total is recomputed by the same code path (Desktop replay).
+        old_rows = sorted(rows)
+        confirmed = [position + 2 for position, row in enumerate(old_rows) if row in confirmations]
+        result = baseline(
+            buffer.getvalue().encode("utf-8"),
+            filename,
+            profile,
+            ruleset,
+            contract,
+            reference_utc,
+            {**(screening or {}), "confirmed": confirmed},
+        )
+        for record in result["records"]:
+            record["row"] = old_rows[record["row"] - 2]
+        for issue in result["issues"]:
+            position = issue["row"] - 2
+            issue["row"] = old_rows[position] if 0 <= position < len(old_rows) else issue["row"]
+        result["dataset"] = original["dataset"]
+        return result
     effective = baseline(
         buffer.getvalue().encode("utf-8"), filename, profile, ruleset, contract, reference_utc
     )
@@ -181,7 +221,7 @@ def revalidate(
     effective["issues"] = [
         i
         for i in effective["issues"]
-        if not (i["code"] == "relative_outlier" and i["row"] in confirmations)
+        if not (i["code"] in CONFIRMABLE_CODES and i["row"] in confirmations)
     ]
     for record in effective["records"]:
         if record["row"] in confirmations and record["quality"] == "warning":

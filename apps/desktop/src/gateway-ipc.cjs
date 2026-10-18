@@ -19,11 +19,25 @@ function bindGatewayIpc(ipcMain, guarded, store, pick, read = require("./intake-
     } finally { picking = false; }
   }));
   ipcMain.handle("izdar:commitGateway", guarded(async (...args) => {
-    if (args.length !== 3 || typeof args[0] !== "string" || typeof args[1] !== "string" || typeof args[2] !== "boolean") throw Error("gateway.invalidRequest");
-    const [token, facilityId, allowSynthetic] = args, entry = pending;
+    if (args.length !== 4 || typeof args[0] !== "string" || typeof args[1] !== "string" || typeof args[2] !== "boolean" || typeof args[3] !== "boolean") throw Error("gateway.invalidRequest");
+    const [token, facilityId, allowSynthetic, acceptUnverifiedLinks] = args, entry = pending;
     if (!entry || entry.token !== token || entry.facilityId !== facilityId || entry.expires <= clock()) throw Error("gateway.expired");
     pending = null; // Consume before yielding to the serialized database write.
-    return store.importGateway(facilityId, entry.filename, entry.bytes, allowSynthetic);
+    try { return await store.importGateway(facilityId, entry.filename, entry.bytes, allowSynthetic, acceptUnverifiedLinks); }
+    catch (error) {
+      // The chain changed since the review (another page was stored meanwhile) and now needs the
+      // operator's acknowledgement: the same review stays open for reviewGateway and a retry,
+      // unless a newer pick replaced it or it expired.
+      if (String(error?.message) === "gateway.unverifiedLinksAcknowledgement" && pending === null && !picking && entry.expires > clock()) pending = entry;
+      throw error;
+    }
+  }));
+  // The current chain state of the open review (after the history changed), same token and bytes.
+  ipcMain.handle("izdar:reviewGateway", guarded(async (...args) => {
+    if (args.length !== 2 || typeof args[0] !== "string" || typeof args[1] !== "string") throw Error("gateway.invalidRequest");
+    const [token, facilityId] = args, entry = pending;
+    if (!entry || entry.token !== token || entry.facilityId !== facilityId || entry.expires <= clock()) throw Error("gateway.expired");
+    return { ...store.previewGateway(facilityId, entry.bytes), token, filename: entry.filename };
   }));
   ipcMain.handle("izdar:cancelGateway", guarded((...args) => {
     if (args.length !== 1 || typeof args[0] !== "string") throw Error("gateway.invalidRequest");

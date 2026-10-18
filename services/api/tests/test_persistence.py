@@ -1,9 +1,10 @@
 """Tenant isolation, CSV persistence and role tests using a disposable SQLite DB."""
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from app.models import Facility, ImportBatch, LoginAttempt, Measurement
+from app.models import AuditEvent, Facility, ImportBatch, LoginAttempt, Measurement
+from guards import lift_guards
 
 PASSWORD = "SampleOnlyPassword_12345"
 HEADER = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n"
@@ -13,6 +14,14 @@ def auth(client, email):
     res = client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
     assert res.status_code == 200, res.text
     return {"Authorization": "Bearer " + res.json()["access_token"]}
+
+
+def archived_engine(monkeypatch, ruleset, validate):
+    """New uploads use an archived engine, as imports made before the v5 switch did."""
+    from app import main as handlers
+
+    monkeypatch.setattr(handlers, "RULESET", ruleset)
+    monkeypatch.setattr(handlers, "import_validator", lambda db, facility: (validate, {}))
 
 
 def upload(client, header, facility_id, *, facility_code="PLANTA", value="1"):
@@ -52,6 +61,17 @@ def test_persist_and_retrieve_with_tenant_isolation(workspace):
     batch_id = report["id"]
     assert report["summary"]["accepted_rows"] == 1
     assert report["dataset"]["mode"] == "stored"
+    # Clients render Confirm from this list instead of hardcoding finding codes; a v5 import
+    # takes it (and its reporting day) from its own contract and screening snapshot.
+    v5_confirmable = ["relative_outlier", "relative_drop", "scale_suspect", "flatline"]
+    assert report["validation_ruleset"] == "unified-2026-10-14-v5"
+    assert report["confirmable_codes"] == v5_confirmable
+    assert report["reporting_utc_offset_minutes"] == 300
+    fetched = client.get("/api/v1/imports/" + batch_id, headers=a).json()
+    assert fetched["confirmable_codes"] == v5_confirmable
+    evidence = client.get(f"/api/v1/imports/{batch_id}/evidence", headers=a)
+    assert evidence.status_code == 200 and b"confirmable_codes" not in evidence.content
+    assert b"reporting_utc_offset_minutes" not in evidence.content
     assert client.get("/api/v1/imports", headers=a).json()["total"] == 1
     assert (
         client.get("/api/v1/imports/" + batch_id, headers=a).json()["records"] == report["records"]
@@ -211,6 +231,7 @@ def test_modified_measurement_blocks_evidence_export(workspace):
 
 def test_modified_raw_csv_blocks_evidence_export(workspace):
     client, factory, facility_a, _ = workspace
+    lift_guards(factory)  # simulate a privileged writer
     header = auth(client, "admin-a@test.invalid")
     upload_response = upload(client, header, facility_a)
     import_id = upload_response.json()["id"]
@@ -513,6 +534,7 @@ def test_pre_upgrade_import_revalidation_uses_original_ruleset(workspace):
     from app.models import ValidationFinding
 
     client, factory, facility_a, _ = workspace
+    lift_guards(factory)  # simulate a privileged writer
     header = auth(client, "admin-a@test.invalid")
     raw = (
         HEADER
@@ -534,6 +556,7 @@ def test_pre_upgrade_import_revalidation_uses_original_ruleset(workspace):
         batch.contract_snapshot = None
         batch.contract_sha256 = None
         batch.validation_ruleset = None
+        batch.screening_options = None
         batch.limit_profile_json = None
         batch.summary = legacy["summary"]
         batch.totals = legacy["totals"]
@@ -548,6 +571,20 @@ def test_pre_upgrade_import_revalidation_uses_original_ruleset(workspace):
             original = next(x for x in legacy["records"] if x["row"] == row.row_number)
             row.quality = original["quality"]
             row.value_kg = original["value_kg"]
+        db.commit()
+    # A pre-upgrade import.created event recorded no snapshot digest (import_binding.py).
+    with factory() as db:
+        metadata = db.scalar(
+            select(AuditEvent.metadata_json).where(
+                AuditEvent.subject_id == batch_id, AuditEvent.action == "import.created"
+            )
+        )
+        metadata = {k: v for k, v in metadata.items() if k != "snapshot_sha256"}
+        db.execute(
+            update(AuditEvent)
+            .where(AuditEvent.subject_id == batch_id, AuditEvent.action == "import.created")
+            .values(metadata_json=metadata)
+        )
         db.commit()
     result = client.get(f"/api/v1/imports/{batch_id}/integrity", headers=header)
     assert result.status_code == 200
@@ -610,6 +647,7 @@ def test_remediation_detects_tampered_chain_and_blocks_further_fixes(workspace):
     from app.models import RowRemediation
 
     client, factory, facility_a, _ = workspace
+    lift_guards(factory)  # simulate a privileged writer
     admin = auth(client, "admin-a@test.invalid")
     result = upload(client, admin, facility_a, value="-1")
     row_id = result.json()["id"]

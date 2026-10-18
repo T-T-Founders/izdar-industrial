@@ -28,7 +28,9 @@ def contract_hash(contract: dict) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-SNAPSHOT_RULESETS = frozenset({"unified-2026-10-14-v2", "unified-2026-10-14-v3"})
+SNAPSHOT_RULESETS = frozenset(
+    {"unified-2026-10-14-v2", "unified-2026-10-14-v3", "unified-2026-10-14-v5"}
+)
 
 
 def batch_contract(batch):

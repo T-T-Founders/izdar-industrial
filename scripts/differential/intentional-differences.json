@@ -1,0 +1,35 @@
+{
+  "about": "Every way the Desktop or Web import of a supported input may differ from the API import. Each id is checked by scripts/differential (model delta in model.py or predicate in differences.py): a listed difference must occur exactly in its listed form, an unlisted one fails the run, a listed one that never occurs is reported as stale. kind=intentional: documented, deliberate behaviour. kind=in-progress: agreed target behaviour not implemented yet on that engine (the model baseline is the target). kind=defect: observed and acknowledged here so it stays visible; the run fails on defect and in-progress entries unless --allow-known-defects is given.",
+  "differences": [
+    {
+      "id": "desktop-cell-type-first",
+      "kind": "intentional",
+      "engines": [
+        "desktop"
+      ],
+      "form": "model: a workbook with a cell type outside n/s/inlineStr/b/e/str/d is refused with intake.unsupportedCellType before conversion (the API/Web name the first converter error instead)",
+      "summary": "Every engine refuses the workbook; only the refusal reason differs (Desktop names the unsupported cell type, the API and Web the first converter error). No data is read differently.",
+      "evidence": "apps/desktop/src/xlsx-cell-types.cjs; storage.cjs importCsv"
+    }
+  ],
+  "resolved": {
+    "about": "Differences closed by the accepted input profile (input-profile-v1: services/api/app/input_profile.py, apps/desktop/src/input-profile.cjs, apps/web/lib/input-profile.ts; corpus data/contracts/input-profile-cases.json) and by openxml-v4 fixes. Kept as a record; not checked.",
+    "ids": {
+      "api-cp1251-undefined-byte": "encoding: a non-UTF-8 file with byte 0x98 is refused with the encoding message on every engine (and screening.validate maps UnicodeDecodeError to 422).",
+      "desktop-mixed-line-endings": "mixed_line_endings: two of CRLF/LF/CR outside quoted fields refuse the file.",
+      "desktop-no-excel-warning": "openxml-v4.cjs addExcelDateWarnings at import, replay and correction (as the API converter_warnings).",
+      "desktop-record-length": "openxml-v4.cjs re-reads the canonical table with relax_column_count: the row is column_count as on API/Web.",
+      "js-trim": "whitespace_character: FS, GS, RS, US, NEL and BOM (whitespace for only one runtime) refuse the file.",
+      "desktop-leading-empty-lines": "leading_blank_lines.",
+      "web-leading-blank-records": "leading_blank_lines (blank = every cell trims to empty, also ',,,' and '\"\"').",
+      "api-csv-quote-leniency": "quote_in_field.",
+      "api-csv-field-size-limit": "field_too_long (> 131072 characters) and record_too_long (> 262144 UTF-8 bytes, csv-parse max_record_size).",
+      "js-year-zero": "year_zero: observed_at_utc in the year 0000 refuses the file (a refusal, not a reason-code difference: the stored text differed too).",
+      "api-xlsx-date1904-overflow": "openxml-v4.cjs and xlsx-v4.ts refuse a 1904 date beyond 9999-12-31 as 'Malformed XLSX workbook'.",
+      "desktop-filename-stem": "filename: the name '.csv' is refused on every engine (the frozen Desktop engine requires a stem).",
+      "desktop-ascii-digits": "non_ascii_digits: a Unicode decimal digit other than 0-9 in value or observed_at_utc refuses the file.",
+      "no-storage-limits": "storage_problem on Desktop and Web: the API persist_import bounds refuse the whole file everywhere.",
+      "desktop-empty-facility": "Desktop importCsv refuses a row without a site code (the API and Web refuse every row not of the selected site)."
+    }
+  }
+}

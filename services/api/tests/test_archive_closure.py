@@ -24,7 +24,7 @@ def tree(tmp_path: Path, files: dict[str, str], archived: list[str], monkeypatch
         target.write_text(body, encoding="utf-8")
         if name in archived:
             manifest[name] = hashlib.sha256(body.encode()).hexdigest()
-    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     monkeypatch.setattr(checker, "ROOT", tmp_path)
     monkeypatch.setattr(checker, "MANIFEST", tmp_path / "manifest.json")
     monkeypatch.setattr(checker, "ALLOWLIST", {})

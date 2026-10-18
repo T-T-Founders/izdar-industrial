@@ -1,7 +1,9 @@
 # API MFA hardening and transaction model
 
-This is the API-only bearer-token edition. Desktop OS attribution remains separate;
-Web has no MFA prompt in this delivery. Users without MFA retain one-step login.
+This is the bearer-token API edition. Desktop OS attribution remains separate.
+The Web sign-in asks for the TOTP code or a recovery code after the password
+(`/auth/mfa/verify`) when the account has MFA enabled; users without MFA retain
+one-step login. Web has no screen for enrolling or changing MFA.
 MFA-enabled users receive a five-minute opaque challenge after password validation
 and obtain a full session only through /api/v1/auth/mfa/verify. Tokens are opaque,
 not JWTs. Never persist/log OTP, plaintext secrets, recovery codes or raw tokens.
@@ -68,6 +70,19 @@ as possible (the proxies only, not whole office subnets).
 Login limits combine account+IP and IP failures, with nonblocking 429/Retry-After.
 Distributed bad passwords do not hard-lock a correct owner from a clean IP.
 
+**Throttling is scoped to the organization the caller names.** The same email may
+exist in several tenants, so the account+IP lock and the distributed-spray guard
+key on the typed email *within the typed `tenant` slug* (no `tenant`: the bare
+email). Failures against `site-a` never lock, count against or flag the same email
+in `site-b`. The key is built only from what was typed, never from a database
+lookup, so a known and an unknown email or organization receive identical counters
+and answers (nothing reveals which accounts exist). A caller who rotates
+organization slugs gets a separate account+IP budget per slug, but every failure
+still counts towards the per-IP limits below, which bound that rotation. Second-
+factor failures (`/auth/mfa/verify`) are counted for the account's own
+organization. Login emails containing control characters are rejected with 422, so
+a typed email cannot impersonate another organization's key.
+
 Behavior behind NAT (one egress address for a whole plant):
 
 - The **account+IP pair** is hard-locked: after 5 failures in 15 minutes even the
@@ -111,3 +126,48 @@ regressions match production autoflush=False/expire_on_commit=False. SQLite skip
 only lock-specific schedules; PostgreSQL must execute them. Green sequential tests
 alone are insufficient. No independent certification or production deployment is
 implied by technical acceptance.
+
+## Confirming sensitive actions (step-up)
+
+Re-entering a password or code with a session is throttled exactly like sign-in:
+`POST /auth/mfa/setup`, `/auth/mfa/disable`, `/auth/mfa/recovery-codes` and the
+admin actions below count wrong passwords **and wrong codes** per account+IP (5 in
+15 minutes, then 429 even for the correct secret), per IP (shared with sign-in) and
+across addresses for the account (spray guard: 15 failures, then 429 for any
+attempt while it lasts). The throttle key is the account itself, separate from the
+email-based sign-in key, so a stolen bearer token cannot guess the owner's password
+or TOTP code without limit and cannot lock the owner's sign-in.
+
+Admin step-up: the acting administrator must send their own current password as
+`current_password` for `POST /admin/users/{id}/password`,
+`POST /admin/users/{id}/mfa/reset` (now has a JSON body) and
+`POST /admin/users` **when `role` is `admin`** (other roles are unchanged).
+A missing field is 422, a wrong value is 401 (counted by the throttle). The field
+is never stored or logged.
+
+## Stored data guarantees and their limit
+
+- `import_batches`, `measurements`, `validation_findings`, `row_remediations`,
+  `audit_events` and `audit_chain_heads` carry database triggers (PostgreSQL:
+  revisions 0004/0008/0012; SQLite: created from the models). An import cannot be
+  deleted or truncated; its source bytes, digests, facility, tenant, ruleset,
+  contract and screening snapshot cannot be updated. Only what a remediation
+  recomputes may change (`remediation_head`, `summary`, `totals`, `timeline`;
+  measurement `raw_value`, `value_kg`, `quality`; findings are swapped inside a
+  remediation transaction). The audit chain head only moves forward.
+- Every import is tied to its audit trail: `GET /imports/{id}/integrity` has the
+  check `audit_binding` (exactly one `import.created` event of the tenant naming the
+  import, its source SHA-256 and facility). Evidence, PEK, remediation and
+  analytics exclude an import that fails it. `GET /audit/integrity` verifies the
+  tenant's hash chain (sequence, links, hashes, head, events outside the chain) and
+  reports imports without an event and events without an import.
+- Every write by a user re-checks the account, role and session under the user lock
+  immediately before it, so a session revoked or an account deactivated or demoted
+  while a request runs cannot still add an import or a remediation.
+
+**Limit.** These are tamper-*evidence* and accident guards, not a boundary against
+the database owner or a superuser: whoever can drop or disable a trigger, open a
+remediation window row, or rewrite data and the audit hash chain together can still
+alter history undetectably by these checks. Database privileges (the application role
+must not own the tables nor be able to alter triggers), backups and external
+anchoring remain operational controls.

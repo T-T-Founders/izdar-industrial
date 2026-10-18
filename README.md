@@ -45,10 +45,10 @@ The Desktop edition works offline for its core workflows and does **not** requir
 | Platform | Electron + local SQLite; Windows-first / macOS | Next.js + FastAPI + PostgreSQL |
 | Identity | Local OS attribution; **not authenticated employee identity** | Tenant-aware server accounts, role checks and sessions |
 | Two-factor / MFA | **Not implemented** | **API** supports TOTP codes from authenticator apps, recovery codes and session revocation |
-| MFA user interface | Not applicable | **Web does not yet implement the MFA challenge screen** |
+| MFA user interface | Not applicable | **Web** asks for the authenticator or recovery code after the password when the account has TOTP enabled |
 | Synchronization | No automatic synchronization | Separate backend and database |
 
-**MFA is API-only today.** Users with TOTP enabled verify a time-based one-time password through the API before receiving a full session. Users without enrollment retain password-only login. This is **not** Google/Microsoft social login, OAuth/SSO, or a Desktop capability. Technical design: [API MFA](docs/API_MFA.md).
+**MFA covers the API and Web, not Desktop.** Users with TOTP enabled verify a time-based one-time password (or a recovery code) on the Web sign-in screen, through the API, before receiving a full session. Users without enrollment retain password-only login. This is **not** Google/Microsoft social login, OAuth/SSO, or a Desktop capability. Technical design: [API MFA](docs/API_MFA.md).
 
 ## Releases and product status
 

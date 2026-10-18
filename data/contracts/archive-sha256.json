@@ -46,6 +46,7 @@
   "apps/desktop/src/validation-v5.cjs": "43af7d55df4efa37c3ce7c0cb94023cbe1e8a2e32bf51b59cdd781ad3015449d",
   "services/api/app/validation_v5.py": "994bc8881ca5ea77c9a43d707b7fdbe5d58d62a3ce02df017969fd8f092395f0",
   "apps/desktop/src/intake-v3.cjs": "cb936f8cb39b0c8464bed6d0dc230d820a6424a860e663707aedca96e98066f8",
+  "apps/desktop/src/intake-v4.cjs": "ce657d430d8bac26186afa939866487321183e6afd0c80bc60978c96f988021a",
   "apps/desktop/src/openxml-v2.cjs": "b241ec38ed50f40fd1bcaa07111a08fa236a2ccc26b6ecb821eacfa06754fb66",
   "apps/desktop/src/gateway-evidence-v1.cjs": "6bdb9782544a8b39f0dddb48ace1e1540669a634132c537e85340b1995d71555",
   "apps/desktop/src/openxml-v3.cjs": "73fadac357e93482f82649f8480e95b97652309fe175b14a7930f262c77badc6",
@@ -53,5 +54,8 @@
   "apps/desktop/src/xlsx-v2.cjs": "33c9ea236a776b9d51f4ad5e436067ba0a15816224520af3923bbda6f755727a",
   "apps/web/lib/xlsx-v3.ts": "eae8fe5c4b5dfed84e445ad4a41d3c8304319bb7cfc1fb3a156a621d82542cfc",
   "services/api/app/openxml_v2.py": "86f26a21091760ce0f84a3c7187577f4c54d2e83fb9c95979c777aae635686de",
-  "services/api/app/ingestion_v3.py": "219e5e5399c88cae46843e5f585e19fae57cc74af3b1e683c0196748a516032e"
+  "services/api/app/ingestion_v3.py": "219e5e5399c88cae46843e5f585e19fae57cc74af3b1e683c0196748a516032e",
+  "services/api/app/openxml_v3.py": "4656769e98d06b768e833ebfa431cc3d5441ad5fc0cdd74da0cf73f507b7d12e",
+  "services/api/app/ingestion_v4.py": "4c8a5c1ac85361a195540cfbdf351398807a3167b2b38362c4237aa339abee85",
+  "apps/desktop/src/openxml-v4.cjs": "6210d6b868489e464ebb094403bc19fbdfa8c6e5ac1def7ff20c0acdc839590d"
 }

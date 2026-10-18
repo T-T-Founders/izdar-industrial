@@ -15,9 +15,12 @@ from app.openxml import read_workbook, excel_date
 from app.validation import CSVValidationError, validate_csv_bytes
 from app.pek_export import export_pek
 from test_persistence import auth
+from guards import lift_guards
 
 PARTS = json.loads(
-    (Path(__file__).resolve().parents[3] / "data/synthetic/xlsx-fixture.json").read_text()
+    (Path(__file__).resolve().parents[3] / "data/synthetic/xlsx-fixture.json").read_text(
+        encoding="utf-8"
+    )
 )
 
 
@@ -73,6 +76,7 @@ def test_xlsx_rejects_unsafe_or_malformed_input(mutation):
 
 def test_xlsx_remediation_export_and_snapshot_integrity(workspace):
     client, factory, site, _ = workspace
+    lift_guards(factory)  # simulate a privileged writer
     header = auth(client, "engineer-a@test.invalid")
     assert (
         client.put(

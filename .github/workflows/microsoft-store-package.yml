@@ -51,7 +51,9 @@ jobs:
       - name: Packaged accounting, Core, reports, import and recovery workers
         run: node scripts/smoke-packaged-accounting.cjs 'store-release/win-unpacked/IZDAR Industrial.exe'
       - name: Validate manifest, install, restart, update, recover and uninstall
-        run: ./scripts/test-store-package.ps1 -Package 'store-release/IZDAR-Industrial-1.0.1-Microsoft-Store-x64.appx'
+        run: |
+          $version = node -p "require('./package.json').version"
+          ./scripts/test-store-package.ps1 -Package "store-release/IZDAR-Industrial-$version-Microsoft-Store-x64.appx"
       - name: Upload only unsigned submission candidate and provenance (explicit opt-in)
         if: github.event_name == 'workflow_dispatch' && inputs.upload_store_artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

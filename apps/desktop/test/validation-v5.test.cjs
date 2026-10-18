@@ -6,6 +6,7 @@ const fsp = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { LocalStore } = require("../src/storage.cjs");
+const { legacyEdit } = require("./helpers/import-guards.cjs");
 const { createValidator: createV5, CONTRACT } = require("../src/validation-v5.cjs");
 const { createValidator: createV4 } = require("../src/validation-v4.cjs");
 const { RULESET, RULESET_V4, baseline } = require("../src/remediation.cjs");
@@ -123,7 +124,7 @@ test("a stored v4 import still verifies and accepts remediation after the v5 swi
   const old = oldContract();
   const screening = JSON.parse(store.db.exec("SELECT screening_options_json FROM imports WHERE id='" + fresh.id + "'")[0].values[0][0]);
   const v4 = createV4(old).validateCsv(input, "v4.csv", "PLANTA", null, fresh.created_at, screening);
-  store.db.run("UPDATE imports SET validation_ruleset=?, contract_snapshot_json=?, contract_sha256=?, input_seal=NULL, summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
+  legacyEdit(store, "UPDATE imports SET validation_ruleset=?, contract_snapshot_json=?, contract_sha256=?, input_seal=NULL, summary_json=?,records_json=?,issues_json=?,totals_json=?,timeline_json=? WHERE id=?",
     [RULESET_V4, JSON.stringify(old), contractHash(old), JSON.stringify(v4.summary), JSON.stringify(v4.records), JSON.stringify(v4.issues), JSON.stringify(v4.totals), JSON.stringify(v4.timeline), fresh.id]);
   assert.equal(store.verifyImport(fresh.id).status, "verified");
   const stored = store.getImport(fresh.id);

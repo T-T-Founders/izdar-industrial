@@ -7,10 +7,44 @@ from typing import Any
 import json
 import math
 from collections import defaultdict
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Context, Decimal
 from .openxml import write_workbook
 from .remediation import GENESIS
 from .validation_v1 import UNIT_TO_KG
+
+
+# Binary floats (0.1 + 0.2 + 0.3 == 0.6000000000000001, 1.005 t -> 1004.9999999999999 kg) are shown to
+# nine decimals, never as noise: the same rule, and the same half-up rounding of the exact binary
+# value, as Desktop (apps/desktop/src/pek-export.cjs `tidy` = Number(value.toFixed(9))), so the
+# numbers of an API and a Desktop PEK agree. Small masses survive (0.0004 kg stays 0.0004).
+_NINE = Decimal("1e-9")
+# toFixed switches to String(x) (the value itself) at |x| >= 1e21; below that at most 21 integer
+# digits + 9 decimals are kept. The default 28-digit context cannot quantize |x| > ~1e19 (it raises
+# InvalidOperation), so a local context with room for 21 + 9 digits is used instead.
+_TO_FIXED_LIMIT = 1e21
+_CONTEXT = Context(prec=40, rounding=ROUND_HALF_UP)
+
+
+def tidy(value: Any) -> Any:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return value
+    if isinstance(value, float) and not math.isfinite(value):
+        return value
+    if abs(value) >= _TO_FIXED_LIMIT:
+        result = float(value)
+    else:
+        result = float(Decimal(value).quantize(_NINE, rounding=ROUND_HALF_UP, context=_CONTEXT))
+    # A JavaScript number has no integer/float distinction: 5 is "5", not "5.0".
+    return int(result) if result.is_integer() and abs(result) < 2**53 else result
+
+
+def _total(values: list[float]) -> float:
+    """Left-to-right double addition, like Array.prototype.reduce (not math.fsum / sum())."""
+    total = 0.0
+    for item in values:
+        total += item
+    return total
+
 
 DISCLAIMER = "Производственная сводная ведомость контроля качества данных ПЭК (сформировано в IZDAR Industrial)"
 QUALIFICATION = "Не государственный бланк, без ЭЦП. Лимиты — контроль качества в kg/замер, не нормативы ПДВ/НДВ."
@@ -71,14 +105,15 @@ def export_sheets(
             if detail.get("contract_snapshot")
             else UNIT_TO_KG
         )
-        values = [r["value_kg"] / float(factors[r["unit"]]) for r in rows]
+        factor = float(factors[key[3]])
+        values = [r["value_kg"] / factor for r in rows]
         summary.append(
             [
                 *key,
                 len(rows),
-                sum(r["value_kg"] for r in rows),
-                sum(values) / len(values),
-                max(values),
+                tidy(_total([r["value_kg"] for r in rows])),
+                tidy(_total(values) / len(values)),
+                tidy(max(values)),
                 sum(e["row_number"] in row_numbers for e in events),
                 status,
             ]
@@ -100,7 +135,7 @@ def export_sheets(
     for row in detail["records"]:
         observations.append(
             [
-                *[row[c] for c in columns],
+                *[tidy(row[c]) if c == "value_kg" else row[c] for c in columns],
                 "Remediated / Исправлено"
                 if any(e["row_number"] == row["row"] for e in events)
                 else "",

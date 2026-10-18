@@ -48,7 +48,9 @@ jobs:
       - name: Packaged accounting, Core, reports, import and recovery workers
         run: node scripts/smoke-packaged-accounting.cjs 'store-release/win-unpacked/IZDAR Industrial.exe'
       - name: Validate manifest, install, restart, update, recover and uninstall
-        run: ./scripts/test-store-package.ps1 -Package 'store-release/IZDAR-Industrial-1.0.1-Microsoft-Store-x64.appx'
+        run: |
+          $version = node -p "require('./package.json').version"
+          ./scripts/test-store-package.ps1 -Package "store-release/IZDAR-Industrial-$version-Microsoft-Store-x64.appx"
       - name: Save unsigned package to a private draft release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -63,7 +65,8 @@ jobs:
           $notes = "Private, unsigned Microsoft Store submission candidate. Not a published Desktop release. Source: $env:GITHUB_SHA. QA: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID. Verify SHA256SUMS.txt before uploading the .appx to the existing Partner Center product. Microsoft certification remains pending."
           gh release create $tag --draft --prerelease --target $env:GITHUB_SHA --title 'Private Microsoft Store submission candidate (unsigned)' --notes $notes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          gh release upload $tag 'store-release/IZDAR-Industrial-1.0.1-Microsoft-Store-x64.appx' 'store-release/SHA256SUMS.txt' 'store-release/store-provenance.json'
+          $version = node -p "require('./package.json').version"
+          gh release upload $tag "store-release/IZDAR-Industrial-$version-Microsoft-Store-x64.appx" 'store-release/SHA256SUMS.txt' 'store-release/store-provenance.json'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $release = gh release view $tag --json isDraft,url,assets | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or -not $release.isDraft -or $release.assets.Count -ne 3) {

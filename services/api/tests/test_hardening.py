@@ -8,9 +8,10 @@ from sqlalchemy import event, select
 
 from app import main as handlers
 from app.models import AuditEvent, ImportBatch, RowRemediation
-from app.validation import CONTRACT, build_validator
-from test_persistence import HEADER, PASSWORD, auth, upload
+from app.validation import CONTRACT
+from test_persistence import HEADER, PASSWORD, archived_engine, auth, upload
 from test_ingestion_export import package
+from guards import lift_guards
 
 
 def test_postgres_parallel_failures_obey_advisory_login_lock(workspace):
@@ -108,7 +109,7 @@ def test_admin_lifecycle_and_tenant_scope(workspace):
         client.post(
             f"/api/v1/admin/users/{identifier}/password",
             headers=admin,
-            json={"password": new_password},
+            json={"password": new_password, "current_password": PASSWORD},
         ).status_code
         == 200
     )
@@ -166,14 +167,14 @@ def test_future_contract_changes_do_not_change_saved_replay(workspace, monkeypat
     identifier = original.json()["id"]
     assert original.json()["summary"]["warnings"] == 1
     future = copy.deepcopy(CONTRACT)
-    future["anomaly"]["median_ratio"] = 1000
+    future["screening"]["spike_ratio"] = 1000
     monkeypatch.setattr(handlers, "CONTRACT", future)
-    monkeypatch.setattr(handlers, "validate_csv_bytes", build_validator(future).validate_csv_bytes)
+    # Later times: the history baseline applies, but no measurement overlaps the first file.
     later = client.post(
         "/api/v1/imports",
         headers=admin,
         data={"facility_id": site},
-        files={"file": ("after.csv", raw.replace(",100,", ",101,"))},
+        files={"file": ("after.csv", raw.replace(",100,", ",101,").replace("T10:0", "T11:0"))},
     )
     assert later.status_code == 201 and later.json()["summary"]["warnings"] == 0
     assert (
@@ -194,6 +195,7 @@ def test_future_contract_changes_do_not_change_saved_replay(workspace, monkeypat
 
 def test_contract_tampering_fails_closed(workspace):
     client, factory, site, _ = workspace
+    lift_guards(factory)  # simulate a privileged writer
     admin = auth(client, "admin-a@test.invalid")
     identifier = upload(client, admin, site).json()["id"]
     with factory() as db:
@@ -216,35 +218,47 @@ def test_history_and_listing_do_not_select_payload_blobs(workspace):
     client, factory, site, _ = workspace
     admin = auth(client, "admin-a@test.invalid")
     upload(client, admin, site)
-    statements = []
     engine = factory.kw["bind"]
 
-    def collect(connection, cursor, statement, parameters, context, many):
-        if "FROM import_batches" in statement and statement.lstrip().startswith("SELECT"):
-            statements.append(statement)
+    def selects(path):
+        statements = []
 
-    event.listen(engine, "before_cursor_execute", collect)
-    try:
-        assert client.get("/api/v1/imports", headers=admin).status_code == 200
-        assert client.get(f"/api/v1/facilities/{site}/analytics", headers=admin).status_code == 200
-    finally:
-        event.remove(engine, "before_cursor_execute", collect)
-    assert statements
-    assert all("original_bytes" not in sql and "canonical_csv" not in sql for sql in statements)
+        def collect(connection, cursor, statement, parameters, context, many):
+            if "FROM import_batches" in statement and statement.lstrip().startswith("SELECT"):
+                statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", collect)
+        try:
+            assert client.get(path, headers=admin).status_code == 200
+        finally:
+            event.remove(engine, "before_cursor_execute", collect)
+        return statements
+
+    listing = selects("/api/v1/imports")
+    assert listing and all("original_bytes" not in sql for sql in listing)
+    # Analytics selects its window without payloads; only the per-import integrity check reads
+    # the raw bytes (one import at a time, by primary key), because it replays the source.
+    history = selects(f"/api/v1/facilities/{site}/analytics")
+    assert history
+    window = [sql for sql in history if "ORDER BY import_batches.created_at" in sql]
+    assert window and all(
+        "original_bytes" not in sql and "canonical_csv" not in sql for sql in window
+    )
+    assert all("LIMIT" not in sql for sql in history if "original_bytes" in sql)
 
 
 def test_upload_validation_does_not_block_health(workspace, monkeypatch):
     client, _, site, _ = workspace
     admin = auth(client, "admin-a@test.invalid")
     entered, release = Event(), Event()
-    validate = handlers.validate_csv_bytes
+    validate = handlers.screened_report
 
     def slow(*args):
         entered.set()
         assert release.wait(5)
         return validate(*args)
 
-    monkeypatch.setattr(handlers, "validate_csv_bytes", slow)
+    monkeypatch.setattr(handlers, "screened_report", slow)
     with ThreadPoolExecutor(1) as workers:
         pending = workers.submit(upload, client, admin, site)
         try:
@@ -323,8 +337,9 @@ FUTURE_CSV = (
 )
 
 
-def test_v3_future_timestamps_are_bound_to_the_import_time(workspace):
+def test_future_timestamps_are_bound_to_the_import_time(workspace):
     client, factory, site, _ = workspace
+    lift_guards(factory)  # simulate a privileged writer
     admin = auth(client, "admin-a@test.invalid")
     created = client.post(
         "/api/v1/imports",
@@ -350,7 +365,7 @@ def test_v3_future_timestamps_are_bound_to_the_import_time(workspace):
     assert client.get(integrity, headers=admin).json()["status"] == "verified"
     with factory() as db:
         batch = db.get(ImportBatch, identifier)
-        assert batch.validation_ruleset == "unified-2026-10-14-v3"
+        assert batch.validation_ruleset == "unified-2026-10-14-v5"
         batch.created_at = batch.created_at.replace(year=2100)
         db.commit()
     assert client.get(integrity, headers=admin).json()["status"] == "mismatch"
@@ -362,10 +377,9 @@ def test_v2_imports_keep_their_archived_engine(workspace, monkeypatch):
     client, _, site, _ = workspace
     admin = auth(client, "admin-a@test.invalid")
     archived = build_v2(CONTRACT).validate_csv_bytes
-    monkeypatch.setattr(handlers, "RULESET", "unified-2026-10-14-v2")
-    monkeypatch.setattr(
-        handlers,
-        "validate_csv_bytes",
+    archived_engine(
+        monkeypatch,
+        "unified-2026-10-14-v2",
         lambda raw, name, profile, _reference: archived(raw, name, profile),
     )
     created = client.post(

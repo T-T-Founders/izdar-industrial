@@ -60,7 +60,7 @@ def test_ingestion_migration_preserves_append_only_guards_and_nullable_history()
                 )
                 db.execute(
                     text(
-                        "INSERT INTO audit_events (id,tenant_id,actor_user_id,action,subject_type,subject_id,metadata_json,happened_at) VALUES (:audit,:tenant,:actor,'qa.synthetic','import_batch',:batch,'{}',now())"
+                        "INSERT INTO audit_events (id,tenant_id,actor_user_id,action,subject_type,subject_id,metadata_json,happened_at,sequence,previous_hash,event_hash) VALUES (:audit,:tenant,:actor,'qa.synthetic','import_batch',:batch,'{}',now(),1,repeat('0',64),repeat('1',64))"
                     ),
                     ids,
                 )

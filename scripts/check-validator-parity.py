@@ -6,12 +6,18 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
-from converter_acceptance import hand_cases, mutation_cases, stress_cases
+# Runnable as `python scripts/check-validator-parity.py` from the repository root;
+# CI's PYTHONPATH=services/api resolves to the same package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "services" / "api"))
+
+from converter_acceptance import hand_cases, mutation_cases, stress_cases, typed_cases
 
 from app.contracts import contract_hash
 from app.ingestion_v3 import add_excel_date_warnings, xlsx_canonical
+from app.ingestion_v4 import xlsx_canonical as xlsx_canonical_v4
 from app.remediation import new_event
 from app.validation import CONTRACT, CSVValidationError, build_validator
 from app.validation_v4 import CSVValidationError as CSVValidationErrorV4
@@ -42,7 +48,9 @@ def semantic_v4(report):
 
 def v4_cases(v3_cases):
     """Desktop-only v4 ruleset: Python reference vs Desktop engine (web stays on v3)."""
-    corpus = json.loads((ROOT / "data/synthetic/validator-parity-v4.json").read_text())
+    corpus = json.loads(
+        (ROOT / "data/synthetic/validator-parity-v4.json").read_text(encoding="utf-8")
+    )
     inputs = []
     validator = build_v4(CONTRACT)
     # Every v3 case is replayed through v4 with default options as well.
@@ -85,11 +93,22 @@ def v4_cases(v3_cases):
 
 
 def v5_cases(v3_cases):
-    """Desktop-only v5 ruleset: every v3/v4 case is replayed through v5 plus the v5 corpus."""
-    v4_corpus = json.loads((ROOT / "data/synthetic/validator-parity-v4.json").read_text())
-    v5_corpus = json.loads((ROOT / "data/synthetic/validator-parity-v5.json").read_text())
+    """v5 ruleset: every v3/v4 case is replayed through v5 plus the v5 and web-v5 corpora.
+
+    Python is the reference. Desktop and the web facade must reproduce it; web-v5 cases flagged
+    ``desktop_differs`` pin Decimal-exact behavior where frozen Desktop (IEEE doubles, ASCII digits)
+    is known to differ, so only Python and Web are compared for them."""
+    v4_corpus = json.loads(
+        (ROOT / "data/synthetic/validator-parity-v4.json").read_text(encoding="utf-8")
+    )
+    v5_corpus = json.loads(
+        (ROOT / "data/synthetic/validator-parity-v5.json").read_text(encoding="utf-8")
+    )
+    web_corpus = json.loads(
+        (ROOT / "data/synthetic/validator-parity-web-v5.json").read_text(encoding="utf-8")
+    )
     inputs = []
-    for case in [*({**c, "options": None} for c in v3_cases), *v4_corpus, *v5_corpus]:
+    for case in [*({**c, "options": None} for c in v3_cases), *v4_corpus, *v5_corpus, *web_corpus]:
         contract = copy.deepcopy(CONTRACT)
         patch = case.get("contract_patch") or {}
         contract["indicators"] += patch.get("indicators", [])
@@ -116,6 +135,12 @@ def v5_cases(v3_cases):
         except ValueError:
             assert case.get("options_error"), f"Unexpected option rejection: {case['name']}"
             expected = None
+        # The live web facade converts XLSX with openxml-v4 and adds the Excel-date warning.
+        expected_web = expected
+        if expected is not None and filename.endswith(".xlsx"):
+            expected_web = add_excel_date_warnings(
+                copy.deepcopy(expected), xlsx_canonical_v4(raw, contract).excel_date_rows
+            )
         inputs.append(
             {
                 "name": case["name"],
@@ -127,6 +152,8 @@ def v5_cases(v3_cases):
                 "filename": filename,
                 "reference": reference,
                 "expected": expected,
+                "expected_web": expected_web,
+                "desktop": not case.get("desktop_differs"),
                 "contract": contract,
             }
         )
@@ -175,12 +202,56 @@ def converter_cases():
                 assert not expected["ok"], f"Python accepted {name}"
                 reason = expectation["reason"]
                 assert reason in expected["error"], f"{name}: {expected['error']}"
+        try:
+            result_v4 = xlsx_canonical_v4(data, CONTRACT)
+            expected_v4 = {
+                "ok": True,
+                "csv": base64.b64encode(result_v4.csv).decode(),
+                "rows": result_v4.excel_date_rows,
+            }
+        except ValueError as exc:
+            expected_v4 = {"ok": False, "error": str(exc)}
         inputs.append(
             {
                 "name": name,
                 "bytes": base64.b64encode(data).decode(),
                 "expected": expected,
+                "expected_v4": expected_v4,
                 "reason": reason,
+            }
+        )
+    return inputs
+
+
+def typed_cell_cases():
+    """Typed-cell class: API openxml-v4 vs Desktop intake-v4 on the same workbook bytes."""
+    inputs = []
+    for name, data, expectation in typed_cases():
+        try:
+            result = xlsx_canonical_v4(data, CONTRACT)
+            expected = {"ok": True, "csv": base64.b64encode(result.csv).decode()}
+            assert expectation["expect"] == "accept", f"Python accepted {name}"
+            assert result.csv.decode() == expectation["csv"], name
+        except ValueError as exc:
+            assert expectation["expect"] == "reject", f"Python rejected {name}: {exc}"
+            assert expectation["reason"] in str(exc), f"{name}: {exc}"
+            expected = {"ok": False, "error": str(exc)}
+        if expected["ok"]:
+            # What the v5 engine says about the canonical bytes; Desktop must say the same about
+            # the bytes intake-v4 produced (rows with TRUE / #DIV/0! / unrepresentable: are errors).
+            report = build_v5(CONTRACT).validate_csv_bytes(
+                base64.b64decode(expected["csv"]), "canonical.csv", None, REFERENCE, None
+            )
+            expected["v5"] = semantic_v4(report)
+            bad = [r["quality"] for r in report["records"]]
+            if name.startswith(("typed-", "lossy-")):
+                assert bad == ["error"] and report["summary"]["accepted_rows"] == 0, name
+        inputs.append(
+            {
+                "name": name,
+                "bytes": base64.b64encode(data).decode(),
+                "expected": expected,
+                "reason": expectation.get("reason", ""),
             }
         )
     return inputs
@@ -196,6 +267,7 @@ def run_node(package, *flags, env=None):
         ],
         input=json.dumps(package, ensure_ascii=False),
         text=True,
+        encoding="utf-8",
         cwd=ROOT,
         capture_output=True,
         env=env,
@@ -207,7 +279,7 @@ def run_node(package, *flags, env=None):
 
 
 def main():
-    corpus = json.loads((ROOT / "data/synthetic/validator-parity.json").read_text())
+    corpus = json.loads((ROOT / "data/synthetic/validator-parity.json").read_text(encoding="utf-8"))
     inputs = []
     for case in corpus:
         contract = copy.deepcopy(CONTRACT)
@@ -271,6 +343,7 @@ def main():
         "v5": v5_cases(corpus),
         "contract": CONTRACT,
         "converter": converter_cases(),
+        "typed": typed_cell_cases(),
     }
     run_node(package)
     # v5 must not depend on the process locale: repeat the v5 corpus under a Turkish locale.
@@ -279,7 +352,7 @@ def main():
         "--v5-only",
         env={**os.environ, "LANG": "tr_TR.UTF-8", "LC_ALL": "tr_TR.UTF-8"},
     )
-    frozen = json.loads((ROOT / "data/contracts/archive-sha256.json").read_text())
+    frozen = json.loads((ROOT / "data/contracts/archive-sha256.json").read_text(encoding="utf-8"))
     for name, digest in frozen.items():
         assert hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == digest, (
             f"Historical engine changed: {name}"

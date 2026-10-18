@@ -5,7 +5,7 @@
 **Website:** https://izdar.org
 
 - **Desktop 1.0.x** (current: `apps/desktop/package.json`) is the primary Windows-first offline Electron product,
-  with an available macOS engineering build and local SQLite schema 15.
+  with an available macOS engineering build and local SQLite schema 16.
   It includes reviewed CSV/XLSX intake, versioned Core accounting,
   internal reporting drafts, inactive financial scenarios, approval
   evidence packages, forecasts and backups/recovery.
@@ -14,8 +14,13 @@
   import into Desktop. It does not write to industrial devices.
 - **Web 0.5.0-alpha / API 0.4.1-alpha** are a separate Next.js/
   FastAPI/PostgreSQL development edition. The API supports optional TOTP
-  authenticator-app two-factor login and recovery codes; the Web
-  login flow does **not** yet expose MFA challenges.
+  authenticator-app two-factor login and recovery codes; the Web login flow
+  asks for the authenticator (TOTP) or a recovery code after the password when
+  the account has MFA enabled. Enrollment management screens are not part of
+  this edition. Stored imports, their measurements/findings and the
+  per-tenant audit log are append-only with a hash-chained audit trail
+  (see [API_MFA.md](API_MFA.md), "Stored data guarantees"); that is tamper
+  *evidence*, not protection against the database owner.
   Desktop and server data are not automatically synchronized.
 - **Distribution** has real Windows 0.7→1.0 installed upgrade/recovery
   testing, CI and unsigned engineering installers. Signed publisher
@@ -38,7 +43,7 @@ The API stores source bytes, optional canonical CSV, derived measurements/findin
 
 CSV goes directly to the validator. XLSX/JSON become a bounded canonical table at intake; original uploaded bytes or canonical JSON have their own SHA-256. The canonical CSV and digest are stored separately. Replay uses that table while conversion verification regenerates it with the recorded converter version. Accepted measurements have numerical mass; laboratory annotations and invalid rows remain available for review.
 
-New imports use `unified-2026-10-14-v3`, a private contract snapshot and portable `contract_sha256`. The snapshot includes aliases, factors, severity, anomaly and screening rules; the operator profile has a separate import-time snapshot. Configuration changes require no copy of the algorithm: factories bind the saved snapshot. V3 also binds the future-time check to the original import's `created_at`; v2 imports retain frozen v2 semantics. An algorithm change requires a new engine/version; archived algorithms/converters must not be edited. `data/contracts/archive-sha256.json` and CI guard archive files. Versioning policy and the fingerprint encoding are in `data/contracts/README.md`.
+New imports use `unified-2026-10-14-v5` (API and Desktop; earlier API imports stay on `unified-2026-10-14-v3`), a private contract snapshot and portable `contract_sha256`, plus a screening snapshot (facility history, reporting-day offset) frozen at import time. The snapshot includes aliases, factors, severity, anomaly and screening rules; the operator profile has a separate import-time snapshot. Configuration changes require no copy of the algorithm: factories bind the saved snapshot. V3 also binds the future-time check to the original import's `created_at`; v2 imports retain frozen v2 semantics. An algorithm change requires a new engine/version; archived algorithms/converters must not be edited. `data/contracts/archive-sha256.json` and CI guard archive files. Versioning policy and the fingerprint encoding are in `data/contracts/README.md`.
 
 Historical `null` rulesets use frozen legacy validators; `unified-2026-10-14` uses the archived October contract and v1 algorithms. Neither original source digests nor ledger hashes are rewritten. New events use `hash_version=sorted-json-v1`; legacy Python sorted-key and Desktop insertion-order verifiers are retained. There is no cross-product synchronization or automatic conversion of legacy ledgers.
 

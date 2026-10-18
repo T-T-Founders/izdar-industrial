@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
@@ -28,7 +29,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, ConfigDict, ValidationError
+from pydantic import BaseModel, Field, ConfigDict, ValidationError, field_validator
 from sqlalchemy import delete, func, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
@@ -40,9 +41,11 @@ from .login_guard import (
     clear_login_failures,
     enforce_login_limit,
     enforce_mfa_limit,
+    StepUp,
     ip_throttle_retry_after,
     register_login_failure,
     resolve_client_ip,
+    throttle_key,
     validate_login_limit_config,
     validate_trusted_proxies_config,
 )
@@ -56,8 +59,21 @@ from .mfa import (
     verify_and_consume_recovery_code,
     verify_totp_code,
 )
-from .integrity import build_evidence_manifest, check_integrity
+from .audit_chain import verify_chain as verify_audit_chain
+from .audit_chain import verify_import_binding
+from .immutability import delete_findings
+from .import_binding import snapshot_digest
+from .integrity import build_evidence_manifest, verified_integrity
 from .remediation import RULESET, GENESIS, new_event, revalidate
+from .screening import (
+    HistoryIntegrityError,
+    batch_screening,
+    confirmable_codes,
+    finding_details,
+    reporting_offset,
+    screened_report,
+)
+from .screening_guard import verify_window
 from .ingestion import (
     telemetry_csv,
     canonical_json,
@@ -65,16 +81,22 @@ from .ingestion import (
     converter_warnings,
     CONVERSION_TELEMETRY,
 )
-from .xlsx_import import prepare_xlsx
+from .openxml_v3 import lossless
+from .value_literals import correction_problem, upload_problem
+from .input_profile import canonical_refusal, upload_refusal
+from .demo_validation import demo_report
+from .xlsx_import import convert_xlsx, xlsx_report
 from .pek_export import export_pek
 from .history import compare_imports, facility_history
 from .models import (
+    AuditChainHead,
     AuditEvent,
     Facility,
     ImportBatch,
     Measurement,
     MfaChallenge,
     SessionToken,
+    Tenant,
     User,
     ValidationFinding,
     RowRemediation,
@@ -88,6 +110,7 @@ from .security import (
     token_digest,
     verify_password,
     locked_auth_user,
+    locked_role_user,
 )
 from .body_limit import UploadSizeLimitMiddleware
 from .security_headers import SecurityHeadersMiddleware
@@ -97,7 +120,6 @@ from .validation import (
     CSVValidationError,
     MAX_BYTES,
     reference_time,
-    validate_csv_bytes,
     _profiles,
 )
 
@@ -155,10 +177,37 @@ app.add_middleware(
 )
 
 
+TENANT_SLUG = re.compile(r"[a-z0-9-]{3,64}")
+
+
 class LoginInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=256)
+    # Organization (tenant slug). Required only when the email has accounts in
+    # several tenants; a blank value means "not specified".
+    tenant: str | None = Field(default=None, max_length=64)
+
+    @field_validator("email")
+    @classmethod
+    def no_control_characters(cls, value: str) -> str:
+        # Throttle keys join organization and email with a control character; refusing them
+        # here keeps a typed email from impersonating another organization's key.
+        if any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise ValueError("Email must not contain control characters")
+        return value
+
+    @field_validator("tenant")
+    @classmethod
+    def normalize_tenant(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        slug = value.strip().lower()
+        if not slug:
+            return None
+        if not TENANT_SLUG.fullmatch(slug):
+            raise ValueError("Organization identifier must be 3-64 letters, digits or hyphens")
+        return slug
 
 
 class MfaVerifyInput(BaseModel):
@@ -188,6 +237,47 @@ class MfaRecoveryInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: str = Field(min_length=1, max_length=256)
     code: str = Field(min_length=6, max_length=64)
+
+
+def resolve_login_account(db: Session, email: str, tenant_slug: str | None) -> User | None:
+    """Lock and return the account a sign-in names, or None.
+
+    Without an organization the email must name exactly one active account (or a
+    single account, which the caller rejects if inactive after the usual hash
+    check). An email held by several active accounts in different tenants then
+    resolves to None, exactly like an unknown email: the caller verifies the dummy
+    hash and answers the same 401, so nothing reveals the other tenants.
+    """
+    query = select(User).where(User.email == email)
+    if tenant_slug is not None:
+        query = query.join(Tenant, Tenant.id == User.tenant_id).where(Tenant.slug == tenant_slug)
+    return _single_account(db.scalars(query.order_by(User.id).with_for_update(of=User)).all())
+
+
+def _single_account(matches):
+    active = [user for user in matches if user.active]
+    if len(active) == 1:
+        return active[0]
+    return matches[0] if len(matches) == 1 else None
+
+
+def login_throttle_key(db: Session, email: str, tenant_slug: str | None) -> str:
+    """Throttle key of a sign-in: the account it resolves to, else what was typed.
+
+    `me@x` and `site-a` + `me@x` name the same account when the email is held only in
+    site-a; both spellings must spend one counter (the key MFA verification also uses), or a
+    guesser doubles the per-account budget. The lookup takes no locks (rate guards are taken
+    before the account row lock). An unresolved sign-in keeps the typed key, so an unknown
+    email or organization still answers exactly like a known one for any single spelling.
+    """
+    query = select(User, Tenant.slug).join(Tenant, Tenant.id == User.tenant_id)
+    query = query.where(User.email == email)
+    if tenant_slug is not None:
+        query = query.where(Tenant.slug == tenant_slug)
+    rows = db.execute(query.order_by(User.id)).all()
+    slugs = {row[0].id: row[1] for row in rows}
+    account = _single_account([row[0] for row in rows])
+    return throttle_key(email, slugs[account.id] if account is not None else tenant_slug)
 
 
 def user_payload(user: User) -> dict:
@@ -241,6 +331,73 @@ def batch_overview(batch: ImportBatch) -> dict:
     }
 
 
+def import_integrity(db: Session, batch: ImportBatch, detail: dict) -> dict:
+    """Integrity verdict for the stored state of `batch` (cached per state, see integrity.py)."""
+    created = db.execute(
+        select(AuditEvent.subject_type, AuditEvent.metadata_json).where(
+            AuditEvent.tenant_id == batch.tenant_id,
+            AuditEvent.subject_id == batch.id,
+            AuditEvent.action == "import.created",
+        )
+    ).all()
+    events = [{"subject_type": row.subject_type, "metadata": row.metadata_json} for row in created]
+    return verified_integrity(
+        batch, detail, db.get(Facility, batch.facility_id), events, history_found(db, batch)
+    )
+
+
+def history_found(db: Session, batch: ImportBatch) -> dict[str, str]:
+    """Digests of the imports this import's screening snapshot says fed its baselines."""
+    options = batch.screening_options if isinstance(batch.screening_options, dict) else {}
+    refs = options.get("history_imports")
+    if not isinstance(refs, list):
+        return {}
+    wanted = [
+        r["import_id"] for r in refs if isinstance(r, dict) and isinstance(r.get("import_id"), str)
+    ]
+    if not wanted:
+        return {}
+    rows = db.execute(
+        select(ImportBatch.id, ImportBatch.sha256).where(
+            ImportBatch.id.in_(wanted),
+            ImportBatch.tenant_id == batch.tenant_id,
+            ImportBatch.facility_id == batch.facility_id,
+            ImportBatch.created_at <= batch.created_at,
+        )
+    ).all()
+    return {row.id: row.sha256 for row in rows}
+
+
+def with_confirmable(batch: ImportBatch, detail: dict, integrity: dict) -> dict:
+    # Response-only fields: evidence and PEK keep using batch_detail.
+    # Both come from the import's own ruleset/snapshot, never from the live contract.
+    codes: list[str] = []
+    screening = None
+    if integrity["status"] == "verified":
+        try:
+            codes = confirmable_codes(batch)
+            screening = batch_screening(batch)
+        except (ValueError, KeyError, TypeError):
+            # A structurally damaged snapshot allows no confirmation (and no 500): the
+            # integrity check reports the mismatch.
+            codes, screening = [], None
+    return {
+        **detail,
+        "confirmable_codes": codes,
+        "reporting_utc_offset_minutes": (screening or {}).get("reporting_utc_offset_minutes"),
+        "integrity": {
+            "status": integrity["status"],
+            "checks": integrity["checks"],
+            "method": integrity["method"],
+        },
+    }
+
+
+def import_report(db: Session, batch: ImportBatch) -> dict:
+    detail = batch_detail(db, batch)
+    return with_confirmable(batch, detail, import_integrity(db, batch, detail))
+
+
 def batch_detail(db: Session, batch: ImportBatch) -> dict:
     measurements = db.scalars(
         select(Measurement)
@@ -280,6 +437,7 @@ def batch_detail(db: Session, batch: ImportBatch) -> dict:
                 "code": item.code,
                 "severity": item.severity,
                 "message": item.message,
+                **(item.details or {}),
             }
             for item in findings
         ],
@@ -316,10 +474,8 @@ def validate_ephemeral(file: UploadFile = File(...)) -> dict:
     if not file.filename:
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     try:
-        raw = file.file.read(MAX_BYTES + 1)
-        if file.filename.lower().endswith(".xlsx"):
-            return prepare_xlsx(validate_csv_bytes, CONTRACT, raw, file.filename, None, None)[0]
-        return validate_csv_bytes(raw, file.filename)
+        # Same v5 engine, converter and value guards as a stored import (demo_validation.py).
+        return demo_report(file.file.read(MAX_BYTES + 1), file.filename)
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:
@@ -330,12 +486,17 @@ def validate_ephemeral(file: UploadFile = File(...)) -> dict:
 def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> dict:
     email = payload.email.strip().lower()
     client_ip = resolve_client_ip(req)
-    subject = enforce_login_limit(db, email, client_ip)
-    user = db.scalar(select(User).where(User.email == email).with_for_update())
+    # Throttling is keyed on the account the sign-in resolves to (its organization + email),
+    # else on the typed email within the typed organization (no organization: the bare email).
+    # Failures against one tenant's account never lock or flag the same email in another; the
+    # per-IP limits still bound a caller who rotates organizations.
+    key = login_throttle_key(db, email, payload.tenant)
+    subject = enforce_login_limit(db, key, client_ip)
+    user = resolve_login_account(db, email, payload.tenant)
     password_valid = verify_password(user.password_hash if user else None, payload.password)
     if user is None or not user.active or not password_valid:
-        register_login_failure(db, subject, client_ip=client_ip, email=email, commit=False)
-        distributed = check_distributed_spray(db, email)
+        register_login_failure(db, subject, client_ip=client_ip, email=key, commit=False)
+        distributed = check_distributed_spray(db, key)
         ip_retry = ip_throttle_retry_after(db, client_ip)
         db.commit()
         if ip_retry is not None:
@@ -353,6 +514,7 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
             )
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
+    selected = payload.tenant is not None
     if user.totp_enabled:
         # Invalidate any previous unresolved challenge for this account (bounded challenges)
         db.execute(
@@ -372,7 +534,9 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
                 attempts=0,
             )
         )
-        store_audit(db, user, "auth.login_mfa_challenge", "user", user.id)
+        store_audit(
+            db, user, "auth.login_mfa_challenge", "user", user.id, {"tenant_specified": selected}
+        )
         db.commit()
         return {
             "mfa_required": True,
@@ -380,9 +544,9 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
             "expires_at": expires.isoformat(),
         }
 
-    clear_login_failures(db, subject, client_ip=client_ip, email=email)
+    clear_login_failures(db, subject, client_ip=client_ip, email=key)
     raw_token, expiration = new_session(db, user)
-    store_audit(db, user, "auth.login", "user", user.id)
+    store_audit(db, user, "auth.login", "user", user.id, {"tenant_specified": selected})
     db.commit()
     return {
         "access_token": raw_token,
@@ -399,16 +563,20 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
     # Resolve identity without locking. All authentication paths then acquire
     # rate guards -> fresh User -> Challenge, including after a concurrent reset.
     identity = db.execute(
-        select(User.id, User.tenant_id, User.email)
+        select(User.id, User.tenant_id, User.email, Tenant.slug)
         .join(
             MfaChallenge,
             (MfaChallenge.user_id == User.id) & (MfaChallenge.tenant_id == User.tenant_id),
         )
+        .join(Tenant, Tenant.id == User.tenant_id)
         .where(MfaChallenge.challenge_hash == challenge_hash)
     ).one_or_none()
     if identity is None:
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
-    subject = enforce_mfa_limit(db, identity.email, client_ip)
+    # The account (and so its organization) is known here: second-factor failures are counted
+    # for exactly that tenant's account.
+    key = throttle_key(identity.email, identity.slug)
+    subject = enforce_mfa_limit(db, key, client_ip)
     user = db.scalar(
         select(User)
         .where(User.id == identity.id, User.tenant_id == identity.tenant_id)
@@ -479,13 +647,15 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
             method = "recovery_code"
 
     if not verified:
-        register_login_failure(db, subject, client_ip=client_ip, email=user.email, commit=False)
+        register_login_failure(db, subject, client_ip=client_ip, email=key, commit=False)
         if challenge.attempts >= 3:
             db.delete(challenge)
         db.commit()
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
-    clear_login_failures(db, subject, client_ip=client_ip, email=user.email)
+    clear_login_failures(db, subject, client_ip=client_ip, email=key)
+    # The password step may have been typed without an organization (bare-email counters).
+    clear_login_failures(db, subject, client_ip=client_ip, email=throttle_key(user.email, None))
     db.delete(challenge)
     raw_token, expiration = new_session(db, user)
     store_audit(db, user, "auth.mfa_login", "user", user.id, {"method": method})
@@ -501,9 +671,12 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
 @app.post("/api/v1/auth/mfa/setup", tags=["auth"])
 def setup_mfa(
     payload: MfaSetupInput,
+    req: Request,
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    # Throttle first (advisory locks), then the user row: the same order as sign-in.
+    step_up = StepUp(db, user.id, user.tenant_id, req)
     u = locked_auth_user(db, user)
     if u is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -512,7 +685,7 @@ def setup_mfa(
     # must not bind an attacker's authenticator (which revokes the owner's sessions).
     if not verify_password(u.password_hash, payload.password):
         store_audit(db, u, "auth.mfa_setup_rejected", "user", u.id, {"reason": "bad_password"})
-        db.commit()
+        step_up.failed()  # counts the failure and commits the audit event with it
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     # If MFA is already enabled, re-authentication is mandatory to initiate factor rotation (R1)
@@ -543,8 +716,10 @@ def setup_mfa(
                 verified = True
 
         if not verified:
+            step_up.failed()
             raise HTTPException(status_code=401, detail="Invalid verification code")
 
+    step_up.succeeded()
     secret = generate_totp_secret()
     plain_recovery, hashed_recovery = generate_recovery_codes()
     enc = encrypt_totp_secret(secret, u.tenant_id, u.id)
@@ -610,14 +785,17 @@ def enable_mfa(
 @app.post("/api/v1/auth/mfa/disable", tags=["auth"])
 def disable_mfa(
     payload: MfaDisableInput,
+    req: Request,
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    step_up = StepUp(db, user.id, user.tenant_id, req)
     u = locked_auth_user(db, user)
     if u is None or not u.totp_enabled or not u.totp_secret_enc:
         raise HTTPException(status_code=400, detail="MFA is not enabled")
 
     if not verify_password(u.password_hash, payload.password):
+        step_up.failed()
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     code = payload.code.strip()
@@ -638,8 +816,10 @@ def disable_mfa(
             verified = True
 
     if not verified:
+        step_up.failed()
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
+    step_up.succeeded()
     u.totp_enabled = False
     u.totp_secret_enc = None
     u.recovery_codes_json = None
@@ -667,24 +847,30 @@ def disable_mfa(
 @app.post("/api/v1/auth/mfa/recovery-codes", tags=["auth"])
 def regenerate_recovery_codes(
     payload: MfaRecoveryInput,
+    req: Request,
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    step_up = StepUp(db, user.id, user.tenant_id, req)
     u = locked_auth_user(db, user)
     if u is None or not u.totp_enabled or not u.totp_secret_enc:
         raise HTTPException(status_code=400, detail="MFA is not enabled")
 
     if not verify_password(u.password_hash, payload.password):
+        step_up.failed()
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     try:
         secret = decrypt_totp_secret(u.totp_secret_enc, u.tenant_id, u.id, u.totp_key_version)
     except ValueError as exc:
+        step_up.failed()
         raise HTTPException(status_code=401, detail="Invalid verification code") from exc
     is_valid, step = verify_totp_code(secret, payload.code, last_used_step=u.totp_last_used_step)
     if not is_valid or step is None:
+        step_up.failed()
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
+    step_up.succeeded()
     u.totp_last_used_step = step
     plain_recovery, hashed_recovery = generate_recovery_codes()
     u.recovery_codes_json = hashed_recovery
@@ -749,6 +935,11 @@ class FacilityLimitEntry(BaseModel):
 
 class FacilityLimitUpdate(BaseModel):
     limits: list[FacilityLimitEntry] = Field(default_factory=list, max_length=100)
+    # Reporting-day offset for v5 timelines (same bounds as Desktop). Omitted: unchanged;
+    # null: back to the contract default (UTC+5). Applies to imports made after the change.
+    reporting_utc_offset_minutes: int | None = Field(
+        default=None, ge=-720, le=840, multiple_of=15, strict=True
+    )
 
 
 @app.get("/api/v1/facilities/{facility_id}/limits", tags=["workspace"])
@@ -770,6 +961,7 @@ def get_facility_limits(
         "facility_code": facility.code,
         "unit": "kg_per_observation",
         "limits": (facility.limit_profile_json or {}).get("limits", []),
+        "reporting_utc_offset_minutes": reporting_offset(facility, CONTRACT),
     }
 
 
@@ -780,11 +972,15 @@ def update_facility_limits(
     user: User = Depends(permitted_roles("admin", "engineer")),
     db: Session = Depends(get_db),
 ) -> dict:
+    # Row lock: a limits/offset change and an import (which snapshots both under the same
+    # lock) are applied in one order, never interleaved.
     facility = db.scalar(
-        select(Facility).where(
+        select(Facility)
+        .where(
             Facility.id == facility_id,
             Facility.tenant_id == user.tenant_id,
         )
+        .with_for_update()
     )
     if facility is None:
         raise HTTPException(status_code=404, detail="Facility not found")
@@ -796,27 +992,31 @@ def update_facility_limits(
         _profiles(profile)
     except (ValueError, TypeError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Authorize again under the User lock (facility row -> user row, the import order): an
+    # account deactivated, demoted or signed out since the request started must not commit.
+    user = locked_role_user(db, user, "admin", "engineer")
     previous = facility.limit_profile_json
     facility.limit_profile_json = profile
-    store_audit(
-        db,
-        user,
-        "facility.limits_updated",
-        "facility",
-        facility.id,
-        {
-            "previous": previous,
-            "current": profile,
-            "unit": "kg_per_observation",
-            "not_regulatory": True,
-        },
-    )
+    metadata = {
+        "previous": previous,
+        "current": profile,
+        "unit": "kg_per_observation",
+        "not_regulatory": True,
+    }
+    if "reporting_utc_offset_minutes" in update.model_fields_set:
+        metadata["reporting_utc_offset_minutes"] = {
+            "previous": facility.reporting_utc_offset_minutes,
+            "current": update.reporting_utc_offset_minutes,
+        }
+        facility.reporting_utc_offset_minutes = update.reporting_utc_offset_minutes
+    store_audit(db, user, "facility.limits_updated", "facility", facility.id, metadata)
     db.commit()
     return {
         "facility_id": facility.id,
         "facility_code": facility.code,
         "unit": "kg_per_observation",
         "limits": profile["limits"],
+        "reporting_utc_offset_minutes": reporting_offset(facility, CONTRACT),
     }
 
 
@@ -827,33 +1027,63 @@ def create_import(
     user: User = Depends(permitted_roles("admin", "engineer")),
     db: Session = Depends(get_db),
 ) -> dict:
+    # Reading the upload and converting a workbook need neither the facility nor its history,
+    # so they run before the facility lock (an error is answered after the 404, as before).
+    raw, conversion, upload_error = b"", None, None
+    try:
+        if file.filename:
+            raw = file.file.read(MAX_BYTES + 1)
+            if file.filename.lower().endswith(".xlsx"):
+                conversion = convert_xlsx(CONTRACT, raw, file.filename)
+    except CSVValidationError as exc:
+        upload_error = exc
+    finally:
+        file.file.close()
+    # The history snapshot is read under the facility lock, so two imports in flight see each
+    # other (the same serialization as telemetry batches and the single Desktop writer). Both
+    # validation passes stay under it: they read the facility profile and reporting offset,
+    # and the second pass screens against the history snapshot that the insert must follow.
     facility = db.scalar(
-        select(Facility).where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id)
+        select(Facility)
+        .where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id)
+        .with_for_update()
     )
     if facility is None:
         raise HTTPException(status_code=404, detail="Facility not found")
     if not file.filename:
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
+    if upload_error is not None:
+        raise HTTPException(status_code=422, detail=str(upload_error)) from upload_error
     created_at = import_moment()
+    validate, screening = import_validator(db, facility)
     try:
-        raw = file.file.read(MAX_BYTES + 1)
         reference = reference_time(created_at)
         canonical = source_format = conversion_version = None
-        if file.filename.lower().endswith(".xlsx"):
-            report, canonical, source_format, conversion_version = prepare_xlsx(
-                validate_csv_bytes,
-                CONTRACT,
+        if conversion is not None:
+            # Accepted input profile (input_profile.py): checked before the engine reads the file.
+            if problem := canonical_refusal(conversion.csv, CONTRACT):
+                raise CSVValidationError(problem)
+            report, canonical, source_format, conversion_version = xlsx_report(
+                validate,
+                conversion,
                 raw,
                 file.filename,
                 facility.limit_profile_json,
                 reference,
             )
+            # openxml_v3.lossless (frozen) only marks ASCII-digit literals; the canonical CSV may
+            # still carry a Unicode-digit one (١e-400) that the engine reads as a valid zero, or a
+            # range-bound literal the engines judge differently (value_literals.py).
+            if problem := upload_problem(canonical):
+                raise CSVValidationError(problem)
         else:
-            report = validate_csv_bytes(raw, file.filename, facility.limit_profile_json, reference)
+            if problem := upload_refusal(raw, file.filename, CONTRACT) or upload_problem(raw):
+                raise CSVValidationError(problem)
+            report = validate(raw, file.filename, facility.limit_profile_json, reference)
+    except HistoryIntegrityError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except CSVValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    finally:
-        file.file.close()
     if any(record["facility_id"] != facility.code for record in report["records"]):
         raise HTTPException(
             status_code=422, detail="All observation rows must match the selected facility code"
@@ -880,7 +1110,36 @@ def create_import(
         source_format,
         conversion_version,
         created_at=created_at,
+        screening=screening.get("snapshot"),
     )
+
+
+def import_validator(db: Session, facility: Facility):
+    """Validator for a new import of `facility` under RULESET, plus the screening it used.
+
+    The callable keeps the (raw, filename, profile, reference) signature that prepare_xlsx
+    expects; the v5 screening snapshot it built is left under "snapshot" in the returned dict.
+    """
+    used: dict = {}
+
+    def validate(raw: bytes, filename: str, profile: dict | None, reference: str) -> dict:
+        # Only imports that pass their integrity check may feed the history (cached verdicts).
+        verify = lambda i: _verdict(db, facility.tenant_id, i)  # noqa: E731
+        report, used["snapshot"] = screened_report(
+            db, facility, CONTRACT, raw, filename, profile, reference, verify
+        )
+        # ... and an import whose rows were made to leave the history is refused as well.
+        verify_window(
+            db,
+            facility,
+            report["records"],
+            CONTRACT,
+            verify,
+            (ref["import_id"] for ref in used["snapshot"]["history_imports"]),
+        )
+        return report
+
+    return validate, used
 
 
 def import_moment() -> datetime:
@@ -903,6 +1162,7 @@ def persist_import(
     external_batch_id: str | None = None,
     *,
     created_at: datetime,
+    screening: dict | None = None,
 ) -> dict:
     # PostgreSQL varchar bounds also apply to recoverable invalid observations.
     # Reject an unpersistable payload explicitly instead of returning a DB 500.
@@ -928,6 +1188,8 @@ def persist_import(
         raise HTTPException(
             status_code=422, detail="Filename or observation text exceeds storage field limits"
         )
+    # Validation and conversion can take a while: authorize again right before the write.
+    user = locked_role_user(db, user, "admin", "engineer")
     batch = ImportBatch(
         tenant_id=user.tenant_id,
         facility_id=facility.id,
@@ -948,6 +1210,7 @@ def persist_import(
         validation_ruleset=RULESET,
         contract_snapshot=CONTRACT,
         contract_sha256=contract_hash(CONTRACT),
+        screening_options=screening,
         created_at=created_at,
     )
     try:
@@ -981,6 +1244,7 @@ def persist_import(
                     code=finding["code"],
                     severity=finding["severity"],
                     message=finding["message"],
+                    details=finding_details(finding),
                 )
             )
         store_audit(
@@ -998,6 +1262,8 @@ def persist_import(
                 "canonical_sha256": batch.canonical_sha256,
                 "source_system": source_system,
                 "external_batch_id": external_batch_id,
+                # Binds the frozen replay inputs (see import_binding.py).
+                "snapshot_sha256": snapshot_digest(batch),
             },
         )
         db.commit()
@@ -1006,7 +1272,7 @@ def persist_import(
         raise HTTPException(
             status_code=409, detail="Import already exists or violates storage constraints"
         ) from exc
-    return batch_detail(db, batch)
+    return import_report(db, batch)
 
 
 class TelemetryInput(BaseModel):
@@ -1032,6 +1298,12 @@ async def bounded_telemetry(request: Request) -> TelemetryInput:
         raw.extend(chunk)
     try:
 
+        def exact_float(literal: str) -> float:
+            # A JSON number such as 1e-400 would silently become 0.0 in the stored package.
+            if lossless(literal) != literal:
+                raise ValueError("A JSON number cannot be represented as a number: " + literal[:40])
+            return float(literal)
+
         def unique_object(pairs):
             result = {}
             for key, value in pairs:
@@ -1043,6 +1315,7 @@ async def bounded_telemetry(request: Request) -> TelemetryInput:
         payload = json.loads(
             raw,
             object_pairs_hook=unique_object,
+            parse_float=exact_float,
             parse_constant=lambda _: (_ for _ in ()).throw(
                 ValueError("Nonfinite JSON numbers are forbidden")
             ),
@@ -1089,10 +1362,15 @@ def create_telemetry_import(
         if len(raw) > MAX_BYTES:
             raise ValueError("Canonical JSON exceeds 2 MiB")
         canonical = telemetry_csv(package, facility.code)
+        if problem := canonical_refusal(canonical, CONTRACT) or upload_problem(canonical):
+            raise ValueError(problem)
         created_at = import_moment()
-        report = validate_csv_bytes(
+        validate, screening = import_validator(db, facility)
+        report = validate(
             canonical, "canonical.csv", facility.limit_profile_json, reference_time(created_at)
         )
+    except HistoryIntegrityError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except (ValueError, CSVValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     digest = hashlib.sha256(raw).hexdigest()
@@ -1114,10 +1392,11 @@ def create_telemetry_import(
                     detail="external_batch_id was already used for a different package",
                 )
             detail = batch_detail(db, existing)
-            if check_integrity(existing, detail)["status"] != "verified":
+            checked = import_integrity(db, existing, detail)
+            if checked["status"] != "verified":
                 raise HTTPException(status_code=409, detail="Stored telemetry integrity mismatch")
             response.status_code = 200
-            return detail
+            return with_confirmable(existing, detail, checked)
     duplicate = db.scalar(
         select(ImportBatch.id).where(
             ImportBatch.tenant_id == user.tenant_id,
@@ -1141,6 +1420,7 @@ def create_telemetry_import(
         request.source_system,
         request.external_batch_id,
         created_at=created_at,
+        screening=screening.get("snapshot"),
     )
 
 
@@ -1175,7 +1455,7 @@ def remediate_import_row(
     ):
         raise HTTPException(status_code=422, detail="A reason and new numeric value are required")
     stored = batch_detail(db, batch)
-    if check_integrity(batch, stored)["status"] != "verified":
+    if import_integrity(db, batch, stored)["status"] != "verified":
         raise HTTPException(
             status_code=409, detail="Import integrity mismatch; remediation blocked"
         )
@@ -1183,9 +1463,14 @@ def remediate_import_row(
     if current is None:
         raise HTTPException(status_code=404, detail="Observation row not found")
     if request.action == "confirm":
+        try:
+            confirmable = confirmable_codes(batch)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise HTTPException(
+                status_code=409, detail="Import integrity mismatch; remediation blocked"
+            ) from exc
         if not any(
-            i["code"] == "relative_outlier" and i["row"] == request.row_number
-            for i in stored["issues"]
+            i["code"] in confirmable and i["row"] == request.row_number for i in stored["issues"]
         ):
             raise HTTPException(
                 status_code=422, detail="Only statistical anomalies can be confirmed"
@@ -1197,6 +1482,17 @@ def remediate_import_row(
             raise HTTPException(
                 status_code=422, detail="Use confirm to acknowledge an unchanged value"
             )
+        # Same policy as the upload guard: a literal the engine would read as 0 or infinity
+        # (1e-400 -> a valid 0 kg measurement) or judge differently at a range bound is refused,
+        # never revalidated. The import's own contract snapshot supplies the range.
+        try:
+            contract = batch_contract(batch)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=409, detail="Import integrity mismatch; remediation blocked"
+            ) from exc
+        if problem := correction_problem(proposed, request.row_number, contract):
+            raise HTTPException(status_code=422, detail=problem)
     events = stored["remediations"]
     event = new_event(
         batch.id,
@@ -1220,28 +1516,28 @@ def remediate_import_row(
             [*events, event],
             batch_contract(batch),
             reference_time(batch.created_at),
+            batch_screening(batch),
         )
         converter_warnings(batch, result)
     except (ValueError, CSVValidationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     updated = next((r for r in result["records"] if r["row"] == request.row_number), None)
-    if not updated or (
-        request.action == "replace"
-        and any(
-            i["row"] == request.row_number
-            and i["code"]
-            in (
-                "invalid_number",
-                "negative_value",
-                "demo_range",
-                "below_detection_limit",
-                "not_detected",
-                "facility_offline",
-            )
-            for i in result["issues"]
-        )
-    ):
+    # Whatever is still an error on the row after this decision (scale_suspect, a stale or
+    # invalid timestamp, a duplicate ...), not just the value codes a replacement can fix.
+    remaining = [
+        {"field": i["field"], "code": i["code"], "message": i["message"]}
+        for i in result["issues"]
+        if i["row"] == request.row_number and i["severity"] == "error"
+    ]
+    if not updated:
         raise HTTPException(status_code=422, detail="Replacement must be a valid quantified number")
+    if request.action == "replace" and remaining:
+        raise HTTPException(
+            status_code=422,
+            detail="Replacement must be a valid quantified number; the row would still have "
+            "errors: " + ", ".join(sorted({e["code"] for e in remaining})),
+        )
+    user = locked_role_user(db, user, "admin", "engineer")
     db.add(
         RowRemediation(
             tenant_id=user.tenant_id,
@@ -1264,13 +1560,7 @@ def remediate_import_row(
         row = effective.get(obj.row_number)
         if row:
             obj.raw_value, obj.value_kg, obj.quality = row["value"], row["value_kg"], row["quality"]
-    for old in db.scalars(
-        select(ValidationFinding).where(
-            ValidationFinding.import_id == batch.id,
-            ValidationFinding.tenant_id == user.tenant_id,
-        )
-    ).all():
-        db.delete(old)
+    delete_findings(db, batch.id, user.tenant_id)
     for finding in result["issues"]:
         db.add(
             ValidationFinding(
@@ -1281,6 +1571,7 @@ def remediate_import_row(
                 code=finding["code"],
                 severity=finding["severity"],
                 message=finding["message"],
+                details=finding_details(finding),
             )
         )
     store_audit(
@@ -1302,7 +1593,16 @@ def remediate_import_row(
         },
     )
     db.commit()
-    return batch_detail(db, batch)
+    return {
+        **import_report(db, batch),
+        # The decision is recorded; this says whether the row is now usable. A confirmation can
+        # leave other errors on the row (they are listed, never hidden behind the 200).
+        "remediation_result": {
+            "row_number": request.row_number,
+            "row_quality": updated["quality"],
+            "remaining_errors": remaining,
+        },
+    }
 
 
 @app.get("/api/v1/imports", tags=["imports"])
@@ -1371,7 +1671,7 @@ def get_import(
     )
     if batch is None:
         raise HTTPException(status_code=404, detail="Import not found")
-    return batch_detail(db, batch)
+    return import_report(db, batch)
 
 
 @app.get("/api/v1/audit", tags=["audit"])
@@ -1386,25 +1686,56 @@ def list_audit(
         .where(
             AuditEvent.tenant_id == user.tenant_id,
         )
-        .order_by(AuditEvent.happened_at.desc(), AuditEvent.id.desc())
+        .order_by(AuditEvent.sequence.desc())
         .limit(limit)
         .offset(offset)
     ).all()
+    anchored = db.scalar(
+        select(AuditChainHead.last_sequence).where(AuditChainHead.tenant_id == user.tenant_id)
+    )
     return {
         "items": [
             {
                 "id": event.id,
+                # False for an event outside the anchored chain (numbered below 1 or past the
+                # head row): it was not written through the application; see /audit/integrity.
+                "in_chain": 1 <= event.sequence <= (anchored or 0),
                 "actor_user_id": event.actor_user_id,
                 "action": event.action,
                 "subject_type": event.subject_type,
                 "subject_id": event.subject_id,
                 "metadata": event.metadata_json,
                 "happened_at": event.happened_at.isoformat(),
+                "sequence": event.sequence,
+                "previous_hash": event.previous_hash,
+                "event_hash": event.event_hash,
             }
             for event in events
         ],
         "limit": limit,
         "offset": offset,
+    }
+
+
+@app.get("/api/v1/audit/integrity", tags=["audit"])
+def get_audit_integrity(
+    user: User = Depends(permitted_roles("admin", "auditor")),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Recompute the tenant's audit hash chain.
+
+    Separate from /imports/{id}/integrity on purpose: the chain is tenant-wide (cost grows with
+    the log, not with one import) and is not an input of any import's evidence or PEK, so it
+    must neither slow those down nor block them. Read-only; it writes no audit event.
+    """
+    chain = verify_audit_chain(db, user.tenant_id)
+    binding = verify_import_binding(db, user.tenant_id)
+    return {
+        **chain,
+        "tenant_id": user.tenant_id,
+        "status": "verified" if chain["status"] == binding["status"] == "verified" else "mismatch",
+        "chain_status": chain["status"],
+        "import_binding": binding,
     }
 
 
@@ -1429,7 +1760,7 @@ def get_import_integrity(
     """Recalculate persisted import consistency; strictly tenant-scoped."""
     batch = _owned_import(db, user, import_id)
     detail = batch_detail(db, batch)
-    return check_integrity(batch, detail)
+    return import_integrity(db, batch, detail)
 
 
 @app.get("/api/v1/imports/{import_id}/evidence", tags=["imports"])
@@ -1441,12 +1772,20 @@ def export_import_evidence(
     """Unsigned deterministic evidence manifest; never returns original CSV bytes."""
     batch = _owned_import(db, user, import_id)
     detail = batch_detail(db, batch)
-    checked = check_integrity(batch, detail)
+    checked = import_integrity(db, batch, detail)
     if checked["status"] != "verified":
         raise HTTPException(
             status_code=409, detail="Import integrity check failed; evidence export blocked"
         )
-    artifact = build_evidence_manifest(batch, detail, checked)
+    facility = db.get(Facility, batch.facility_id)
+    if facility is None:  # unreachable once facility_binding verified; keeps the type honest
+        raise HTTPException(
+            status_code=409, detail="Import integrity check failed; evidence export blocked"
+        )
+    artifact = build_evidence_manifest(batch, detail, checked, facility)
+    # The export is recorded in the audit log: a session revoked (or an account deactivated)
+    # while the manifest was built must neither receive it nor append that event.
+    user = locked_auth_user(db, user)
     store_audit(
         db,
         user,
@@ -1479,9 +1818,10 @@ def export_import_pek(
     if batch is None:
         raise HTTPException(status_code=404, detail="Import not found")
     detail = batch_detail(db, batch)
-    if check_integrity(batch, detail)["status"] != "verified":
+    if import_integrity(db, batch, detail)["status"] != "verified":
         raise HTTPException(status_code=409, detail="Import integrity mismatch; PEK export blocked")
     artifact = export_pek(detail, batch.validation_ruleset, batch.limit_profile_json, format)
+    user = locked_auth_user(db, user)  # same as evidence: re-authorize before the audited write
     store_audit(
         db,
         user,
@@ -1513,6 +1853,26 @@ def export_import_pek(
     )
 
 
+def _verdict(db: Session, tenant_id: str, import_id: str) -> dict:
+    """Integrity verdict of the tenant's import `import_id`, loaded in full on its own.
+
+    Callers hold instances of the same import (analytics loads only light columns, comparison
+    holds both imports), so the batch is read in a scratch session on the caller's connection
+    (same transaction): the caller's instances are neither refreshed nor detached, and the raw
+    bytes and rows loaded here are released when it closes (up to 24 imports are checked).
+    """
+    db.flush()
+    with Session(bind=db.connection()) as scratch:
+        batch = scratch.scalar(
+            select(ImportBatch).where(
+                ImportBatch.id == import_id, ImportBatch.tenant_id == tenant_id
+            )
+        )
+        if batch is None:
+            return {"status": "mismatch", "checks": {}}
+        return import_integrity(scratch, batch, batch_detail(scratch, batch))
+
+
 @app.get("/api/v1/facilities/{facility_id}/analytics", tags=["analytics"])
 def get_facility_analytics(
     facility_id: str,
@@ -1529,7 +1889,9 @@ def get_facility_analytics(
     )
     if facility is None:
         raise HTTPException(status_code=404, detail="Facility not found")
-    return facility_history(db, user.tenant_id, facility.id, limit)
+    return facility_history(
+        db, user.tenant_id, facility.id, limit, lambda b: _verdict(db, user.tenant_id, b)
+    )
 
 
 @app.get("/api/v1/imports/{import_id}/compare", tags=["analytics"])
@@ -1546,4 +1908,9 @@ def get_import_comparison(
         raise HTTPException(status_code=422, detail="Choose two distinct import IDs")
     if base.facility_id != other.facility_id:
         raise HTTPException(status_code=422, detail="Imports must belong to the same facility")
+    for batch in (base, other):
+        if _verdict(db, user.tenant_id, batch.id)["status"] != "verified":
+            raise HTTPException(
+                status_code=409, detail="Import integrity mismatch; comparison blocked"
+            )
     return compare_imports(base, other)

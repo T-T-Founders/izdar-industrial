@@ -9,6 +9,7 @@ from alembic import command
 from alembic.config import Config
 from app.main import app
 from app.database import get_db
+from app.db_safety import reset_on_checkin
 from app.models import Base, Tenant, Facility, User
 from app.security import hash_password
 
@@ -38,6 +39,8 @@ def workspace(tmp_path, monkeypatch, request):
     else:
         db_engine = create_engine("sqlite+pysqlite:///" + str(tmp_path / "db.sqlite"))
         Base.metadata.create_all(db_engine)
+    # The production engine (app.database.engine) installs the same pool hygiene.
+    reset_on_checkin(db_engine)
     session_factory = sessionmaker(db_engine, expire_on_commit=False)
     with session_factory() as db:
         first = Tenant(slug="site-a", name="Client A")
@@ -91,3 +94,13 @@ def allow_sqlite_for_tests(monkeypatch):
 def existing_demo_endpoints_only(request, monkeypatch):
     if request.node.name in ("test_endpoint_upload", "test_endpoint_reject_large_payload"):
         monkeypatch.setenv("IZDAR_ENABLE_PUBLIC_DEMO", "1")
+
+
+@pytest.fixture(autouse=True)
+def fresh_integrity_cache():
+    # Tests monkeypatch engines and edit stored rows; never let a verdict outlive its test.
+    from app.integrity import clear_integrity_cache
+
+    clear_integrity_cache()
+    yield
+    clear_integrity_cache()

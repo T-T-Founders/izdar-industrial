@@ -1,0 +1,11 @@
+# Frozen migrations, replay engines and fixtures are pinned by SHA-256 of their
+# exact bytes (scripts/check-*.py, */archive-sha256.json). Check out LF on every
+# OS so a Windows clone with core.autocrlf=true hashes the same bytes as CI.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.xlsx binary
+*.mp4 binary

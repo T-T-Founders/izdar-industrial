@@ -5,6 +5,7 @@ const {zipStore,inflateRaw,excelDate,zipEntries,checkedPart}=require("../src/ope
 const {readWorkbook}=require("../src/xlsx.cjs");
 const {validateCsv}=require("../src/validation.cjs");
 const {LocalStore}=require("../src/storage.cjs");
+const { rawRun, downgradeToV15 } = require("./helpers/import-guards.cjs");
 const fixture=require("../../../data/synthetic/xlsx-fixture.json");
 const raw=()=>require("node:fs").readFileSync(path.join(__dirname,"../../../data/synthetic/xlsx-fixture.xlsx"));
 
@@ -66,7 +67,7 @@ test("XLSX remediation survives restart, retains source digest and exports corre
     assert.equal(book.get("Журнал аудита (Audit Trail)")[5][1],updated.remediation_head);
     assert.match(store.exportPek(imported.id,"csv").toString("utf8"),/;4,25;/);
     assert.throws(()=>store.exportPek(imported.id,"html"));
-    store.db.run("UPDATE imports SET canonical_csv=? WHERE id=?",[Buffer.from("tampered"),imported.id]);
+    rawRun(store, "UPDATE imports SET canonical_csv=? WHERE id=?",[Buffer.from("tampered"),imported.id]);
     assert.equal(store.verifyImport(imported.id).status,"mismatch");assert.throws(()=>store.exportPek(imported.id,"xlsx"));
   }finally{if(store)await store.close();await fs.rm(directory,{recursive:true,force:true});}
 });
@@ -142,6 +143,7 @@ test("SQLite v3 upgrade preserves original CSV, corrections and immutable trigge
     const csv=Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,PLANTA,s,2026-10-01T00:00:00Z,SO2,<0.001,kg,raw\n");
     const report=await store.importCsv(site.id,"qa.csv",csv);
     const fixed=await store.remediateRow(report.id,2,"replace","0.2","Synthetic v3 decision");
+    downgradeToV15(store);
     store.db.run("UPDATE imports SET validation_ruleset='unified-2026-10-14'");
     require("./helpers/legacy-schema.cjs").removeAccountingFixture(store.db);
     for(const name of ["contract_snapshot_json","contract_sha256","conversion_version","source_format","canonical_sha256","canonical_csv","screening_options_json","source_rows_json","input_seal"])store.db.run("ALTER TABLE imports DROP COLUMN "+name);

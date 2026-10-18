@@ -3,6 +3,11 @@ param([Parameter(Mandatory=$true)][string]$Package)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Store installation drill requires an ephemeral GitHub runner' }
 $Package = (Resolve-Path $Package).Path
+# The package identity follows apps/desktop/package.json; a version bump needs no edit here.
+$appVersion = (Get-Content -Raw (Join-Path $PSScriptRoot '..\package.json') | ConvertFrom-Json).version
+if ($appVersion -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected package version: $appVersion" }
+$identityVersion = "$appVersion.0"
+$updateVersion = "$appVersion.1"
 $root = Join-Path $env:RUNNER_TEMP 'izdar-store-qa'
 New-Item -ItemType Directory -Force $root | Out-Null
 function Run([string]$Exe, [string[]]$Arguments) {
@@ -29,7 +34,7 @@ Run $makeappx @('unpack','/p',$Package,'/d',$extract,'/o')
 if ($manifest.Package.Identity.Name -cne 'TTLabs.IZDARIndustrial' -or
     $manifest.Package.Identity.Publisher -cne 'CN=4976180B-9C73-4187-A3A1-4AA2BE00F9C9' -or
     $manifest.Package.Identity.ProcessorArchitecture -cne 'x64' -or
-    $manifest.Package.Identity.Version -cne '1.0.1.0' -or
+    $manifest.Package.Identity.Version -cne $identityVersion -or
     $manifest.Package.Properties.PublisherDisplayName -cne 'T&T Labs' -or
     $manifest.Package.Properties.DisplayName -cne 'IZDAR Industrial') { throw 'Partner Center manifest identity mismatch' }
 $appId = $manifest.Package.Applications.Application.Id
@@ -132,7 +137,7 @@ try {
     Copy-Item $extract $updateContents -Recurse
     $updateManifest = Join-Path $updateContents 'AppxManifest.xml'
     [xml]$updateXml = Get-Content -Raw $updateManifest
-    $updateXml.Package.Identity.Version = '1.0.1.1'
+    $updateXml.Package.Identity.Version = $updateVersion
     $updateXml.Save($updateManifest)
     foreach ($name in @('AppxBlockMap.xml','[Content_Types].xml','AppxSignature.p7x')) { Remove-Item -LiteralPath (Join-Path $updateContents $name) -Force -ErrorAction SilentlyContinue }
     $update = Join-Path $root 'TEST-ONLY-UPDATE.appx'
@@ -140,7 +145,7 @@ try {
     Run $signtool @('sign','/fd','SHA256','/sha1',$cert.Thumbprint,'/s','My',$update)
     Add-AppxPackage -Path $update
     $installed = Get-AppxPackage -Name 'TTLabs.IZDARIndustrial'
-    if ($installed.Version.ToString() -ne '1.0.1.1' -or $installed.PackageFamilyName -ne $family) { throw 'In-place Store identity update did not occur' }
+    if ($installed.Version.ToString() -ne $updateVersion -or $installed.PackageFamilyName -ne $family) { throw 'In-place Store identity update did not occur' }
     Launch $aumid $true
     Fixture 'verify' $ProfileDirectory (Join-Path $installed.InstallLocation 'app\resources')
     if ((Get-FileHash $sentinel).Hash -ne $witness) { throw 'Store touched the original NSIS database' }
@@ -154,7 +159,7 @@ try {
     Fixture 'verify' $restore (Join-Path $extract 'app\resources')
     if ((Get-FileHash $Package -Algorithm SHA256).Hash.ToLowerInvariant() -ne $submissionHash) { throw 'Unsigned submission artifact was modified' }
     $provenance['installed_startup'] = 'passed (normal and demo, native AUMID)'
-    $provenance['restart_update_recovery'] = 'passed (1.0.1.0 -> test-only 1.0.1.1)'
+    $provenance['restart_update_recovery'] = "passed ($identityVersion -> test-only $updateVersion)"
     $provenance['uninstall_retained_profile_on_runner'] = $retained
     $provenance | ConvertTo-Json | Set-Content (Join-Path (Split-Path $Package) 'store-provenance.json')
     $summary = @('### Microsoft Store AppX validation',"Artifact: ``$submissionName``", "SHA-256: ``$submissionHash``",'Identity/manifest/ASAR/fuses: PASS','Native installed startup, restart, in-place identity update, SQLite WAL/SHM and external recovery: PASS','NSIS database witness: unchanged',"Observed uninstall profile retention: $retained (never rely on this; external backup required)",'Submission package is unsigned; test certificates/packages are excluded from uploads.')

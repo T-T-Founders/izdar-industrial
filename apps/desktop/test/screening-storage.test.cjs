@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { LocalStore } = require("../src/storage.cjs");
+const { rawRun, raw, downgradeToV15 } = require("./helpers/import-guards.cjs");
 
 const HEAD = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n";
 const at = (day, h) => "2026-10-" + String(day).padStart(2, "0") + "T" + String(h).padStart(2, "0") + ":00:00Z";
@@ -76,12 +77,12 @@ test("a tampered or misplaced screening snapshot fails closed", async t => withS
   const report = await store.importCsv(site.id, "day2.csv", day(2, h => h === 3 ? ["30", "kg"] : null));
   const stored = JSON.parse(store.db.exec("SELECT screening_options_json FROM imports WHERE id='" + report.id + "'")[0].values[0][0]);
   assert.ok(stored.history.baselines["S1|CO2"].n === 24);
-  store.db.run("UPDATE imports SET screening_options_json=? WHERE id=?", [JSON.stringify({ ...stored, history: {} }), report.id]);
+  rawRun(store, "UPDATE imports SET screening_options_json=? WHERE id=?", [JSON.stringify({ ...stored, history: {} }), report.id]);
   assert.equal(store.verifyImport(report.id).status, "mismatch");
-  store.db.run("UPDATE imports SET screening_options_json=NULL WHERE id=?", [report.id]);
+  rawRun(store, "UPDATE imports SET screening_options_json=NULL WHERE id=?", [report.id]);
   assert.equal(store.verifyImport(report.id).status, "mismatch");
   await assert.rejects(store.remediateRow(report.id, 5, "confirm", "", "Synthetic"), /Целостность импорта нарушена/);
-  store.db.run("UPDATE imports SET screening_options_json=?, validation_ruleset='unified-2026-10-14-v3' WHERE id=?", [JSON.stringify(stored), report.id]);
+  rawRun(store, "UPDATE imports SET screening_options_json=?, validation_ruleset='unified-2026-10-14-v3' WHERE id=?", [JSON.stringify(stored), report.id]);
   assert.equal(store.verifyImport(report.id).status, "mismatch");
 }));
 
@@ -95,7 +96,7 @@ test("schema 13 databases upgrade to the current schema without changing stored 
   store.db.run("PRAGMA user_version=13"); await store.close();
   store = await LocalStore.open(folder);
   try {
-    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 15);
+    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 16);
     assert.deepEqual(store.getImport(report.id), before);
     assert.equal(store.verifyImport(report.id).status, "verified");
     assert.ok((await fs.readdir(store.backups)).some(name => name.startsWith("before-upgrade-v13-")));

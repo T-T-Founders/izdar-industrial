@@ -11,4 +11,7 @@ if __name__ == "__main__":
         for test, message in result.errors + result.failures:
             message = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
             print(f"::error title={test.id()}::{message}", flush=True)
+    if result.testsRun == 0:
+        print("::error title=gateway tests::no tests were discovered", flush=True)
+        raise SystemExit(1)  # an empty or renamed suite must never read as green
     raise SystemExit(0 if result.wasSuccessful() else 1)

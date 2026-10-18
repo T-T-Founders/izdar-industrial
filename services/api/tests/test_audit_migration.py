@@ -61,7 +61,7 @@ def test_alembic_revisions_match_frozen_manifest():
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    frozen = json.loads(module.MANIFEST.read_text())
+    frozen = json.loads(module.MANIFEST.read_text(encoding="utf-8"))
     assert module.problems(frozen, module.current()) == []
     # An edited, removed or unlisted revision is reported.
     name = next(iter(frozen))

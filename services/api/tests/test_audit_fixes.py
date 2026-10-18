@@ -162,13 +162,21 @@ def test_engine_refuses_non_postgresql_unless_test_opt_in(monkeypatch, tmp_path)
 # ---- E-05: generic conflict message ------------------------------------------------------
 
 
-def test_cross_tenant_email_conflict_message_is_generic(workspace):
+def test_email_conflict_is_tenant_scoped_and_message_is_generic(workspace):
     client, _, _, _ = workspace
     header = auth(client, ADMIN_B)
     body = {"email": "engineer-a@test.invalid", "role": "engineer", "password": PASSWORD}
+    # An account in tenant A no longer blocks (or is revealed to) tenant B's admin.
+    created = client.post("/api/v1/admin/users", headers=header, json=body)
+    assert created.status_code == 201
+    assert created.json()["tenant_id"] != auth_tenant(client, "admin-a@test.invalid")
     res = client.post("/api/v1/admin/users", headers=header, json=body)
     assert res.status_code == 409
     assert "exist" not in res.text.lower() and "engineer-a" not in res.text
+
+
+def auth_tenant(client, email):
+    return client.get("/api/v1/auth/me", headers=auth(client, email)).json()["tenant_id"]
 
 
 # ---- E-06: Content-Length upload bound ---------------------------------------------------

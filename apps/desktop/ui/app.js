@@ -38,6 +38,13 @@ function discardGatewayReview() {
   if (state.gatewayReview) api.cancelGateway(state.gatewayReview.token).catch(() => {});
   state.gatewayReview = null;
 }
+// Chain coverage from gateway-chain: whether the declared head is a stored record
+// and how this page links to the previous one. Absent for unreadable history.
+const chainStatus = c => c ? [t('gateway.head.' + c.head), t('gateway.link.' + c.link),
+  t('gateway.links', { verified: c.links.verified, total: c.links.verified + c.links.unverified }), ...(c.gaps ? [t('gateway.gaps', { n: c.gaps })] : []),
+  ...(c.collisions ? [t('gateway.collisions', { n: c.collisions })] : [])].join(' · ') : t('gateway.chainUnavailable');
+// Mirrors gateway-chain needsAcknowledgement(): the backend enforces the same rule.
+const chainNeedsAck = c => Boolean(c && (c.links.unverified || c.collisions));
 function gatewayView() {
   const r = state.gatewayReview;
   const pick = '<button type="button" class="btn ' + (r ? 'secondary' : 'primary') + '" id="gateway-pick"' + (!state.facilityId ? ' disabled' : '') + '>' + html(t("gateway.pick")) + '</button>';
@@ -46,13 +53,14 @@ function gatewayView() {
   const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd>' + html(value) + '</dd>';
   const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td class="nowrap">' + html(date(s.observed_at_utc)) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
   return controls + '<section class="panel' + revealOnce("gateway", r.token) + '" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
-    fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) + '</dl><ul>' +
+    fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) + fact('chain', chainStatus(r.chain)) + '</dl><ul>' +
     r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
     ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
     r.blockers.map(k => '<li>' + html(t(k)) + '</li>').join('') + '</ul>' +
     techDetails([[t('gateway.sourceHash'), r.source_sha256], [t('gateway.packageHash'), r.package_sha256], [t('gateway.profileHash'), r.profile_sha256], [t('gateway.declaredChain'), r.chain_snapshot.chain_head_sha256 || '—']],
       '<p>' + html(t('gateway.verification')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p>') +
     (r.synthetic ? '<label><input type="checkbox" id="gateway-synthetic" /> ' + html(t('gateway.acknowledge')) + '</label>' : '') +
+    (chainNeedsAck(r.chain) ? '<label><input type="checkbox" id="gateway-links" /> ' + html(t('gateway.acknowledgeLinks', { n: r.chain.links.unverified + r.chain.collisions })) + '</label>' : '') +
     '<div class="inline-form"><button class="btn primary" type="button" id="gateway-commit"' + (r.blockers.length ? ' disabled' : '') + '>' + html(t('gateway.commit')) + '</button><button class="btn secondary" type="button" id="gateway-cancel">' + html(t('fix.cancel')) + '</button></div></section>';
 }
 document.addEventListener('click', async event => {
@@ -61,9 +69,10 @@ document.addEventListener('click', async event => {
   if ((!pick && !commit) || state.gatewayBusy || state.scopeLoading) return;
   const scope = { sequence: reloadSequence, facility: state.facilityId, org: state.orgId };
   const current = () => scope.sequence === reloadSequence && scope.facility === state.facilityId && scope.org === state.orgId && state.view === 'gateway';
-  const review = state.gatewayReview, allow = Boolean($('#gateway-synthetic')?.checked);
+  const review = state.gatewayReview, allow = Boolean($('#gateway-synthetic')?.checked), acceptLinks = Boolean($('#gateway-links')?.checked);
   if (commit && (!review || review.blockers.length)) return;
   if (commit && review.synthetic && !allow) { notify(t('gateway.syntheticAcknowledgement'), true); return; }
+  if (commit && chainNeedsAck(review.chain) && !acceptLinks) { notify(t('gateway.unverifiedLinksAcknowledgement'), true); return; }
   state.gatewayBusy = true; clearNotice(); render();
   try {
     if (pick) {
@@ -73,10 +82,18 @@ document.addEventListener('click', async event => {
       else if (selected) await api.cancelGateway(selected.token);
     } else {
       state.gatewayReview = null;
-      const imported = await api.commitGateway(review.token, scope.facility, allow);
+      const imported = await api.commitGateway(review.token, scope.facility, allow, acceptLinks);
       if (current()) { await reload(); if (scope.facility === state.facilityId && scope.org === state.orgId && state.view === 'gateway') { state.detail = imported; state.view = 'details'; state.recordPage = 0; state.fixRow = null; state.seal = null; } }
     }
-  } catch (error) { if (current()) notify(errorText(error, t('gateway.invalidEvidence')), true); }
+  } catch (error) {
+    // The chain changed after the review: the main process keeps it open; show its current chain
+    // state (and the #gateway-links acknowledgement) so the same file can be committed again.
+    if (commit && current() && /gateway\.unverifiedLinksAcknowledgement/.test(String(error?.message || error))) {
+      try { const refreshed = await api.reviewGateway(review.token, scope.facility); if (current()) state.gatewayReview = refreshed; }
+      catch { /* expired or replaced: the operator picks the file again */ }
+    }
+    if (current()) notify(errorText(error, t('gateway.invalidEvidence')), true);
+  }
   finally { state.gatewayBusy = false; render(); }
 });
 
@@ -435,11 +452,26 @@ function empty(message, action = "") {
 const importAction = () => state.facilityId ? '<button type="button" class="btn primary" data-action="import">' + html(t("action.import")) + "</button>" : "";
 const th = (key, cls = "") => "<th" + (cls ? ' class="' + cls + '"' : "") + ">" + html(t(key)) + "</th>";
 
+// A failed integrity check is shown above the numbers it concerns, not behind a button.
+function integrityBanner(r) {
+  if (r.integrity?.status !== "mismatch") return "";
+  const names = (r.integrity.failed || []).map(name => t(`integrity.check.${name}`));
+  return '<div class="integrity-banner" role="alert"><strong>' + html(t("integrity.title")) + "</strong><p>" + html(t("integrity.body")) + "</p>" +
+    (names.length ? "<p>" + html(t("integrity.failedChecks") + " " + names.join(", ")) + "</p>" : "") + "</div>";
+}
+const listIntegrityBanner = imports => imports.some(r => r.integrity?.status === "mismatch") ?
+  '<div class="integrity-banner" role="alert"><strong>' + html(t("integrity.title")) + "</strong><p>" + html(t("integrity.list")) + "</p></div>" : "";
+// The list carries the quick check only: "unchecked" numbers have not been recomputed from the file yet.
+function integrityBadge(r) {
+  if (r.integrity?.status === "mismatch") return ' <span class="badge error">' + html(t("integrity.badge")) + "</span>";
+  if (r.integrity?.status === "unchecked") return ' <span class="badge plain" title="' + html(t("integrity.uncheckedTitle")) + '">' + html(t("integrity.unchecked")) + "</span>";
+  return "";
+}
 function reportTable(imports) {
-  return '<div class="table-wrap"><table><thead><tr>' + th("col.file") + th("col.uploaded") + th("col.accepted", "num") +
+  return listIntegrityBanner(imports) + '<div class="table-wrap"><table><thead><tr>' + th("col.file") + th("col.uploaded") + th("col.accepted", "num") +
     th("col.errors", "num") + th("col.warnings", "num") + "</tr></thead><tbody>" +
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
-    "</button></td><td>" + html(date(r.created_at)) +
+    "</button>" + integrityBadge(r) + "</td><td>" + html(date(r.created_at)) +
     '</td><td class="num">' + fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) +
     '</td><td class="num">' + (r.summary.errors ? '<span class="badge error">' + fmt(r.summary.errors) + "</span>" : "0") +
     '</td><td class="num">' + fmt(r.summary.warnings) + "</td></tr>"
@@ -480,7 +512,24 @@ document.addEventListener("change", async event => {
 
 // Unit and status codes of the canonical row are shown in the interface language.
 const previewCell = (index, value) => index === 6 ? unitLabel(value) : index === 7 ? t(STATUS_LABELS.find(([code]) => code === value)?.[1] ?? "") || value : value;
-const NOTE_KEYS = { totals_words: "intake.note.totals_words", rows_above_header: "intake.note.rows_above_header", rate_column: "intake.note.rate_column", hidden_rows: "intake.note.hidden_rows", hidden_columns: "intake.note.hidden_columns", several_sheets: "intake.note.several_sheets" };
+const NOTE_KEYS = { totals_words: "intake.note.totals_words", rows_above_header: "intake.note.rows_above_header", rate_column: "intake.note.rate_column", hidden_rows: "intake.note.hidden_rows", hidden_columns: "intake.note.hidden_columns", several_sheets: "intake.note.several_sheets",
+  ambiguous_numbers: "intake.note.ambiguous_numbers", unreadable_sheets: "intake.note.unreadable_sheets", source_collision: "intake.note.source_collision", source_identity: "intake.note.source_identity" };
+const SOURCE_CODE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
+const quoted = names => names.map(name => "«" + name + "»").join(", ");
+// Names the operator must give a code: a file's own collisions and names that join another source of the site.
+function sourceChoices(r) {
+  const found = new Map();
+  for (const c of r.sourceConflicts || []) found.set(c.key, { key: c.key, name: c.name, code: c.code });
+  for (const group of r.sourceCollisions || []) for (const n of group.names) if (!found.has(n.key)) found.set(n.key, { key: n.key, name: n.name, code: group.code });
+  return [...found.values()];
+}
+// One note per finding; a note that names several sources becomes a line for each.
+function noteTexts(n, list) {
+  const vars = { rows: list((n.rows || []).map(fmt), n.count || 0), columns: (n.columns || []).join(", "), sheets: quoted(n.sheets || []) };
+  if (n.code === "source_identity") return (n.sources || []).map(s => t(NOTE_KEYS.source_identity, { name: "«" + s.name + "»", code: s.code, known: quoted(s.known || []) }));
+  if (n.code === "source_collision") return [t(NOTE_KEYS.source_collision, { sources: (n.sources || []).map(c => quoted(c.names.map(x => x.name)) + " → " + c.code).join("; ") })];
+  return [t(NOTE_KEYS[n.code], vars)];
+}
 function intakeView() {
   const r = state.intake;
   if (!r) return empty(t("intake.empty"), importAction());
@@ -508,8 +557,24 @@ function intakeView() {
   const list = (items, count) => count > items.length ? t("intake.andMore", { list: items.join(", "), n: fmt(count - items.length) }) : items.join(", ");
   const skipped = preview.skipped && !preview.error ? { rows: preview.skipped.slice(0, 20).map(s => s.row), count: preview.skipped.length } : (r.notes || []).find(n => n.code === "skipped_rows");
   const notes = [...(skipped?.count ? [t("intake.note.skipped_rows", { rows: list(skipped.rows.map(fmt), skipped.count) })] : []),
-    ...(r.notes || []).filter(n => NOTE_KEYS[n.code]).map(n => t(NOTE_KEYS[n.code], {
-      rows: list((n.rows || []).map(fmt), n.count || 0), columns: (n.columns || []).join(", "), sheets: (n.sheets || []).map(s => "«" + s + "»").join(", ") }))];
+    ...(r.notes || []).filter(n => NOTE_KEYS[n.code]).flatMap(n => noteTexts(n, list))];
+  // Decisions the file cannot make for the operator; the import stays blocked until each one is made.
+  const unreadable = r.unreadableSheets || [], choices = sourceChoices(r), custom = r.customSources || (r.customSources = new Set());
+  const excluded = unreadable.length > 0 && Array.isArray(m.excluded_sheets) && unreadable.every(s => m.excluded_sheets.includes(s.index));
+  const sourceMap = m.source_map || {};
+  const decisions = [
+    (r.notes || []).some(n => n.code === "ambiguous_numbers") ? '<div class="mapping-grid"><div class="input-field"><label for="map-ambiguous">' + html(t("intake.ambiguousChoice")) +
+      '</label><select class="form-input" id="map-ambiguous">' + option("", "—", !m.ambiguous_numbers) + option("decimal", t("intake.ambiguousDecimal"), m.ambiguous_numbers === "decimal") +
+      option("thousands", t("intake.ambiguousThousands"), m.ambiguous_numbers === "thousands") + "</select></div></div>" : "",
+    unreadable.length ? '<div class="input-field" id="intake-unreadable"><ul class="intake-notes">' + unreadable.map(s => "<li>«" + html(s.name) + "» — " + html(errorText(s.reason, s.reason)) + "</li>").join("") +
+      '</ul><label><input type="checkbox" id="map-exclude-sheets"' + (excluded ? " checked" : "") + " /> " + html(t("intake.excludeSheets", { sheets: quoted(unreadable.map(s => s.name)) })) + "</label></div>" : "",
+    choices.length ? '<h3 class="subhead">' + html(t("intake.sourceCode")) + '</h3><div class="mapping-grid">' + choices.map(c => {
+      const chosen = Object.hasOwn(sourceMap, c.key) ? sourceMap[c.key] : null, mode = chosen === c.code ? "same" : chosen !== null || custom.has(c.key) ? "custom" : "";
+      return '<div class="input-field"><label>' + html(c.name) + '</label><select class="form-input" data-source-choice="' + html(c.key) + '">' + option("", "—", mode === "") +
+        option("same", t("intake.sameSource", { code: c.code }), mode === "same") + option("custom", t("intake.otherSourceCode"), mode === "custom") + "</select>" +
+        (mode === "custom" ? '<input class="form-input" data-source-code="' + html(c.key) + '" maxlength="64" aria-label="' + html(t("intake.sourceCode")) + '" value="' + html(chosen ?? "") + '" />' : "") + "</div>";
+    }).join("") + "</div>" : "",
+  ].join("");
   return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
     fmt(r.rows) + "</span></div>" +
     (notes.length ? '<ul class="intake-notes">' + notes.map(text => "<li>" + html(text) + "</li>").join("") + "</ul>" : "") +
@@ -520,6 +585,7 @@ function intakeView() {
       option("", t("intake.noTimeColumn"), m.time_column == null) + r.headers.map((label, i) => option(i, label, m.time_column === i)).join("") + "</select></div></div>" +
     (showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
       option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
+    decisions +
     (indicators.length ? '<h3 class="subhead">' + html(t("intake.indicators")) + '</h3><div class="mapping-grid">' + indicators.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-indicator="' + html(s.key) + '">' +
       option("", t("intake.keepUnknown"), !(m.indicator_map || {})[s.key]) + (r.indicators || []).map(code => option(code, code, (m.indicator_map || {})[s.key] === code)).join("") +
@@ -680,6 +746,15 @@ function seal(digest, settled = true) {
     '<p class="seal' + mark + '" id="seal" aria-label="' + html(t("ui.checkCode")) + '">' + groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p></div>";
 }
 
+// Rows the converter left out of the import (totals, a repeated header, a text line), as the file had them.
+function skippedPanel(r) {
+  const skipped = r.skipped_rows;
+  if (!skipped?.count) return "";
+  return '<div class="panel" id="skipped-rows"><div class="panel-head"><h2>' + html(t("details.skipped")) + '</h2><span class="count">' + fmt(skipped.count) + "</span></div>" +
+    '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + "</th><th>" + html(t("details.skippedReason")) + "</th><th>" + html(t("details.skippedCells")) + "</th></tr></thead><tbody>" +
+    skipped.rows.map(s => "<tr><td>" + fmt(s.row) + "</td><td>" + html(t("skip." + s.reason)) + "</td><td>" + html(s.cells.filter(Boolean).join(" · ")) + "</td></tr>").join("") + "</tbody></table></div>" +
+    (skipped.count > skipped.rows.length ? '<p class="muted">' + html(t("details.skippedMore", { n: fmt(skipped.count - skipped.rows.length) })) + "</p>" : "") + "</div>";
+}
 function detailsView() {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
@@ -690,14 +765,14 @@ function detailsView() {
   // Rows are shown with their number in the plant file (title rows and blank lines included).
   const fileRow = row => r.source_rows?.[row - 2] ?? row;
   const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
-  return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" +
+  return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" + integrityBanner(r) +
     '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) + "</span></div>" +
     '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
     '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
     html(t("details.pekCsv")) + "</button></div></div>" +
     '<div id="seal-slot" aria-live="polite">' + seal(r.dataset.sha256) + "</div>" +
     (r.gateway_evidence ? '<p class="note" id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p>' +
-      techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]], '<p>' + html(t('gateway.rowReference')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>') : '') +
+      techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]], '<p>' + html(t('gateway.rowReference')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>') : '') +
     '<dl class="facts' + (state.flashRow !== null ? " facts-updated" : "") + '">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
     fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
     (state.fixRow !== null ? '<div class="panel' + revealOnce("remediation", r.id + ":" + state.fixRow) + '" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
@@ -707,6 +782,7 @@ function detailsView() {
       html(recs.find(rec => rec.row === state.fixRow)?.value ?? "") + '" /></label>' +
       '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
       '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : (revealOnce("remediation", null), "")) +
+    skippedPanel(r) +
     '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count" title="' + html(t("issues.count")) + '">' + fmt(r.issues.length) + "</span></div>" +
     // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
     (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
@@ -778,6 +854,9 @@ async function openDetails(id) {
     const detail = await api.importDetails(id);
     if (!current() || detail.facility_id !== facility) return;
     state.detail = detail;
+    // The full check ran with this read: the list shows the same verdict.
+    const listed = state.imports.find(item => item.id === id);
+    if (listed && detail.integrity) listed.integrity = detail.integrity;
     state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null; render();
   } catch (error) { if (current()) notify(errorText(error, t("msg.openFailed")), true); }
 }
@@ -1016,6 +1095,26 @@ document.addEventListener("change", async event => {
       if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true);
     }
     return;
+  }
+  if (r && target.id === "map-ambiguous") { r.mapping.ambiguous_numbers = target.value || null; await refreshIntakePreview(); return; }
+  if (r && target.id === "map-exclude-sheets") {
+    r.mapping.excluded_sheets = target.checked ? (r.unreadableSheets || []).map(s => s.index) : null;
+    await refreshIntakePreview(); return;
+  }
+  if (r && target.dataset.sourceChoice !== undefined) {
+    const key = target.dataset.sourceChoice, map = r.mapping.source_map = { ...(r.mapping.source_map || {}) };
+    const choice = sourceChoices(r).find(c => c.key === key);
+    r.customSources ??= new Set();
+    if (target.value === "same" && choice) { map[key] = choice.code; r.customSources.delete(key); }
+    else if (target.value === "custom") { delete map[key]; r.customSources.add(key); }
+    else { delete map[key]; r.customSources.delete(key); }
+    await refreshIntakePreview(); return;
+  }
+  if (r && target.dataset.sourceCode !== undefined) {
+    const key = target.dataset.sourceCode, code = target.value.trim();
+    if (!SOURCE_CODE.test(code)) { target.setAttribute("aria-invalid", "true"); notify(t("intake.sourceCodeRule"), true); return; }
+    r.mapping.source_map = { ...(r.mapping.source_map || {}), [key]: code };
+    await refreshIntakePreview(); return;
   }
   if (r && target.dataset.map) {
     const field = target.dataset.map, value = target.value, m = r.mapping;

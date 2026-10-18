@@ -9,6 +9,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
+from .db_safety import reset_on_checkin
+
 
 def sqlite_tests_allowed() -> bool:
     return os.environ.get("IZDAR_ALLOW_SQLITE_TESTS") == "1"
@@ -25,7 +27,8 @@ def engine():
             "make OTP/recovery-code use single-shot and login throttling race-free do not "
             "exist on other backends (set IZDAR_ALLOW_SQLITE_TESTS=1 for automated tests only)"
         )
-    return create_engine(url, pool_pre_ping=True)
+    # A failed COMMIT must not leave its rows on a pooled connection (see db_safety.py).
+    return reset_on_checkin(create_engine(url, pool_pre_ping=True))
 
 
 def get_db() -> Generator[Session, None, None]:

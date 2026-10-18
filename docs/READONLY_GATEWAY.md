@@ -139,8 +139,12 @@ guards are local integrity checks, not device attestation, employee RBAC, a trus
 timestamp, a signature or protection against an attacker who can replace the whole
 database and its external anchors. Preserve exported roots/backups separately.
 
-`gateway_v1.py` and `spool_schema_v1.py` are frozen in the gateway's separate
-`archive-sha256.json`; future decoding/export/schema changes need new versions.
+`gateway_v1.py`, `spool_schema_v1.py` and `spool.py` (journal manifest, chain and
+export semantics) are frozen in the gateway's separate `archive-sha256.json`;
+future decoding/export/schema/journal changes need new versions. The spool file is
+created owner-only (0600; SQLite gives `-wal`/`-shm` the same mode) on POSIX, and a
+cached verification is invalidated by any write or schema change, including one
+made through the same connection.
 The shared 44-file replay archive is unchanged and still independently verified.
 
 ## CSV compatibility and honest quantities

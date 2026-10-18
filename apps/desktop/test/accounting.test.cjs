@@ -5,6 +5,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { LocalStore } = require("../src/storage.cjs");
+const { rawRun, raw, downgradeToV15 } = require("./helpers/import-guards.cjs");
 const { periodInput, calculateCoverage, recordHash } = require("../src/accounting.cjs");
 
 const HEAD = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n";
@@ -150,7 +151,7 @@ test("tampered source blocks coverage and further mappings; evidence never becom
   const { store, importRows, bind, request } = await setup(t);
   const imported = await importRows("tamper.csv", ["obs,PLANTA,S1," + time(2) + ",CO2,5,kg,raw"]);
   await bind(imported);
-  store.db.run("UPDATE imports SET original_csv=? WHERE id=?", [Buffer.from("tampered"), imported.id]);
+  rawRun(store, "UPDATE imports SET original_csv=? WHERE id=?", [Buffer.from("tampered"), imported.id]);
   const result = await store.accounting.getPeriodCoverage(request);
   assert.equal(result.covered_ms, 0); assert.equal(result.accounted_mass, null);
   assert.ok(result.findings.some(f => f.code === "integrity_mismatch"));

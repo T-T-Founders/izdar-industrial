@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from app import ingestion, ingestion_v2, ingestion_v3, validation_v2
+from app import ingestion, ingestion_v2, ingestion_v3, ingestion_v4, validation_v2
 from app.contracts import batch_contract, contract_hash
 from app.models import ImportBatch
 from app.validation import CONTRACT
@@ -17,6 +17,7 @@ from test_persistence import auth
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "scripts"))
 import converter_acceptance as corpus  # noqa: E402
+from guards import lift_guards
 
 CASES = {name: (data, expect) for name, data, expect in corpus.hand_cases()}
 
@@ -54,10 +55,11 @@ def test_facade_keeps_xlsx_csv_bound_to_the_archived_converter():
         and any(alias.name == "xlsx_csv" and alias.asname is None for alias in node.names)
     ]
     assert pinned, "ingestion.py must import xlsx_csv explicitly from .ingestion_v2"
-    assert ingestion.CURRENT_XLSX_CONVERSION == "openxml-v3"
-    assert ingestion.xlsx_canonical is ingestion_v3.xlsx_canonical
-    # The current check_conversion dispatches on the stored label; v2 and v3 keep separate readers.
-    assert ingestion.check_conversion is ingestion_v3.check_conversion
+    assert ingestion.CURRENT_XLSX_CONVERSION == "openxml-v4"
+    assert ingestion.xlsx_canonical is ingestion_v4.xlsx_canonical
+    # The current check_conversion dispatches on the stored label; v2, v3 and v4 keep separate
+    # readers (test_openxml_v4.py replays stored openxml-v3 imports).
+    assert ingestion.check_conversion is ingestion_v4.check_conversion
 
 
 def _stored_batch(raw: bytes, canonical: bytes, version: str):
@@ -140,13 +142,14 @@ def test_excel_date_warning_helper_is_idempotent_and_ignores_unknown_rows():
 
 def test_api_import_flags_excel_dates_and_keeps_the_warning_through_replay(workspace):
     client, factory, site, _ = workspace
+    lift_guards(factory)  # simulate a privileged writer
     header = auth(client, "engineer-a@test.invalid")
     raw, _ = CASES["excel-date-time-column"]
     created = upload(client, header, site, "excel-dates.xlsx", raw)
     assert created.status_code == 201, created.text
     body = created.json()
     ident = body["id"]
-    assert body["dataset"]["conversion_version"] == "openxml-v3"
+    assert body["dataset"]["conversion_version"] == "openxml-v4"
     warning = [i for i in body["issues"] if i["code"] == "excel_date_assumed_utc"]
     assert [(i["row"], i["field"], i["severity"]) for i in warning] == [
         (2, "observed_at_utc", "warning")
@@ -205,7 +208,7 @@ def test_api_plain_xlsx_import_has_no_excel_warning_and_new_label(workspace):
     created = upload(client, header, site, "plain.xlsx", CASES["valid-basic"][0])
     assert created.status_code == 201, created.text
     assert created.json()["issues"] == []
-    assert created.json()["dataset"]["conversion_version"] == "openxml-v3"
+    assert created.json()["dataset"]["conversion_version"] == "openxml-v4"
     with factory() as db:
         batch = db.get(ImportBatch, created.json()["id"])
         assert batch.canonical_csv.decode() == CASES["valid-basic"][1]["csv"]

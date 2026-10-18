@@ -60,6 +60,11 @@ jobs:
         run: |
           npm --prefix apps/web ci --ignore-scripts --no-audit --no-fund
           npm --prefix apps/desktop ci --ignore-scripts --no-audit --no-fund
+      - name: API and Desktop imports of the same CSV agree (v5)
+        env:
+          PYTHONPATH: services/api
+          IZDAR_REQUIRE_DESKTOP_PARITY: '1'
+        run: pytest -q services/api/tests/test_api_desktop_parity.py
       - name: Cross-platform golden corpus, converter acceptance and frozen replay archives
         env:
           PYTHONPATH: services/api

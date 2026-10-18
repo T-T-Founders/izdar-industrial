@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CsvValidationError, parseCsv, validateCsvBytes } from "../validate-csv";
+import { validateCsvBytes as engineValidate } from "../validate-csv-v5";
 
 const HEADER = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status";
 const enc = (s: string) => new TextEncoder().encode(s);
@@ -111,7 +112,7 @@ test("outlier baseline is source-specific (MAD is robust to a 100x spike)", asyn
 });
 
 test("quoted decimal commas and extreme exponent share the same classification", async () => {
-  const r = await validateCsvBytes(enc(HEADER + "\nq,PLANT,SRC,2026-10-01T00:00:00Z,SO2,\"0,054\",kg,raw\n" +
+  const r = await engineValidate(enc(HEADER + "\nq,PLANT,SRC,2026-10-01T00:00:00Z,SO2,\"0,054\",kg,raw\n" +
     "e,PLANT,SRC,2026-10-02T00:00:00Z,SO2,1e1000000,kg,raw\n"),"values.csv");
   assert.equal(r.records[0].value_kg,0.054);
   assert.equal(r.records[1].quality,"error");
