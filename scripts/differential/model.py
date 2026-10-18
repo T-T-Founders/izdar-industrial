@@ -38,13 +38,24 @@ OPTIONS = {
     "reporting_utc_offset_minutes": CONTRACT["screening"]["default_reporting_utc_offset_minutes"],
     "history": {"baselines": {}, "measurements": {}},
 }
-FIELD_LIMITS = {"observation_id": 128, "facility_id": 128, "source_id": 128, "observed_at_utc": 64,
-                "indicator": 32, "value": 128, "unit": 32, "status": 32}
+FIELD_LIMITS = {
+    "observation_id": 128,
+    "facility_id": 128,
+    "source_id": 128,
+    "observed_at_utc": 64,
+    "indicator": 32,
+    "value": 128,
+    "unit": 32,
+    "status": 32,
+}
+
 
 # ---- text decoding as the Python engine does it ---------------------------------------------
 def decode(data: bytes) -> tuple[str, str] | None:
     try:
-        return data.decode("utf-8-sig"), ("utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8")
+        return data.decode("utf-8-sig"), (
+            "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
+        )
     except UnicodeDecodeError:
         try:
             return data.decode("cp1251"), "cp1251"
@@ -66,7 +77,9 @@ def delimiter_of(line: str) -> str:
 # Decimal limits) or whose exact decimal and double fall on different sides of value.min/value.max
 # refuses the WHOLE file - API 422, Desktop refusal, Web pre-check. The model applies it on every
 # profile; an engine that lags behind an agreed policy gets an optional delta of kind "in-progress".
-DECIMAL = re.compile(r"^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$")  # validation_v5 grammar
+DECIMAL = re.compile(
+    r"^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?$"
+)  # validation_v5 grammar
 MIN_NORMAL = 2.2250738585072014e-308
 
 
@@ -81,7 +94,11 @@ def policy_literal(text: str) -> str | None:
     """'lossy', 'range' or None for one value cell."""
     token = text.strip().lower()
     cfg = CONTRACT["value"]
-    if re.match(cfg["below_detection_pattern"], token) or token in cfg["missing_tokens"] or token in cfg["offline_tokens"]:
+    if (
+        re.match(cfg["below_detection_pattern"], token)
+        or token in cfg["missing_tokens"]
+        or token in cfg["offline_tokens"]
+    ):
         return None
     if not DECIMAL.match(token):
         return None
@@ -129,14 +146,20 @@ def desktop_value_cells(data: bytes) -> list[tuple[int, str]] | None:
     text = text[1:] if text.startswith("\ufeff") else text
     delimiter = delimiter_of(first_line_js(text))
     try:
-        rows = [r for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True) if r]
+        rows = [
+            r
+            for r in csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
+            if r
+        ]
     except csv.Error:
         return None
     if not rows:
         return None
     # Trimmed with str.strip: a character the runtimes trim differently is refused by the input profile first.
     names = {unicodedata.normalize("NFC", n.strip()).lower() for n in CONTRACT["columns"]["value"]}
-    columns = [i for i, h in enumerate(rows[0]) if unicodedata.normalize("NFC", h.strip()).lower() in names]
+    columns = [
+        i for i, h in enumerate(rows[0]) if unicodedata.normalize("NFC", h.strip()).lower() in names
+    ]
     if len(columns) != 1:
         return None
     body = [r for r in rows[1:] if any(c.strip() for c in r)]
@@ -152,7 +175,10 @@ def unsupported_cells(data: bytes) -> bool:
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
         # Control characters the workbook XML may carry (the readers tolerate them, ElementTree does not).
-        parts = {name: re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", archive.read(name)) for name in archive.namelist()}
+        parts = {
+            name: re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", archive.read(name))
+            for name in archive.namelist()
+        }
         rels = ElementTree.fromstring(parts["xl/_rels/workbook.xml.rels"])
         targets = {r.get("Id"): r.attrib for r in rels}
         book = ElementTree.fromstring(parts["xl/workbook.xml"])
@@ -202,7 +228,12 @@ def predict(filename: str, raw: bytes, profile: str, deltas: set[str]) -> dict:
     try:
         excel_rows: list[int] = []
         if is_xlsx:
-            if desktop and "desktop-cell-type-first" in deltas and raw[:2] == b"PK" and unsupported_cells(raw):
+            if (
+                desktop
+                and "desktop-cell-type-first" in deltas
+                and raw[:2] == b"PK"
+                and unsupported_cells(raw)
+            ):
                 return refused("intake.unsupportedCellType")
             conversion = convert_xlsx(CONTRACT, raw, filename)
             source, source_name = conversion.csv, "canonical.csv"
@@ -214,6 +245,7 @@ def predict(filename: str, raw: bytes, profile: str, deltas: set[str]) -> dict:
             source, source_name = raw, filename
             if (problem := upload_refusal(raw, filename, CONTRACT)) is not None:
                 return refused(problem)
+
         # Literal guards: the API (both formats) and Desktop check before validating a CSV and after
         # validating a workbook; Desktop checks both before validating.
         def guards() -> dict | None:
@@ -241,8 +273,16 @@ def predict(filename: str, raw: bytes, profile: str, deltas: set[str]) -> dict:
     records = report["records"]
     if any(r["facility_id"] != FACILITY for r in records):
         return refused("must match the selected facility code")
-    if len(filename) > 255 or "\x00" in filename or any(
-            len(r[f]) > m for r in records for f, m in FIELD_LIMITS.items()):
+    if (
+        len(filename) > 255
+        or "\x00" in filename
+        or any(len(r[f]) > m for r in records for f, m in FIELD_LIMITS.items())
+    ):
         return refused("exceeds storage field limits")
-    return normalise({"status": "accepted", "sha256": report["dataset"]["sha256"], **{
-        k: report[k] for k in ("summary", "records", "issues", "totals", "timeline")}})
+    return normalise(
+        {
+            "status": "accepted",
+            "sha256": report["dataset"]["sha256"],
+            **{k: report[k] for k in ("summary", "records", "issues", "totals", "timeline")},
+        }
+    )

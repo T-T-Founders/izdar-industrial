@@ -56,8 +56,11 @@ def explain_engine(case, data, n, engine) -> list[str] | None:
             break
     else:
         return None
-    return sorted(d for d in deltas
-                  if not same(mask(predict(case["filename"], data, engine, deltas - {d}), full), actual))
+    return sorted(
+        d
+        for d in deltas
+        if not same(mask(predict(case["filename"], data, engine, deltas - {d}), full), actual)
+    )
 
 
 def explain(case, data, n, diffs) -> tuple[list[str] | None, str]:
@@ -73,7 +76,9 @@ def explain(case, data, n, diffs) -> tuple[list[str] | None, str]:
             continue
         got = explain_engine(case, data, n, engine)
         if got is None:
-            got = next(([name] for name, check in PREDICATES.items() if check(case, data, n, engine)), None)
+            got = next(
+                ([name] for name, check in PREDICATES.items() if check(case, data, n, engine)), None
+            )
         if got is None:
             return None, ""
         found.update(got)
@@ -88,6 +93,7 @@ def brief(n: dict) -> str:
     rows = "; ".join(
         f"r{r['row']} {r['quality']} kg={r['value_kg']} t={r['observed_at_utc'][:40]!r} v={r['value'][:40]!r} "
         f"u={r['unit'][:20]!r} i={r['indicator'][:20]!r} f={r['facility_id'][:20]!r}"
-        for r in n["records"][:3])
+        for r in n["records"][:3]
+    )
     codes = ",".join(f"{i['row']}:{i['code']}" for i in n["issues"][:8])
     return f"accepted {n['summary']} | {rows} | issues {codes}"

@@ -30,18 +30,77 @@ REASON = "Синтетическое исправление {n} (проверк�
 # Replacement literals: decimal comma, exponent, signs, padding, non-ASCII digits, lab annotations,
 # offline tokens, invalid text, lossy and range-bound literals, an over-long literal, blanks.
 LITERALS = [
-    "12,5", "0,001", "1,000", "12,345", "1e3", "2.5E-2", "1E+2", ".5", "5.", "+7", " 42 ", "0", "-0", "0,0",
-    "١٢", "１２,５", "\U0001d7cf\U0001d7d0", "1٫5", "१२.5",
-    "<5", "< 0,5", "<0.001", "н/обн", "не обн.", "не обнаружено", "простой", "ремонт", "-",
-    "-1", "-0,5", "abc", "12kg", "NaN", "Infinity", "0x10", "1_000", "1 000", "−5",
-    "1e-400", "1e999", "5e-324", "1000000000000.0000001", "999999999999.99999999999999999",
-    "1000000000000", "1e12", "1e13", "1." + "0" * 130, "", "   ", " 12", "12​",
-    "12\x1c", "\x8512", "﻿12", "\x1f", " " * 127 + "12",
-    "1\n2", "1\r\n5", '1,5"', "1;5", '"12"',
+    "12,5",
+    "0,001",
+    "1,000",
+    "12,345",
+    "1e3",
+    "2.5E-2",
+    "1E+2",
+    ".5",
+    "5.",
+    "+7",
+    " 42 ",
+    "0",
+    "-0",
+    "0,0",
+    "١٢",
+    "１２,５",
+    "\U0001d7cf\U0001d7d0",
+    "1٫5",
+    "१२.5",
+    "<5",
+    "< 0,5",
+    "<0.001",
+    "н/обн",
+    "не обн.",
+    "не обнаружено",
+    "простой",
+    "ремонт",
+    "-",
+    "-1",
+    "-0,5",
+    "abc",
+    "12kg",
+    "NaN",
+    "Infinity",
+    "0x10",
+    "1_000",
+    "1 000",
+    "−5",
+    "1e-400",
+    "1e999",
+    "5e-324",
+    "1000000000000.0000001",
+    "999999999999.99999999999999999",
+    "1000000000000",
+    "1e12",
+    "1e13",
+    "1." + "0" * 130,
+    "",
+    "   ",
+    " 12",
+    "12​",
+    "12\x1c",
+    "\x8512",
+    "﻿12",
+    "\x1f",
+    " " * 127 + "12",
+    "1\n2",
+    "1\r\n5",
+    '1,5"',
+    "1;5",
+    '"12"',
 ]
 SENSIBLE = ["12,5", "1e3", "2.5E-2", "0,001", "47", "3.25", "1200", "0", "1,000", " 42 "]
-VALUE_ERRORS = {"invalid_number", "negative_value", "demo_range", "below_detection_limit", "not_detected",
-                "facility_offline"}
+VALUE_ERRORS = {
+    "invalid_number",
+    "negative_value",
+    "demo_range",
+    "below_detection_limit",
+    "not_detected",
+    "facility_offline",
+}
 
 
 def plan(case: dict, predicted: dict, seed: int) -> list[dict]:
@@ -60,8 +119,14 @@ def plan(case: dict, predicted: dict, seed: int) -> list[dict]:
     steps: list[dict] = []
 
     def add(row: int, action: str, new_value: str | None = None) -> None:
-        steps.append({"row": row, "action": action, "new_value": new_value,
-                      "reason": REASON.format(n=len(steps) + 1)})
+        steps.append(
+            {
+                "row": row,
+                "action": action,
+                "new_value": new_value,
+                "reason": REASON.format(n=len(steps) + 1),
+            }
+        )
 
     for _ in range(rng.randint(2, 5)):
         pick = rng.random()
@@ -79,7 +144,11 @@ def plan(case: dict, predicted: dict, seed: int) -> list[dict]:
             add(rng.choice(rows), "confirm")  # usually nothing confirmable: refused
         elif pick < 0.94 and steps:
             last = steps[-1]  # the same value again (unchanged) or a decision on the same row
-            add(last["row"], "replace", last["new_value"] if last["new_value"] is not None else value[last["row"]])
+            add(
+                last["row"],
+                "replace",
+                last["new_value"] if last["new_value"] is not None else value[last["row"]],
+            )
         else:
             add(max(rows) + rng.randint(1, 5), rng.choice(["replace", "confirm"]), "12")
     return steps
@@ -89,11 +158,17 @@ def plan(case: dict, predicted: dict, seed: int) -> list[dict]:
 STEP_REFUSALS = [
     ("not_found", r"Observation row not found|Строка не найдена"),
     ("malformed_rows", r"malformed (CSV|column-count) rows|повреждённой структурой строк"),
-    ("not_confirmable", r"Only statistical anomalies can be confirmed|Подтвердить можно только статистическую аномалию"),
+    (
+        "not_confirmable",
+        r"Only statistical anomalies can be confirmed|Подтвердить можно только статистическую аномалию",
+    ),
     ("lossy", r"cannot be represented as a number|нельзя представить числом"),
     ("range", r"too close to a range bound|слишком близко к границе диапазона"),
     # The API request bound (pydantic max_length) and the profile's value storage bound (storage_field).
-    ("too_long", r"string_too_long|at most 128 characters|^Текст не помещается в хранилище: поле value в строке \d+ длиннее 128"),
+    (
+        "too_long",
+        r"string_too_long|at most 128 characters|^Текст не помещается в хранилище: поле value в строке \d+ длиннее 128",
+    ),
     ("profile:whitespace", r"^Символ U\+[0-9A-F]{4,6} в строке \d+ программы читают по-разному"),
     ("profile:digits", r"^Цифры не из набора 0–9 в поле value \(строка \d+\)"),
     ("unchanged", r"Use confirm to acknowledge an unchanged value|^Значение не изменилось"),
@@ -111,8 +186,11 @@ def step_refusal(message: str) -> str:
 
 def normalise_step(result: dict) -> dict:
     if result["status"] == "accepted":
-        return {"status": "accepted", "row_quality": result.get("row_quality"),
-                "remaining": sorted({e["code"] for e in result.get("remaining_errors") or []})}
+        return {
+            "status": "accepted",
+            "row_quality": result.get("row_quality"),
+            "remaining": sorted({e["code"] for e in result.get("remaining_errors") or []}),
+        }
     out = {"status": result["status"], "message": result.get("message", "")}
     out["class"] = step_refusal(out["message"]) if result["status"] == "refused" else "crash"
     return out
@@ -136,7 +214,10 @@ def normalise_final(result: dict) -> dict:
         if "remediated" in record:
             flags_ok &= bool(record.pop("remediated")) == (record["row"] in rows)
         records.append(record)
-    linked = all(e.get("previous_hash") == (ledger[i - 1]["hash"] if i else "0" * 64) for i, e in enumerate(ledger))
+    linked = all(
+        e.get("previous_hash") == (ledger[i - 1]["hash"] if i else "0" * 64)
+        for i, e in enumerate(ledger)
+    )
     linked = linked and (not ledger or result.get("remediation_head") == ledger[-1]["hash"])
     report = normalise({**result, "records": records})
     return {
@@ -155,7 +236,9 @@ def compare(api: dict, other: dict, engine: str) -> list[str]:
         return [f"import:{api['import']['status']}|{other['import']['status']}"]
     for i, (a, b) in enumerate(zip(api["steps"], other["steps"]), start=1):
         if a["status"] != b["status"]:
-            kinds.append(f"step{i}.outcome:{a['status']}:{a.get('class', '')}|{b['status']}:{b.get('class', '')}")
+            kinds.append(
+                f"step{i}.outcome:{a['status']}:{a.get('class', '')}|{b['status']}:{b.get('class', '')}"
+            )
         elif a["status"] == "accepted" and a != b:
             kinds.append(f"step{i}.result")
         elif a["status"] != "accepted" and a["class"] != b["class"]:

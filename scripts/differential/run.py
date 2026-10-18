@@ -116,24 +116,53 @@ def api_remediate(client, token: str, import_id: str, steps: list[dict]) -> dict
         if step["new_value"] is not None:
             body["new_value"] = step["new_value"]
         try:
-            response = client.post(f"/api/v1/imports/{import_id}/remediations", headers=headers, json=body)
+            response = client.post(
+                f"/api/v1/imports/{import_id}/remediations", headers=headers, json=body
+            )
         except Exception as exc:  # an unhandled server exception is a crash
             done.append({"status": "crash", "message": f"{type(exc).__name__}: {exc}"})
             continue
         if response.status_code == 200:
             report = response.json()
             record = next((r for r in report["records"] if r["row"] == step["row"]), None)
-            done.append({"status": "accepted", "row_quality": record and record["quality"], "remaining_errors": [
-                {"code": i["code"]} for i in report["issues"] if i["row"] == step["row"] and i["severity"] == "error"]})
+            done.append(
+                {
+                    "status": "accepted",
+                    "row_quality": record and record["quality"],
+                    "remaining_errors": [
+                        {"code": i["code"]}
+                        for i in report["issues"]
+                        if i["row"] == step["row"] and i["severity"] == "error"
+                    ],
+                }
+            )
         else:
             done.append(api_failure(response))
     report = client.get(f"/api/v1/imports/{import_id}", headers=headers)
     integrity = client.get(f"/api/v1/imports/{import_id}/integrity", headers=headers)
     if report.status_code != 200 or integrity.status_code != 200:
-        return {"steps": done, "final": api_failure(report if report.status_code != 200 else integrity)}
+        return {
+            "steps": done,
+            "final": api_failure(report if report.status_code != 200 else integrity),
+        }
     body = report.json()
-    final = {"status": "accepted", "sha256": body["dataset"]["sha256"], "integrity_status": integrity.json()["status"],
-             **{key: body[key] for key in ("summary", "records", "issues", "totals", "timeline", "remediations", "remediation_head")}}
+    final = {
+        "status": "accepted",
+        "sha256": body["dataset"]["sha256"],
+        "integrity_status": integrity.json()["status"],
+        **{
+            key: body[key]
+            for key in (
+                "summary",
+                "records",
+                "issues",
+                "totals",
+                "timeline",
+                "remediations",
+                "remediation_head",
+            )
+        },
+    }
     return {"steps": done, "final": final}
 
 
@@ -158,11 +187,17 @@ def run_api(cases: list[dict], workdir: Path, inject: str | None) -> dict:
 
         def perturbed(*args, **kwargs):
             report = original(*args, **kwargs)
-            report["issues"] = [i for i in report["issues"] if i["code"] != "ambiguous_thousands_separator"]
+            report["issues"] = [
+                i for i in report["issues"] if i["code"] != "ambiguous_thousands_separator"
+            ]
             for rec in report["records"]:
-                if rec["quality"] == "warning" and not any(i["row"] == rec["row"] for i in report["issues"]):
+                if rec["quality"] == "warning" and not any(
+                    i["row"] == rec["row"] for i in report["issues"]
+                ):
                     rec["quality"] = "valid"
-            report["summary"]["warnings"] = sum(i["severity"] == "warning" for i in report["issues"])
+            report["summary"]["warnings"] = sum(
+                i["severity"] == "warning" for i in report["issues"]
+            )
             return report
 
         screening.validate = perturbed
@@ -178,7 +213,9 @@ def run_api(cases: list[dict], workdir: Path, inject: str | None) -> dict:
     results = {}
     expires = datetime.now(timezone.utc) + timedelta(days=1)
     try:
-        with TestClient(handlers.app, client=("127.0.0.1", 50000), raise_server_exceptions=True) as client:
+        with TestClient(
+            handlers.app, client=("127.0.0.1", 50000), raise_server_exceptions=True
+        ) as client:
             for index, case in enumerate(cases):
                 token = f"differential-token-{index:08d}-{'x' * 16}"
                 with factory() as db:
@@ -186,10 +223,22 @@ def run_api(cases: list[dict], workdir: Path, inject: str | None) -> dict:
                     db.add(tenant)
                     db.flush()
                     facility = Facility(tenant_id=tenant.id, code=FACILITY, name="Synthetic")
-                    user = User(tenant_id=tenant.id, email=f"e{index}@diff.invalid", role="engineer", password_hash="unused")
+                    user = User(
+                        tenant_id=tenant.id,
+                        email=f"e{index}@diff.invalid",
+                        role="engineer",
+                        password_hash="unused",
+                    )
                     db.add_all([facility, user])
                     db.flush()
-                    db.add(SessionToken(user_id=user.id, tenant_id=tenant.id, token_hash=token_digest(token), expires_at=expires))
+                    db.add(
+                        SessionToken(
+                            user_id=user.id,
+                            tenant_id=tenant.id,
+                            token_hash=token_digest(token),
+                            expires_at=expires,
+                        )
+                    )
                     db.commit()
                     facility_id = facility.id
                 data = base64.b64decode(case["data"])
@@ -201,22 +250,41 @@ def run_api(cases: list[dict], workdir: Path, inject: str | None) -> dict:
                         files={"file": (case["filename"], data, "application/octet-stream")},
                     )
                 except Exception as exc:  # an unhandled server exception is a crash
-                    results[case["name"]] = {"status": "crash", "message": f"{type(exc).__name__}: {exc}", "error": type(exc).__name__}
+                    results[case["name"]] = {
+                        "status": "crash",
+                        "message": f"{type(exc).__name__}: {exc}",
+                        "error": type(exc).__name__,
+                    }
                     continue
                 if response.status_code == 201:
                     body = response.json()
                     results[case["name"]] = {
                         "status": "accepted",
                         "sha256": body["dataset"]["sha256"],
-                        **{key: body[key] for key in ("summary", "records", "issues", "totals", "timeline")},
+                        **{
+                            key: body[key]
+                            for key in ("summary", "records", "issues", "totals", "timeline")
+                        },
                     }
                     if case.get("steps"):
-                        results[case["name"]]["remediation"] = api_remediate(client, token, body["id"], case["steps"])
+                        results[case["name"]]["remediation"] = api_remediate(
+                            client, token, body["id"], case["steps"]
+                        )
                 elif response.status_code >= 500:
-                    results[case["name"]] = {"status": "crash", "message": response.text, "http": response.status_code}
+                    results[case["name"]] = {
+                        "status": "crash",
+                        "message": response.text,
+                        "http": response.status_code,
+                    }
                 else:
                     detail = response.json().get("detail")
-                    results[case["name"]] = {"status": "refused", "message": detail if isinstance(detail, str) else json.dumps(detail, ensure_ascii=False), "http": response.status_code}
+                    results[case["name"]] = {
+                        "status": "refused",
+                        "message": detail
+                        if isinstance(detail, str)
+                        else json.dumps(detail, ensure_ascii=False),
+                        "http": response.status_code,
+                    }
     finally:
         handlers.app.dependency_overrides.clear()
         engine.dispose()
@@ -241,12 +309,17 @@ def patched_desktop(tmp: Path, inject: str) -> Path:
     if inject == "desktop-cell-type-d":
         old = 'const ALLOWED = new Set(["n", "s", "inlineStr", "b", "e", "str", "d"]);'
         assert old in text, "injection anchor missing"
-        text = text.replace(old, 'const ALLOWED = new Set(["n", "s", "inlineStr", "b", "e", "str"]);')
+        text = text.replace(
+            old, 'const ALLOWED = new Set(["n", "s", "inlineStr", "b", "e", "str"]);'
+        )
     elif inject == "desktop-any-value-error":
         old = 'if(action==="replace" && remaining.length)'
         assert old in text, "injection anchor missing"
-        text = text.replace(old, 'if(action==="replace" && remaining.some(c=>["invalid_number","negative_value","demo_range",'
-                                 '"below_detection_limit","not_detected","facility_offline"].includes(c)))')
+        text = text.replace(
+            old,
+            'if(action==="replace" && remaining.some(c=>["invalid_number","negative_value","demo_range",'
+            '"below_detection_limit","not_detected","facility_offline"].includes(c)))',
+        )
     elif inject == "desktop-fraction4":
         # Accept four fractional digits in observed_at_utc (the contract allows at most three).
         old = r"(?:\.\d{1,3})?(?:Z|\+00:00)$/.test(input)"
@@ -255,7 +328,7 @@ def patched_desktop(tmp: Path, inject: str) -> Path:
     elif inject == "desktop-unit-trim":
         old = "const unit=r.unit.toLowerCase();"
         assert old in text, "injection anchor missing"
-        text = text.replace(old, "const unit=r.unit.toLowerCase().replace(/\\./g,\"\");")
+        text = text.replace(old, 'const unit=r.unit.toLowerCase().replace(/\\./g,"");')
     else:
         raise SystemExit(f"Unknown injection {inject}")
     engine.write_text(text, encoding="utf-8")
@@ -264,28 +337,58 @@ def patched_desktop(tmp: Path, inject: str) -> Path:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--seed", type=int, default=int(os.environ.get("IZDAR_DIFF_SEED") or DEFAULT_SEED),
-                        help=f"generator seed (default $IZDAR_DIFF_SEED or {DEFAULT_SEED})")
-    parser.add_argument("--scale", type=int, default=int(os.environ.get("IZDAR_DIFF_SCALE") or 1),
-                        help="multiplies the random families (default $IZDAR_DIFF_SCALE or 1: ~3270 cases)")
-    parser.add_argument("--remediation", type=int, default=int(os.environ.get("IZDAR_DIFF_REMEDIATION") or 150),
-                        help="imports corrected through every engine (default $IZDAR_DIFF_REMEDIATION or 150)")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=int(os.environ.get("IZDAR_DIFF_SEED") or DEFAULT_SEED),
+        help=f"generator seed (default $IZDAR_DIFF_SEED or {DEFAULT_SEED})",
+    )
+    parser.add_argument(
+        "--scale",
+        type=int,
+        default=int(os.environ.get("IZDAR_DIFF_SCALE") or 1),
+        help="multiplies the random families (default $IZDAR_DIFF_SCALE or 1: ~3270 cases)",
+    )
+    parser.add_argument(
+        "--remediation",
+        type=int,
+        default=int(os.environ.get("IZDAR_DIFF_REMEDIATION") or 150),
+        help="imports corrected through every engine (default $IZDAR_DIFF_REMEDIATION or 150)",
+    )
     parser.add_argument("--family", action="append", help="only these case families")
-    parser.add_argument("--inject", choices=["desktop-fraction4", "desktop-unit-trim", "api-no-ambiguous",
-                                             "desktop-cell-type-d", "desktop-any-value-error"],
-                        help="perturb one engine to prove the comparison is not vacuous")
+    parser.add_argument(
+        "--inject",
+        choices=[
+            "desktop-fraction4",
+            "desktop-unit-trim",
+            "api-no-ambiguous",
+            "desktop-cell-type-d",
+            "desktop-any-value-error",
+        ],
+        help="perturb one engine to prove the comparison is not vacuous",
+    )
     parser.add_argument("--json", type=Path, help="write the machine-readable result here")
     parser.add_argument("--show", type=int, default=2, help="examples printed per difference")
-    parser.add_argument("--examples", choices=["all", "defects"], help="also print the smallest cases of listed differences")
+    parser.add_argument(
+        "--examples",
+        choices=["all", "defects"],
+        help="also print the smallest cases of listed differences",
+    )
     parser.add_argument("--save-engines", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--load-engines", type=Path, help=argparse.SUPPRESS)
-    parser.add_argument("--allow-known-defects", action="store_true",
-                        help="listed defects do not fail the run (unlisted differences still do)")
+    parser.add_argument(
+        "--allow-known-defects",
+        action="store_true",
+        help="listed defects do not fail the run (unlisted differences still do)",
+    )
     args = parser.parse_args()
 
     started = time.monotonic()
-    print(f"Differential import test: seed {args.seed}, scale {args.scale}, remediation {args.remediation}"
-          f" (reproduce with --seed {args.seed} --scale {args.scale} --remediation {args.remediation})", flush=True)
+    print(
+        f"Differential import test: seed {args.seed}, scale {args.scale}, remediation {args.remediation}"
+        f" (reproduce with --seed {args.seed} --scale {args.scale} --remediation {args.remediation})",
+        flush=True,
+    )
     cases = generate(args.seed, args.scale, args.remediation)
     if args.family:
         cases = [c for c in cases if c["family"] in args.family]
@@ -296,9 +399,18 @@ def main() -> int:
     for case in cases:
         if case["family"] == "remediation":
             case["confirmable"] = CONTRACT["screening"]["confirmable"]
-            case["steps"] = remediation.plan(case, predict(case["filename"], case["data"], "api", set()), args.seed)
-    payload = [{"name": c["name"], "filename": c["filename"], "data": base64.b64encode(c["data"]).decode(),
-                **({"steps": c["steps"]} if c.get("steps") else {})} for c in cases]
+            case["steps"] = remediation.plan(
+                case, predict(case["filename"], case["data"], "api", set()), args.seed
+            )
+    payload = [
+        {
+            "name": c["name"],
+            "filename": c["filename"],
+            "data": base64.b64encode(c["data"]).decode(),
+            **({"steps": c["steps"]} if c.get("steps") else {}),
+        }
+        for c in cases
+    ]
     timings: dict[str, float] = {"generate": time.monotonic() - started}
     if args.load_engines:
         engines = json.loads(args.load_engines.read_text(encoding="utf-8"))
@@ -306,7 +418,9 @@ def main() -> int:
         tmp = Path(tempfile.mkdtemp(prefix="izdar-diff-", dir=os.environ.get("IZDAR_DIFF_TMP")))
         try:
             cases_path = tmp / "cases.json"
-            cases_path.write_text(json.dumps({"facility": FACILITY, "cases": payload}), encoding="utf-8")
+            cases_path.write_text(
+                json.dumps({"facility": FACILITY, "cases": payload}), encoding="utf-8"
+            )
             env = {**os.environ, "IZDAR_DIFF_REFERENCE": REFERENCE, "IZDAR_DIFF_TMP": str(tmp)}
             if args.inject and args.inject.startswith("desktop-"):
                 env["IZDAR_DESKTOP_SRC"] = str(patched_desktop(tmp, args.inject))
@@ -325,7 +439,12 @@ def main() -> int:
                     print(out, err, sep="\n")
                     raise SystemExit(f"{name} harness failed")
                 engines[name] = json.loads((tmp / f"{name}.json").read_text(encoding="utf-8"))
-                timings[name] = float(next((line[8:] for line in out.splitlines() if line.startswith("seconds=")), "nan"))
+                timings[name] = float(
+                    next(
+                        (line[8:] for line in out.splitlines() if line.startswith("seconds=")),
+                        "nan",
+                    )
+                )
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     if args.save_engines:
@@ -334,7 +453,9 @@ def main() -> int:
     if args.inject == "desktop-cell-type-d":
         import model
 
-        model.ALLOWED_CELL_TYPES.discard("d")  # the listed delta now models the widened pre-check exactly
+        model.ALLOWED_CELL_TYPES.discard(
+            "d"
+        )  # the listed delta now models the widened pre-check exactly
     entries = differences.load()
     kinds = {e["id"]: e["kind"] for e in entries}
     seen = defaultdict(list)
@@ -355,7 +476,9 @@ def main() -> int:
         diffs = {engine: report_diff(n["api"], n[engine]) for engine in ("desktop", "web")}
         explained, reason = differences.explain(case, data, n, diffs)
         if explained is None:
-            signature = " ; ".join([reason] * bool(reason) + [f"{e}: {', '.join(d)}" for e, d in diffs.items() if d])
+            signature = " ; ".join(
+                [reason] * bool(reason) + [f"{e}: {', '.join(d)}" for e, d in diffs.items() if d]
+            )
             failures[signature].append((case, n))
             continue
         for entry_id in explained:
@@ -373,50 +496,94 @@ def main() -> int:
                 missing = [engine for engine in ENGINES if got[engine] is None]
                 rem_failures[f"no correction result: {', '.join(missing)}"].append((case, {}))
                 continue
-            r = {engine: {"import": n[engine], "steps": [remediation.normalise_step(s) for s in got[engine]["steps"]],
-                          "final": remediation.normalise_final(got[engine]["final"])} for engine in ENGINES}
+            r = {
+                engine: {
+                    "import": n[engine],
+                    "steps": [remediation.normalise_step(s) for s in got[engine]["steps"]],
+                    "final": remediation.normalise_final(got[engine]["final"]),
+                }
+                for engine in ENGINES
+            }
             rem_cases.append(case)
-            rem_steps.update(f"{s['action']}:{o['status']}" for s, o in zip(case["steps"], r["api"]["steps"]))
+            rem_steps.update(
+                f"{s['action']}:{o['status']}" for s, o in zip(case["steps"], r["api"]["steps"])
+            )
             for engine in ENGINES:
                 for i, step in enumerate(r[engine]["steps"], start=1):
                     if step["status"] == "crash":
                         crashes.append((case, engine, f"correction step {i}: {step['message']}"))
                 if r[engine]["final"].get("status") == "crash":
-                    crashes.append((case, engine, "after corrections: " + r[engine]["final"]["message"]))
-            kinds = [f"{engine}: {', '.join(d)}" for engine in ("desktop", "web")
-                     if (d := remediation.compare(r["api"], r[engine], engine))]
+                    crashes.append(
+                        (case, engine, "after corrections: " + r[engine]["final"]["message"])
+                    )
+            kinds = [
+                f"{engine}: {', '.join(d)}"
+                for engine in ("desktop", "web")
+                if (d := remediation.compare(r["api"], r[engine], engine))
+            ]
             if r["api"]["final"].get("integrity") != "verified":
                 kinds.insert(0, f"api: integrity {r['api']['final'].get('integrity')}")
             if kinds:
                 rem_failures[" ; ".join(kinds)].append((case, r))
 
     elapsed = time.monotonic() - started
-    print(f"Differential import test: {len(cases)} cases (seed {args.seed}, scale {args.scale}) in {elapsed:.1f}s"
-          f" (engines run in parallel; " + ", ".join(f"{k} {v:.1f}s" for k, v in timings.items())
-          + f"; CPU: python {cpu(False):.0f}s, node {cpu(True):.0f}s)")
+    print(
+        f"Differential import test: {len(cases)} cases (seed {args.seed}, scale {args.scale}) in {elapsed:.1f}s"
+        f" (engines run in parallel; "
+        + ", ".join(f"{k} {v:.1f}s" for k, v in timings.items())
+        + f"; CPU: python {cpu(False):.0f}s, node {cpu(True):.0f}s)"
+    )
     by_family = defaultdict(int)
     for c in cases:
         by_family[c["family"]] += 1
     print("  families: " + ", ".join(f"{k}={v}" for k, v in sorted(by_family.items())))
-    differing = {c["name"] for v in seen.values() for c, _ in v} | {c["name"] for v in failures.values() for c, _ in v}
+    differing = {c["name"] for v in seen.values() for c, _ in v} | {
+        c["name"] for v in failures.values() for c, _ in v
+    }
     print(f"  same meaning on API, Desktop and Web: {len(cases) - len(differing)}")
-    print(f"  differing, explained by the list: {len({c['name'] for v in seen.values() for c, _ in v})}")
+    print(
+        f"  differing, explained by the list: {len({c['name'] for v in seen.values() for c, _ in v})}"
+    )
     accepted_names = {case["name"] for case, _, _ in tolerated_accepted}
     for entry in entries:
         listed = seen.get(entry["id"], [])
         refused_everywhere = sum(c["name"] not in accepted_names for c, _ in listed)
-        print(f"    [{entry['kind']:11}] {entry['id']}: {len(listed)} cases, refused by every engine: {refused_everywhere}")
+        print(
+            f"    [{entry['kind']:11}] {entry['id']}: {len(listed)} cases, refused by every engine: {refused_everywhere}"
+        )
     planned = sum(1 for c in cases if c.get("steps"))
-    print(f"  corrections: {len(rem_cases)} imports corrected on API, Desktop and Web ({planned} planned, "
-          f"{sum(len(c['steps']) for c in rem_cases)} decisions; API outcomes "
-          + ", ".join(f"{k}={v}" for k, v in sorted(rem_steps.items())) + ")")
-    print(f"    same steps, effective report and ledger on every engine: {len(rem_cases) - sum(map(len, rem_failures.values()))}")
-    print("    paths: API POST /remediations + /integrity replay; Desktop LocalStore.remediateRow + verifyImport replay;"
-          " Web mock remediateImport (no replay integrity check of its own: 'unavailable', never counted as verified)")
-    unseen = [e["id"] for e in entries if not seen.get(e["id"]) and e["kind"] != "in-progress"] if not args.family else []
-    resolved = [e["id"] for e in entries if not seen.get(e["id"]) and e["kind"] == "in-progress"] if not args.family else []
+    print(
+        f"  corrections: {len(rem_cases)} imports corrected on API, Desktop and Web ({planned} planned, "
+        f"{sum(len(c['steps']) for c in rem_cases)} decisions; API outcomes "
+        + ", ".join(f"{k}={v}" for k, v in sorted(rem_steps.items()))
+        + ")"
+    )
+    print(
+        f"    same steps, effective report and ledger on every engine: {len(rem_cases) - sum(map(len, rem_failures.values()))}"
+    )
+    print(
+        "    paths: API POST /remediations + /integrity replay; Desktop LocalStore.remediateRow + verifyImport replay;"
+        " Web mock remediateImport (no replay integrity check of its own: 'unavailable', never counted as verified)"
+    )
+    unseen = (
+        [e["id"] for e in entries if not seen.get(e["id"]) and e["kind"] != "in-progress"]
+        if not args.family
+        else []
+    )
+    resolved = (
+        [e["id"] for e in entries if not seen.get(e["id"]) and e["kind"] == "in-progress"]
+        if not args.family
+        else []
+    )
     defects = [e["id"] for e in entries if e["kind"] != "intentional" and seen.get(e["id"])]
-    ok = not failures and not crashes and not unseen and not integrity and not tolerated_accepted and not rem_failures
+    ok = (
+        not failures
+        and not crashes
+        and not unseen
+        and not integrity
+        and not tolerated_accepted
+        and not rem_failures
+    )
     if defects and not args.allow_known_defects:
         ok = False
     for case, engine, message in crashes[: args.show * 5]:
@@ -424,8 +591,10 @@ def main() -> int:
     for case, status in integrity[: args.show * 5]:
         print(f"DESKTOP INTEGRITY {status} {case['name']} {case['note']!r}")
     for case, ids, n in tolerated_accepted[: args.show * 5]:
-        print(f"TOLERATED BUT NOT REFUSED EVERYWHERE {', '.join(ids)} {case['name']} {case['note']!r}: "
-              + ", ".join(f"{engine}={n[engine]['status']}" for engine in ENGINES))
+        print(
+            f"TOLERATED BUT NOT REFUSED EVERYWHERE {', '.join(ids)} {case['name']} {case['note']!r}: "
+            + ", ".join(f"{engine}={n[engine]['status']}" for engine in ENGINES)
+        )
     for signature, items in sorted(rem_failures.items(), key=lambda kv: -len(kv[1])):
         print(f"\nCORRECTIONS DIFFER ({len(items)} cases) {signature}")
         for case, r in sorted(items, key=lambda it: len(raw[it[0]["name"]]))[: args.show]:
@@ -434,17 +603,24 @@ def main() -> int:
                 print(f"    step {i}: row {step['row']} {step['action']} {step['new_value']!r}")
                 for engine in ENGINES:
                     if r and i <= len(r[engine]["steps"]):
-                        print(f"      {engine}: {remediation.brief_step(r[engine]['steps'][i - 1])}")
+                        print(
+                            f"      {engine}: {remediation.brief_step(r[engine]['steps'][i - 1])}"
+                        )
             for engine in ENGINES:
                 final = r[engine]["final"] if r else {}
                 if final.get("status") == "accepted":
-                    print(f"    final {engine}: integrity={final['integrity']} ledger={len(final['ledger'])} {differences.brief(final)}")
+                    print(
+                        f"    final {engine}: integrity={final['integrity']} ledger={len(final['ledger'])} {differences.brief(final)}"
+                    )
                 elif r:
                     print(f"    final {engine}: {final}")
     for entry_id in resolved:
-        print(f"RESOLVED in-progress difference (the engine now follows the policy; drop the entry): {entry_id}")
+        print(
+            f"RESOLVED in-progress difference (the engine now follows the policy; drop the entry): {entry_id}"
+        )
     for entry_id in unseen:
         print(f"UNSEEN listed difference (stale list entry or generator gap): {entry_id}")
+
     def show(items):
         for case, n in sorted(items, key=lambda it: len(raw[it[0]["name"]]))[: args.show]:
             data = raw[case["name"]]
@@ -452,25 +628,45 @@ def main() -> int:
             print(f"    input: {data[:300]!r}{'...' if len(data) > 300 else ''}")
             for engine in ENGINES:
                 print(f"    {engine}: {differences.brief(n[engine])}")
+
     if args.examples:
         for entry_id in defects if args.examples == "defects" else list(seen):
-            print(f"\nLISTED [{kinds[entry_id]}] {entry_id} ({len(seen[entry_id])} cases), smallest:")
+            print(
+                f"\nLISTED [{kinds[entry_id]}] {entry_id} ({len(seen[entry_id])} cases), smallest:"
+            )
             show(seen[entry_id])
     for signature, items in sorted(failures.items(), key=lambda kv: -len(kv[1])):
         print(f"\nUNEXPLAINED ({len(items)} cases) {signature}")
         show(items)
     if defects:
-        print(f"\nKnown defects seen ({'allowed' if args.allow_known_defects else 'failing'}): {', '.join(defects)}")
+        print(
+            f"\nKnown defects seen ({'allowed' if args.allow_known_defects else 'failing'}): {', '.join(defects)}"
+        )
     if args.json:
-        args.json.write_text(json.dumps({
-            "seed": args.seed, "scale": args.scale, "remediation": args.remediation, "cases": len(cases), "seconds": round(elapsed, 1),
-            "explained": {k: [c["name"] for c, _ in v] for k, v in seen.items()},
-            "unexplained": {k: [c["name"] for c, _ in v] for k, v in failures.items()},
-            "crashes": [[c["name"], e, m[:500]] for c, e, m in crashes],
-            "tolerated_not_refused": [c["name"] for c, _, _ in tolerated_accepted],
-            "corrections": {"cases": len(rem_cases),
-                            "differing": {k: [c["name"] for c, _ in v] for k, v in rem_failures.items()}},
-        }, ensure_ascii=False, indent=1), encoding="utf-8")
+        args.json.write_text(
+            json.dumps(
+                {
+                    "seed": args.seed,
+                    "scale": args.scale,
+                    "remediation": args.remediation,
+                    "cases": len(cases),
+                    "seconds": round(elapsed, 1),
+                    "explained": {k: [c["name"] for c, _ in v] for k, v in seen.items()},
+                    "unexplained": {k: [c["name"] for c, _ in v] for k, v in failures.items()},
+                    "crashes": [[c["name"], e, m[:500]] for c, e, m in crashes],
+                    "tolerated_not_refused": [c["name"] for c, _, _ in tolerated_accepted],
+                    "corrections": {
+                        "cases": len(rem_cases),
+                        "differing": {
+                            k: [c["name"] for c, _ in v] for k, v in rem_failures.items()
+                        },
+                    },
+                },
+                ensure_ascii=False,
+                indent=1,
+            ),
+            encoding="utf-8",
+        )
     print("\nRESULT: " + ("PASS" if ok else "FAIL"))
     return 0 if ok else 1
 
