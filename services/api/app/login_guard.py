@@ -168,19 +168,53 @@ def get_hmac_secret() -> bytes:
     return secret.encode("utf-8")
 
 
+def throttle_key(email: str, tenant_slug: str | None) -> str:
+    """Throttling subject: the typed email, scoped to the typed organization when there is one.
+
+    One email may exist in several tenants, so failures against `site-a` must neither spend
+    nor flag the account of the same email in `site-b`. Sign-in passes the organization of the
+    account the request resolves to, when it resolves (main.login_throttle_key), so a bare
+    email and its organization-qualified spelling share one counter; otherwise the typed
+    organization. A NUL separates the parts; the login request refuses control characters in
+    the email, so a bare email cannot forge a scoped key.
+    """
+    email = email.strip().lower()
+    return email if tenant_slug is None else f"{tenant_slug}\x00{email}"
+
+
 def identifier_hash(email: str) -> str:
     secret = get_hmac_secret()
     return hmac.new(secret, email.strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+def throttle_ip(ip: str) -> str:
+    """One spelling per client address for the per-IP counters.
+
+    ``::ffff:192.0.2.1`` (IPv4-mapped, what a dual-stack listener reports) and ``192.0.2.1`` are
+    one client; ``2001:DB8::1`` and ``2001:db8:0::1`` are one address; and an IPv6 client controls
+    its whole /64 (one subnet per site or household, like an IPv4 NAT), so IPv6 counts per /64.
+    A zone index (``fe80::1%eth0``) is dropped. A value that is not an IP literal is kept as typed.
+    """
+    text = ip.strip()
+    try:
+        address = ipaddress.ip_address(text.split("%", 1)[0])
+    except ValueError:
+        return text
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.IPv6Network((address, 64), strict=False))
+    return str(address)
+
+
 def ip_digest(ip: str) -> str:
     secret = get_hmac_secret()
-    return hmac.new(secret, ip.strip().encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.new(secret, throttle_ip(ip).encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def account_ip_digest(email: str, ip: str) -> str:
     secret = get_hmac_secret()
-    payload = f"{email.strip().lower()}|{ip.strip()}".encode("utf-8")
+    payload = f"{email.strip().lower()}|{throttle_ip(ip)}".encode("utf-8")
     return hmac.new(secret, payload, hashlib.sha256).hexdigest()
 
 
@@ -331,3 +365,34 @@ def prune_login_failures(db: Session, older_than: timedelta = timedelta(days=1))
     db.execute(delete(MfaChallenge).where(MfaChallenge.expires_at < datetime.now(timezone.utc)))
     db.commit()
     return int(cast(CursorResult, result).rowcount or 0)
+
+
+class StepUp:
+    """Throttle for actions that re-enter a password (or a second-factor code) with a session.
+
+    A stolen bearer token must not let someone guess the owner's password or TOTP code without
+    limit, so these failures are counted like sign-in failures: per account+IP pair (hard lock),
+    per IP (shared with sign-in) and across addresses for the account (spray guard, which here
+    refuses outright because nothing correct has to get through for a sensitive action).
+    The key is the account itself, so it never collides with an email-based sign-in key.
+    Construct it BEFORE taking row locks (it takes advisory locks, like sign-in does).
+    """
+
+    def __init__(self, db: Session, user_id: str, tenant_id: str, request: Request):
+        self.db = db
+        self.ip = resolve_client_ip(request)
+        self.key = f"step-up\x00{tenant_id}\x00{user_id}"
+        self.subject = enforce_login_limit(db, self.key, self.ip)
+        if check_distributed_spray(db, self.key):
+            raise HTTPException(
+                status_code=429,
+                detail="Too many failed confirmations for this account. Try again later.",
+                headers={"Retry-After": "60"},
+            )
+
+    def failed(self) -> None:
+        """Record a wrong password/code durably (commits) before the caller answers 401."""
+        register_login_failure(self.db, self.subject, client_ip=self.ip, email=self.key)
+
+    def succeeded(self) -> None:
+        clear_login_failures(self.db, self.subject, client_ip=self.ip, email=self.key)

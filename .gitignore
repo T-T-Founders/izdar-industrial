@@ -39,3 +39,6 @@ apps/web/next-env.d.ts
 *.sqlite-shm
 backups/
 release/
+
+# Separate Store package output; never commit packages or test certificates.
+apps/desktop/store-release/

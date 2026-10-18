@@ -102,14 +102,23 @@ jobs:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npm run build:win
-      - name: Validate Windows Authenticode signature
+      - name: Validate Windows Authenticode signature and pinned publisher
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          # Exact certificate subject common name of the IZDAR publisher (repository variable).
+          IZDAR_WINDOWS_PUBLISHER: ${{ vars.IZDAR_WINDOWS_PUBLISHER }}
         run: |
+          if ([string]::IsNullOrWhiteSpace($env:IZDAR_WINDOWS_PUBLISHER)) { throw 'Set the IZDAR_WINDOWS_PUBLISHER repository variable: a valid signature from any publisher is not enough' }
           $installer = Get-ChildItem apps/desktop/release -Filter '*-Setup.exe' | Select-Object -First 1
           if (-not $installer) { throw 'Windows installer not produced' }
           $signature = Get-AuthenticodeSignature $installer.FullName
           if ($signature.Status -ne 'Valid') { throw ('Invalid installer signature: ' + $signature.Status) }
+          $publisher = $signature.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+          if ($publisher -cne $env:IZDAR_WINDOWS_PUBLISHER) { throw ('Installer signed by an unexpected publisher: ' + $publisher) }
+          New-Item -ItemType Directory -Force apps/desktop/signature-evidence | Out-Null
+          [ordered]@{ platform = 'windows'; sha256 = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); status = [string]$signature.Status; publisher = $publisher; expected_publisher = $env:IZDAR_WINDOWS_PUBLISHER; thumbprint = $signature.SignerCertificate.Thumbprint } |
+            ConvertTo-Json | Set-Content -Encoding utf8NoBOM apps/desktop/signature-evidence/windows.json
       - name: Build, sign and notarize universal macOS DMG and ZIP
         if: runner.os == 'macOS'
         working-directory: apps/desktop
@@ -120,16 +129,57 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: npm run build:mac
-      - name: Verify macOS app bundle signature
+      - name: Verify published macOS artifacts (ZIP and DMG contents) and pinned team
         if: runner.os == 'macOS'
         working-directory: apps/desktop
         shell: bash
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          app_path="$(find release -type d -name 'IZDAR Industrial.app' -print -quit)"
-          test -n "$app_path"
-          codesign --verify --deep --strict --verbose=2 "$app_path"
-          codesign -dv --verbose=2 "$app_path" 2>&1 | grep 'Authority=Developer ID Application'
+          # Failures inside $(verify_app ...) must abort the job, not just yield an empty value.
+          shopt -s inherit_errexit
+          test -n "$APPLE_TEAM_ID"
+          zip_path="$(find release -maxdepth 1 -name '*-macOS-universal.zip' -print -quit)"
+          dmg_path="$(find release -maxdepth 1 -name '*-macOS-universal.dmg' -print -quit)"
+          test -n "$zip_path"
+          test -n "$dmg_path"
+          mkdir -p signature-evidence
+          work="$(mktemp -d)"
+          mount_point=""
+          cleanup() {
+            if [[ -n "$mount_point" ]]; then hdiutil detach "$mount_point" -quiet || hdiutil detach -force "$mount_point" -quiet || true; fi
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+          # Verifies the .app inside a published artifact and prints its TeamIdentifier. Any failure fails the job.
+          verify_app() {
+            local app="$1" details team
+            test -d "$app"
+            codesign --verify --deep --strict --verbose=2 "$app" >&2
+            details="$(codesign -dv --verbose=2 "$app" 2>&1)"
+            grep -q 'Authority=Developer ID Application' <<<"$details"
+            # A valid Developer ID from another team is not the IZDAR publisher.
+            team="$(sed -n 's/^TeamIdentifier=//p' <<<"$details")"
+            test "$team" = "$APPLE_TEAM_ID"
+            printf '%s' "$team"
+          }
+          write_evidence() {
+            node -e 'const [file,out,team,expected]=process.argv.slice(1);const h=require("crypto").createHash("sha256").update(require("fs").readFileSync(file)).digest("hex");require("fs").writeFileSync(out,JSON.stringify({platform:"macos",artifact:require("path").basename(file),sha256:h,status:"Valid",publisher:team,expected_publisher:expected},null,2))' "$1" "$2" "$3" "$APPLE_TEAM_ID"
+          }
+          # ZIP: unpack the exact published archive (ditto preserves bundle metadata) and verify the app inside it.
+          mkdir "$work/zip"
+          ditto -x -k "$zip_path" "$work/zip"
+          zip_app="$(find "$work/zip" -maxdepth 2 -type d -name 'IZDAR Industrial.app' -print -quit)"
+          zip_team="$(verify_app "$zip_app")"
+          write_evidence "$zip_path" signature-evidence/macos-zip.json "$zip_team"
+          # DMG: mount the exact published image read-only and verify the app inside it.
+          attach="$(hdiutil attach -nobrowse -readonly -noverify -noautoopen "$dmg_path")"
+          mount_point="$(sed -n 's#.*\(/Volumes/.*\)$#\1#p' <<<"$attach" | tail -n 1)"
+          test -n "$mount_point"
+          dmg_app="$(find "$mount_point" -maxdepth 2 -type d -name 'IZDAR Industrial.app' -print -quit)"
+          dmg_team="$(verify_app "$dmg_app")"
+          write_evidence "$dmg_path" signature-evidence/macos-dmg.json "$dmg_team"
       - name: Verify platform update metadata
         working-directory: apps/desktop
         shell: bash
@@ -164,6 +214,12 @@ jobs:
             apps/desktop/release/*.zip
             apps/desktop/release/*.yml
             apps/desktop/release/*.blockmap
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: izdar-signature-${{ matrix.runner }}
+          if-no-files-found: error
+          retention-days: 7
+          path: apps/desktop/signature-evidence/*.json
 
   publish-draft:
     permissions:
@@ -184,6 +240,11 @@ jobs:
           pattern: izdar-release-*
           path: release-dist
           merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: izdar-signature-*
+          path: signature-evidence
+          merge-multiple: true
       - name: Assert installers and metadata are complete
         shell: bash
         run: |
@@ -194,7 +255,7 @@ jobs:
           test -s release-dist/latest.yml
           test -s release-dist/latest-mac.yml
           node apps/desktop/scripts/release-assets.cjs release-dist
-          node apps/desktop/scripts/release-manifest.cjs release-dist "$RELEASE_TAG" "$GITHUB_SHA" signed
+          node apps/desktop/scripts/release-manifest.cjs release-dist "$RELEASE_TAG" "$GITHUB_SHA" signed signature-evidence
       - name: Stage signed local-first installers as a draft GitHub Release
         shell: bash
         run: |

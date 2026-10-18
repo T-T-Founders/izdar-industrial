@@ -9,10 +9,20 @@ from alembic import command
 from alembic.config import Config
 from app.main import app
 from app.database import get_db
+from app.db_safety import reset_on_checkin
 from app.models import Base, Tenant, Facility, User
 from app.security import hash_password
 
 PASSWORD = "SampleOnlyPassword_12345"
+
+
+def pytest_configure(config):
+    # CI sets IZDAR_REQUIRE_POSTGRESQL=1: without a PostgreSQL URL every PostgreSQL-only test
+    # (races, triggers, populated upgrades) would be skipped and the run would still be green.
+    if os.getenv("IZDAR_REQUIRE_POSTGRESQL") == "1" and not os.getenv(
+        "IZDAR_DATABASE_URL", ""
+    ).startswith("postgresql"):
+        raise pytest.UsageError("IZDAR_REQUIRE_POSTGRESQL=1 needs a PostgreSQL IZDAR_DATABASE_URL")
 
 
 @pytest.fixture(
@@ -38,6 +48,8 @@ def workspace(tmp_path, monkeypatch, request):
     else:
         db_engine = create_engine("sqlite+pysqlite:///" + str(tmp_path / "db.sqlite"))
         Base.metadata.create_all(db_engine)
+    # The production engine (app.database.engine) installs the same pool hygiene.
+    reset_on_checkin(db_engine)
     session_factory = sessionmaker(db_engine, expire_on_commit=False)
     with session_factory() as db:
         first = Tenant(slug="site-a", name="Client A")
@@ -81,6 +93,36 @@ def workspace(tmp_path, monkeypatch, request):
             administrator.dispose()
 
 
+@pytest.fixture
+def migrated_postgresql():
+    """Engine on a fresh schema of IZDAR_DATABASE_URL upgraded to head by the real migrations.
+
+    The migration checks used to read the database's default schema and so depended on someone
+    having run `alembic upgrade head` on it first (CI does; a local database often has not been):
+    on an unmigrated database they failed with "relation does not exist" instead of checking the
+    revisions. Skipped without a PostgreSQL URL.
+    """
+    url = os.getenv("IZDAR_DATABASE_URL", "")
+    if not url.startswith("postgresql"):
+        pytest.skip("PostgreSQL migration checks require IZDAR_DATABASE_URL")
+    schema = "qa_" + uuid.uuid4().hex
+    administrator = create_engine(url)
+    with administrator.begin() as connection:
+        connection.execute(text(f'CREATE SCHEMA "{schema}"'))
+    engine = create_engine(url, connect_args={"options": "-csearch_path=" + schema})
+    try:
+        config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
+        with engine.begin() as connection:
+            config.attributes["connection"] = connection
+            command.upgrade(config, "head")
+        yield engine
+    finally:
+        engine.dispose()
+        with administrator.begin() as connection:
+            connection.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))
+        administrator.dispose()
+
+
 @pytest.fixture(autouse=True)
 def allow_sqlite_for_tests(monkeypatch):
     # engine() refuses non-PostgreSQL URLs unless this opt-in is set (tests only).
@@ -91,3 +133,13 @@ def allow_sqlite_for_tests(monkeypatch):
 def existing_demo_endpoints_only(request, monkeypatch):
     if request.node.name in ("test_endpoint_upload", "test_endpoint_reject_large_payload"):
         monkeypatch.setenv("IZDAR_ENABLE_PUBLIC_DEMO", "1")
+
+
+@pytest.fixture(autouse=True)
+def fresh_integrity_cache():
+    # Tests monkeypatch engines and edit stored rows; never let a verdict outlive its test.
+    from app.integrity import clear_integrity_cache
+
+    clear_integrity_cache()
+    yield
+    clear_integrity_cache()

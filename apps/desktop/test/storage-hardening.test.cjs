@@ -6,6 +6,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { LocalStore } = require("../src/storage.cjs");
+const { rawRun, raw, downgradeToV15 } = require("./helpers/import-guards.cjs");
 
 const HEAD = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n";
 const day = (prefix, values, start = Date.UTC(2026, 9, 1)) => Buffer.from(HEAD + values.map((v, i) =>
@@ -34,7 +35,7 @@ test("one damaged import is reported, not contagious", async t => {
   const { store, site } = await open(t);
   const bad = await store.importCsv(site.id, "a.csv", day("a", normal(24)));
   const good = await store.importCsv(site.id, "b.csv", day("b", normal(24), Date.UTC(2026, 9, 2)));
-  store.db.run("UPDATE imports SET records_json='{oops', summary_json='{oops' WHERE id=?", [bad.id]);
+  rawRun(store, "UPDATE imports SET records_json='{oops', summary_json='{oops' WHERE id=?", [bad.id]);
   assert.equal(store.verifyImport(bad.id).status, "mismatch");
   assert.throws(() => store.getImport(bad.id), /повреждены/);
   await assert.rejects(store.remediateRow(bad.id, 2, "replace", "1", "Synthetic"), /Целостность импорта нарушена/);
@@ -50,9 +51,9 @@ test("edits to stored inputs are caught even when today's result does not change
   const original = store.db.exec("SELECT screening_options_json, created_at, filename FROM imports")[0].values[0];
   for (const [column, value] of [["screening_options_json", JSON.stringify({ ...JSON.parse(original[0]), reporting_utc_offset_minutes: 301 })],
     ["created_at", original[1].replace(/\.(\d{3})Z$/, (_, ms) => "." + String((Number(ms) + 1) % 1000).padStart(3, "0") + "Z")], ["filename", "other.csv"]]) {
-    store.db.run("UPDATE imports SET " + column + "=? WHERE id=?", [value, report.id]);
+    rawRun(store, "UPDATE imports SET " + column + "=? WHERE id=?", [value, report.id]);
     assert.equal(store.verifyImport(report.id).status, "mismatch", column);
-    store.db.run("UPDATE imports SET screening_options_json=?, created_at=?, filename=? WHERE id=?", [...original, report.id]);
+    rawRun(store, "UPDATE imports SET screening_options_json=?, created_at=?, filename=? WHERE id=?", [...original, report.id]);
     assert.equal(store.verifyImport(report.id).status, "verified");
   }
 });

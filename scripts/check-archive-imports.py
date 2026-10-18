@@ -50,6 +50,13 @@ ALLOWLIST: dict[tuple[str, str], tuple[frozenset[str], str]] = {
         "Same as ingestion_v2: stored-snapshot resolution for check_conversion/converter_warnings.",
     ),
     (
+        "services/api/app/ingestion_v4.py",
+        "services/api/app/contracts.py",
+    ): (
+        frozenset({"batch_contract"}),
+        "Same as ingestion_v3: stored-snapshot resolution for the openxml-v4 replay.",
+    ),
+    (
         "apps/desktop/src/accounting.cjs",
         "apps/desktop/src/contracts.cjs",
     ): (

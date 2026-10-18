@@ -4,13 +4,16 @@
  * the local SQLite file, CSV input and plant data are NEVER uploaded.
  */
 const { dialog } = require("electron");
-const { autoUpdater } = require("electron-updater");
+// Loaded only after the Store guard, including accidental direct callers.
+let autoUpdater;
 const SIX_HOURS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK = 30 * 1000;
 let scheduled = false;
 let activeWindow = null;
 let prepareInstall = null;
 function scheduleUpdates(windowRef, beforeInstall) {
+  if (require("./distribution.cjs").isMicrosoftStore()) return false;
+  autoUpdater ||= require("electron-updater").autoUpdater;
   // Refresh process-level callbacks when macOS replaces the BrowserWindow.
   activeWindow = windowRef;
   prepareInstall = beforeInstall;

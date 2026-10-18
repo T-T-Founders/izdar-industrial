@@ -39,8 +39,8 @@ def main() -> None:
     with Session(engine()) as db:
         if db.scalar(select(Tenant).where(Tenant.slug == slug)):
             raise SystemExit("Tenant already exists; refusing to overwrite")
-        if db.scalar(select(User).where(User.email == email)):
-            raise SystemExit("Admin email already exists; refusing to overwrite")
+        # The tenant is new, so the email cannot collide inside it
+        # (uq_users_tenant_email); the same person may administer other tenants.
         tenant = Tenant(slug=slug, name=values["IZDAR_BOOTSTRAP_TENANT_NAME"])
         db.add(tenant)
         db.flush()

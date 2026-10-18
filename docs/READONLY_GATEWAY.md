@@ -122,6 +122,12 @@ responsibilities; this CLI does not pretend to supply a 24/7 service or retentio
 policy. `backup` uses SQLite's WAL-inclusive backup API, verifies the actual copy,
 then publishes it exclusively. Stop collectors before replacing a live spool with
 a separately verified backup. Do not copy just an open `.sqlite` file without WAL.
+The CLI refuses an existing spool file that is not a complete SQLite database (empty or cut
+inside its 100-byte header) instead of starting a new journal in it. A zero-byte file is what an
+interrupted spool creation leaves, but it is also what a spool truncated by damage looks like, so
+the CLI refuses it with `empty_spool_requires_reinitialize_flag`; only `collect
+--reinitialize-empty-spool` starts a new journal in it, after the operator has confirmed that no
+evidence was lost. The flag never applies to a non-empty damaged file.
 
 JSON exports are paged (`--limit` 1–250, `--after` sequence) and include the explicit
 `next_after`; they do not cap a run at 100 observations. Pin subsequent pages and
@@ -139,8 +145,12 @@ guards are local integrity checks, not device attestation, employee RBAC, a trus
 timestamp, a signature or protection against an attacker who can replace the whole
 database and its external anchors. Preserve exported roots/backups separately.
 
-`gateway_v1.py` and `spool_schema_v1.py` are frozen in the gateway's separate
-`archive-sha256.json`; future decoding/export/schema changes need new versions.
+`gateway_v1.py`, `spool_schema_v1.py` and `spool.py` (journal manifest, chain and
+export semantics) are frozen in the gateway's separate `archive-sha256.json`;
+future decoding/export/schema/journal changes need new versions. The spool file is
+created owner-only (0600; SQLite gives `-wal`/`-shm` the same mode) on POSIX, and a
+cached verification is invalidated by any write or schema change, including one
+made through the same connection.
 The shared 44-file replay archive is unchanged and still independently verified.
 
 ## CSV compatibility and honest quantities

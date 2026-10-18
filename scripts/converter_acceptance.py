@@ -109,6 +109,9 @@ def build(
         with zipfile.ZipFile(out, "w", method) as archive:
             for name, body in parts.items():
                 info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                # ZipInfo rewrites os.sep to "/" on Windows; hostile names must
+                # reach the converter byte-for-byte on every OS.
+                info.filename = name
                 info.compress_type = method
                 archive.writestr(info, body if isinstance(body, bytes) else body.encode("utf-8"))
             archive.comment = comment
@@ -941,6 +944,98 @@ def hand_cases() -> list[tuple[str, bytes, dict[str, Any]]]:  # noqa: C901 - fla
         )
     add("valid-zip-directory-entry", build({**base_parts(), "xl/media/": b""}), accept(BASIC_CSV))
     return cases
+
+
+def typed_cases() -> list[tuple[str, bytes, dict[str, Any]]]:
+    """Typed-cell class (conversion openxml-v4): (name, workbook, expectation).
+
+    The value cell of an otherwise canonical workbook is a boolean, an error, or a literal that
+    does not survive the conversion to a double. The API converter (openxml-v4) and Desktop
+    intake-v4 must give the same canonical CSV: a boolean/error stays text (TRUE, #DIV/0!) and a
+    lossy literal becomes ``unrepresentable:<literal>``, so the v5 validators reject the row as
+    invalid_number on both sides.
+    """
+    out: list[tuple[str, bytes, dict[str, Any]]] = []
+
+    def value_row(value: str) -> list[str]:
+        return [*ROW[:5], value, *ROW[6:]]
+
+    def add(name: str, cell_xml: str, expectation: dict[str, Any]) -> None:
+        out.append((name, build(base_parts(with_cell("F2", cell_xml))), expectation))
+
+    def inline_text(text: str) -> str:
+        return inline("F2", text)
+
+    add("typed-boolean-true", '<c r="F2" t="b"><v>1</v></c>', accept(csv_of([value_row("TRUE")])))
+    add("typed-boolean-false", '<c r="F2" t="b"><v>0</v></c>', accept(csv_of([value_row("FALSE")])))
+    add("typed-boolean-two", '<c r="F2" t="b"><v>2</v></c>', reject("boolean"))
+    add("typed-boolean-empty", '<c r="F2" t="b"></c>', reject("boolean"))
+    add(
+        "typed-error-div0",
+        '<c r="F2" t="e"><v>#DIV/0!</v></c>',
+        accept(csv_of([value_row("#DIV/0!")])),
+    )
+    add("typed-error-na", '<c r="F2" t="e"><v>#N/A</v></c>', accept(csv_of([value_row("#N/A")])))
+    add("typed-error-without-hash", '<c r="F2" t="e"><v>5</v></c>', reject("error cell"))
+    add(
+        "lossy-underflow-number",
+        '<c r="F2"><v>1e-400</v></c>',
+        accept(csv_of([value_row("unrepresentable:1e-400")])),
+    )
+    add(
+        "lossy-underflow-text",
+        inline_text("1e-400"),
+        accept(csv_of([value_row("unrepresentable:1e-400")])),
+    )
+    add(
+        "lossy-overflow-text",
+        inline_text("1e999"),
+        accept(csv_of([value_row("unrepresentable:1e999")])),
+    )
+    add(
+        "lossy-negative-overflow-text",
+        inline_text("-2.5E+400"),
+        accept(csv_of([value_row("unrepresentable:-2.5E+400")])),
+    )
+    add(
+        "lossy-subnormal-text",
+        inline_text("5e-324"),
+        accept(csv_of([value_row("unrepresentable:5e-324")])),
+    )
+    add(
+        "lossy-long-fraction-text",
+        inline_text("0." + "0" * 399 + "1"),
+        accept(csv_of([value_row("unrepresentable:0." + "0" * 399 + "1")])),
+    )
+    # Past the 400-digit bound the literal is not examined (same on Desktop): documented gap.
+    add(
+        "unexamined-over-long-fraction-text",
+        inline_text("0." + "0" * 400 + "1"),
+        accept(csv_of([value_row("0." + "0" * 400 + "1")])),
+    )
+    add(
+        "lossless-zero-exponent",
+        inline_text("0e-400"),
+        accept(csv_of([value_row("0e-400")])),
+    )
+    add(
+        "lossless-smallest-normal",
+        inline_text("2.2250738585072014e-308"),
+        accept(csv_of([value_row("2.2250738585072014e-308")])),
+    )
+    add("lossless-ordinary", '<c r="F2"><v>1.5</v></c>', accept(BASIC_CSV))
+    add("lossless-ordinary-exponent", inline_text("1e-5"), accept(csv_of([value_row("1e-5")])))
+    add(
+        "lossy-decimal-comma-text",
+        inline_text("1,0e-400"),
+        accept(csv_of([value_row("unrepresentable:1,0e-400")])),
+    )
+    add(
+        "lossy-padded-text",
+        inline_text("  1e-400  "),
+        accept(csv_of([value_row("unrepresentable:1e-400")])),
+    )
+    return out
 
 
 def _wide_csv() -> str:

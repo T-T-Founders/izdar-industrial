@@ -1,0 +1,70 @@
+{
+ "description": "Synthetic API/Desktop import parity corpus (ruleset unified-2026-10-14-v5). Not plant data.",
+ "facility_code": "PLANTA",
+ "steps": [
+  {
+   "op": "import",
+   "filename": "day1.csv",
+   "csv": "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\nd1-0,PLANTA,S1,2026-09-01T00:00:00Z,CO2,5.252,kg,raw\nd1-1,PLANTA,S1,2026-09-01T01:00:00Z,CO2,5.224,kg,raw\nd1-2,PLANTA,S1,2026-09-01T02:00:00Z,CO2,4.867,kg,raw\nd1-3,PLANTA,S1,2026-09-01T03:00:00Z,CO2,4.705,kg,raw\nd1-4,PLANTA,S1,2026-09-01T04:00:00Z,CO2,4.975,kg,raw\nd1-5,PLANTA,S1,2026-09-01T05:00:00Z,CO2,5.281,kg,raw\nd1-6,PLANTA,S1,2026-09-01T06:00:00Z,CO2,5.175,kg,raw\nd1-7,PLANTA,S1,2026-09-01T07:00:00Z,CO2,4.812,kg,raw\nd1-8,PLANTA,S1,2026-09-01T08:00:00Z,CO2,4.724,kg,raw\nd1-9,PLANTA,S1,2026-09-01T09:00:00Z,CO2,5.040,kg,raw\nd1-10,PLANTA,S1,2026-09-01T10:00:00Z,CO2,5.297,kg,raw\nd1-11,PLANTA,S1,2026-09-01T11:00:00Z,CO2,5.119,kg,raw\nd1-12,PLANTA,S1,2026-09-01T12:00:00Z,CO2,4.766,kg,raw\nd1-13,PLANTA,S1,2026-09-01T13:00:00Z,CO2,4.756,kg,raw\nd1-14,PLANTA,S1,2026-09-01T14:00:00Z,CO2,5.103,kg,raw\nd1-15,PLANTA,S1,2026-09-01T15:00:00Z,CO2,5.299,kg,raw\nd1-16,PLANTA,S1,2026-09-01T16:00:00Z,CO2,5.057,kg,raw\nd1-17,PLANTA,S1,2026-09-01T17:00:00Z,CO2,4.731,kg,raw\nd1-18,PLANTA,S1,2026-09-01T18:00:00Z,CO2,4.799,kg,raw\nd1-19,PLANTA,S1,2026-09-01T19:00:00Z,CO2,5.161,kg,raw\nd1-20,PLANTA,S1,2026-09-01T20:00:00Z,CO2,5.287,kg,raw\nd1-21,PLANTA,S1,2026-09-01T21:00:00Z,CO2,4.992,kg,raw\nd1-22,PLANTA,S1,2026-09-01T22:00:00Z,CO2,4.709,kg,raw\nd1-23,PLANTA,S1,2026-09-01T23:00:00Z,CO2,4.852,kg,raw\nd1n-0,PLANTA,S2,2026-09-01T00:00:00Z,NOX,2.108,kg,raw\nd1n-1,PLANTA,S2,2026-09-01T01:00:00Z,NOX,1.974,kg,raw\nd1n-2,PLANTA,S2,2026-09-01T02:00:00Z,NOX,1.853,kg,raw\nd1n-3,PLANTA,S2,2026-09-01T03:00:00Z,NOX,1.800,kg,raw\nd1n-4,PLANTA,S2,2026-09-01T04:00:00Z,NOX,1.842,kg,raw\nd1n-5,PLANTA,S2,2026-09-01T05:00:00Z,NOX,1.958,kg,raw\nd1n-6,PLANTA,S2,2026-09-01T06:00:00Z,NOX,2.094,kg,raw\nd1n-7,PLANTA,S2,2026-09-01T07:00:00Z,NOX,2.185,kg,raw\nd1n-8,PLANTA,S2,2026-09-01T08:00:00Z,NOX,2.190,kg,raw\nd1n-9,PLANTA,S2,2026-09-01T09:00:00Z,NOX,2.105,kg,raw\nd1n-10,PLANTA,S2,2026-09-01T10:00:00Z,NOX,1.971,kg,raw\nd1n-11,PLANTA,S2,2026-09-01T11:00:00Z,NOX,1.850,kg,raw\nd1n-12,PLANTA,S2,2026-09-01T12:00:00Z,NOX,1.800,kg,raw\nd1n-13,PLANTA,S2,2026-09-01T13:00:00Z,NOX,1.844,kg,raw\nd1n-14,PLANTA,S2,2026-09-01T14:00:00Z,NOX,1.961,kg,raw\nd1n-15,PLANTA,S2,2026-09-01T15:00:00Z,NOX,2.097,kg,raw\nd1n-16,PLANTA,S2,2026-09-01T16:00:00Z,NOX,2.187,kg,raw\nd1n-17,PLANTA,S2,2026-09-01T17:00:00Z,NOX,2.189,kg,raw\nd1n-18,PLANTA,S2,2026-09-01T18:00:00Z,NOX,2.102,kg,raw\nd1n-19,PLANTA,S2,2026-09-01T19:00:00Z,NOX,1.968,kg,raw\nd1n-20,PLANTA,S2,2026-09-01T20:00:00Z,NOX,1.848,kg,raw\nd1n-21,PLANTA,S2,2026-09-01T21:00:00Z,NOX,1.800,kg,raw\nd1n-22,PLANTA,S2,2026-09-01T22:00:00Z,NOX,1.846,kg,raw\nd1n-23,PLANTA,S2,2026-09-01T23:00:00Z,NOX,1.964,kg,raw\n"
+  },
+  {
+   "op": "limits",
+   "limits": [
+    {
+     "indicator": "CO2",
+     "max_kg_per_observation": 15
+    }
+   ]
+  },
+  {
+   "op": "import",
+   "filename": "day2.csv",
+   "csv": "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\nd2-0,PLANTA,S1,2026-09-02T00:00:00Z,CO2,5.273,kg,raw\nd2-1,PLANTA,S1,2026-09-02T01:00:00Z,CO2,4.953,kg,raw\nd2-2,PLANTA,S1,2026-09-02T02:00:00Z,CO2,4.702,kg,raw\nd2-3,PLANTA,S1,2026-09-02T03:00:00Z,CO2,20,kg,raw\nd2-4,PLANTA,S1,2026-09-02T04:00:00Z,CO2,0.5,kg,raw\nd2-5,PLANTA,S1,2026-09-02T05:00:00Z,CO2,5,t,raw\nd2-6,PLANTA,S1,1999-12-31T23:00:00Z,CO2,4.890,kg,raw\nd2-7,PLANTA,S1,2026-09-02T07:00:00Z,CO2,\"5,000\",kg,raw\nd2-8,PLANTA,S1,2026-09-02T08:00:00Z,CO2,n/a,kg,raw\nd2-9,PLANTA,S1,2026-09-02T09:00:00Z,CO2,4.9,kg,raw\nd2-10,PLANTA,S1,2026-09-02T10:00:00Z,CO2,5.195,kg,raw\nd2-11,PLANTA,S1,2026-09-02T11:00:00Z,CO2,4.833,kg,raw\nd2-12,PLANTA,S1,2026-09-02T12:00:00Z,CO2,4.715,kg,raw\nd2-13,PLANTA,S1,2026-09-02T13:00:00Z,CO2,5.015,kg,raw\nd2-14,PLANTA,S1,2026-09-02T14:00:00Z,CO2,5.293,kg,raw\nd2-15,PLANTA,S1,2026-09-02T15:00:00Z,CO2,5.141,kg,raw\nd2-16,PLANTA,S1,2026-09-02T16:00:00Z,CO2,4.783,kg,raw\nd2-17,PLANTA,S1,2026-09-02T17:00:00Z,CO2,4.742,kg,raw\nd2-18,PLANTA,S1,2026-09-02T18:00:00Z,CO2,5.079,kg,raw\nd2-19,PLANTA,S1,2026-09-02T19:00:00Z,CO2,5.300,kg,raw\nd2-20,PLANTA,S1,2026-09-02T20:00:00Z,CO2,5.081,kg,raw\nd2-21,PLANTA,S1,2026-09-02T21:00:00Z,CO2,4.743,kg,raw\nd2-22,PLANTA,S1,2026-09-02T22:00:00Z,CO2,4.781,kg,raw\nd2-23,PLANTA,S1,2026-09-02T23:00:00Z,CO2,5.140,kg,raw\nd2n-0,PLANTA,S2,2026-09-02T00:00:00Z,NOX,1.917,kg,raw\nd2n-1,PLANTA,S2,2026-09-02T01:00:00Z,NOX,1.819,kg,raw\nd2n-2,PLANTA,S2,2026-09-02T02:00:00Z,NOX,1.807,kg,raw\nd2n-3,PLANTA,S2,2026-09-02T03:00:00Z,NOX,1.885,kg,raw\nd2n-4,PLANTA,S2,2026-09-02T04:00:00Z,NOX,2.017,kg,raw\nd2n-5,PLANTA,S2,2026-09-02T05:00:00Z,NOX,2.142,kg,raw\nd2n-6,PLANTA,S2,2026-09-02T06:00:00Z,NOX,2.150,kg,raw\nd2n-7,PLANTA,S2,2026-09-02T07:00:00Z,NOX,2.150,kg,raw\nd2n-8,PLANTA,S2,2026-09-02T08:00:00Z,NOX,2.150,kg,raw\nd2n-9,PLANTA,S2,2026-09-02T09:00:00Z,NOX,2.150,kg,raw\nd2n-10,PLANTA,S2,2026-09-02T10:00:00Z,NOX,2.150,kg,raw\nd2n-11,PLANTA,S2,2026-09-02T11:00:00Z,NOX,2.150,kg,raw\nd2n-12,PLANTA,S2,2026-09-02T12:00:00Z,NOX,2.150,kg,raw\nd2n-13,PLANTA,S2,2026-09-02T13:00:00Z,NOX,2.150,kg,raw\nd2n-14,PLANTA,S2,2026-09-02T14:00:00Z,NOX,2.150,kg,raw\nd2n-15,PLANTA,S2,2026-09-02T15:00:00Z,NOX,2.150,kg,raw\nd2n-16,PLANTA,S2,2026-09-02T16:00:00Z,NOX,2.161,kg,raw\nd2n-17,PLANTA,S2,2026-09-02T17:00:00Z,NOX,2.047,kg,raw\nd2n-18,PLANTA,S2,2026-09-02T18:00:00Z,NOX,1.911,kg,raw\nd2n-19,PLANTA,S2,2026-09-02T19:00:00Z,NOX,1.816,kg,raw\nd2n-20,PLANTA,S2,2026-09-02T20:00:00Z,NOX,1.808,kg,raw\nd2n-21,PLANTA,S2,2026-09-02T21:00:00Z,NOX,1.891,kg,raw\nd2n-22,PLANTA,S2,2026-09-02T22:00:00Z,NOX,2.024,kg,raw\nd2n-23,PLANTA,S2,2026-09-02T23:00:00Z,NOX,2.146,kg,raw\nd2-9,PLANTA,S1,2026-09-02T10:00:00Z,CO2,5.0,kg,raw\nd2-r,PLANTA,S1,2026-09-02T23:00:00Z,CO2,5.1,kg,rejected\n"
+  },
+  {
+   "op": "import",
+   "filename": "overlap.csv",
+   "csv": "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\nx-0,PLANTA,S1,2026-09-01T00:00:00Z,CO2,5.252,kg,raw\nx-1,PLANTA,S1,2026-09-01T01:00:00Z,CO2,5.224,kg,raw\nx-2,PLANTA,S1,2026-09-01T02:00:00Z,CO2,6.000,kg,raw\nx-3,PLANTA,S1,2026-09-01T03:00:00Z,CO2,4.705,kg,raw\nx-4,PLANTA,S1,2026-09-01T04:00:00Z,CO2,4.975,kg,raw\nx-5,PLANTA,S1,2026-09-01T05:00:00Z,CO2,5.281,kg,raw\n"
+  },
+  {
+   "op": "remediate",
+   "import": "day2.csv",
+   "row": 7,
+   "action": "confirm",
+   "reason": "Synthetic: unit confirmed by operator"
+  },
+  {
+   "op": "remediate",
+   "import": "day2.csv",
+   "row": 33,
+   "action": "confirm",
+   "reason": "Synthetic: stable process"
+  },
+  {
+   "op": "remediate",
+   "import": "day2.csv",
+   "row": 5,
+   "action": "replace",
+   "value": "5.2",
+   "reason": "Synthetic: transcription fix"
+  },
+  {
+   "op": "offset",
+   "minutes": 0
+  },
+  {
+   "op": "import",
+   "filename": "day3.csv",
+   "csv": "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\nd3-16,PLANTA,S1,2026-09-03T16:00:00Z,CO2,4.708,kg,raw\nd3-17,PLANTA,S1,2026-09-03T17:00:00Z,CO2,4.990,kg,raw\nd3-18,PLANTA,S1,2026-09-03T18:00:00Z,CO2,5.286,kg,raw\nd3-19,PLANTA,S1,2026-09-03T19:00:00Z,CO2,5.163,kg,raw\nd3-20,PLANTA,S1,2026-09-03T20:00:00Z,CO2,4.801,kg,raw\nd3-21,PLANTA,S1,2026-09-03T21:00:00Z,CO2,4.731,kg,raw\nd3-22,PLANTA,S1,2026-09-03T22:00:00Z,CO2,5.055,kg,raw\nd3-23,PLANTA,S1,2026-09-03T23:00:00Z,CO2,5.299,kg,raw\nd4-0,PLANTA,S1,2026-09-04T00:00:00Z,CO2,4.773,kg,raw\nd4-1,PLANTA,S1,2026-09-04T01:00:00Z,CO2,4.750,kg,raw\nd4-2,PLANTA,S1,2026-09-04T02:00:00Z,CO2,5.093,kg,raw\nd4-3,PLANTA,S1,2026-09-04T03:00:00Z,CO2,5.300,kg,raw\n"
+  },
+  {
+   "op": "offset",
+   "minutes": -150
+  },
+  {
+   "op": "import",
+   "filename": "day3-shifted.csv",
+   "csv": "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\nd3-16s,PLANTA,S1,2026-09-05T16:00:00Z,CO2,4.708,kg,raw\nd3-17s,PLANTA,S1,2026-09-05T17:00:00Z,CO2,4.990,kg,raw\nd3-18s,PLANTA,S1,2026-09-05T18:00:00Z,CO2,5.286,kg,raw\nd3-19s,PLANTA,S1,2026-09-05T19:00:00Z,CO2,5.163,kg,raw\nd3-20s,PLANTA,S1,2026-09-05T20:00:00Z,CO2,4.801,kg,raw\nd3-21s,PLANTA,S1,2026-09-05T21:00:00Z,CO2,4.731,kg,raw\nd3-22s,PLANTA,S1,2026-09-05T22:00:00Z,CO2,5.055,kg,raw\nd3-23s,PLANTA,S1,2026-09-05T23:00:00Z,CO2,5.299,kg,raw\nd4-0s,PLANTA,S1,2026-09-06T00:00:00Z,CO2,4.773,kg,raw\nd4-1s,PLANTA,S1,2026-09-06T01:00:00Z,CO2,4.750,kg,raw\nd4-2s,PLANTA,S1,2026-09-06T02:00:00Z,CO2,5.093,kg,raw\nd4-3s,PLANTA,S1,2026-09-06T03:00:00Z,CO2,5.300,kg,raw\n"
+  }
+ ]
+}

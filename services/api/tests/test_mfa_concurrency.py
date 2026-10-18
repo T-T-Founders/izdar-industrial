@@ -148,7 +148,7 @@ def test_login_or_reset_and_verify_have_no_lock_cycle(workspace, monkeypatch, op
         return client.post(
             f"/api/v1/admin/users/{uid}/password",
             headers={**admin, "X-Review-Role": "reset"},
-            json={"password": "SyntheticChangedPassword_98765"},
+            json={"password": "SyntheticChangedPassword_98765", "current_password": PASSWORD},
         )
 
     with instrument(factory, hook) as (engine, pids):
@@ -255,7 +255,10 @@ def test_pending_authenticated_action_rechecks_revoked_session(workspace, monkey
                 response = client.post(
                     f"/api/v1/admin/users/{uid}/password",
                     headers=admin,
-                    json={"password": "SyntheticChangedPassword_98765"},
+                    json={
+                        "password": "SyntheticChangedPassword_98765",
+                        "current_password": PASSWORD,
+                    },
                 )
                 assert response.status_code == 200
             finally:

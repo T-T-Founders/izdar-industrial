@@ -1,0 +1,74 @@
+name: Microsoft Store package QA
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'data/**'
+      - '.github/workflows/microsoft-store-package.yml'
+      # Runs the Windows unit tests that desktop-package-smoke.yml leaves to it on pull requests.
+      - '.github/workflows/desktop-package-smoke.yml'
+  workflow_dispatch:
+    inputs:
+      upload_store_artifact:
+        description: 'Upload unsigned Store submission candidate and provenance (1-day retention)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes this run; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  store-package:
+    name: Store AppX / Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Install pinned tooling and run mandatory unit/security tests
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm audit --audit-level=low
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build separate unsigned submission candidate
+        run: |
+          node scripts/configure.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:store
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Packaged accounting, Core, reports, import and recovery workers
+        run: node scripts/smoke-packaged-accounting.cjs 'store-release/win-unpacked/IZDAR Industrial.exe'
+      - name: Validate manifest, install, restart, update, recover and uninstall
+        run: |
+          $version = node -p "require('./package.json').version"
+          ./scripts/test-store-package.ps1 -Package "store-release/IZDAR-Industrial-$version-Microsoft-Store-x64.appx"
+      - name: Upload only unsigned submission candidate and provenance (explicit opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.upload_store_artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: IZDAR-Store-unsigned-submission-candidate
+          path: |
+            apps/desktop/store-release/*.appx
+            apps/desktop/store-release/store-provenance.json
+            apps/desktop/store-release/SHA256SUMS.txt
+          retention-days: 1
+          if-no-files-found: error

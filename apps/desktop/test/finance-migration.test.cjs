@@ -79,7 +79,7 @@ for (const collision of [false, true])
     }
     s = await LocalStore.open(dir);
     writer.close();
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 15);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 16);
     assert.deepEqual(s.getImport(x.importedReport.id), original);
     assert.deepEqual(s.remediationHistory(x.importedReport.id), history);
     assert.deepEqual(await s.core.verifyCoreClosure(x.period.id), closure);

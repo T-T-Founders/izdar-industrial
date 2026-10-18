@@ -60,6 +60,32 @@ tests then execute instead of being skipped. The test suite alone sets
 `IZDAR_ALLOW_SQLITE_TESTS=1` (see `services/api/tests/conftest.py`) to run its
 SQLite parametrization; never set it for a real deployment.
 
+### How migrations are tested (SQLite versus PostgreSQL)
+
+`alembic upgrade head` **cannot run on SQLite**: revision 0004 (and 0008) create
+PL/pgSQL functions and triggers, so the chain stops at the baseline before any
+later revision is reached. The suite therefore does not replay the chain on SQLite:
+
+- **API tests (SQLite parametrization)** build the schema from the models with
+  `Base.metadata.create_all` (`tests/conftest.py`). Guards that PostgreSQL gets from
+  migrations are given to SQLite by the models themselves, e.g. the `audit_events`
+  append-only triggers (`after_create` DDL in `app/models.py`).
+- **Single-revision tests** apply one revision's `upgrade()` / `downgrade()` to a
+  table shaped like the earlier revisions leave it, through
+  `alembic.operations.Operations` on a SQLite connection: revision 0010
+  (`test_tenant_email_migration.py`) and revision 0011
+  (`test_audit_chain.py`: deterministic backfill of the audit hash chain, triggers,
+  downgrade/upgrade round trip). They prove the revision's own logic, not the chain.
+- **The full chain runs only on PostgreSQL.** CI runs
+  `alembic -c services/api/alembic.ini upgrade head` against PostgreSQL before the
+  tests, and when `IZDAR_DATABASE_URL` is a PostgreSQL URL the `workspace` fixture
+  builds each test schema with the real migrations (`command.upgrade(config, "head")`)
+  and the PostgreSQL-only tests (row locks, trigger checks, parallel appends) run
+  instead of being skipped. PostgreSQL-specific statements of a revision (for example
+  `ALTER TABLE ... DISABLE TRIGGER` during the 0011 backfill) are therefore verified
+  only there.
+- Revisions with a data backfill (0011) cannot be rendered with `alembic --sql`.
+
 Alembic revisions are frozen: never edit an existing file in
 `services/api/alembic/versions/`. Add a new revision and append its SHA-256 to
 `services/api/alembic/migrations-sha256.json` (`python scripts/check-migration-manifest.py --write`

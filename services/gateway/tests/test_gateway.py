@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import sqlite3
+import stat
 import struct
 import subprocess
 import sys
@@ -337,6 +338,33 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(GatewayError, "schema_mismatch"):
             Spool(self.path)
 
+    def test_cached_verification_does_not_hide_a_same_connection_tamper(self):
+        config = self.start_sim()
+        capture(self.spool, "test", 0, synthetic_time(config, 0))
+        self.spool.export("test")  # verified once: the next export may use the cache
+        guard = self.spool.db.execute(
+            "SELECT sql FROM sqlite_master WHERE name='results_no_update'"
+        ).fetchone()[0]
+        self.spool.db.execute("DROP TRIGGER results_no_update")
+        self.spool.db.execute("UPDATE results SET sha256=?", ("0" * 64,))
+        self.spool.db.execute(guard)
+        with self.assertRaisesRegex(GatewayError, "integrity_mismatch"):
+            self.spool.export("test")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX file modes")
+    def test_spool_files_are_private_to_their_owner(self):
+        config = self.start_sim()
+        capture(self.spool, "test", 0, synthetic_time(config, 0))
+        for suffix in ("", "-wal", "-shm"):
+            path = Path(str(self.path) + suffix)
+            if path.exists():
+                self.assertEqual(path.stat().st_mode & 0o077, 0, path.name)
+        loose = Path(self.temp.name) / "loose.gateway.sqlite"
+        Spool(loose).close()
+        os.chmod(loose, 0o644)
+        Spool(loose).close()
+        self.assertEqual(loose.stat().st_mode & 0o077, 0)
+
     def test_desktop_or_unknown_database_never_modified(self):
         path = Path(self.temp.name) / "desktop.sqlite"
         with closing(sqlite3.connect(path)) as db, db:
@@ -399,7 +427,10 @@ class GatewayTests(unittest.TestCase):
         original = os.fsync
 
         def require_write(fd):
-            os.write(fd, b"")
+            # The rule concerns file handles; the POSIX-only directory fsync of the published
+            # entry (Windows has none) is a read-only directory descriptor by nature.
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                os.write(fd, b"")
             original(fd)
 
         output = Path(self.temp.name) / "write-flushed-backup.sqlite"

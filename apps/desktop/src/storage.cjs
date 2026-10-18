@@ -16,11 +16,17 @@ const { contractHash, importContract, importScreening, confirmableCodes } = requ
 const { CONTRACT: archivedContract } = require("./validation-v1.cjs");
 const os = require("node:os");
 
-// openxml-v1/v2 imports replay through the frozen lenient reader; new imports use openxml-v3.
+// openxml-v1/v2 imports replay through the frozen lenient reader, openxml-v3 through its frozen
+// namespace-strict reader; new imports use openxml-v4 (typed boolean/error cells, lossless values).
 const { xlsxCsv } = require("./xlsx-v1.cjs");
 const { xlsxCsv: xlsxCsvV3 } = require("./xlsx-v2.cjs");
-const XLSX_CONVERSION = "openxml-v3";
+const xlsxV4 = require("./openxml-v4.cjs");
+const XLSX_CONVERSION = xlsxV4.VERSION;
+const XLSX_READERS = new Map([["openxml-v1", xlsxCsv], ["openxml-v2", xlsxCsv], ["openxml-v3", xlsxCsvV3], [XLSX_CONVERSION, xlsxV4.xlsxCsv]]);
+const { lossyValue, lossyValueRows, lossyMessage, rangeMismatch, rangeValueRows, rangeMessage, rangeCorrectionMessage, sourceIds } = require("./value-literals.cjs");
 const { userFacing } = require("./security.cjs");
+const { assertSupportedCells } = require("./xlsx-cell-types.cjs");
+const inputProfile = require("./input-profile.cjs");
 const { ACCOUNTING_SCHEMA_VERSION, migrateAccounting, verifyAccountingSchema } = require("./accounting-schema.cjs");
 const { AccountingStore } = require("./accounting-store.cjs");
 const { CoreStore } = require("./core-store.cjs");
@@ -33,14 +39,33 @@ const { ApprovalStore } = require("./approval-store.cjs");
 const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs");
 const { ForecastStore } = require("./forecast-store.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 15;
-const intake = require("./intake-v3.cjs");
+const SCHEMA_VERSION = 16;
+const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
+const { compactRows, rowsDigest, computeHistory } = require("./import-history.cjs");
+const intake = require("./intake-v4.cjs");
 const gateway = require("./gateway-evidence-v1.cjs");
+const gatewayChain = require("./gateway-chain.cjs");
+// Summaries are small (three fields per record); the bound keeps memory flat on long runs.
+const GATEWAY_CACHE_LIMIT = 2000;
 // Stored imports replay the converter version that produced them.
-const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), intake, gateway].map(c => [c.VERSION, c]));
+const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), require("./intake-v3.cjs"), intake, gateway].map(c => [c.VERSION, c]));
+// Converters whose imports always carry an input seal (an unsealed one is damaged, not old).
+const SEALED_CONVERTERS = ["intake-v3", intake.VERSION, gateway.VERSION];
 const NAME_LIMIT = 160;
 // A code may not start with "-": spreadsheets would read "-2-3" as a formula.
 const SITE_CODE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
+// Source codes of a file that can match an earlier import's rows (invalid ones never reach a baseline).
+const SOURCE_ID = new RegExp(CONTRACT.identifier_pattern);
+const historyCodes = records => Array.isArray(records)
+  ? [...new Set(records.map(r => r?.source_id).filter(code => typeof code === "string" && SOURCE_ID.test(code)))].sort() : [];
+// Above this many codes the source pre-filter is skipped (every earlier import is a candidate).
+const HISTORY_FILTER_CODES = 200;
+// Replays and per-import digests kept in memory (an import's compact rows are small).
+const LOCAL_CACHE_LIMIT = 1024, FINGERPRINT_CACHE_LIMIT = 8192;
+const remember = (cache, key, value, limit) => {
+  cache.delete(key); cache.set(key, value);
+  while (cache.size > limit) cache.delete(cache.keys().next().value);
+};
 const now = () => new Date().toISOString();
 
 function median(values) {
@@ -60,9 +85,7 @@ function rememberedLayouts(facility) {
 
 // Every stored input a replay depends on, sealed at import time: an edit that leaves
 // today's result unchanged (history snapshot, contract, offset, mapping) is still caught.
-const SEALED = ["id", "facility_id", "filename", "sha256", "created_at", "limit_profile_json", "validation_ruleset", "canonical_sha256",
-  "source_format", "conversion_version", "contract_sha256", "intake_mapping_json", "screening_options_json", "source_rows_json"];
-const inputSeal = row => createHash("sha256").update(JSON.stringify(SEALED.map(key => row[key] ?? null))).digest("hex");
+// (seal definition and the schema-16 guards: import-integrity-schema-v16.cjs)
 const parsed = text => { try { return JSON.parse(text); } catch { return undefined; } };
 
 // A file name is sealed with the import: it must be text a replay can store and compare.
@@ -76,9 +99,79 @@ function foreignFacilities(ids, code) {
   return foreign.length ? "В файле площадка " + foreign.slice(0, 3).join(", ") + (foreign.length > 3 ? " и другие" : "") +
     ", а выбрана " + code + ". Выберите нужную площадку или укажите при загрузке, что файл относится к " + code : null;
 }
+/**
+ * Quick (no replay) consistency of the stored derived numbers with the stored rows: the summary counts
+ * against records_json/issues_json and the per-substance totals against the accepted rows. Every validator
+ * version (legacy..v5) and remediation derive them this way, so a legitimate import always passes; a summary
+ * or totals edited on its own (the list shows them before any replay) fails here. Altered rows are the replay's job.
+ */
+function derivedConsistency(row) {
+  const summary = parsed(row.summary_json), records = parsed(row.records_json), issues = parsed(row.issues_json), totals = parsed(row.totals_json);
+  const result = { summary: false, totals: false };
+  if (!Array.isArray(records) || records.some(r => !r || typeof r !== "object")) return result;
+  const accepted = records.filter(r => r.quality !== "error" && r.status !== "rejected");
+  const count = (list, test) => list.reduce((n, item) => n + (test(item) ? 1 : 0), 0);
+  result.summary = Boolean(summary) && typeof summary === "object" && Array.isArray(issues) && issues.every(i => i && typeof i === "object") &&
+    summary.rows === records.length && summary.accepted_rows === accepted.length &&
+    summary.invalid_rows === count(records, r => r.quality === "error") &&
+    summary.errors === count(issues, i => i.severity === "error") && summary.warnings === count(issues, i => i.severity === "warning");
+  if (Array.isArray(totals)) {
+    const expected = new Map();
+    for (const r of accepted) {
+      const t = expected.get(r.indicator) || { total_kg: 0, count: 0 };
+      // The engines add value_kg with +=: a null (a row accepted without a number) adds 0.
+      t.total_kg += r.value_kg === null ? 0 : typeof r.value_kg === "number" ? r.value_kg : NaN;
+      t.count++;
+      expected.set(r.indicator, t);
+    }
+    // Totals are rounded to 0.001 kg by the engine.
+    const close = (a, b) => typeof a === "number" && Math.abs(a - b) <= 0.0005 + 1e-9 * Math.abs(b);
+    result.totals = totals.length === expected.size && totals.every(t => t && expected.has(t.indicator) &&
+      t.count === expected.get(t.indicator).count && close(t.total_kg, expected.get(t.indicator).total_kg));
+  }
+  return result;
+}
+// New intake reads only: the frozen intake-v4 reader would pass an unknown XLSX cell type on as text (see
+// xlsx-cell-types.cjs); replays of stored imports call intake-v4 directly and are unaffected.
+function readIntakeSource(bytes, filename) {
+  assertSupportedCells(bytes, filename);
+  return intake.readSource(bytes, filename);
+}
+// Mapped rows ({source_row, values}) whose value would be range-checked differently after rounding
+// (value-literals.cjs rangeMismatch), named by their plant-file row; undefined when there are none.
+// The frozen intake-v4 marks only some unrepresentable literals (see value-literals.cjs lossless); one it
+// missed (".000…1" with 324 zeros) would be read as a valid 0 kg, so the file is refused, as the API does.
+function rangeError(rows) {
+  const lossy = rows.flatMap(r => { const literal = lossyValue(r.values[5]); return literal === null ? [] : [[r.source_row, literal]]; });
+  if (lossy.length) return lossyMessage(lossy);
+  const found = rows.flatMap(r => { const literal = rangeMismatch(r.values[5]); return literal === null ? [] : [[r.source_row, literal]]; });
+  return found.length ? rangeMessage(found) : undefined;
+}
 function foreignFacilityCheck(report, code) {
   const message = foreignFacilities(report.records.map(row => row.facility_id), code);
   if (message) throw new Error(message);
+}
+// Accepted input profile (input-profile.cjs) of a converter's canonical CSV, its row numbers mapped to the
+// plant-file rows of mapped intake (`rows` from intake.inspect: canonical row n is rows[n - 2]).
+function canonicalProfileError(canonical, rows = null) {
+  const found = inputProfile.csvProblem(canonical, CONTRACT);
+  if (!found) return undefined;
+  const sourceRow = rows && found.row >= 2 ? rows[found.row - 2]?.source_row : undefined;
+  return sourceRow === undefined ? found.message : inputProfile.refusal(found.code, { ...found, row: sourceRow }).message;
+}
+// New CSV/XLSX imports only (as the API, which refuses every row whose site code is not the selected one):
+// a row without a site code refuses the file, and so does text beyond the API storage bounds.
+function emptyFacilityCheck(report, code) {
+  const row = report.records.find(r => r.facility_id === "");
+  if (row) throw new Error("В файле есть строка без кода площадки (строка " + row.row + "), а выбрана " + code +
+    ". Укажите код площадки в каждой строке и загрузите файл снова.");
+}
+// openxml-v4 imports carry one excel_date_assumed_utc warning per Excel-date row, re-derived from the original
+// workbook at import, at every replay and after every correction (as the API's converter_warnings).
+function converterWarnings(row, report, contract) {
+  if (row.source_format === "xlsx" && row.conversion_version === XLSX_CONVERSION)
+    xlsxV4.addExcelDateWarnings(report, xlsxV4.xlsxResult(Buffer.from(row.original_csv), contract).excelDateRows);
+  return report;
 }
 
 // Windows refuses to replace a file another handle has open (a concurrent read, antivirus); retry briefly.
@@ -166,10 +259,56 @@ class LocalStore {
     const folder = path.resolve(directory);
     await fsp.mkdir(folder, { recursive: true, mode: 0o700 });
     const filename = path.join(folder, "izdar-data.sqlite");
+    await LocalStore._removeStaleCreations(folder);
     const existed = fs.existsSync(filename);
+    // SQLite opens a file shorter than its 100-byte header as a new, empty database (and then writes over
+    // it). An existing file without a complete header is not a new installation: it is a backup copy cut
+    // short or a failed restore, and opening it would silently show an empty workspace. This application
+    // never leaves one behind (a new database is moved into place complete, see _create).
+    if (existed && !(await LocalStore._hasHeader(filename)))
+      throw new Error("Локальная база повреждена. Не удаляйте файл; восстановите из резервной копии.");
+    if (!existed) await LocalStore._create(folder, filename);
     let db;
     try { db = new DiskDatabase(filename); }
     catch { throw new Error("Локальная база повреждена. Не удаляйте файл; восстановите из резервной копии."); }
+    // Whatever stops the open (a failed check, migration or file step) releases the file: a handle left
+    // open would lock it on Windows until the application exits.
+    try { return await LocalStore._prepare(db, folder, filename, existed); }
+    catch (error) { db.close(); throw error; }
+  }
+  /**
+   * A new database is built in a temporary file and renamed into place once its schema is complete and on
+   * disk, so an interrupted first start leaves a temporary file (removed at the next open), never an empty
+   * or half-made izdar-data.sqlite. The application holds a single-instance lock, so nothing races the rename.
+   */
+  static async _create(folder, filename) {
+    const temp = filename + "." + randomUUID() + ".tmp";
+    let db;
+    try {
+      db = new DiskDatabase(temp);
+      await LocalStore._prepare(db, folder, temp, false);
+      db.close(); // the last connection: SQLite checkpoints and removes the WAL
+      const handle = await fsp.open(temp, "r+");
+      try { await handle.sync(); } finally { await handle.close(); }
+      await replaceFile(temp, filename);
+    } finally {
+      db?.close();
+      for (const suffix of ["", "-wal", "-shm", "-journal"]) await fsp.rm(temp + suffix, { force: true }).catch(() => {});
+    }
+  }
+  static async _hasHeader(filename) {
+    const handle = await fsp.open(filename, "r"), header = Buffer.alloc(100);
+    try {
+      const { bytesRead } = await handle.read(header, 0, 100, 0);
+      return bytesRead === 100 && header.subarray(0, 16).equals(Buffer.from("SQLite format 3\0", "latin1"));
+    } finally { await handle.close(); }
+  }
+  static async _removeStaleCreations(folder) {
+    const stale = /^izdar-data\.sqlite\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp(?:-wal|-shm|-journal)?$/;
+    for (const name of (await fsp.readdir(folder)).filter(n => stale.test(n)))
+      await fsp.rm(path.join(folder, name), { force: true }).catch(() => console.warn("IZDAR: stale temporary file not removed (temp_cleanup_failed)"));
+  }
+  static async _prepare(db, folder, filename, existed) {
     if (process.platform !== "win32") await fsp.chmod(filename, 0o600);
     const integrity = db.exec("PRAGMA integrity_check;");
     if (integrity[0]?.values?.[0]?.[0] !== "ok") {
@@ -177,6 +316,7 @@ class LocalStore {
       throw new Error("Ошибка целостности локальной базы. Используйте резервную копию.");
     }
     const store = new LocalStore(db, folder);
+    await store._removeStaleTemporaries();
     const version = Number(db.exec("PRAGMA user_version")[0]?.values?.[0]?.[0] || 0);
     if (version > SCHEMA_VERSION) {
       db.close();
@@ -312,8 +452,28 @@ class LocalStore {
         db.run("PRAGMA user_version=15"); db.run("COMMIT");
       } catch (error) { db.run("ROLLBACK"); db.close(); throw error; }
     }
+    if (version < 16) {
+      // Imports made by intake-v3 or the gateway always carried a seal: an unsealed one is damaged, not old.
+      try { migrateImportIntegrity(db, { unsealable: SEALED_CONVERTERS }); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyImportIntegritySchema(db); } catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
+  }
+  /**
+   * Temporary files of snapshots and atomic writes are renamed into place or removed; one left behind
+   * means the process was killed in between (power loss, task manager). Only names this application
+   * creates (<target>.<uuid>.tmp) in its own folders are removed.
+   */
+  async _removeStaleTemporaries() {
+    const stale = /^(?:backup-|pre-update-|before-upgrade-).*\.sqlite\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;
+    const own = /^preferences\.json\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/;
+    for (const [folder, pattern] of [[this.backups, stale], [this.directory, own]]) {
+      let names = [];
+      try { names = await fsp.readdir(folder); } catch { continue; }
+      for (const name of names.filter(n => pattern.test(n)))
+        await fsp.rm(path.join(folder, name), { force: true }).catch(() => console.warn("IZDAR: stale temporary file not removed (temp_cleanup_failed)"));
+    }
   }
   async _persist() {
     // COMMIT is durable with SQLite synchronous=FULL; never serialize the DB.
@@ -326,7 +486,7 @@ class LocalStore {
       const handle = await fsp.open(temp, "r+");
       try { await handle.sync(); } finally { await handle.close(); }
       await replaceFile(temp, destination);
-    } finally { await fsp.rm(temp, { force: true }); }
+    } finally { await fsp.rm(temp, { force: true }).catch(() => console.warn("IZDAR: temporary snapshot not removed (temp_cleanup_failed)")); }
   }
   async _dailyBackup(force = false) {
     if (!fs.existsSync(this.path)) return;
@@ -337,20 +497,26 @@ class LocalStore {
       await this._snapshot(target);
     }
     const names = (await fsp.readdir(this.backups)).filter(name => /^backup-\d{4}-\d{2}-\d{2}\.sqlite$/.test(name)).sort();
-    for (const name of names.slice(0, -7)) await fsp.rm(path.join(this.backups, name));
+    for (const name of names.slice(0, -7))
+      await fsp.rm(path.join(this.backups, name)).catch(() => console.warn("IZDAR: old backup not removed (backup_rotation_failed)"));
   }
   async _mutate(fn) {
     const run = async () => {
       await this._dailyBackup();
-      this.db.run("BEGIN TRANSACTION");
       let result;
-      try { result = fn(); this.db.run("COMMIT"); }
-      catch (error) { this.db.run("ROLLBACK"); throw error; }
+      try { this.db.run("BEGIN TRANSACTION"); result = fn(); this.db.run("COMMIT"); }
+      catch (error) { this._rollback(); throw error; }
       return result;
     };
     const pending = this.tail.then(run);
     this.tail = pending.catch(() => {});
     return pending;
+  }
+  // A failed COMMIT may have ended the transaction already (SQLite rolls back on some errors): only an open
+  // one is rolled back, and a failing ROLLBACK never replaces the error that caused it.
+  _rollback() {
+    if (this.db.native?.isTransaction === false) return;
+    try { this.db.run("ROLLBACK"); } catch { console.warn("IZDAR: rollback failed (rollback_failed)"); }
   }
   async flush() { await this.tail; }
   async close() { await this.flush(); this.db.close(); }
@@ -423,35 +589,248 @@ class LocalStore {
    * measurements that share a source, indicator and time with this file.
    */
   _screening(facility, report) {
-    const groups = new Set(report.records.map(r => r.source_id + "|" + r.indicator));
-    const wanted = new Set(report.records.map(r => r.source_id + "|" + r.indicator + "|" + r.observed_at_utc));
-    const measurements = new Map(), values = new Map();
-    const sourceKeys = [...new Set(report.records.map(r => JSON.stringify(r.source_id)))].map(id => '"source_id":' + id);
-    for (const prior of selectAll(this.db, "SELECT filename, records_json FROM imports WHERE facility_id=? ORDER BY created_at, id", [facility.id])) {
-      // Imports without any of this file's sources are skipped without parsing; a damaged
-      // import (reported by its own verification) does not block the facility.
-      if (!sourceKeys.some(key => prior.records_json.includes(key))) continue;
-      const records = parsed(prior.records_json);
-      if (!Array.isArray(records)) continue;
-      for (const r of records) {
-        if (r.quality === "error" || r.status === "rejected" || typeof r.value_kg !== "number" || !Number.isFinite(r.value_kg) || r.value_kg < 0) continue;
-        const group = r.source_id + "|" + r.indicator;
-        if (!groups.has(group)) continue;
-        const key = group + "|" + r.observed_at_utc;
-        if (wanted.has(key) && !measurements.has(key)) measurements.set(key, { value_kg: r.value_kg, filename: String(prior.filename).slice(0, 255) });
-        if (!values.has(group)) values.set(group, []);
-        values.get(group).push([Date.parse(r.observed_at_utc), r.value_kg]);
-      }
+    // The history is what every earlier import of the site sharing a source with this file REPLAYS
+    // to from its own stored inputs, never its stored result columns; such an import whose inputs
+    // fail verification stops the import instead of silently dropping out of (or poisoning) the
+    // baseline. Imports with no source in common cannot reach a baseline and are not read.
+    const priors = [], sources = [], damaged = [];
+    for (const prior of this._historyCandidates(facility.id, historyCodes(report.records))) {
+      let local = null;
+      try { local = this._local(prior.id); } catch { console.warn("IZDAR: import unreadable while building history (import_unreadable)"); }
+      // The replay of an earlier import depends on its own screening snapshot (scale_suspect and
+      // duplicate_measurement are errors): a snapshot that does not rebuild changes which of its rows count.
+      if (!local?.inputsOk || this._historyFailed(prior.id)) { damaged.push(String(prior.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60)); continue; }
+      priors.push({ filename: prior.filename, rows: local.rows });
+      sources.push({ id: prior.id, head: local.head, sha256: rowsDigest(prior.filename, local.rows) });
     }
-    const baselines = new Map();
-    for (const [group, list] of values) {
-      const recent = list.sort((a, b) => (b[0] || 0) - (a[0] || 0)).slice(0, CONTRACT.screening.history_max_values).map(x => x[1]);
-      const center = median(recent);
-      // A history of zeros (a stopped source) says nothing about scale: the file screens itself.
-      if (center > 0) baselines.set(group, { n: recent.length, median: center, mad: median(recent.map(v => Math.abs(v - center))) });
+    // An import of this site re-pointed to another one leaves the candidates without a trace here; its seal
+    // (which covers facility_id) still names this site.
+    for (const moved of this._reboundImports(facility.id)) damaged.push(String(moved.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60));
+    if (damaged.length) throw new Error("История площадки не прошла проверку целостности: " + damaged.slice(0, 3).join(", ") +
+      (damaged.length > 3 ? " и другие" : "") + ". Импорт остановлен, чтобы не использовать искажённые данные. Восстановите базу из резервной копии.");
+    const history = computeHistory(priors, report.records, CONTRACT.screening.history_max_values);
+    // `sources` pins exactly which stored state fed the baselines, so verifyImport can rebuild them.
+    return { reporting_utc_offset_minutes: reportingOffset(facility), history: { ...history, sources } };
+  }
+  /**
+   * True when the screening snapshot of an earlier import does not rebuild from the stored inputs (its rows
+   * as replayed, not its stored records, so a damaged result column alone never stops an import), or
+   * cannot be read. Cached on the digest of everything the rebuild reads.
+   */
+  _historyFailed(id) {
+    try {
+      const local = this._local(id);
+      const records = Array.isArray(local.shape) ? local.shape.map(([source_id, indicator, observed_at_utc]) => ({ source_id, indicator, observed_at_utc })) : null;
+      const key = this._verdictKey(id, this._epoch(), records), hit = this._snapshotCache?.get(id);
+      if (hit?.key === key) return hit.failed;
+      const failed = !records || !this._historyReproducible(id, records);
+      this._snapshotCache ??= new Map();
+      remember(this._snapshotCache, id, { key, failed }, FINGERPRINT_CACHE_LIMIT);
+      return failed;
+    } catch { return true; }
+  }
+  /** Imports stored under another site whose seal matches only with `facilityId`: moved away from it. */
+  _reboundImports(facilityId) {
+    return selectAll(this.db, "SELECT " + SEALED.join(",") + ", input_seal FROM imports WHERE facility_id<>?", [facilityId])
+      .filter(row => row.input_seal && inputSeal(row) !== row.input_seal && inputSeal({ ...row, facility_id: facilityId }) === row.input_seal);
+  }
+  /**
+   * Imports of a site that may hold a row of one of `codes`, oldest first, found without a replay.
+   * Membership is decided by the import's replay input (canonical table, else the stored file) read as
+   * the validator reads it: the source_id column, each cell trimmed like the validator (Unicode spaces
+   * too), compared exactly; "S1" in another column or inside "S10" is not a match. An import whose
+   * stored records name a code is a candidate as well, so a single changed column (input or records)
+   * cannot hide it. An input that cannot be read that way is a candidate when its bytes contain a code
+   * at all, so damage to the input never hides history. The SQL substring search only
+   * narrows the set; the same exact decision applies however many codes there are.
+   */
+  _historyCandidates(facilityId, codes) {
+    if (!codes.length) return [];
+    const wanted = new Set(codes), recordKeys = codes.map(code => '"source_id":' + JSON.stringify(code));
+    const narrowed = codes.length <= HISTORY_FILTER_CODES;
+    const ids = narrowed
+      ? selectAll(this.db, "SELECT id FROM imports WHERE facility_id=? AND (" +
+        codes.map(() => "instr(coalesce(canonical_csv, original_csv), ?) > 0 OR instr(records_json, ?) > 0").join(" OR ") +
+        ") ORDER BY created_at, id", [facilityId, ...codes.flatMap((code, i) => [Buffer.from(code, "utf8"), recordKeys[i]])])
+      : selectAll(this.db, "SELECT id FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId]);
+    const found = [];
+    for (const { id } of ids) {
+      // One import at a time: inputs are up to 2 MiB each.
+      const row = selectOne(this.db, "SELECT id, filename, created_at, coalesce(canonical_csv, original_csv) AS input, records_json FROM imports WHERE id=?", [id]);
+      const records = String(row.records_json ?? "");
+      if (recordKeys.some(key => records.includes(key))) { found.push(row); continue; }
+      const input = Buffer.from(row.input ?? []), present = sourceIds(input);
+      if (present ? [...present].some(code => wanted.has(code)) : codes.some(code => input.includes(code))) found.push(row);
     }
-    return { reporting_utc_offset_minutes: reportingOffset(facility),
-      history: { baselines: Object.fromEntries(baselines), measurements: Object.fromEntries(measurements) } };
+    return found.map(({ id, filename, created_at }) => ({ id, filename, created_at }));
+  }
+  /**
+   * Everything verifying an import reads, as one digest: its row, its ledger, the site code and the
+   * upgrade record. An unchanged digest means the cached verification still holds.
+   */
+  _fingerprint(id) {
+    const original = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
+    if (!original) throw new Error("Импорт не найден");
+    const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
+    const events = this.remediationHistory(id);
+    // The ledger is read in its sequence column order; the column must agree with each entry's own number.
+    const ledger = selectAll(this.db, "SELECT sequence FROM row_remediations WHERE import_id=? ORDER BY sequence", [id]).map(r => r.sequence);
+    const ledgerOk = ledger.length === events.length && ledger.every((sequence, i) => sequence === events[i]?.sequence);
+    const legacy = selectOne(this.db, "SELECT seal FROM import_legacy_seals WHERE import_id=?", [id]);
+    const digest = createHash("sha256");
+    for (const [name, value] of Object.entries(original))
+      digest.update(name + "\0").update(value instanceof Uint8Array ? Buffer.from(value) : JSON.stringify(value ?? null)).update("\0");
+    const key = digest.update(JSON.stringify([events, ledger, facility?.code ?? null, legacy?.seal ?? null])).digest("hex");
+    return { original, facility, events, legacy, ledgerOk, key };
+  }
+  /** A fresh fingerprint, remembered with the checks that need no replay until the database changes. */
+  _fingerprintFresh(id, epoch) {
+    const fp = this._fingerprint(id), { original: row, events, legacy, ledgerOk } = fp;
+    const quick = { inputs: false, file_sha256: false, canonical_source: false, remediation_chain: false, summary: false, totals: false };
+    try {
+      Object.assign(quick, derivedConsistency(row));
+      quick.inputs = Boolean(row.input_seal) && inputSeal(row) === row.input_seal && (!legacy || legacy.seal === row.input_seal);
+      quick.file_sha256 = createHash("sha256").update(Buffer.from(row.original_csv)).digest("hex") === row.sha256;
+      quick.canonical_source = row.canonical_csv ? createHash("sha256").update(Buffer.from(row.canonical_csv)).digest("hex") === row.canonical_sha256 :
+        row.canonical_sha256 === null && row.source_format === null && row.conversion_version === null;
+      quick.remediation_chain = ledgerOk && verifyChain(events, row.remediation_head, row.sha256, id);
+    } catch { /* unreadable stays a failed check */ }
+    this._fingerprintCache ??= new Map();
+    remember(this._fingerprintCache, id, { epoch, key: fp.key, quick }, FINGERPRINT_CACHE_LIMIT);
+    return fp;
+  }
+  /** {key, quick} of an import; hashed again only after a write to the database (epoch). */
+  _fingerprintKey(id, epoch = this._epoch()) {
+    const hit = this._fingerprintCache?.get(id);
+    if (hit?.epoch === epoch) return hit;
+    this._fingerprintFresh(id, epoch);
+    return this._fingerprintCache.get(id);
+  }
+  _local(id) {
+    const epoch = this._epoch(), cached = this._fingerprintCache?.get(id);
+    let fp = cached?.epoch === epoch ? null : this._fingerprintFresh(id, epoch);
+    const key = fp ? fp.key : cached.key;
+    this._localCache ??= new Map();
+    const hit = this._localCache.get(id);
+    if (hit?.key === key) { remember(this._localCache, id, hit, LOCAL_CACHE_LIMIT); return hit.value; }
+    fp ??= this._fingerprintFresh(id, epoch);
+    const value = this._verifyLocal(fp.original, fp.facility, fp.events, fp.legacy, fp.ledgerOk);
+    value.key = fp.key;
+    remember(this._localCache, id, { key: fp.key, value }, LOCAL_CACHE_LIMIT);
+    return value;
+  }
+  _replayRow(original, facilityCode, events) {
+    const bytes = Buffer.from(original.original_csv), contract = importContract(original);
+    return converterWarnings(original, replay(original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes, original.canonical_csv ? "canonical.csv" : original.filename, facilityCode,
+      original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null,
+      original.validation_ruleset, events, contract, original.created_at, importScreening(original)), contract);
+  }
+  /** The checks that read only this import's own row and ledger. */
+  _verifyLocal(original, facility, events, legacy, ledgerOk = true) {
+    const bytes = Buffer.from(original.original_csv);
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    const id = original.id;
+    const checksChain = ledgerOk && verifyChain(events, original.remediation_head, original.sha256, id);
+    let canonicalValid = original.source_format === null && original.canonical_csv === null && original.canonical_sha256 === null && original.conversion_version === null;
+    if (original.source_format === "xlsx" && XLSX_READERS.has(original.conversion_version) && original.canonical_csv) {
+      try {
+        const contract = importContract(original);
+        const reader = XLSX_READERS.get(original.conversion_version);
+        const converted = reader(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
+        canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
+          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
+      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
+    }
+    if (CONVERTERS.has(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
+      try {
+        const converter = CONVERTERS.get(original.conversion_version);
+        const source = converter.readSource(bytes, original.filename), mapping = JSON.parse(original.intake_mapping_json);
+        const converted = converter.convert(source, mapping, facility.code);
+        canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
+          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256 &&
+          (original.source_rows_json === null ? !converter.sourceRows :
+            Boolean(converter.sourceRows) && JSON.stringify(converter.sourceRows(source, mapping, facility.code)) === original.source_rows_json);
+      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
+    }
+    let recalculated;
+    try { recalculated = this._replayRow(original, facility.code, events); }
+    catch { console.warn("IZDAR: import replay failed (replay_failed)"); recalculated = {}; }
+    let saved;
+    try { saved = this._importDetail(id, { evidence: false }); } catch { console.warn("IZDAR: stored import unreadable (import_unreadable)"); saved = {}; }
+    // The site code is not sealed. Every import made since schema 16 passed the foreign-site check
+    // (_screenedReport), so a replay finding rows of another site means the site's code changed under it.
+    const bound = Boolean(legacy) || !Array.isArray(recalculated.records) || !foreignFacilities(recalculated.records.map(r => r.facility_id), facility.code);
+    const checks = {
+      // Every import carries a seal over all of its stored inputs. One without a seal is never "old":
+      // imports that predate the seal were sealed by the schema-16 migration and are recorded in
+      // import_legacy_seals; a missing or different seal after that is a modified row.
+      inputs: Boolean(original.input_seal) && inputSeal(original) === original.input_seal && (!legacy || legacy.seal === original.input_seal) && bound,
+      file_sha256: hash === original.sha256,
+      canonical_source: canonicalValid,
+      remediation_chain: checksChain,
+      summary: JSON.stringify(recalculated.summary) === JSON.stringify(saved.summary),
+      records: JSON.stringify(recalculated.records) === JSON.stringify(saved.records),
+      issues: JSON.stringify(recalculated.issues) === JSON.stringify(saved.issues),
+      totals: JSON.stringify(recalculated.totals) === JSON.stringify(saved.totals),
+      timeline: JSON.stringify(recalculated.timeline) === JSON.stringify(saved.timeline),
+    };
+    const inputsOk = checks.inputs && checks.file_sha256 && checks.canonical_source && checks.remediation_chain && Array.isArray(recalculated.records);
+    return { checks, inputsOk, head: original.remediation_head || GENESIS, legacy: Boolean(legacy),
+      rows: Array.isArray(recalculated.records) ? compactRows(recalculated.records) : null,
+      // What a screening history is keyed on (source, indicator, time), as the inputs give it: never from stored results.
+      shape: Array.isArray(recalculated.records) ? recalculated.records.map(r => [r.source_id, r.indicator, r.observed_at_utc]) : null };
+  }
+  // An earlier import as it stood when `head` was its ledger tail: the ledger is replayed up to there.
+  _rowsAt(id, head) {
+    const local = this._local(id);
+    if (!local.inputsOk) return null;
+    if (head === local.head) return local.rows;
+    const events = this.remediationHistory(id), end = events.findIndex(e => e.hash === head);
+    if (end < 0 && head !== GENESIS) return null;
+    this._rowsCache ??= new Map();
+    const key = local.key + "|" + head, hit = this._rowsCache.get(key);
+    if (hit) return hit;
+    const original = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
+    const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
+    let rows = null;
+    try { rows = compactRows(this._replayRow(original, facility.code, events.slice(0, end + 1)).records); } catch { rows = null; }
+    if (rows) { this._rowsCache.set(key, rows); if (this._rowsCache.size > 64) this._rowsCache.delete(this._rowsCache.keys().next().value); }
+    return rows;
+  }
+  /** Rebuilds the stored screening history from the exact earlier states it names. */
+  _historyReproducible(id, replayed = null) {
+    const original = selectOne(this.db, "SELECT id,facility_id,created_at,validation_ruleset,contract_snapshot_json,contract_sha256,screening_options_json,records_json FROM imports WHERE id=?", [id]);
+    let screening, contract;
+    try { screening = importScreening(original); contract = screening ? importContract(original) : null; } catch { return false; }
+    if (!screening) return true;
+    const sources = screening.history?.sources;
+    // Imports made before schema 16 recorded the baselines only; the upgrade record is what makes them legacy.
+    if (!Array.isArray(sources)) return Boolean(selectOne(this.db, "SELECT 1 AS x FROM import_legacy_seals WHERE import_id=?", [id]));
+    // verifyImport checks the snapshot against the stored records; history building against the replay.
+    const records = replayed ?? parsed(original.records_json);
+    if (!Array.isArray(records)) return false;
+    // Only imports sharing a source with this one can reach its baselines (see _historyCandidates):
+    // a damaged import of other sources neither stops this check nor cascades to later imports.
+    const candidates = this._historyCandidates(original.facility_id, historyCodes(records));
+    const relevant = new Set(candidates.map(c => c.id));
+    const seen = new Set(), priors = [];
+    for (const s of sources) {
+      if (!s || typeof s.id !== "string" || typeof s.head !== "string" || typeof s.sha256 !== "string" || seen.has(s.id) || s.id === id) return false;
+      seen.add(s.id);
+      const prior = selectOne(this.db, "SELECT filename, facility_id FROM imports WHERE id=?", [s.id]);
+      if (!prior || prior.facility_id !== original.facility_id) return false;
+      // Recorded before the source filter existed (every earlier import): no row of it can matter.
+      if (!relevant.has(s.id)) continue;
+      let rows = null;
+      try { rows = this._rowsAt(s.id, s.head); } catch { rows = null; }
+      if (!rows || rowsDigest(prior.filename, rows) !== s.sha256) return false;
+      priors.push({ filename: prior.filename, rows });
+    }
+    // Nothing earlier that shares a source may be missing from the history the import was screened with.
+    for (const earlier of candidates)
+      if (earlier.created_at < original.created_at && earlier.id !== id && !seen.has(earlier.id)) return false;
+    const expected = computeHistory(priors, records, contract.screening.history_max_values);
+    return JSON.stringify(expected) === JSON.stringify({ baselines: screening.history.baselines ?? {}, measurements: screening.history.measurements ?? {} });
   }
   // Two passes: the first normalizes rows, the second screens them against the stored history.
   _screenedReport(bytes, filename, facility, profile, createdAt) {
@@ -468,10 +847,32 @@ class LocalStore {
     checkedFilename(filename);
     if (!selectOne(this.db, "SELECT id FROM facilities WHERE id=?", [facilityId])) throw new Error("Площадка не найдена");
     const isXlsx = typeof filename === "string" && filename.toLowerCase().endsWith(".xlsx");
-    let canonical = null;
+    let canonical = null, excelDateRows = [];
     if (isXlsx) {
       if (!Buffer.isBuffer(originalBytes) || !originalBytes.length || originalBytes.length > CONTRACT.max_bytes) throw new Error("Требуется XLSX размером до 2 МиБ без пути в имени");
-      try { canonical = xlsxCsvV3(originalBytes, CONTRACT); } catch (error) { throw new Error("Не удалось прочитать XLSX: " + error.message); }
+      // openxml-v4 refuses an unknown cell type too; checked first so the refusal reads as in mapped intake.
+      assertSupportedCells(originalBytes, filename);
+      try { ({ csv: canonical, excelDateRows } = xlsxV4.xlsxResult(originalBytes, CONTRACT)); } catch (error) { throw new Error("Не удалось прочитать XLSX: " + error.message); }
+      // Accepted input profile (input-profile.cjs), as the API checks the same canonical CSV before its engine.
+      const refused = inputProfile.canonicalRefusal(canonical, CONTRACT);
+      if (refused) throw new Error(refused);
+      // A value whose exact decimal is outside the range while its double is inside (or the reverse) would be
+      // judged differently than by the API; the frozen engine cannot be changed, so the file is refused.
+      // openxml-v4 (frozen) marks exponent-form literals; any other unrepresentable one refuses the workbook.
+      const lossy = lossyValueRows(canonical);
+      if (lossy.length) throw new Error(lossyMessage(lossy));
+      const ranged = rangeValueRows(canonical);
+      if (ranged.length) throw new Error(rangeMessage(ranged));
+    } else if (Buffer.isBuffer(originalBytes)) {
+      // Accepted input profile (input-profile.cjs): a file the engines would read differently is refused.
+      const refused = inputProfile.uploadRefusal(originalBytes, filename, CONTRACT);
+      if (refused) throw new Error(refused);
+      // The stored bytes are what every replay reads: a value the engine would read as 0 or infinity
+      // cannot be marked in them, so the file is refused (as the API refuses it with 422).
+      const lossy = lossyValueRows(originalBytes);
+      if (lossy.length) throw new Error(lossyMessage(lossy));
+      const ranged = rangeValueRows(originalBytes);
+      if (ranged.length) throw new Error(rangeMessage(ranged));
     }
     const canonicalHash = canonical ? createHash("sha256").update(canonical).digest("hex") : null;
     // Site settings and the history snapshot are read inside the serialized write, so two
@@ -483,10 +884,16 @@ class LocalStore {
       const createdAt = now();
       // XLSX: the validator sees the canonical CSV produced above (same bytes that are stored and replayed).
       const { report, screening } = this._screenedReport(canonical || originalBytes, canonical ? "canonical.csv" : filename, facility, profile, createdAt);
-      if (canonical) { report.dataset.filename = filename; report.dataset.sha256 = createHash("sha256").update(originalBytes).digest("hex"); }
+      if (canonical) {
+        report.dataset.filename = filename; report.dataset.sha256 = createHash("sha256").update(originalBytes).digest("hex");
+        xlsxV4.addExcelDateWarnings(report, excelDateRows);
+      }
+      emptyFacilityCheck(report, facility.code);
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, report.dataset.sha256])) {
         throw new Error("Этот файл уже сохранён для выбранной площадки");
       }
+      const stored = inputProfile.storageProblem(report.records, filename);
+      if (stored) throw new Error(stored.message);
       const id = randomUUID();
       this._insertImport({ id, facility_id: facilityId, filename, sha256: report.dataset.sha256, original_csv: originalBytes,
         summary_json: JSON.stringify(report.summary), records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues),
@@ -502,10 +909,44 @@ class LocalStore {
     if (!facility) throw new Error("Площадка не найдена");
     return facility;
   }
-  previewGateway(facilityId, bytes) {
-    return gateway.inspect(gateway.readSource(bytes), this._facilityForIntake(facilityId).code);
+  /**
+   * Gateway packages stored for the organization that owns the site. Originals passed
+   * the frozen reader on import and are immutable (verifyImport checks their SHA-256),
+   * so each is reduced once to a compact summary (position, sequence, digest per
+   * record); the cache is bounded and keyed by id and original hash.
+   */
+  _gatewayStored(facilityId, excludeId = null) {
+    this._gatewayCache ??= new Map();
+    const rows = selectAll(this.db, "SELECT i.id, i.facility_id, i.sha256 FROM imports i JOIN facilities f ON f.id=i.facility_id " +
+      "WHERE i.source_format='gateway-json' AND f.organization_id=(SELECT organization_id FROM facilities WHERE id=?)", [facilityId]);
+    return rows.filter(row => row.id !== excludeId).map(row => {
+      const key = row.id + ":" + row.sha256;
+      let summary = this._gatewayCache.get(key);
+      if (summary) this._gatewayCache.delete(key); // re-inserted below: least recently used goes first
+      else {
+        const bytes = selectOne(this.db, "SELECT original_csv FROM imports WHERE id=?", [row.id]).original_csv;
+        const p = parsed(Buffer.from(bytes).toString("utf8"));
+        if (!p || typeof p.run_id !== "string" || !Array.isArray(p.entries) || !p.chain_snapshot) throw Error("gateway.damagedHistory");
+        summary = { facility_id: row.facility_id, ...gatewayChain.summarize(p) };
+      }
+      this._gatewayCache.set(key, summary);
+      while (this._gatewayCache.size > GATEWAY_CACHE_LIMIT) this._gatewayCache.delete(this._gatewayCache.keys().next().value);
+      return summary;
+    });
   }
-  async importGateway(facilityId, filename, originalBytes, allowSynthetic) {
+  _gatewayAssess(facilityId, source, excludeId = null) {
+    const stored = this._gatewayStored(facilityId, excludeId);
+    return gatewayChain.assess(source, stored.filter(s => s.facility_id === facilityId), gatewayChain.recordIndex(stored));
+  }
+  _gatewayReview(facilityId, bytes, excludeId = null) {
+    const source = gateway.readSource(bytes), preview = gateway.inspect(source, this._facilityForIntake(facilityId).code);
+    const chain = this._gatewayAssess(facilityId, source, excludeId);
+    return { ...preview, chain, blockers: [...preview.blockers, ...chain.blockers] };
+  }
+  previewGateway(facilityId, bytes) {
+    return this._gatewayReview(facilityId, bytes);
+  }
+  async importGateway(facilityId, filename, originalBytes, allowSynthetic, acceptUnverifiedLinks = false) {
     checkedFilename(filename);
     // Detach caller-owned bytes before waiting for the serialized write.
     const bytes = Buffer.from(originalBytes), source = gateway.readSource(bytes);
@@ -513,9 +954,15 @@ class LocalStore {
     return this._mutate(() => {
       const facility = this._facilityForIntake(facilityId);
       const canonical = gateway.convert(source, mapping, facility.code);
+      const refused = canonicalProfileError(canonical);
+      if (refused) throw new Error(refused);
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       const createdAt = now(), sha256 = createHash("sha256").update(bytes).digest("hex");
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw Error("gateway.duplicate");
+      // Read history inside the serialized write: a racing page cannot slip past.
+      const chain = this._gatewayAssess(facilityId, source);
+      if (chain.blockers.length) throw Error(chain.blockers[0]);
+      if (gatewayChain.needsAcknowledgement(chain) && acceptUnverifiedLinks !== true) throw Error("gateway.unverifiedLinksAcknowledgement");
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
       // Overlapping pages (even rewrapped under a later chain anchor) must never
       // enter accounting twice. Include rejected/remediated historical records.
@@ -536,35 +983,101 @@ class LocalStore {
       return this.getImport(id);
     });
   }
+  /**
+   * Source identity of a site: per code, the spelling-independent names its earlier imports gave
+   * that code (key -> name). intake-v4 imports store them (source_names); intake-v3 names are
+   * re-read from the stored file once per import; older converters and canonical files kept the
+   * name as the code.
+   */
+  _sourceRegistry(facility, codes) {
+    this._sourceNameCache ??= new Map();
+    const registry = new Map();
+    // Only the codes of the file being checked matter; other imports are skipped without parsing.
+    const relevant = text => codes.some(code => String(text).includes('"source_id":' + JSON.stringify(code)));
+    const add = (code, name) => {
+      const key = typeof code === "string" && typeof name === "string" ? intake.sourceKey(name) : "";
+      if (!key) return;
+      if (!registry.has(code)) registry.set(code, new Map());
+      if (!registry.get(code).has(key)) registry.get(code).set(key, name);
+    };
+    for (const row of selectAll(this.db, "SELECT id, sha256, filename, conversion_version, intake_mapping_json, records_json FROM imports WHERE facility_id=? ORDER BY created_at, id", [facility.id])) {
+      const mapping = parsed(row.intake_mapping_json);
+      if (row.conversion_version === intake.VERSION && Array.isArray(mapping?.source_names)) { for (const [code, name] of mapping.source_names) add(code, name); continue; }
+      if (!relevant(row.records_json)) continue;
+      const cacheKey = row.id + ":" + row.sha256;
+      if (row.conversion_version === "intake-v3" && !this._sourceNameCache.has(cacheKey)) {
+        try {
+          const v3 = CONVERTERS.get("intake-v3"), bytes = selectOne(this.db, "SELECT original_csv FROM imports WHERE id=?", [row.id]).original_csv;
+          const source = v3.readSource(Buffer.from(bytes), row.filename), sheet = source.sheets[mapping.sheet], col = mapping.columns.source_id;
+          this._sourceNameCache.set(cacheKey, v3.inspect(source, mapping, facility.code).rows.map(r =>
+            [r.values[2], String(sheet.shown?.get((r.source_row - 1) + ":" + col) ?? sheet.rows[r.source_row - 1][col] ?? "").trim()]));
+        } catch { console.warn("IZDAR: source names of an import unreadable (source_names_unavailable)"); this._sourceNameCache.set(cacheKey, null); }
+      }
+      const names = this._sourceNameCache.get(cacheKey);
+      if (names) { for (const [code, name] of names) add(code, name); continue; }
+      const records = parsed(row.records_json);
+      if (Array.isArray(records)) for (const r of records) add(r?.source_id, r?.source_id);
+    }
+    return registry;
+  }
+  /** Names of this file that would join a code earlier imports gave to a different source name. */
+  _sourceConflicts(facility, source, mapping, registry = null) {
+    const identities = intake.sourceIdentities(source, mapping);
+    registry ??= this._sourceRegistry(facility, identities.map(s => s.code));
+    return identities.filter(s => !s.explicit && registry.has(s.code) && !registry.get(s.code).has(s.key))
+      .map(({ key, name, code }) => ({ key, name, code, known: [...registry.get(code).values()].slice(0, 10) }));
+  }
   /** Reads any reasonable CSV/XLSX and proposes a column mapping; nothing is stored. */
   previewIntake(facilityId, filename, bytes, sheet = null) {
     checkedFilename(filename);
     const facility = this._facilityForIntake(facilityId);
-    const source = intake.readSource(bytes, filename);
+    const source = readIntakeSource(bytes, filename);
     const proposal = intake.suggest(source, facility.code, rememberedLayouts(facility), sheet);
-    return { ...proposal, filename, facility_code: facility.code, preview: this.previewMapping(facilityId, filename, bytes, proposal.mapping) };
+    // A name this site's operator already gave a code keeps it; a name that would join another
+    // source's code is never merged silently: the operator decides (source_map).
+    const identities = intake.sourceIdentities(source, proposal.mapping), registry = this._sourceRegistry(facility, identities.map(s => s.code));
+    for (const s of identities) {
+      const codes = [...registry].filter(([, keys]) => keys.has(s.key)).map(([code]) => code);
+      if (codes.length === 1 && codes[0] !== s.code && SITE_CODE.test(codes[0])) proposal.mapping.source_map[s.key] = codes[0];
+    }
+    const conflicts = this._sourceConflicts(facility, source, proposal.mapping, registry);
+    if (conflicts.length) {
+      proposal.notes = [...proposal.notes, { code: "source_identity", sources: conflicts.slice(0, 20) }];
+      proposal.reasons = [...new Set([...proposal.reasons, "source_identity"])];
+      proposal.needsReview = true;
+    }
+    return { ...proposal, sourceConflicts: conflicts, filename, facility_code: facility.code, preview: this.previewMapping(facilityId, filename, bytes, proposal.mapping) };
   }
   previewMapping(facilityId, filename, bytes, mapping) {
     const facility = this._facilityForIntake(facilityId);
     try {
-      const { rows, skipped } = intake.inspect(intake.readSource(bytes, filename), mapping, facility.code);
+      const source = readIntakeSource(bytes, filename);
+      const { rows, skipped } = intake.inspect(source, mapping, facility.code);
       // The preview must fail exactly where the import would.
-      return { rows: rows.slice(0, 5), skipped, error: foreignFacilities(rows.map(r => r.values[1]), facility.code) || undefined };
+      const error = foreignFacilities(rows.map(r => r.values[1]), facility.code) || (this._sourceConflicts(facility, source, mapping).length ? "intake.sourceConflict" : undefined) ||
+        canonicalProfileError(intake.convert(source, mapping, facility.code), rows) || rangeError(rows);
+      return { rows: rows.slice(0, 5), skipped, error };
     } catch (error) { return { rows: [], skipped: [], error: userFacing(String(error?.message || error)) ? error.message : "Неверный запрос" }; }
   }
   async importMapped(facilityId, filename, originalBytes, mapping) {
     checkedFilename(filename);
     const code = this._facilityForIntake(facilityId).code;
-    const source = intake.readSource(originalBytes, filename);
-    const canonical = intake.convert(source, mapping, code);
+    const source = readIntakeSource(originalBytes, filename);
+    const canonical = intake.convert(source, mapping, code), inspected = intake.inspect(source, mapping, code).rows;
+    const ranged = canonicalProfileError(canonical, inspected) || rangeError(inspected);
+    if (ranged) throw new Error(ranged);
     const sha256 = createHash("sha256").update(originalBytes).digest("hex");
-    const stored = JSON.stringify({ ...mapping, headers: source.sheets[mapping.sheet].rows[mapping.header_row].map(h => String(h).trim()) });
+    // The source names checked against the site's earlier imports are stored (and sealed) with the import.
+    const stored = JSON.stringify({ ...mapping, headers: source.sheets[mapping.sheet].rows[mapping.header_row].map(h => String(h).trim()),
+      source_names: intake.sourceNames(source, mapping, code), skipped_rows: intake.skippedRows(source, mapping, code) });
     const sourceRows = JSON.stringify(intake.sourceRows(source, mapping, code));
     // The site codes confirmed with this layout: the same codes next time need no question.
     const facilityValues = intake.facilityValues(source, mapping);
     return this._mutate(() => {
       // Settings and history are read inside the serialized write (see importCsv).
       const facility = this._facilityForIntake(facilityId);
+      // Checked inside the serialized write: two files racing cannot both claim a code.
+      if (this._sourceConflicts(facility, source, mapping).length) throw new Error("intake.sourceConflict");
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       const createdAt = now();
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
@@ -579,7 +1092,9 @@ class LocalStore {
         validation_ruleset: RULESET, canonical_csv: canonical, canonical_sha256: createHash("sha256").update(canonical).digest("hex"),
         source_format: source.kind, conversion_version: intake.VERSION, contract_snapshot_json: JSON.stringify(CONTRACT), contract_sha256: contractHash(CONTRACT),
         intake_mapping_json: stored, screening_options_json: JSON.stringify(screening), source_rows_json: sourceRows });
-      const layout = { ...JSON.parse(stored), facility_values: facilityValues, sheet_name: source.sheets[mapping.sheet].name, source_kind: source.kind };
+      // Source decisions belong to the site (see _sourceRegistry), not to a remembered layout.
+      const { source_names: _names, source_map: _map, skipped_rows: _skipped, ...remembered } = JSON.parse(stored);
+      const layout = { ...remembered, facility_values: facilityValues, sheet_name: source.sheets[mapping.sheet].name, source_kind: source.kind };
       const same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
@@ -587,7 +1102,7 @@ class LocalStore {
     });
   }
   imports(facilityId = null) {
-    const clause = facilityId ? "WHERE i.facility_id = ?" : "";
+    const clause = facilityId ? "WHERE i.facility_id = ?" : "", epoch = this._epoch();
     return selectAll(this.db,
       "SELECT i.id, i.facility_id, f.code AS facility_code, f.organization_id, i.filename, i.sha256, i.created_at, i.summary_json FROM imports i JOIN facilities f ON f.id = i.facility_id " + clause + " ORDER BY i.created_at DESC, i.id DESC",
       facilityId ? [facilityId] : []).map(item => ({
@@ -596,6 +1111,7 @@ class LocalStore {
         dataset: { filename: item.filename, sha256: item.sha256, schema: "demo-observations-v0.1", mode: "local" },
         summary: parsed(item.summary_json) ?? { rows: 0, accepted_rows: 0, invalid_rows: 0, errors: 0, warnings: 0, facilities: 0, damaged: true },
         created_at: item.created_at,
+        integrity: this._quickIntegrity(item.id, epoch),
       }));
   }
   remediationHistory(id) {
@@ -624,7 +1140,25 @@ class LocalStore {
       return this.remediationHistory(r.id).map(e=>({...e,filename:r.dataset.filename,file_row:rows?.[e.row_number-2]??e.row_number}));
     }).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
+  // Chain status of a stored page as of now: a later page may have confirmed its head.
+  _storedGatewayReview(facilityId, id) {
+    const bytes = Buffer.from(selectOne(this.db, "SELECT original_csv FROM imports WHERE id=?", [id]).original_csv);
+    try { return this._gatewayReview(facilityId, bytes, id); }
+    catch { console.warn("IZDAR: gateway chain history unreadable (chain_unavailable)"); }
+    // The package itself may be what is damaged (file_sha256 reports it): no evidence is shown then.
+    try { return { ...gateway.inspect(gateway.readSource(bytes), this._facilityForIntake(facilityId).code), chain: null }; }
+    catch { console.warn("IZDAR: stored gateway package unreadable (gateway_unreadable)"); return null; }
+  }
+  // The stored result plus its integrity state: a screen is never shown tampered numbers without the verdict.
   getImport(id) {
+    return { ...this._importDetail(id), integrity: this._integrity(id) };
+  }
+  _skippedRows(id) {
+    // A database below schema 6 has no mapping column; nothing was recorded then.
+    try { return parsed(selectOne(this.db, "SELECT intake_mapping_json FROM imports WHERE id=?", [id])?.intake_mapping_json)?.skipped_rows ?? null; }
+    catch { return null; }
+  }
+  _importDetail(id, { evidence = true } = {}) {
     const row = selectOne(this.db, "SELECT id,facility_id,created_at,filename,sha256,canonical_sha256,source_format,summary_json,records_json,issues_json,totals_json,timeline_json,validation_ruleset,contract_sha256,contract_snapshot_json,screening_options_json,source_rows_json,limit_profile_json,remediation_head FROM imports WHERE id=?", [id]);
     if (!row) throw new Error("Импорт не найден");
     for (const key of ["summary_json", "records_json", "issues_json", "totals_json", "timeline_json", "source_rows_json", "limit_profile_json"])
@@ -637,8 +1171,9 @@ class LocalStore {
       validation_ruleset: row.validation_ruleset, contract_sha256: row.contract_sha256, limit_profile_snapshot: row.limit_profile_json ? JSON.parse(row.limit_profile_json) : null,
       confirmable_codes: confirmable, reporting_utc_offset_minutes: reportingDay,
       source_rows: row.source_rows_json ? JSON.parse(row.source_rows_json) : null,
-      ...(row.source_format === "gateway-json" ? { gateway_evidence: this.previewGateway(row.facility_id,
-        Buffer.from(selectOne(this.db, "SELECT original_csv FROM imports WHERE id=?", [id]).original_csv)) } : {}),
+      // Rows the converter left out (totals, repeated headers, text lines): sealed with the import, null for older converters.
+      skipped_rows: this._skippedRows(id),
+      ...(evidence && row.source_format === "gateway-json" ? { gateway_evidence: this._storedGatewayReview(row.facility_id, id) } : {}),
       summary: JSON.parse(row.summary_json), records: JSON.parse(row.records_json),
       issues: JSON.parse(row.issues_json), totals: JSON.parse(row.totals_json),
       timeline: JSON.parse(row.timeline_json),
@@ -647,58 +1182,74 @@ class LocalStore {
     };
   }
   verifyImport(id) {
-    const original = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
-    if (!original) throw new Error("Импорт не найден");
-    const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
-    const bytes = Buffer.from(original.original_csv);
-    const hash = createHash("sha256").update(bytes).digest("hex");
-    const events=this.remediationHistory(id);
-    const checksChain=verifyChain(events,original.remediation_head,original.sha256,id);
-    let canonicalValid = original.source_format === null && original.canonical_csv === null && original.canonical_sha256 === null && original.conversion_version === null;
-    if (original.source_format === "xlsx" && ["openxml-v1", "openxml-v2", XLSX_CONVERSION].includes(original.conversion_version) && original.canonical_csv) {
-      try {
-        const contract = importContract(original);
-        const reader = original.conversion_version === XLSX_CONVERSION ? xlsxCsvV3 : xlsxCsv;
-        const converted = reader(bytes, original.conversion_version === "openxml-v1" ? archivedContract : contract);
-        canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
-          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256;
-      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
-    }
-    if (CONVERTERS.has(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
-      try {
-        const converter = CONVERTERS.get(original.conversion_version);
-        const source = converter.readSource(bytes, original.filename), mapping = JSON.parse(original.intake_mapping_json);
-        const converted = converter.convert(source, mapping, facility.code);
-        canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
-          createHash("sha256").update(converted).digest("hex") === original.canonical_sha256 &&
-          (original.source_rows_json === null ? !converter.sourceRows :
-            Boolean(converter.sourceRows) && JSON.stringify(converter.sourceRows(source, mapping, facility.code)) === original.source_rows_json);
-      } catch { console.warn("IZDAR: canonical source re-derivation failed (canonical_mismatch)"); canonicalValid = false; }
-    }
-    const replayBytes = original.canonical_csv ? Buffer.from(original.canonical_csv) : bytes;
-    const replayFilename = original.canonical_csv ? "canonical.csv" : original.filename;
-    let recalculated;
-    try {
-      recalculated = replay(replayBytes,replayFilename,facility.code,
-        original.limit_profile_json ? JSON.parse(original.limit_profile_json) : null,
-        original.validation_ruleset,events,importContract(original),original.created_at,importScreening(original));
-    } catch { console.warn("IZDAR: import replay failed (replay_failed)"); recalculated = {}; }
-    let saved;
-    try { saved = this.getImport(id); } catch { console.warn("IZDAR: stored import unreadable (import_unreadable)"); saved = {}; }
-    const checks = {
-      // Imports made by intake-v3 always carry a seal; older ones never had one.
-      inputs: original.input_seal ? inputSeal(original) === original.input_seal : ![intake.VERSION, gateway.VERSION].includes(original.conversion_version),
-      file_sha256: hash === original.sha256,
-      canonical_source: canonicalValid,
-      remediation_chain: checksChain,
-      summary: JSON.stringify(recalculated.summary) === JSON.stringify(saved.summary),
-      records: JSON.stringify(recalculated.records) === JSON.stringify(saved.records),
-      issues: JSON.stringify(recalculated.issues) === JSON.stringify(saved.issues),
-      totals: JSON.stringify(recalculated.totals) === JSON.stringify(saved.totals),
-      timeline: JSON.stringify(recalculated.timeline) === JSON.stringify(saved.timeline),
-    };
-    return { id, checks, status: Object.values(checks).every(Boolean) ? "verified" : "mismatch",
+    const local = this._local(id);
+    let history = false;
+    try { history = this._historyReproducible(id); } catch { console.warn("IZDAR: screening history could not be rebuilt (history_failed)"); }
+    const checks = { ...local.checks, history };
+    const result = { id, checks, status: Object.values(checks).every(Boolean) ? "verified" : "mismatch",
       disclaimer: "Самопроверка локальных данных, не независимая цифровая подпись." };
+    this._integrityCache ??= new Map();
+    const epoch = this._epoch();
+    let key = null;
+    try { key = this._verdictKey(id, epoch); } catch { key = null; }
+    remember(this._integrityCache, id, { epoch, key, value: this._integritySummary(result, "full") }, FINGERPRINT_CACHE_LIMIT);
+    return result;
+  }
+  // Changes made through this connection (total_changes) or any other (data_version): cached digests are
+  // recomputed after any write. Verdicts and replays are keyed on those digests, so a write that leaves an
+  // import's inputs alone (settings, another site's import) costs a re-hash, never a replay.
+  _epoch() {
+    return selectOne(this.db, "SELECT total_changes() AS c").c + ":" + selectOne(this.db, "PRAGMA data_version").data_version;
+  }
+  /**
+   * Digest of everything a full verdict read: the import's own fingerprint, the fingerprints of the
+   * earlier imports its history names, and which imports share a source with it.
+   */
+  _verdictKey(id, epoch, records = null) {
+    const own = this._fingerprintKey(id, epoch).key;
+    const row = selectOne(this.db, "SELECT facility_id, screening_options_json, records_json FROM imports WHERE id=?", [id]);
+    const sources = parsed(row.screening_options_json)?.history?.sources;
+    const named = Array.isArray(sources) ? sources.map(s => {
+      if (typeof s?.id !== "string" || !selectOne(this.db, "SELECT 1 AS x FROM imports WHERE id=?", [s.id])) return null;
+      return this._fingerprintKey(s.id, epoch).key;
+    }) : null;
+    const candidates = this._historyCandidates(row.facility_id, historyCodes(records ?? parsed(row.records_json))).map(c => [c.id, c.created_at]);
+    return createHash("sha256").update(JSON.stringify([own, named, candidates])).digest("hex");
+  }
+  _integritySummary(result, level) {
+    return { status: result.status, level, failed: Object.keys(result.checks).filter(name => !result.checks[name]) };
+  }
+  /**
+   * The integrity state every screen shows. `full` is a complete replay (cached until anything in the
+   * database changes). The list uses `quick`: seal, file hash, canonical hash and ledger chain, which
+   * need no replay; "unchecked" means those passed but the replay has not run yet in this session.
+   */
+  _integrity(id) {
+    const hit = this._integrityCache?.get(id), epoch = this._epoch();
+    if (hit && hit.epoch === epoch) return hit.value;
+    // The database changed: the verdict stands while nothing it read did (no replay needed).
+    if (hit?.key) {
+      let key = null;
+      try { key = this._verdictKey(id, epoch); } catch { key = null; }
+      if (key === hit.key) { hit.epoch = epoch; return hit.value; }
+    }
+    try { this.verifyImport(id); return this._integrityCache.get(id).value; }
+    catch { return { status: "mismatch", level: "full", failed: ["unreadable"] }; }
+  }
+  // `epoch` is read once per list; the per-import digest is recomputed only after a write.
+  _quickIntegrity(id, epoch = this._epoch()) {
+    const hit = this._integrityCache?.get(id);
+    if (hit && hit.epoch === epoch) return hit.value;
+    let checks = { inputs: false, file_sha256: false, canonical_source: false, remediation_chain: false, summary: false, totals: false };
+    try {
+      const { key, quick } = this._fingerprintKey(id, epoch);
+      checks = { ...quick };
+      // A replay verdict already reached for exactly this row, ledger and site code still stands.
+      const known = this._localCache?.get(id);
+      if (known?.key === key) for (const [name, ok] of Object.entries(known.value.checks)) if (!ok) checks[name] = false;
+    } catch { /* unreadable stays a failed check */ }
+    const failed = Object.keys(checks).filter(name => !checks[name]);
+    return { status: failed.length ? "mismatch" : "unchecked", level: "quick", failed };
   }
   async remediateRow(importId,rowNumber,action,newValue,reason) {
     if (!Number.isInteger(rowNumber) || rowNumber<2) throw Error("Строка не найдена");
@@ -712,6 +1263,11 @@ class LocalStore {
     return this._mutate(() => {
       const row=selectOne(this.db,"SELECT * FROM imports WHERE id=?",[importId]);
       if (!row) throw Error("Импорт не найден");
+      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (the storage
+      // bound for any action; for a replacement a character only one runtime trims and a non-ASCII digit), before any
+      // other rule and in the API's order (the API request model bounds the length first): the same message as the API.
+      const typed=newValue===null||newValue===undefined?null:inputProfile.correctionValueProblem(String(newValue),this._sourceRows(importId)?.[rowNumber-2]??rowNumber,action);
+      if (typed) throw Error(typed.message);
       if (this.verifyImport(importId).status!=="verified") throw Error("Целостность импорта нарушена, правки заблокированы");
       const current=this.getImport(importId);
       const record=current.records.find(r=>r.row===rowNumber);
@@ -720,16 +1276,27 @@ class LocalStore {
       if (action==="confirm" && !current.issues.some(x=>x.row===rowNumber&&confirmable.includes(x.code)))
         throw Error("Подтвердить можно только статистическую аномалию");
       const proposed=action==="confirm"?record.value:String(newValue??"").trim();
-      if (action==="replace" && (!proposed || proposed===record.value)) throw Error("Укажите новое значение");
+      if (action==="replace" && !proposed) throw Error("Укажите новое значение");
+      if (action==="replace" && proposed===record.value) throw Error("Значение не изменилось: чтобы оставить его, используйте подтверждение");
+      // A literal the engine would read as 0 or infinity (1e-400 -> a valid 0 kg row) is refused, never revalidated.
+      const lossy=action==="replace"?lossyValue(proposed):null;
+      if (lossy!==null) throw Error("Исправление нельзя представить числом (оно стало бы 0 или бесконечностью): "+[...lossy].slice(0,40).join(""));
+      // A literal whose exact decimal and double fall on different sides of the range is refused (see value-literals.cjs).
+      const ranged=action==="replace"?rangeMismatch(proposed):null;
+      if (ranged!==null) throw Error(rangeCorrectionMessage(ranged));
       const event=newEvent(importId,rowNumber,record.value,proposed,reason,
         os.userInfo().username,now(),action,current.remediations,row.sha256);
       const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);
-      const report=replay(Buffer.from(row.canonical_csv || row.original_csv),row.source_format ? "canonical.csv" : row.filename,facility.code,
+      const contract=importContract(row);
+      const report=converterWarnings(row,replay(Buffer.from(row.canonical_csv || row.original_csv),row.source_format ? "canonical.csv" : row.filename,facility.code,
         row.limit_profile_json?JSON.parse(row.limit_profile_json):null,
-        row.validation_ruleset,[...current.remediations,event],importContract(row),row.created_at,importScreening(row));
-      if(action==="replace" && report.issues.some(x=>x.row===rowNumber&&
-          ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected","facility_offline"].includes(x.code)))
-        throw Error("Исправление должно быть допустимым числом");
+        row.validation_ruleset,[...current.remediations,event],contract,row.created_at,importScreening(row)),contract);
+      // As the API: whatever is still an error on the row after a replacement (scale_suspect, a duplicate,
+      // a stale timestamp ...) refuses it, not just the value codes; a row the replay drops is refused too.
+      const remaining=[...new Set(report.issues.filter(x=>x.row===rowNumber&&x.severity==="error").map(x=>x.code))].sort();
+      if(!report.records.some(x=>x.row===rowNumber)) throw Error("Исправление должно быть допустимым числом");
+      if(action==="replace" && remaining.length)
+        throw Error("Исправление должно быть допустимым числом; в строке остаются ошибки: "+remaining.join(", "));
       this.db.run("INSERT INTO row_remediations(id,import_id,sequence,payload_json) VALUES(?,?,?,?)",
         [randomUUID(),importId,event.sequence,JSON.stringify(event)]);
       this.db.run("UPDATE imports SET remediation_head=?, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",

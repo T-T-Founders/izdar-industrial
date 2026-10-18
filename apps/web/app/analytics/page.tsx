@@ -7,6 +7,7 @@ import { EmptyState, ErrorBanner, RowsSkeleton } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
 import { dateTime, number } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { ru, type Key } from "@/lib/locales/ru";
 import { useSession } from "@/lib/session";
 import { useRequest } from "@/lib/use-request";
 
@@ -33,6 +34,9 @@ export default function AnalyticsPage() {
   );
 
   const options = history.status === "ready" && history.data ? history.data.snapshots : [];
+  // returned_imports counts excluded imports too, so the chart/table size is snapshots.length, not returned_imports.
+  const excluded = history.status === "ready" && history.data ? history.data.excluded_imports ?? [] : [];
+  const checkLabel = (key: string) => { const label = ("report.check." + key) as Key; return label in ru ? t(label) : key; };
   const canCompare = !!baseId && !!againstId && baseId !== againstId;
   const fileSelect = (label: string, value: string, onChange: (v: string) => void) => (
     <label className="field"><span>{label}</span><select className="facility-select" value={value} onChange={e => onChange(e.target.value)}>
@@ -50,6 +54,16 @@ export default function AnalyticsPage() {
         <>
           <section className="panel">
             <div className="section-head"><h3>{t("analytics.history")}</h3></div>
+            {excluded.length > 0 && (
+              <div role="alert" className="banner error excluded-imports">
+                <div>
+                  <p><b>{t("analytics.excludedTitle")}</b> · {t("analytics.integrity", { v: history.data.integrity?.verified ?? options.length, e: history.data.integrity?.excluded ?? excluded.length })}</p>
+                  <ul>{excluded.map(item => (
+                    <li key={item.import_id}><Link className="link-button" href={`/imports/${item.import_id}`}>{item.filename}</Link> · {dateTime(item.created_at)} · {t("analytics.failedChecks", { list: item.failed_checks.map(checkLabel).join(", ") || "—" })}</li>
+                  ))}</ul>
+                </div>
+              </div>
+            )}
             {options.length === 0 && <EmptyState title={t("workspace.noFiles")} action={<Link className="btn primary" href="/imports/new">{t("nav.upload")}</Link>} />}
             {options.length > 0 && <div className="table-scroll">
               <table>

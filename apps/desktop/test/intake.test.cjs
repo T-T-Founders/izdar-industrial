@@ -7,6 +7,7 @@ const os = require("node:os");
 const { zipStore } = require("../src/openxml.cjs");
 const intake = require("../src/intake-v1.cjs");
 const { LocalStore } = require("../src/storage.cjs");
+const { rawRun, raw, downgradeToV15 } = require("./helpers/import-guards.cjs");
 
 const NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -126,7 +127,7 @@ test("stored intake replays, remembers the layout and detects a tampered mapping
 
     const row = store.db.exec("SELECT intake_mapping_json FROM imports WHERE id='" + report.id + "'")[0].values[0][0];
     const tampered = JSON.stringify({ ...JSON.parse(row), utc_offset_minutes: 0 });
-    store.db.run("UPDATE imports SET intake_mapping_json=? WHERE id=?", [tampered, report.id]);
+    rawRun(store, "UPDATE imports SET intake_mapping_json=? WHERE id=?", [tampered, report.id]);
     assert.equal(store.verifyImport(report.id).status, "mismatch");
   } finally { if (store) await store.close(); await fs.rm(folder, { recursive: true, force: true }); }
 });

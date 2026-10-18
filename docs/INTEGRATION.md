@@ -115,3 +115,35 @@ inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
 Package consistency is not device attestation or proof of the full external
 journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
 and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).
+
+Chain coverage policy (`gateway-chain-v3`, not frozen; canonical CSV, SQLite
+schema and replay are unchanged). A package passes the frozen reader alone, so
+the import adds checks against what is already stored. Witnesses are gateway
+records stored for any site of the same organization (a spool may serve several
+sites); another organization's records never verify anything.
+
+- A final page (`next_after: null`) must contain the record its
+  `chain_snapshot` head points to, or a stored record with exactly that digest
+  must sit at that position (the spool head may belong to another run).
+  Otherwise `gateway.unverifiedHead`: a tail-truncated package cannot be saved.
+- A page with `after >= 0` needs the stored page that holds tick `after`
+  (`gateway.missingPreviousPage`): pages of a run import in order.
+- Any record or earlier head of the same run that this package covers must
+  match what is stored (`gateway.chainConflict`).
+- Every link whose predecessor is not inside the package (the first record, and
+  each record after a position gap where other runs interleave) is verified only
+  when a stored record with exactly that `previous_sha256` digest sits at the
+  preceding position.
+- Packages carry no spool identity, so a stored record of another run at a
+  position this package claims (or right before an unverified link) with another
+  digest may be a second gateway or tampering. It is counted as a collision and
+  shown; it is never accepted silently.
+- Saving a package with unverified links or collisions requires an explicit
+  acknowledgement (`gateway.unverifiedLinksAcknowledgement`), enforced in the
+  backend as well as the UI. Runs that reference each other can therefore be
+  imported in either order; the status is recomputed as records are stored.
+
+Review and import details show the head status, the first link, verified links
+out of total, position gaps and collisions. Imports saved before this policy keep
+opening and verifying; their status is shown as of now. Packages are not signed,
+so the policy detects truncation, mis-ordering and journal mix-ups, not forgery.

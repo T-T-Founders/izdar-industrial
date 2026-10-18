@@ -6,6 +6,7 @@ const path = require("node:path");
 const os = require("node:os");
 const intake = require("../src/intake-v3.cjs");
 const { LocalStore } = require("../src/storage.cjs");
+const { legacyEdit } = require("./helpers/import-guards.cjs");
 
 async function withStore(t, code = "AZF-01") {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-intake3-"));
@@ -46,7 +47,8 @@ test("a plant journal with Cyrillic sources imports, verifies and replays", asyn
   // The same layout is remembered and needs only the facility confirmation next time.
   const again = store.previewIntake(site.id, "journal-2.csv", journal(["ИЗА-1;02.10.2026 08:00;Диоксид серы;1,2;кг"]));
   assert.equal(again.mapping.utc_offset_minutes, 300);
-  assert.equal(again.mapping.v, "intake-v3");
+  // New imports use intake-v4 (intake-v3 replays its stored imports only).
+  assert.equal(again.mapping.v, "intake-v4");
 });
 
 test("two different source names that share a code are rejected", async t => {
@@ -71,14 +73,14 @@ test("layouts remembered by intake-v2 are reused and v2 imports still replay", a
   const v2 = require("../src/intake-v2.cjs");
   const bytes = Buffer.from("№;Источник;Дата;Вещество;Значение;Ед. изм.\r\n1;S1;01.10.2026 08:00;SO2;1;кг\r\n");
   const source = v2.readSource(bytes, "old.csv"), old = { ...v2.suggest(source, site.code).mapping, utc_offset_minutes: 300 };
-  const imported = await store.importMapped(site.id, "old.csv", bytes, { ...old, v: "intake-v3" });
-  // Simulate a Desktop build that stored this import with intake-v2.
-  const stored = JSON.parse(store.db.exec("SELECT intake_mapping_json FROM imports")[0].values[0][0]);
-  store.db.run("UPDATE imports SET conversion_version='intake-v2', source_rows_json=NULL, input_seal=NULL, intake_mapping_json=?", [JSON.stringify({ ...stored, v: "intake-v2" })]);
+  const imported = await store.importMapped(site.id, "old.csv", bytes, { ...old, v: "intake-v4", excluded_sheets: [] });
+  // Simulate a Desktop build that stored this import with intake-v2 (which had no intake-v4 keys).
+  const { source_names: _n, excluded_sheets: _e, ambiguous_numbers: _a, source_map: _s, skipped_rows: _k, ...stored } = JSON.parse(store.db.exec("SELECT intake_mapping_json FROM imports")[0].values[0][0]);
+  legacyEdit(store, "UPDATE imports SET conversion_version='intake-v2', source_rows_json=NULL, input_seal=NULL, intake_mapping_json=?", [JSON.stringify({ ...stored, v: "intake-v2" })]);
   store.db.run("UPDATE facilities SET intake_mapping_json=?", [JSON.stringify([{ ...stored, v: "intake-v2" }])]);
   assert.equal(store.verifyImport(imported.id).status, "verified");
   const next = store.previewIntake(site.id, "next.csv", Buffer.from("№;Источник;Дата;Вещество;Значение;Ед. изм.\r\n2;S1;02.10.2026 08:00;SO2;1;кг\r\n"));
-  assert.equal(next.mapping.v, "intake-v3");
+  assert.equal(next.mapping.v, "intake-v4");
   assert.equal(next.mapping.utc_offset_minutes, 300);
   assert.equal(next.needsReview, false);
   assert.deepEqual(next.reasons, []);

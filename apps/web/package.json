@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "tsx --test lib/__tests__/*.test.ts",
+    "lint": "tsc --noEmit && node scripts/check-locale-free.cjs",
+    "test": "tsx --test --test-concurrency=4 lib/__tests__/*.test.ts",
     "predev": "node scripts/sync-demo-data.cjs",
     "prebuild": "node scripts/sync-demo-data.cjs",
     "pretest": "node scripts/sync-demo-data.cjs --check"

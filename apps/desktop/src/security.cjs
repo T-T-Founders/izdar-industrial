@@ -20,7 +20,7 @@ function resolveRendererPaths(appDirectory) {
 
 // Messages for people are Russian sentences or domain codes; anything else (a SQLite
 // binding error from a malformed call) is an internal detail and is not shown.
-const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+(?::\d+)?$/.test(message);
+const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway|ipc)\.[A-Za-z]+(?::\d+)?$/.test(message);
 
 function isLocalPage(urlString, expectedPath) {
   try {

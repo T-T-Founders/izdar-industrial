@@ -2,16 +2,20 @@
 
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { IntegrityPanel } from "@/components/IntegrityPanel";
 import { ReportView, type ReportTab } from "@/components/ReportView";
 import { Shell } from "@/components/Shell";
 import { ErrorBanner, RowsSkeleton, StatsSkeleton } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
+import { describeError } from "@/lib/errors";
 import { dateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
-import type { IntegrityReport, RemediationRequest } from "@/lib/types";
+import type { RemediationRequest } from "@/lib/types";
+import { remainingErrorCodes } from "@/lib/remediation-notice";
 import { useRequest } from "@/lib/use-request";
+import { createVerificationGuard, integrityGate, verifyGuarded, type Verdict } from "@/lib/verdict";
 
 function download(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -21,45 +25,39 @@ function download(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Check the stored file; the digest seal appears only as the result. */
-function Integrity({ id, digest }: { id: string; digest: string }) {
+/** Manual check of the stored file. The verdict lives in the page: it gates fixing and exporting, not just this panel. */
+function Integrity({ id, digest, verdict, setVerdict, guard, blocked }: { id: string; digest: string; verdict: Verdict; setVerdict: (v: Verdict) => void; guard: ReturnType<typeof createVerificationGuard>; blocked: boolean }) {
   const { withToken } = useSession();
   const { t } = useI18n();
-  const [integrity, setIntegrity] = useState<IntegrityReport | null>(null);
-  const [busy, setBusy] = useState<"check" | "export" | null>(null);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
   const live = dataSource.mode !== "mock";
-  const verified = integrity?.status === "verified";
+  const checking = verdict.state === "checking";
 
   async function verify() {
-    setBusy("check"); setError("");
-    try { setIntegrity(await withToken(tk => dataSource.getIntegrity(tk, id))); }
-    catch { setError(t("report.verifyFailed")); }
-    finally { setBusy(null); }
+    setError("");
+    // The previous verdict is dropped first (inside verifyGuarded): a failed re-check must not leave the old green result in charge.
+    // A response that arrives after navigating to another import (or after a newer check) is discarded.
+    await verifyGuarded(guard, () => withToken(tk => dataSource.getIntegrity(tk, id)), setVerdict);
   }
 
   async function exportEvidence() {
-    setBusy("export"); setError("");
+    setExporting(true); setError("");
     try {
       const artifact = await withToken(tk => dataSource.getEvidence(tk, id));
       if (artifact.signed) throw new Error(t("report.unexpected"));
       download(new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" }), "izdar-evidence-" + id.replace(/[^a-z0-9_-]/gi, "_") + ".json");
-    } catch { setError(t("report.exportFailed")); }
-    finally { setBusy(null); }
+    } catch (e) { setError(describeError(e, "load", t) || t("report.exportFailed")); }
+    finally { setExporting(false); }
   }
 
   return (
     <>
       <div className="header-actions">
-        {live && <button className="btn" disabled={!!busy} onClick={() => void verify()}>{busy === "check" ? t("report.verifying") : t("report.verify")}</button>}
-        {live && verified && <button className="btn" disabled={!!busy} onClick={() => void exportEvidence()}>{busy === "export" ? t("report.exporting") : t("report.evidence")}</button>}
+        {live && <button className="btn" disabled={checking || exporting} onClick={() => void verify()}>{checking ? t("report.verifying") : t("report.verify")}</button>}
+        {live && verdict.state === "done" && verdict.report.status === "verified" && !blocked && <button className="btn" disabled={checking || exporting} onClick={() => void exportEvidence()}>{exporting ? t("report.exporting") : t("report.evidence")}</button>}
       </div>
-      {integrity && (
-        <div role="status" className={"integrity " + (verified ? "ok" : "bad")}>
-          <p className="seal" aria-label={t("report.checkCode")}>{(digest.match(/.{1,8}/g) || []).map((g, i) => <span key={i}>{g}</span>)}</p>
-          <span>{t(verified ? "report.verified" : "report.mismatch")}</span>
-        </div>
-      )}
+      <IntegrityPanel verdict={verdict} digest={digest} />
       {error && <div role="alert" className="banner error">{error}</div>}
     </>
   );
@@ -71,19 +69,31 @@ function ImportDetail() {
   const { withToken, facilities, user } = useSession();
   const { t } = useI18n();
   const [remediationError, setRemediationError] = useState("");
+  const [remediationNotice, setRemediationNotice] = useState("");
   const tabParam = params.get("tab");
   const initialTab: ReportTab = tabParam === "issues" || tabParam === "records" ? tabParam : "overview";
   const rowParam = Number(params.get("row"));
   const initialRow = Number.isInteger(rowParam) && rowParam > 1 ? rowParam : undefined;
 
   const report = useRequest(() => withToken(tk => dataSource.getImport(tk, id)), [id]);
+  const [verdict, setVerdict] = useState<Verdict>({ state: "idle" });
+  const guardRef = useRef<ReturnType<typeof createVerificationGuard>>(null);
+  if (!guardRef.current) guardRef.current = createVerificationGuard();
+  const guard = guardRef.current;
+  const loaded = report.status === "ready" ? report.data : null;
+  // A reloaded report (after a correction, another import) is a new state: the old manual verdict no longer describes it.
+  useEffect(() => { guard.invalidate(); setVerdict({ state: "idle" }); }, [id, loaded, guard]);
+  const gate = integrityGate(loaded?.integrity, verdict);
   async function saveRemediation(change: RemediationRequest) {
-    setRemediationError("");
+    setRemediationError(""); setRemediationNotice("");
     try {
-      await withToken(tk => dataSource.remediateImport(tk, id, change));
+      const saved = await withToken(tk => dataSource.remediateImport(tk, id, change));
+      // The decision is recorded, but the row may still be unusable (a confirmation does not fix other errors).
+      const codes = remainingErrorCodes(saved.remediation_result);
+      if (codes.length) setRemediationNotice(t("report.remediationRemaining", { n: change.row_number, codes: codes.join(", ") }));
       report.reload();
     } catch (error) {
-      setRemediationError(error instanceof Error && error.message ? error.message : t("report.fixFailed"));
+      setRemediationError(error instanceof Error ? describeError(error, "load", t) : t("report.fixFailed"));
       throw error;
     }
   }
@@ -101,9 +111,10 @@ function ImportDetail() {
       {report.status === "ready" && (
         <>
           <p className="note subtitle">{code ? `${code} · ` : ""}{dateTime(report.data.created_at)}</p>
-          <Integrity key={id + (report.data.remediation_head || "")} id={id} digest={report.data.dataset.sha256} />
+          <Integrity id={id} digest={report.data.dataset.sha256} verdict={verdict} setVerdict={setVerdict} guard={guard} blocked={gate.blocked} />
           {remediationError && <div role="alert" className="banner error">{remediationError}</div>}
-          <ReportView report={report.data} initialTab={initialTab} initialRow={initialRow} facilityCode={code}
+          {remediationNotice && <div role="status" className="banner">{remediationNotice}</div>}
+          <ReportView report={report.data} gate={gate} initialTab={initialTab} initialRow={initialRow} facilityCode={code}
             canRemediate={user?.role === "admin" || user?.role === "engineer"} onRemediate={saveRemediation} onExport={dataSource.mode === "live" ? exportPek : undefined} />
         </>
       )}

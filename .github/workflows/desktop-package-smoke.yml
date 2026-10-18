@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request supersedes this run; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   unsigned-qa-installers:
     if: github.event_name != 'workflow_dispatch' || !inputs.installed_diagnostics_only
@@ -39,6 +44,9 @@ jobs:
         working-directory: apps/desktop
         run: npm ci --no-audit --no-fund
       - name: Run offline persistence tests
+        # On a pull request the same suite runs on Windows in microsoft-store-package.yml, whose paths
+        # include every path that triggers this workflow; a manual run keeps it here as well.
+        if: runner.os != 'Windows' || github.event_name != 'pull_request'
         working-directory: apps/desktop
         run: npm test
       - name: Test SQLite inside the bundled Electron runtime

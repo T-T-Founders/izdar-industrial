@@ -1,0 +1,75 @@
+name: Private Microsoft Store candidate delivery
+
+# Manual-only delivery for the repository owner; no public release is published.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/microsoft-store-direct-delivery.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  store-package:
+    if: github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    name: Manual private Store delivery / Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: pwsh
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Install pinned tooling and run mandatory unit/security tests
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm audit --audit-level=low
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build separate unsigned submission candidate
+        run: |
+          node scripts/configure.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:store
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Packaged accounting, Core, reports, import and recovery workers
+        run: node scripts/smoke-packaged-accounting.cjs 'store-release/win-unpacked/IZDAR Industrial.exe'
+      - name: Validate manifest, install, restart, update, recover and uninstall
+        run: |
+          $version = node -p "require('./package.json').version"
+          ./scripts/test-store-package.ps1 -Package "store-release/IZDAR-Industrial-$version-Microsoft-Store-x64.appx"
+      - name: Save unsigned package to a private draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $private = gh api "repos/$env:GITHUB_REPOSITORY" --jq '.private'
+          if ($LASTEXITCODE -ne 0 -or $private -ne 'true') {
+            throw 'Delivery is restricted to a private repository.'
+          }
+          $tag = "store-submission-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $notes = "Private, unsigned Microsoft Store submission candidate. Not a published Desktop release. Source: $env:GITHUB_SHA. QA: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID. Verify SHA256SUMS.txt before uploading the .appx to the existing Partner Center product. Microsoft certification remains pending."
+          gh release create $tag --draft --prerelease --target $env:GITHUB_SHA --title 'Private Microsoft Store submission candidate (unsigned)' --notes $notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = node -p "require('./package.json').version"
+          gh release upload $tag "store-release/IZDAR-Industrial-$version-Microsoft-Store-x64.appx" 'store-release/SHA256SUMS.txt' 'store-release/store-provenance.json'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $release = gh release view $tag --json isDraft,url,assets | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or -not $release.isDraft -or $release.assets.Count -ne 3) {
+            throw 'Expected a draft containing exactly the three unsigned deliverables.'
+          }
+          "Private download: $($release.url)" | Add-Content $env:GITHUB_STEP_SUMMARY

@@ -2,14 +2,19 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QualityBadge, EmptyState } from "./ui";
+import { ru } from "@/lib/locales/ru";
+import { confirmableCodes } from "@/lib/confirmable";
+import { integrityGate, type Gate } from "@/lib/verdict";
+import { describeError } from "@/lib/errors";
 import { number } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import type { Key } from "@/lib/locales/ru";
 import type { ImportReport, Issue, Quality, Severity, RemediationRequest } from "@/lib/types";
 
 export type ReportTab = "overview" | "issues" | "records";
 const PAGE_SIZE = 10;
 
-export function ReportView({ report, initialTab = "overview", initialRow, facilityCode, canRemediate = false, onRemediate, onExport }: { report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string; canRemediate?: boolean; onRemediate?: (data: RemediationRequest) => Promise<void>; onExport?: (format: "xlsx" | "csv") => Promise<void> }) {
+export function ReportView({ report, initialTab = "overview", initialRow, facilityCode, canRemediate = false, onRemediate, onExport, gate: gateProp }: { gate?: Gate; report: ImportReport; initialTab?: ReportTab; initialRow?: number; facilityCode?: string; canRemediate?: boolean; onRemediate?: (data: RemediationRequest) => Promise<void>; onExport?: (format: "xlsx" | "csv") => Promise<void> }) {
   const { t } = useI18n();
   // Findings name the file column; show it with the table's own heading, not the data-contract name.
   const fieldLabel = (field: string) => ({ observation_id: t("report.record"), source_id: t("report.source"), observed_at_utc: t("report.time"), indicator: t("report.indicator"), value: t("report.value") } as Record<string, string>)[field] ?? field;
@@ -27,6 +32,17 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   const [chartIndicator, setChartIndicator] = useState(report.totals[0]?.indicator || "CO2");
   const focusRef = useRef<HTMLTableRowElement>(null);
   const [editRow, setEditRow] = useState<number | null>(null);
+  const confirmable = confirmableCodes(report);
+  // An import that failed its integrity check may be neither corrected, confirmed nor exported (the API answers 409).
+  // The page passes the gate that also accounts for the manual check; without it the report's own verdict decides.
+  const gate = gateProp ?? integrityGate(report.integrity, { state: "idle" });
+  const blocked = gate.blocked;
+  const mayFix = canRemediate && !blocked;
+  const failedChecks = Object.entries(gate.checks).filter(([, ok]) => !ok).map(([key]) => key).sort();
+  // The latest decision per row decides the badge: confirming an anomaly leaves the value untouched.
+  const decision = new Map<number, "replace" | "confirm">();
+  for (const event of report.remediations ?? []) decision.set(event.row_number, event.kind);
+  const checkLabel = (key: string) => { const label = ("report.check." + key) as Key; return label in ru ? t(label) : key; };
   const [editValue, setEditValue] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
@@ -37,7 +53,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
     if (!onExport) return;
     setExportBusy(true); setExportError("");
     try { await onExport(format); }
-    catch (error) { setExportError(error instanceof Error && error.message ? error.message : t("report.exportFailed")); }
+    catch (error) { setExportError(error instanceof Error ? describeError(error, "load", t) : t("report.exportFailed")); }
     finally { setExportBusy(false); }
   }
 
@@ -51,7 +67,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
     try {
       await onRemediate({row_number: editRow, action, new_value: action === "replace" ? editValue : undefined, reason: reason.trim()});
       setEditRow(null); setReason("");
-    } catch (e) { setSaveError(e instanceof Error && e.message ? e.message : t("report.fixFailed")); }
+    } catch (e) { setSaveError(e instanceof Error ? describeError(e, "load", t) : t("report.fixFailed")); }
     finally { setSaving(false); }
   }
 
@@ -99,13 +115,19 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
 
   return (
     <>
-      {onExport && (
+      {blocked && (
+        <div role="alert" className="banner error integrity-blocked">
+          <span><b>{t(gate.reason === "unknown" ? "report.integrityUnknown" : "report.integrityBlocked")}</b>{gate.reason === "mismatch" && failedChecks.length > 0 && <> {t("report.integrityFailedChecks", { list: failedChecks.map(checkLabel).join(", ") })}</>}</span>
+        </div>
+      )}
+      {onExport && !blocked && (
         <div className="header-actions report-exports">
           <button className="btn" disabled={exportBusy || saving} onClick={() => void download("xlsx")}>{t("report.pekXlsx")}</button>
           <button className="btn" disabled={exportBusy || saving} onClick={() => void download("csv")}>{t("report.pekCsv")}</button>
         </div>
       )}
       {exportError && <div role="alert" className="banner error">{exportError}</div>}
+      {report.disclaimer && <p className="note disclaimer"><b>{t("report.disclaimerLabel")}:</b> {report.disclaimer}</p>}
       <nav className="tabs" aria-label={t("report.tabs")}>
         {([["overview", t("report.tab.overview")], ["issues", t("report.tab.issues", { n: report.issues.length })], ["records", t("report.tab.records", { n: report.records.length })]] as [ReportTab, string][]).map(([key, label]) => (
           <a key={key} href={`#${key}`} className={tab === key ? "active" : ""} aria-current={tab === key ? "page" : undefined} onClick={e => { e.preventDefault(); setTab(key); }}>{label}</a>
@@ -170,12 +192,12 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
           </div>
           <div className="table-scroll">
             <table>
-              <thead><tr><th className="num">{t("report.row")}</th><th>{t("report.record")}</th><th>{t("report.source")}</th><th>{t("report.indicator")}</th><th className="num">{t("report.value")}</th><th>{t("report.time")}</th><th>{t("report.quality")}</th>{canRemediate && <th />}</tr></thead>
+              <thead><tr><th className="num">{t("report.row")}</th><th>{t("report.record")}</th><th>{t("report.source")}</th><th>{t("report.indicator")}</th><th className="num">{t("report.value")}</th><th>{t("report.time")}</th><th>{t("report.quality")}</th>{mayFix && <th />}</tr></thead>
               <tbody>
                 {filteredRecords.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(r => {
                   const rowIssues = issuesByRow.get(r.row) || [];
                   const focused = focusRow === r.row;
-                  const fixed = r.remediated || report.remediations?.some(e => e.row_number === r.row);
+                  const kind = decision.get(r.row) ?? (r.remediated ? "replace" : undefined);
                   return (
                     <tr key={r.row} ref={focused ? focusRef : undefined} className={focused ? "highlight" : ""} tabIndex={focused ? -1 : undefined}>
                       <td className="num mono">{r.row}</td>
@@ -184,15 +206,15 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
                       <td>{r.indicator}</td>
                       <td className="num">{r.value} {r.unit}{r.value_kg !== null && r.unit !== "kg" && <small>{number(r.value_kg, 3)} {t("report.kg")}</small>}</td>
                       <td className="mono">{r.observed_at_utc.slice(0, 16).replace("T", " ")}</td>
-                      <td>{rowIssues.length ? <button className="link-button" onClick={() => openIssuesForRow(r.row)}><QualityBadge quality={r.quality} /></button> : <QualityBadge quality={r.quality} />}{fixed && <small className="badge plain">{t("quality.fixed")}</small>}</td>
-                      {canRemediate && <td className="num">{rowIssues.length > 0 && <button type="button" className="link-button" onClick={() => beginEdit(r.row, r.value)}>{t("report.fix")}</button>}</td>}
+                      <td>{rowIssues.length ? <button className="link-button" onClick={() => openIssuesForRow(r.row)}><QualityBadge quality={r.quality} /></button> : <QualityBadge quality={r.quality} />}{kind && <small className="badge plain">{t(kind === "confirm" ? "quality.confirmed" : "quality.fixed")}</small>}</td>
+                      {mayFix && <td className="num">{rowIssues.length > 0 && <button type="button" className="link-button" onClick={() => beginEdit(r.row, r.value)}>{t("report.fix")}</button>}</td>}
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          {editRow !== null && canRemediate && (
+          {editRow !== null && mayFix && (
             <form className="panel remediation" aria-label={t("report.fixTitle", { n: editRow })} onSubmit={e => { e.preventDefault(); void submitEdit("replace"); }}>
               <h3>{t("report.fixTitle", { n: editRow })}</h3>
               <label className="field"><span>{t("report.fixValue")}</span>
@@ -202,7 +224,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
               {saveError && <p role="alert" className="banner error">{saveError}</p>}
               <div className="header-actions">
                 <button className="btn primary" disabled={saving || !reason.trim() || !editValue.trim()} type="submit">{saving ? t("report.fixSaving") : t("report.fixSave")}</button>
-                {report.issues.some(i => i.row === editRow && i.code === "relative_outlier") && <button type="button" className="btn" disabled={saving || !reason.trim()} onClick={() => void submitEdit("confirm")}>{t("report.fixConfirm")}</button>}
+                {report.issues.some(i => i.row === editRow && confirmable.includes(i.code)) && <button type="button" className="btn" disabled={saving || !reason.trim()} onClick={() => void submitEdit("confirm")}>{t("report.fixConfirm")}</button>}
                 <button className="btn" type="button" disabled={saving} onClick={() => setEditRow(null)}>{t("common.cancel")}</button>
               </div>
             </form>

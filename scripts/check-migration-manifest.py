@@ -43,7 +43,7 @@ def main() -> int:
     if "--write" in sys.argv:
         print(json.dumps(actual, indent=2, sort_keys=True))
         return 0
-    found = problems(json.loads(MANIFEST.read_text()), actual)
+    found = problems(json.loads(MANIFEST.read_text(encoding="utf-8")), actual)
     for line in found:
         print("FAIL", line)
     if not found:

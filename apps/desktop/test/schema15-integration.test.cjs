@@ -5,6 +5,7 @@ const fs = require("node:fs/promises"), os = require("node:os"), path = require(
 const { DatabaseSync } = require("node:sqlite");
 const { LocalStore } = require("../src/storage.cjs"), { DiskDatabase } = require("../src/sqlite.cjs");
 const { forecastFixture } = require("./helpers/forecast-fixture.cjs");
+const { downgradeToV15 } = require("./helpers/import-guards.cjs");
 
 for (const fail of [false, true]) test(`schema 14→15 preserves corrected import/forecast bytes, WAL and restore${fail ? " after late rollback" : ""}`, async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-v15-"));
@@ -16,6 +17,7 @@ for (const fail of [false, true]) test(`schema 14→15 preserves corrected impor
   const before = { source: store.getImport(x.imported.id), events: store.remediationHistory(x.imported.id),
     json: Buffer.from((await store.forecasts.buildForecastExport(forecast.manifest.id, "json")).bytes),
     xlsx: Buffer.from((await store.forecasts.buildForecastExport(forecast.manifest.id, "xlsx")).bytes) };
+  downgradeToV15(store);
   store.db.run("ALTER TABLE imports DROP COLUMN input_seal; ALTER TABLE imports DROP COLUMN source_rows_json; PRAGMA user_version=14");
   writer = new DatabaseSync(store.path);
   writer.prepare("INSERT INTO organizations VALUES(?,?,?)").run("wal-v15", "Synthetic WAL witness", FIXED_AT);
@@ -32,7 +34,7 @@ for (const fail of [false, true]) test(`schema 14→15 preserves corrected impor
     assert.ok(!writer.prepare("PRAGMA table_info(imports)").all().some(c => ["input_seal", "source_rows_json"].includes(c.name)));
   }
   const check = async s => {
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 15);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 16);
     assert.equal(s.verifyImport(x.imported.id).status, "verified");
     assert.deepEqual(s.getImport(x.imported.id), before.source);
     assert.deepEqual(s.remediationHistory(x.imported.id), before.events);
@@ -55,6 +57,7 @@ test("schema15 refuses migration before DDL when its WAL snapshot fails", async 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-v15-backup-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
   const store = await LocalStore.open(dir);
+  downgradeToV15(store);
   store.db.run("ALTER TABLE imports DROP COLUMN input_seal; ALTER TABLE imports DROP COLUMN source_rows_json; PRAGMA user_version=14");
   await store.close();
   const snapshot = LocalStore.prototype._snapshot;

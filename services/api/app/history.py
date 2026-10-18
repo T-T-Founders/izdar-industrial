@@ -7,6 +7,7 @@ threshold. Only compare imported datasets using consistent upstream scope.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import func, select
@@ -64,8 +65,19 @@ def facility_history(
     tenant_id: str,
     facility_id: str,
     limit: int,
+    verify: Callable[[str], dict[str, Any]],
 ) -> dict[str, Any]:
-    """Fetch a strictly bounded series, then order it from oldest to newest."""
+    """Fetch a strictly bounded series, then order it from oldest to newest.
+
+    ``verify(import_id)`` returns the import's integrity verdict. Stored aggregates are only
+    summed for imports that verify; the others are listed under ``excluded_imports`` with the
+    failed checks, so a tampered or mis-bound import can neither inflate a trend nor hide.
+
+    Cost (accepted): each of at most `limit` (<= 24) imports is loaded with its rows to compute
+    the verdict. The expensive replay is skipped when the per-state cache in integrity.py
+    holds a verdict, but the cache key must cover every stored value (rows included) or a
+    tampered row would reuse a stale "verified", so the rows themselves are always read.
+    """
     scoped = (
         ImportBatch.tenant_id == tenant_id,
         ImportBatch.facility_id == facility_id,
@@ -92,17 +104,34 @@ def facility_history(
         .limit(limit)
     ).all()
     ordered = list(reversed(imports))
-    snapshots = [snapshot(item) for item in ordered]
+    snapshots = []
+    excluded = []
+    for item in ordered:
+        verdict = verify(item.id)
+        if verdict["status"] == "verified":
+            snapshots.append(snapshot(item))
+        else:
+            excluded.append(
+                {
+                    "import_id": item.id,
+                    "created_at": item.created_at.isoformat(),
+                    "filename": item.filename,
+                    "integrity_status": verdict["status"],
+                    "failed_checks": sorted(k for k, ok in verdict["checks"].items() if not ok),
+                }
+            )
     indicator_codes = sorted(
         {indicator["indicator"] for entry in snapshots for indicator in entry["indicators"]}
     )
     return {
         "facility_id": facility_id,
         "total_imports": count,
-        "returned_imports": len(snapshots),
+        "returned_imports": len(ordered),
         "limit": limit,
         "order": "created_at_ascending",
+        "integrity": {"verified": len(snapshots), "excluded": len(excluded)},
         "snapshots": snapshots,
+        "excluded_imports": excluded,
         "indicator_codes": indicator_codes,
         "disclaimer": DISCLAIMER,
     }

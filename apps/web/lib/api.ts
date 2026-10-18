@@ -1,5 +1,5 @@
 import { ApiError } from "./errors";
-import type { AuditPage, DataSource, EvidenceManifest, Facility, FacilityHistory, ImportComparison, ImportListItem, ImportReport, IntegrityReport, LoginResponse, Page, RemediationRequest, User } from "./types";
+import type { AuditIntegrity, AuditPage, DataSource, EvidenceManifest, Facility, FacilityHistory, ImportComparison, ImportListItem, ImportReport, IntegrityReport, LoginResponse, LoginResult, Page, RemediationRequest, User } from "./types";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
 
@@ -17,16 +17,36 @@ async function parseError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, message, retry ? Number(retry) : undefined);
 }
 
+/** Ожидание ответа сервера; изменяемый объект, чтобы тест мог укоротить срок. */
+export const requestTimeout = { ms: 30_000, uploadMs: 120_000 };
+
+/** Весь обмен (заголовки и тело) укладывается в срок; исходный signal вызывающего тоже отменяет запрос. */
+async function withTimeout<T>(outer: AbortSignal | null | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, requestTimeout.ms);
+  const forward = () => controller.abort();
+  if (outer?.aborted) controller.abort(); else outer?.addEventListener("abort", forward, { once: true });
+  try { return await run(controller.signal); }
+  catch (error) {
+    if (timedOut) throw new ApiError(408, "timeout");
+    throw error;
+  } finally { clearTimeout(timer); outer?.removeEventListener("abort", forward); }
+}
+
 async function request<T>(path: string, init: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(API_BASE + path, init);
-  } catch {
-    throw new ApiError(0, "network");
-  }
-  if (!response.ok) throw await parseError(response);
-  if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  return withTimeout(init.signal, async signal => {
+    let response: Response;
+    try {
+      response = await fetch(API_BASE + path, { ...init, signal });
+    } catch {
+      throw new ApiError(0, "network");
+    }
+    if (!response.ok) throw await parseError(response);
+    if (response.status === 204) return undefined as T;
+    try { return (await response.json()) as T; }
+    catch { throw new ApiError(signal.aborted ? 0 : 502, "invalid response"); }
+  });
 }
 
 /** Загрузка через XHR ради прогресса отправки; fetch не отдаёт upload progress. */
@@ -36,6 +56,8 @@ function uploadWithProgress(path: string, token: string, form: FormData, onProgr
     xhr.open("POST", API_BASE + path);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = e => { if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total); };
+    xhr.timeout = requestTimeout.uploadMs;
+    xhr.ontimeout = () => reject(new ApiError(408, "timeout"));
     xhr.onerror = () => reject(new ApiError(0, "network"));
     xhr.onload = () => {
       let body: unknown = null;
@@ -52,11 +74,13 @@ function uploadWithProgress(path: string, token: string, form: FormData, onProgr
 
 export const liveApi: DataSource = {
   mode: "live",
-  login: (email, password) =>
-    request<LoginResponse>("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) }),
+  login: (email, password, tenant) =>
+    request<LoginResult>("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(tenant ? { email, password, tenant } : { email, password }) }),
+  verifyMfa: (mfaToken, code) =>
+    request<LoginResponse>("/api/v1/auth/mfa/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mfa_token: mfaToken, code }) }),
   me: token => request<User>("/api/v1/auth/me", { headers: authHeaders(token) }),
   logout: token => request<void>("/api/v1/auth/logout", { method: "POST", headers: authHeaders(token) }),
-  facilities: token => request<Facility[]>("/api/v1/facilities", { headers: authHeaders(token) }),
+  facilities: (token, signal) => request<Facility[]>("/api/v1/facilities", { headers: authHeaders(token), signal }),
   createImport: (token, facilityId, file, onProgress) => {
     const form = new FormData();
     form.append("facility_id", facilityId);
@@ -67,11 +91,13 @@ export const liveApi: DataSource = {
     method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify(input),
   }),
   async exportPek(token, id, format) {
-    let response: Response;
-    try { response = await fetch(API_BASE + `/api/v1/imports/${encodeURIComponent(id)}/export?format=${format}`, { headers: authHeaders(token) }); }
-    catch { throw new ApiError(0, "network"); }
-    if (!response.ok) throw await parseError(response);
-    return response.blob();
+    return withTimeout(null, async signal => {
+      let response: Response;
+      try { response = await fetch(API_BASE + `/api/v1/imports/${encodeURIComponent(id)}/export?format=${format}`, { headers: authHeaders(token), signal }); }
+      catch { throw new ApiError(0, "network"); }
+      if (!response.ok) throw await parseError(response);
+      return response.blob();
+    });
   },
   listImports: (token, limit, offset, facilityId) =>
     request<Page<ImportListItem>>(
@@ -90,5 +116,6 @@ export const liveApi: DataSource = {
     `/api/v1/imports/${encodeURIComponent(baseId)}/compare?against=${encodeURIComponent(againstId)}`,
     { headers: authHeaders(token) },
   ),
-  audit: (token, limit, offset) => request<AuditPage>(`/api/v1/audit?limit=${limit}&offset=${offset}`, { headers: authHeaders(token) })
+  audit: (token, limit, offset) => request<AuditPage>(`/api/v1/audit?limit=${limit}&offset=${offset}`, { headers: authHeaders(token) }),
+  auditIntegrity: token => request<AuditIntegrity>("/api/v1/audit/integrity", { headers: authHeaders(token) })
 };

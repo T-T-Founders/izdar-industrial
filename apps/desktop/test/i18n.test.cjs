@@ -24,6 +24,15 @@ test("every UI key used by the renderer exists in ru, kk and en", () => {
   }
 });
 
+test("every gateway chain status and blocker is translated in ru, kk and en", () => {
+  const i18n = loadI18n(), chain = require("../src/gateway-chain.cjs");
+  const keys = [...chain.HEADS.map(k => "gateway.head." + k), ...chain.LINKS.map(k => "gateway.link." + k), ...chain.BLOCKERS, "gateway.chain", "gateway.chainUnavailable", "gateway.links", "gateway.gaps", "gateway.acknowledgeLinks", "gateway.unverifiedLinksAcknowledgement", "gateway.collisions"];
+  for (const language of i18n.LANGUAGES) {
+    i18n.setLanguage(language);
+    for (const key of keys) assert.notEqual(i18n.t(key), key, language + " misses " + key);
+  }
+});
+
 test("every contract finding code has a Kazakh and English message", () => {
   const i18n = loadI18n();
   for (const language of ["kk", "en"]) {

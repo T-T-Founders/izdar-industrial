@@ -203,6 +203,9 @@ def write_workbook(sheets: list[tuple[str, list[list]]]) -> bytes:
         def put(name: str, body: str):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
+            # ZipInfo records the host OS (0 on Windows, 3 elsewhere): pin it so the same export
+            # has the same bytes and SHA-256 on every server.
+            info.create_system = 0
             archive.writestr(info, body.encode("utf-8"))
 
         put(

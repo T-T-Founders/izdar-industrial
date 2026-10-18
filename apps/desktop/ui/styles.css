@@ -367,6 +367,14 @@ tr.flash td { animation: flash 1.4s var(--ease); }
 .workflow-list .link { padding: 0; text-align: left; }
 .workflow-list small { display: block; color: var(--mute); font-size: 12.5px; }
 
+/* Stored numbers that failed the integrity check: loud, above the numbers, never dismissible. */
+.integrity-banner {
+  display: grid; gap: 4px; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--danger);
+  border-left-width: 4px; border-radius: var(--r-sm); background: var(--danger-soft); color: var(--fg);
+}
+.integrity-banner strong { color: var(--danger); }
+.integrity-banner p { margin: 0; font-size: 13.5px; line-height: 1.5; }
+
 /* ---------- notes, lists and technical details ---------- */
 /* One quiet line states what a screen's result is not (not signed, not official). */
 .note, .disclaimer {

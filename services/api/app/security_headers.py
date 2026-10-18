@@ -36,7 +36,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         if is_https:
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
 
-        if request.url.path.startswith("/api/v1/auth/"):
+        # Account data, import contents, evidence, exports and analytics are tenant data: no
+        # browser or intermediary cache keeps them. Only the health probe and (opt-in) docs
+        # are cacheable.
+        if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
 
         # Content-Security-Policy (CSP)

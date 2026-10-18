@@ -2,7 +2,7 @@
 
 import re
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import AuditEvent, Facility, MfaChallenge, SessionToken, Tenant, User
-from .security import hash_password, permitted_roles
+from .login_guard import StepUp
+from .security import hash_password, locked_role_user, permitted_roles, verify_password
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
 admin = permitted_roles("admin")
@@ -37,6 +38,42 @@ def commit(db):
         raise HTTPException(409, "Account or facility identifier already exists") from exc
 
 
+def locked_actor(db, actor, *, serialize_tenant=False):
+    """Re-authorize the acting admin under the User row lock (see security.locked_auth_user).
+
+    `auth_user` authorizes before the handler runs; without this, a session revoked or an
+    admin deactivated in between could still create accounts, reset credentials or add
+    facilities. Handlers that also lock a *second* user first take the tenant row, the same
+    order as set_active, so two admins acting on each other cannot deadlock.
+    """
+    if serialize_tenant:
+        # FOR NO KEY UPDATE, not FOR UPDATE: every insert that references the tenant (audit
+        # event, chain head, import, session...) takes FOR KEY SHARE on this row for its foreign
+        # key, which FOR UPDATE blocks. A writer holding its own User lock and inserting would
+        # then wait for us while we wait for its User row: a deadlock (PostgreSQL aborts one,
+        # a 500). NO KEY UPDATE still serializes these admin actions with each other.
+        db.scalar(
+            select(Tenant.id).where(Tenant.id == actor.tenant_id).with_for_update(key_share=True)
+        )
+    return locked_role_user(db, actor, "admin")
+
+
+def confirmed_admin(db, actor, request, password, *, serialize_tenant=False):
+    """Step-up: the acting admin re-enters their own current password.
+
+    Account creation with the admin role and credential resets are the actions a stolen
+    admin bearer token would use to take over a tenant. Failures are throttled like sign-in
+    failures (login_guard.StepUp, taken before any row lock) and answered with a plain 401.
+    """
+    guard = StepUp(db, actor.id, actor.tenant_id, request)
+    actor = locked_actor(db, actor, serialize_tenant=serialize_tenant)
+    if not verify_password(actor.password_hash, password):
+        guard.failed()
+        raise HTTPException(401, "Invalid credentials")
+    guard.succeeded()
+    return actor
+
+
 def public_user(user):
     return {
         "id": user.id,
@@ -56,10 +93,17 @@ class UserInput(AdminInput):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=12, max_length=256)
     role: str = Field(pattern="^(admin|engineer|auditor)$")
+    # Required (and checked) only when creating an administrator.
+    current_password: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class PasswordInput(AdminInput):
     password: str = Field(min_length=12, max_length=256)
+    current_password: str = Field(min_length=1, max_length=256)
+
+
+class StepUpInput(AdminInput):
+    current_password: str = Field(min_length=1, max_length=256)
 
 
 class ActiveInput(AdminInput):
@@ -82,7 +126,18 @@ def list_users(actor: User = Depends(admin), db: Session = Depends(get_db)):
 
 
 @router.post("/users", status_code=201)
-def create_user(request: UserInput, actor: User = Depends(admin), db: Session = Depends(get_db)):
+def create_user(
+    request: UserInput,
+    req: Request,
+    actor: User = Depends(admin),
+    db: Session = Depends(get_db),
+):
+    if request.role == "admin":
+        if request.current_password is None:
+            raise HTTPException(422, "current_password is required to create an administrator")
+        actor = confirmed_admin(db, actor, req, request.current_password)
+    else:
+        actor = locked_actor(db, actor)
     email = request.email.strip().lower()
     if not re.fullmatch(r"[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+", email):
         raise HTTPException(422, "Invalid account email")
@@ -132,9 +187,11 @@ def revoke_sessions(db, user):
 def reset_password(
     user_id: str,
     request: PasswordInput,
+    req: Request,
     actor: User = Depends(admin),
     db: Session = Depends(get_db),
 ):
+    actor = confirmed_admin(db, actor, req, request.current_password, serialize_tenant=True)
     user = scoped_user(db, actor, user_id)
     user.password_hash = hash_password(request.password)
     revoke_sessions(db, user)
@@ -146,9 +203,12 @@ def reset_password(
 @router.post("/users/{user_id}/mfa/reset")
 def admin_reset_mfa(
     user_id: str,
+    request: StepUpInput,
+    req: Request,
     actor: User = Depends(admin),
     db: Session = Depends(get_db),
 ):
+    actor = confirmed_admin(db, actor, req, request.current_password, serialize_tenant=True)
     user = scoped_user(db, actor, user_id)
     user.totp_enabled = False
     user.totp_secret_enc = None
@@ -167,10 +227,7 @@ def set_active(
     user_id: str, request: ActiveInput, actor: User = Depends(admin), db: Session = Depends(get_db)
 ):
     # Two admins must not simultaneously deactivate each other and strand a tenant.
-    db.scalar(select(Tenant).where(Tenant.id == actor.tenant_id).with_for_update())
-    db.refresh(actor)
-    if not actor.active:
-        raise HTTPException(401, "Administrator account is inactive")
+    actor = locked_actor(db, actor, serialize_tenant=True)
     if user_id == actor.id and not request.active:
         raise HTTPException(422, "An administrator cannot deactivate their own account")
     user = scoped_user(db, actor, user_id)
@@ -186,6 +243,7 @@ def set_active(
 def create_facility(
     request: FacilityInput, actor: User = Depends(admin), db: Session = Depends(get_db)
 ):
+    actor = locked_actor(db, actor)
     if not request.name.strip() or "\x00" in request.name:
         raise HTTPException(422, "Facility name is required")
     facility = Facility(tenant_id=actor.tenant_id, code=request.code, name=request.name.strip())

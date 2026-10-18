@@ -191,5 +191,7 @@ test("number, unit and date spellings from real journals", async () => {
   assert.equal(proposal.mapping.unit_default, "t");
   assert.equal((await load(unitInHeader, "hdr.csv")).report.totals[0].total_kg, 500);
   const { mapping } = store.previewIntake(site.id, "zone.csv", bytes);
-  assert.throws(() => intake.convert(intake.readSource(bytes, "zone.csv"), { ...mapping, utc_offset_minutes: -840 }, "PLANT_A"), /Неверная схема/);
+  // The store proposes intake-v4 mappings; intake-v4 keeps this check.
+  const current = require("../src/intake-v4.cjs");
+  assert.throws(() => current.convert(current.readSource(bytes, "zone.csv"), { ...mapping, utc_offset_minutes: -840 }, "PLANT_A"), /Неверная схема/);
 });

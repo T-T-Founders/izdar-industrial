@@ -1,8 +1,12 @@
 "use strict";
 const fs = require("node:fs/promises");
 const { LIMIT_BYTES } = require("./validation.cjs");
-async function readLocalTable(filename) {
-  const handle = await fs.open(filename, "r");
+// The bytes imported are exactly the file the operator chose: a file that is shortened,
+// extended or rewritten while it is read (a logger still writing, a sync client) is refused,
+// never imported in part. Plant files and gateway packages are read through here.
+const same = (a, b) => a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino === b.ino && a.dev === b.dev;
+async function readLocalTable(filename, files = fs) {
+  const handle = await files.open(filename, "r");
   try {
     const stat = await handle.stat();
     if (!stat.isFile()) throw new Error("Поддерживаются файлы CSV и XLSX");
@@ -15,6 +19,10 @@ async function readLocalTable(filename) {
       count += read.bytesRead;
     }
     if (count > LIMIT_BYTES) throw new Error("Размер файла превышает 2 МиБ");
+    if (count !== stat.size || !same(stat, await handle.stat())) throw new Error("intake.fileChanged");
+    // The path may now name another file (replaced by rename); the handle still reads the old one.
+    const current = await files.stat(filename).catch(() => null);
+    if (!current || !same(stat, current)) throw new Error("intake.fileChanged");
     return bytes.subarray(0, count);
   } finally { await handle.close(); }
 }

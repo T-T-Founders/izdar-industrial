@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    DDL,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -19,6 +20,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -50,13 +52,16 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role IN ('admin', 'engineer', 'auditor')", name="ck_users_role"),
+        # One person may hold accounts in several tenants (e.g. a consultant).
+        UniqueConstraint("tenant_id", "email", name="uq_users_tenant_email"),
+        Index("ix_users_email", "email"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("tenants.id"), index=True, nullable=False
     )
-    email: Mapped[str] = mapped_column(String(254), unique=True, nullable=False)
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -83,6 +88,8 @@ class Facility(Base):
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     limit_profile_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Reporting-day offset for v5 timelines; NULL means the contract default (UTC+5).
+    reporting_utc_offset_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class SessionToken(Base):
@@ -137,6 +144,8 @@ class ImportBatch(Base):
     contract_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     contract_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     validation_ruleset: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # v5 screening input frozen at import time (facility history, reporting offset).
+    screening_options: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     remediation_head: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
@@ -184,10 +193,38 @@ class ValidationFinding(Base):
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     severity: Mapped[str] = mapped_column(String(16), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
+    # v5 finding evidence (related_file, expected_kg, run_length); NULL for earlier rulesets.
+    details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class ImportMutationWindow(Base):
+    """Marks an import whose findings the current transaction may replace.
+
+    Findings are derived rows; remediation recomputes them and swaps the whole set. The
+    append-only guard on validation_findings allows a DELETE only for an import with a row
+    here, which the remediation transaction inserts and removes again (see immutability.py).
+    """
+
+    __tablename__ = "import_mutation_windows"
+
+    import_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("import_batches.id"), primary_key=True
+    )
 
 
 class AuditEvent(Base):
+    """Append-only, hash-chained per tenant (sequence, previous_hash, event_hash).
+
+    The chain fields are assigned by app.audit_chain when the event is flushed; see there for
+    the hash definition and for how tampering is detected.
+    """
+
     __tablename__ = "audit_events"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "sequence", name="uq_audit_tenant_sequence"),
+        CheckConstraint("sequence >= 1", name="ck_audit_sequence_positive"),
+        Index("ix_audit_events_tenant_subject", "tenant_id", "subject_id"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     tenant_id: Mapped[str] = mapped_column(
@@ -200,6 +237,39 @@ class AuditEvent(Base):
     metadata_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     happened_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow
+    )
+    sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    previous_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class AuditChainHead(Base):
+    """Newest event of a tenant's audit chain.
+
+    Its row lock serializes appends within a tenant (a dedicated row, not the Tenant row:
+    set_active holds the Tenant row *before* user rows, appends happen after them, so locking
+    the Tenant row here could deadlock). It also anchors the chain's tail, so deleting the
+    newest events is detectable.
+    """
+
+    __tablename__ = "audit_chain_heads"
+
+    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id"), primary_key=True)
+    last_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    last_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+# SQLite has no PL/pgSQL; the test/dev database gets the same append-only guard as PostgreSQL
+# (revisions 0004/0008) through triggers created together with the table.
+for _operation in ("UPDATE", "DELETE"):
+    event.listen(
+        AuditEvent.__table__,
+        "after_create",
+        DDL(
+            f"CREATE TRIGGER IF NOT EXISTS izdar_audit_events_no_{_operation.lower()} "
+            f"BEFORE {_operation} ON audit_events "
+            "BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END"
+        ).execute_if(dialect="sqlite"),
     )
 
 
@@ -260,3 +330,7 @@ class MfaChallenge(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
+
+
+# Registers the flush hook that chains audit events; must load with the models.
+from . import audit_chain, immutability  # noqa: E402,F401

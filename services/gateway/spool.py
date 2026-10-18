@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
@@ -23,12 +24,24 @@ from .gateway_v1 import (
 from .spool_schema_v1 import APPLICATION_ID, SCHEMA_VERSION, SCHEMA
 
 
+def private_file(path: Path):
+    """Create the spool readable by its owner only; SQLite gives -wal/-shm the same mode."""
+    if os.name != "posix":
+        return  # Windows: the per-user profile ACL applies; chmod cannot express it.
+    try:
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        if path.stat().st_mode & 0o077 and path.stat().st_uid == os.getuid():
+            os.chmod(path, 0o600)
+
+
 class Spool:
     def __init__(self, path: Path, max_ticks: int | None = None):
         if max_ticks is not None:
             integer(max_ticks, 1, 1000000)
         self.path = Path(path).resolve()
         self._verified = None
+        private_file(self.path)
         self.db = sqlite3.connect(self.path, timeout=5, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         try:
@@ -226,10 +239,15 @@ class Spool:
         # them (another connection without recursive_triggers, dropped triggers),
         # so the key also includes PRAGMA data_version, which changes whenever
         # ANOTHER connection commits anything; any external write forces a full
-        # re-verification. Changes by this connection are covered by the rowids.
+        # re-verification. Changes by this connection are covered by the rowids
+        # and, for any row write that bypassed dropped guards (UPDATE/DELETE keep
+        # max(rowid) and data_version), by this connection's total_changes;
+        # schema_version moves on every DDL change such as a dropped trigger.
         # Must be called inside the read snapshot that verification will use.
         return (
             self.db.execute("PRAGMA data_version").fetchone()[0],
+            self.db.execute("PRAGMA schema_version").fetchone()[0],
+            self.db.total_changes,
             *(
                 self.db.execute(f"SELECT COALESCE(MAX(rowid),0) FROM {table}").fetchone()[0]
                 for table in ("runs", "ticks", "results")

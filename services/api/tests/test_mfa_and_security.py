@@ -342,7 +342,11 @@ def test_admin_reset_user_mfa(workspace):
         assert user.totp_enabled is True
 
     # Admin resets MFA
-    reset_res = client.post(f"/api/v1/admin/users/{user_id}/mfa/reset", headers=admin_header)
+    reset_res = client.post(
+        f"/api/v1/admin/users/{user_id}/mfa/reset",
+        headers=admin_header,
+        json={"current_password": PASSWORD},
+    )
     assert reset_res.status_code == 200
 
     # User's old session is revoked
@@ -567,7 +571,7 @@ def test_r3_challenge_invalidated_on_password_reset(workspace):
     reset_res = client.post(
         f"/api/v1/admin/users/{user_id}/password",
         headers=admin_header,
-        json={"password": "NewSecretPassword_987654321"},
+        json={"password": "NewSecretPassword_987654321", "current_password": PASSWORD},
     )
     assert reset_res.status_code == 200
 

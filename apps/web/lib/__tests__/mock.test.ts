@@ -120,3 +120,29 @@ test("mock row remediation requires reason, updates summary and creates audit ev
     {row_number:2,action:"replace",new_value:"4",reason:"Нет доступа"}),
     (e:unknown)=>e instanceof ApiError&&e.status===403);
 });
+
+test("mock mode counts with ruleset v5 and confirms v5 findings through the engine", async () => {
+  const { access_token: token } = await mockApi.login("engineer-v5@example.invalid", "password123");
+  const facility = mockFacilities[0];
+  const steady = [5, 5.397, 4.898, 4.63, 5.198, 5.319, 4.72, 4.753, 5.344, 5.159];
+  const rows = [...steady.map((v, i) => `V5-${i},${facility.code},V5-SRC,2026-10-01T${String(i).padStart(2, "0")}:00:00Z,CO2,${v},kg,raw`),
+    `V5-TYPO,${facility.code},V5-SRC,2026-10-01T12:00:00Z,CO2,5000,kg,raw`];
+  const created = await mockApi.createImport(token, facility.id, csvFile("v5-scale.csv", HEADER + "\n" + rows.join("\n") + "\n"));
+  assert.equal(created.validation_ruleset, "unified-2026-10-14-v5");
+  assert.deepEqual(created.confirmable_codes, ["relative_outlier", "relative_drop", "scale_suspect", "flatline"]);
+  assert.deepEqual(created.issues.map(i => i.code), ["scale_suspect"]);
+  assert.equal(created.summary.invalid_rows, 1);
+  assert.equal(created.records[10].quality, "error");
+  const confirmed = await mockApi.remediateImport(token, created.id, { row_number: 12, action: "confirm", reason: "Проверено по журналу ПЭК" });
+  assert.deepEqual(confirmed.issues, []);
+  assert.equal(confirmed.summary.accepted_rows, 11);
+  assert.equal(confirmed.summary.invalid_rows, 0);
+  assert.equal(confirmed.totals[0].count, 11);
+  assert.equal(confirmed.records[10].remediated, true);
+  // A later replace keeps the confirmation of the other row.
+  const replaced = await mockApi.remediateImport(token, created.id, { row_number: 2, action: "replace", new_value: "5.1", reason: "Опечатка в журнале" });
+  assert.deepEqual(replaced.issues, []);
+  assert.equal(replaced.records[0].value, "5.1");
+  assert.equal(replaced.summary.accepted_rows, 11);
+  await assert.rejects(mockApi.remediateImport(token, created.id, { row_number: 3, action: "confirm", reason: "Нет находки" }), (e: unknown) => e instanceof ApiError && e.status === 422);
+});

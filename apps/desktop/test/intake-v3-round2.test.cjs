@@ -8,6 +8,7 @@ const os = require("node:os");
 const { zipStore } = require("../src/openxml.cjs");
 const intake = require("../src/intake-v3.cjs");
 const { LocalStore } = require("../src/storage.cjs");
+const { rawRun, raw, downgradeToV15 } = require("./helpers/import-guards.cjs");
 
 const NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -231,9 +232,9 @@ test("damaged stored replay inputs give the friendly message; an invisible reaso
   for (const name of ["\u00ad", "Name\u0085", "Name\ud83d", "Name\u202e"]) await assert.rejects(store.addOrganization(name), /служебных знаков/);
   for (const column of ["source_rows_json", "limit_profile_json"]) {
     const original = store.db.exec("SELECT " + column + " FROM imports WHERE id='" + report.id + "'")[0].values[0][0];
-    store.db.run("UPDATE imports SET " + column + "='{oops' WHERE id=?", [report.id]);
+    rawRun(store, "UPDATE imports SET " + column + "='{oops' WHERE id=?", [report.id]);
     assert.throws(() => store.getImport(report.id), /повреждены/);
-    store.db.run("UPDATE imports SET " + column + "=? WHERE id=?", [original, report.id]);
+    rawRun(store, "UPDATE imports SET " + column + "=? WHERE id=?", [original, report.id]);
   }
 });
 

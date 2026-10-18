@@ -113,6 +113,18 @@ def locked_auth_user(db: Session, user: User) -> User:
     return current
 
 
+def locked_role_user(db: Session, user: User, *roles: str) -> User:
+    """locked_auth_user plus a role re-check, for handlers that write after slow work.
+
+    `permitted_roles` authorizes when the request starts; an account deactivated, demoted or
+    signed out meanwhile must not be able to commit. Take this immediately before the write.
+    """
+    current = locked_auth_user(db, user)
+    if current.role not in roles:
+        raise HTTPException(status_code=403, detail="This role cannot perform the action")
+    return current
+
+
 def permitted_roles(*roles: str):
     def permission(user: User = Depends(auth_user)) -> User:
         if user.role not in roles:

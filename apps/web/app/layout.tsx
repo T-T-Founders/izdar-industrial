@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { DemoBanner } from "@/components/DemoBanner";
 import { I18nProvider } from "@/lib/i18n";
 import { SessionProvider } from "@/lib/session";
 import "./globals.css";
@@ -18,7 +19,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="ru" suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: preferencesScript }} /></head>
-      <body><I18nProvider><SessionProvider>{children}</SessionProvider></I18nProvider></body>
+      <body><I18nProvider><DemoBanner /><SessionProvider>{children}</SessionProvider></I18nProvider></body>
     </html>
   );
 }

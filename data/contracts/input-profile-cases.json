@@ -1,0 +1,2145 @@
+{
+ "about": "Shared corpus of the accepted input profile input-profile-v1 (services/api/app/input_profile.py, apps/desktop/src/input-profile.cjs, apps/web/lib/input-profile.ts). Run by services/api/tests/test_input_profile.py, apps/desktop/test/input-profile.test.cjs and apps/web/lib/__tests__/input-profile.test.ts: every engine must give exactly the listed refusal (or none). `corrections`: the new_value of a remediation (correction_value_problem / correctionValueProblem: API POST /remediations, Desktop remediateRow, Web mock remediateImport), checked before any other correction rule, with the file-cell message keys and the corrected row. Case bytes: the segments [text, times] joined and encoded with `encoding` (utf-8, cp1251, or bytes = one byte per character U+0000-U+00FF). Synthetic data only.",
+ "version": "input-profile-v1",
+ "limits": {
+  "field_characters": 131072,
+  "record_utf8_bytes": 262144,
+  "storage": {
+   "observation_id": 128,
+   "facility_id": 128,
+   "source_id": 128,
+   "observed_at_utc": 64,
+   "indicator": 32,
+   "value": 128,
+   "unit": 32,
+   "status": 32
+  }
+ },
+ "whitespace": {
+  "about": "Code points Python str.isspace() and ECMAScript /\\s/ (= String.prototype.trim) treat as whitespace; refused = the symmetric difference.",
+  "python": [
+   9,
+   10,
+   11,
+   12,
+   13,
+   28,
+   29,
+   30,
+   31,
+   32,
+   133,
+   160,
+   5760,
+   8192,
+   8193,
+   8194,
+   8195,
+   8196,
+   8197,
+   8198,
+   8199,
+   8200,
+   8201,
+   8202,
+   8232,
+   8233,
+   8239,
+   8287,
+   12288
+  ],
+  "javascript": [
+   9,
+   10,
+   11,
+   12,
+   13,
+   32,
+   160,
+   5760,
+   8192,
+   8193,
+   8194,
+   8195,
+   8196,
+   8197,
+   8198,
+   8199,
+   8200,
+   8201,
+   8202,
+   8232,
+   8233,
+   8239,
+   8287,
+   12288,
+   65279
+  ],
+  "refused": [
+   28,
+   29,
+   30,
+   31,
+   133,
+   65279
+  ]
+ },
+ "digits": {
+  "about": "Inclusive ranges of Unicode decimal digits (Nd) other than 0-9 known to Python 3.12 (Unicode 15.0) or Node 22 (Unicode 16.0); every runtime's Nd set must lie inside.",
+  "ranges": [
+   [
+    1632,
+    1641
+   ],
+   [
+    1776,
+    1785
+   ],
+   [
+    1984,
+    1993
+   ],
+   [
+    2406,
+    2415
+   ],
+   [
+    2534,
+    2543
+   ],
+   [
+    2662,
+    2671
+   ],
+   [
+    2790,
+    2799
+   ],
+   [
+    2918,
+    2927
+   ],
+   [
+    3046,
+    3055
+   ],
+   [
+    3174,
+    3183
+   ],
+   [
+    3302,
+    3311
+   ],
+   [
+    3430,
+    3439
+   ],
+   [
+    3558,
+    3567
+   ],
+   [
+    3664,
+    3673
+   ],
+   [
+    3792,
+    3801
+   ],
+   [
+    3872,
+    3881
+   ],
+   [
+    4160,
+    4169
+   ],
+   [
+    4240,
+    4249
+   ],
+   [
+    6112,
+    6121
+   ],
+   [
+    6160,
+    6169
+   ],
+   [
+    6470,
+    6479
+   ],
+   [
+    6608,
+    6617
+   ],
+   [
+    6784,
+    6793
+   ],
+   [
+    6800,
+    6809
+   ],
+   [
+    6992,
+    7001
+   ],
+   [
+    7088,
+    7097
+   ],
+   [
+    7232,
+    7241
+   ],
+   [
+    7248,
+    7257
+   ],
+   [
+    42528,
+    42537
+   ],
+   [
+    43216,
+    43225
+   ],
+   [
+    43264,
+    43273
+   ],
+   [
+    43472,
+    43481
+   ],
+   [
+    43504,
+    43513
+   ],
+   [
+    43600,
+    43609
+   ],
+   [
+    44016,
+    44025
+   ],
+   [
+    65296,
+    65305
+   ],
+   [
+    66720,
+    66729
+   ],
+   [
+    68912,
+    68921
+   ],
+   [
+    68928,
+    68937
+   ],
+   [
+    69734,
+    69743
+   ],
+   [
+    69872,
+    69881
+   ],
+   [
+    69942,
+    69951
+   ],
+   [
+    70096,
+    70105
+   ],
+   [
+    70384,
+    70393
+   ],
+   [
+    70736,
+    70745
+   ],
+   [
+    70864,
+    70873
+   ],
+   [
+    71248,
+    71257
+   ],
+   [
+    71360,
+    71369
+   ],
+   [
+    71376,
+    71395
+   ],
+   [
+    71472,
+    71481
+   ],
+   [
+    71904,
+    71913
+   ],
+   [
+    72016,
+    72025
+   ],
+   [
+    72688,
+    72697
+   ],
+   [
+    72784,
+    72793
+   ],
+   [
+    73040,
+    73049
+   ],
+   [
+    73120,
+    73129
+   ],
+   [
+    73184,
+    73193
+   ],
+   [
+    73552,
+    73561
+   ],
+   [
+    90416,
+    90425
+   ],
+   [
+    92768,
+    92777
+   ],
+   [
+    92864,
+    92873
+   ],
+   [
+    93008,
+    93017
+   ],
+   [
+    93552,
+    93561
+   ],
+   [
+    118000,
+    118009
+   ],
+   [
+    120782,
+    120831
+   ],
+   [
+    123200,
+    123209
+   ],
+   [
+    123632,
+    123641
+   ],
+   [
+    124144,
+    124153
+   ],
+   [
+    124401,
+    124410
+   ],
+   [
+    125264,
+    125273
+   ],
+   [
+    130032,
+    130041
+   ]
+  ]
+ },
+ "cp1251": {
+  "about": "Bytes Python's cp1251 cannot decode while WHATWG windows-1251 can (U+0098).",
+  "undefined": [
+   152
+  ]
+ },
+ "messages": {
+  "encoding": "\u0424\u0430\u0439\u043b \u0434\u043e\u043b\u0436\u0435\u043d \u0431\u044b\u0442\u044c \u0432 \u043a\u043e\u0434\u0438\u0440\u043e\u0432\u043a\u0435 UTF-8 \u0438\u043b\u0438 Windows-1251",
+  "ambiguous_delimiter": "\u0420\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u0435\u043b\u044c \u0441\u0442\u043e\u043b\u0431\u0446\u043e\u0432 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u043d\u0435\u043e\u0434\u043d\u043e\u0437\u043d\u0430\u0447\u043d\u043e: \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u043e\u043c \u0441\u0442\u0440\u043e\u043a\u0438 CRLF \u0438\u043b\u0438 LF \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430.",
+  "mixed_line_endings": "\u0412 \u0444\u0430\u0439\u043b\u0435 \u0441\u043c\u0435\u0448\u0430\u043d\u044b \u0440\u0430\u0437\u043d\u044b\u0435 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u044b \u0441\u0442\u0440\u043e\u043a (CRLF, LF, CR): \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0435\u0433\u043e \u0441 \u043e\u0434\u043d\u0438\u043c \u0432\u0438\u0434\u043e\u043c \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0430 \u0441\u0442\u0440\u043e\u043a\u0438 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430.",
+  "whitespace_character": "\u0421\u0438\u043c\u0432\u043e\u043b {char} \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 {row} \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+  "quote_in_field": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u043a\u0430\u0432\u044b\u0447\u043a\u0430 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0431\u0435\u0437 \u043a\u0430\u0432\u044b\u0447\u0435\u043a (\u0441\u0442\u0440\u043e\u043a\u0430 {row}). \u0417\u0430\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0446\u0435\u043b\u0438\u043a\u043e\u043c \u0438\u043b\u0438 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0443.",
+  "field_too_long": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 131072 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432 (\u0441\u0442\u0440\u043e\u043a\u0430 {row}).",
+  "record_too_long": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u0441\u0442\u0440\u043e\u043a\u0430 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 262144 \u0431\u0430\u0439\u0442 (\u0441\u0442\u0440\u043e\u043a\u0430 {row}).",
+  "leading_blank_lines": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+  "non_ascii_digits": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 {field} (\u0441\u0442\u0440\u043e\u043a\u0430 {row}): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+  "year_zero": "\u0413\u043e\u0434 0000 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 {row}) \u043d\u0435 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044f: \u0438\u0441\u043f\u0440\u0430\u0432\u044c\u0442\u0435 \u0432\u0440\u0435\u043c\u044f \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+  "filename": "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0444\u0430\u0439\u043b .csv",
+  "storage_field": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 {field} \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 {row} \u0434\u043b\u0438\u043d\u043d\u0435\u0435 {limit} \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+  "storage_filename": "\u0418\u043c\u044f \u0444\u0430\u0439\u043b\u0430 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 255 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432 \u0438\u043b\u0438 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 NUL"
+ },
+ "csv": [
+  {
+   "name": "ok-lf",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-crlf",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\r\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\r\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\r\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-cr-only",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\ro1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\ro2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\r",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-semicolon",
+   "note": "",
+   "segments": [
+    [
+     "observation_id;facility_id;source_id;observed_at_utc;indicator;value;unit;status\no1;KZ-DEMO-A;S1;2026-01-01T00:00:00Z;CO2;1;kg;raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-no-final-eol",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-bom",
+   "note": "",
+   "segments": [
+    [
+     "\ufeffobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-cp1251-header",
+   "note": "",
+   "segments": [
+    [
+     "ID \u043d\u0430\u0431\u043b\u044e\u0434\u0435\u043d\u0438\u044f,\u041f\u043b\u043e\u0449\u0430\u0434\u043a\u0430,\u0418\u0441\u0442\u043e\u0447\u043d\u0438\u043a,\u0412\u0440\u0435\u043c\u044f UTC,\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c,\u0417\u043d\u0430\u0447\u0435\u043d\u0438\u0435,\u0415\u0434\u0438\u043d\u0438\u0446\u0430,\u0421\u0442\u0430\u0442\u0443\u0441\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "cp1251",
+   "expect": null
+  },
+  {
+   "name": "ok-quoted-crlf-in-lf-file",
+   "note": "line breaks inside quotes do not count",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,\"S\r\n1\",2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-quoted-quote",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,\"S\"\"1\",2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-blank-rows-between",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n\n,,,,,,,\n \no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-utf8-byte-0x98",
+   "note": "U+0458 is D1 98 in UTF-8",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S\u04581,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-digits-outside-value-and-time",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S\u0663,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-digits-in-column-count-row",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,\u0663,kg,raw,extra\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-year-1000",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,1000-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-field-at-limit",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no",
+     1
+    ],
+    [
+     "x",
+     131071
+    ],
+    [
+     ",KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "ok-record-at-limit",
+   "note": "262144 UTF-8 bytes or fewer",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no",
+     1
+    ],
+    [
+     "x",
+     131000
+    ],
+    [
+     ",KZ-DEMO-A,S",
+     1
+    ],
+    [
+     "y",
+     131000
+    ],
+    [
+     ",2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-empty-text-only-blank",
+   "note": "",
+   "segments": [
+    [
+     " \n\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-only-delimiters",
+   "note": "",
+   "segments": [
+    [
+     ",,,\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-unclosed-quote",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,\"S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-text-after-closing-quote",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,\"S1\"x,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-header-mismatch",
+   "note": "",
+   "segments": [
+    [
+     "a,b,c\n1,\u0663,0000-01-01\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-nul",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n\u0000",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-oversize",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n",
+     1
+    ],
+    [
+     "x",
+     2097152
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "engine-empty-file",
+   "note": "",
+   "segments": [],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "encoding-0x98",
+   "note": "",
+   "segments": [
+    [
+     "observation_id;\u00cf\u00eb\u00ee\u00f9\u00e0\u00e4\u00ea\u00e0\nx\n\u0098",
+     1
+    ]
+   ],
+   "encoding": "bytes",
+   "expect": {
+    "code": "encoding",
+    "message": "\u0424\u0430\u0439\u043b \u0434\u043e\u043b\u0436\u0435\u043d \u0431\u044b\u0442\u044c \u0432 \u043a\u043e\u0434\u0438\u0440\u043e\u0432\u043a\u0435 UTF-8 \u0438\u043b\u0438 Windows-1251"
+   }
+  },
+  {
+   "name": "delimiter-cr-only-commas",
+   "note": "JavaScript's first line is the whole file",
+   "segments": [
+    [
+     "observation_id;facility_id;source_id;observed_at_utc;indicator;value;unit;status\ro1;KZ-DEMO-A;a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,b;2026-01-01T00:00:00Z;CO2;1;kg;raw\ro1;KZ-DEMO-A;a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,b;2026-01-01T00:00:00Z;CO2;1;kg;raw\ro1;KZ-DEMO-A;a,a,a,a,a,a,a,a,a,a,a,a,a,a,a,b;2026-01-01T00:00:00Z;CO2;1;kg;raw\r",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "ambiguous_delimiter",
+    "message": "\u0420\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u0435\u043b\u044c \u0441\u0442\u043e\u043b\u0431\u0446\u043e\u0432 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u043d\u0435\u043e\u0434\u043d\u043e\u0437\u043d\u0430\u0447\u043d\u043e: \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u043e\u043c \u0441\u0442\u0440\u043e\u043a\u0438 CRLF \u0438\u043b\u0438 LF \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "delimiter-form-feed",
+   "note": "str.splitlines() ends the header at the form feed",
+   "segments": [
+    [
+     "observation_id;facility_id\f,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "ambiguous_delimiter",
+    "message": "\u0420\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u0435\u043b\u044c \u0441\u0442\u043e\u043b\u0431\u0446\u043e\u0432 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u043d\u0435\u043e\u0434\u043d\u043e\u0437\u043d\u0430\u0447\u043d\u043e: \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u043e\u043c \u0441\u0442\u0440\u043e\u043a\u0438 CRLF \u0438\u043b\u0438 LF \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "mixed-crlf-lf",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\r\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "mixed_line_endings",
+    "message": "\u0412 \u0444\u0430\u0439\u043b\u0435 \u0441\u043c\u0435\u0448\u0430\u043d\u044b \u0440\u0430\u0437\u043d\u044b\u0435 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u044b \u0441\u0442\u0440\u043e\u043a (CRLF, LF, CR): \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0435\u0433\u043e \u0441 \u043e\u0434\u043d\u0438\u043c \u0432\u0438\u0434\u043e\u043c \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0430 \u0441\u0442\u0440\u043e\u043a\u0438 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "mixed-lf-cr",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\ro2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "mixed_line_endings",
+    "message": "\u0412 \u0444\u0430\u0439\u043b\u0435 \u0441\u043c\u0435\u0448\u0430\u043d\u044b \u0440\u0430\u0437\u043d\u044b\u0435 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u044b \u0441\u0442\u0440\u043e\u043a (CRLF, LF, CR): \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0435\u0433\u043e \u0441 \u043e\u0434\u043d\u0438\u043c \u0432\u0438\u0434\u043e\u043c \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0430 \u0441\u0442\u0440\u043e\u043a\u0438 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "mixed-cr-in-unquoted-field",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S\r1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "mixed_line_endings",
+    "message": "\u0412 \u0444\u0430\u0439\u043b\u0435 \u0441\u043c\u0435\u0448\u0430\u043d\u044b \u0440\u0430\u0437\u043d\u044b\u0435 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u044b \u0441\u0442\u0440\u043e\u043a (CRLF, LF, CR): \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0435\u0433\u043e \u0441 \u043e\u0434\u043d\u0438\u043c \u0432\u0438\u0434\u043e\u043c \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u0430 \u0441\u0442\u0440\u043e\u043a\u0438 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "whitespace-U+001C-data",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A\u001c,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001C \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001C",
+    "row": 2
+   }
+  },
+  {
+   "name": "whitespace-U+001D-data",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A\u001d,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001D \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001D",
+    "row": 2
+   }
+  },
+  {
+   "name": "whitespace-U+001E-data",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A\u001e,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001E \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001E",
+    "row": 2
+   }
+  },
+  {
+   "name": "whitespace-U+001F-data",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A\u001f,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001F \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001F",
+    "row": 2
+   }
+  },
+  {
+   "name": "whitespace-U+0085-data",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A\u0085,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+0085 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+0085",
+    "row": 2
+   }
+  },
+  {
+   "name": "whitespace-U+FEFF-data",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A\ufeff,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+FEFF \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+FEFF",
+    "row": 2
+   }
+  },
+  {
+   "name": "whitespace-in-header",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\u001f\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001F \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 1 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001F",
+    "row": 1
+   }
+  },
+  {
+   "name": "whitespace-in-quoted-cell",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\no1,KZ-DEMO-A,\"S\u00851\",2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+0085 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 3 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+0085",
+    "row": 3
+   }
+  },
+  {
+   "name": "whitespace-double-bom",
+   "note": "the second BOM is text for Python, trimmed by JavaScript",
+   "segments": [
+    [
+     "\ufeff\ufeffobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+FEFF \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 1 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+FEFF",
+    "row": 1
+   }
+  },
+  {
+   "name": "whitespace-only-cell-row",
+   "note": "blank for Python, not for JavaScript",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n\u001c,,,,,,,\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001C \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 3 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001C",
+    "row": 3
+   }
+  },
+  {
+   "name": "whitespace-before-header",
+   "note": "",
+   "segments": [
+    [
+     "\u001c\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001C \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 1 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001C",
+    "row": 1
+   }
+  },
+  {
+   "name": "quote-in-unquoted-field",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,r\"aw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "quote_in_field",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u043a\u0430\u0432\u044b\u0447\u043a\u0430 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0431\u0435\u0437 \u043a\u0430\u0432\u044b\u0447\u0435\u043a (\u0441\u0442\u0440\u043e\u043a\u0430 2). \u0417\u0430\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0446\u0435\u043b\u0438\u043a\u043e\u043c \u0438\u043b\u0438 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0443.",
+    "row": 2
+   }
+  },
+  {
+   "name": "quote-after-space",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1, \"kg\",raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "quote_in_field",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u043a\u0430\u0432\u044b\u0447\u043a\u0430 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0431\u0435\u0437 \u043a\u0430\u0432\u044b\u0447\u0435\u043a (\u0441\u0442\u0440\u043e\u043a\u0430 2). \u0417\u0430\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0446\u0435\u043b\u0438\u043a\u043e\u043c \u0438\u043b\u0438 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0443.",
+    "row": 2
+   }
+  },
+  {
+   "name": "quote-in-header",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,un\"it,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "quote_in_field",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u043a\u0430\u0432\u044b\u0447\u043a\u0430 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0431\u0435\u0437 \u043a\u0430\u0432\u044b\u0447\u0435\u043a (\u0441\u0442\u0440\u043e\u043a\u0430 1). \u0417\u0430\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0446\u0435\u043b\u0438\u043a\u043e\u043c \u0438\u043b\u0438 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0443.",
+    "row": 1
+   }
+  },
+  {
+   "name": "quote-row-numbering",
+   "note": "blank rows are not counted",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n\n,,,\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,ra\"w\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "quote_in_field",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u043a\u0430\u0432\u044b\u0447\u043a\u0430 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0431\u0435\u0437 \u043a\u0430\u0432\u044b\u0447\u0435\u043a (\u0441\u0442\u0440\u043e\u043a\u0430 3). \u0417\u0430\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0446\u0435\u043b\u0438\u043a\u043e\u043c \u0438\u043b\u0438 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0443.",
+    "row": 3
+   }
+  },
+  {
+   "name": "field-too-long",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no",
+     1
+    ],
+    [
+     "x",
+     131072
+    ],
+    [
+     ",KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "field_too_long",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 131072 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432 (\u0441\u0442\u0440\u043e\u043a\u0430 2).",
+    "row": 2
+   }
+  },
+  {
+   "name": "field-too-long-quoted",
+   "note": "an escaped quote is one character",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n\"o",
+     1
+    ],
+    [
+     "\"\"",
+     131072
+    ],
+    [
+     "\",KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "field_too_long",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 131072 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432 (\u0441\u0442\u0440\u043e\u043a\u0430 3).",
+    "row": 3
+   }
+  },
+  {
+   "name": "record-too-long",
+   "note": "every field under 131072 characters",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no",
+     1
+    ],
+    [
+     "\u0416",
+     70000
+    ],
+    [
+     ",KZ-DEMO-A,S",
+     1
+    ],
+    [
+     "\u0416",
+     70000
+    ],
+    [
+     ",2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "record_too_long",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u0441\u0442\u0440\u043e\u043a\u0430 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 262144 \u0431\u0430\u0439\u0442 (\u0441\u0442\u0440\u043e\u043a\u0430 2).",
+    "row": 2
+   }
+  },
+  {
+   "name": "leading-blank-lf",
+   "note": "",
+   "segments": [
+    [
+     "\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "leading_blank_lines",
+    "message": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "leading-blank-crlf",
+   "note": "",
+   "segments": [
+    [
+     "\r\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\r\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\r\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "leading_blank_lines",
+    "message": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "leading-blank-space",
+   "note": "",
+   "segments": [
+    [
+     " \nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "leading_blank_lines",
+    "message": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "leading-blank-delimiters",
+   "note": "",
+   "segments": [
+    [
+     ",,,\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "leading_blank_lines",
+    "message": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "leading-blank-quoted-empty",
+   "note": "",
+   "segments": [
+    [
+     "\"\"\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "leading_blank_lines",
+    "message": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "leading-blank-quoted-space",
+   "note": "",
+   "segments": [
+    [
+     "\" \"\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "leading_blank_lines",
+    "message": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "leading-blank-semicolons",
+   "note": "",
+   "segments": [
+    [
+     ";;;\nobservation_id;facility_id;source_id;observed_at_utc;indicator;value;unit;status\no1;KZ-DEMO-A;S1;2026-01-01T00:00:00Z;CO2;1;kg;raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "leading_blank_lines",
+    "message": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+   }
+  },
+  {
+   "name": "digits-value-arabic-indic",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,.\u0663,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 3): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 3
+   }
+  },
+  {
+   "name": "digits-time-arabic-indic",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T0\u0663:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "observed_at_utc",
+    "row": 2
+   }
+  },
+  {
+   "name": "digits-value-fullwidth",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,.\uff13,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 3): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 3
+   }
+  },
+  {
+   "name": "digits-time-fullwidth",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T0\uff13:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "observed_at_utc",
+    "row": 2
+   }
+  },
+  {
+   "name": "digits-value-unicode16-garay",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,.\ud803\udd43,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 3): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 3
+   }
+  },
+  {
+   "name": "digits-time-unicode16-garay",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T0\ud803\udd43:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "observed_at_utc",
+    "row": 2
+   }
+  },
+  {
+   "name": "digits-value-unicode16-kirat-rai",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,.\ud81b\udd73,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 3): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 3
+   }
+  },
+  {
+   "name": "digits-time-unicode16-kirat-rai",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T0\ud81b\udd73:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "observed_at_utc",
+    "row": 2
+   }
+  },
+  {
+   "name": "digits-value-devanagari",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,.\u0969,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 3): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 3
+   }
+  },
+  {
+   "name": "digits-time-devanagari",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T0\u0969:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "observed_at_utc",
+    "row": 2
+   }
+  },
+  {
+   "name": "digits-row-numbering",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n\n ,\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,\u0663,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 3): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 3
+   }
+  },
+  {
+   "name": "digits-alias-header",
+   "note": "",
+   "segments": [
+    [
+     "\u041a\u043e\u0434 \u043d\u0430\u0431\u043b\u044e\u0434\u0435\u043d\u0438\u044f;\u041a\u043e\u0434 \u043f\u043b\u043e\u0449\u0430\u0434\u043a\u0438;\u041a\u043e\u0434 \u0438\u0441\u0442\u043e\u0447\u043d\u0438\u043a\u0430;\u0412\u0440\u0435\u043c\u044f UTC;\u0412\u0435\u0449\u0435\u0441\u0442\u0432\u043e;\u0420\u0435\u0437\u0443\u043b\u044c\u0442\u0430\u0442;\u0415\u0434\u0438\u043d\u0438\u0446\u0430 \u0438\u0437\u043c\u0435\u0440\u0435\u043d\u0438\u044f;\u0421\u043e\u0441\u0442\u043e\u044f\u043d\u0438\u0435\no1;KZ-DEMO-A;S1;2026-01-01T00:00:00Z;CO2;1\uff11;kg;raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 2): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 2
+   }
+  },
+  {
+   "name": "digits-time-before-value",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T0\u0663:00:00Z,CO2,\u0663,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "observed_at_utc",
+    "row": 2
+   }
+  },
+  {
+   "name": "year-zero",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,0000-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "year_zero",
+    "message": "\u0413\u043e\u0434 0000 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 3) \u043d\u0435 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044f: \u0438\u0441\u043f\u0440\u0430\u0432\u044c\u0442\u0435 \u0432\u0440\u0435\u043c\u044f \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 3
+   }
+  },
+  {
+   "name": "year-zero-invalid-date",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,0000-13-45T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "year_zero",
+    "message": "\u0413\u043e\u0434 0000 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2) \u043d\u0435 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044f: \u0438\u0441\u043f\u0440\u0430\u0432\u044c\u0442\u0435 \u0432\u0440\u0435\u043c\u044f \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 2
+   }
+  },
+  {
+   "name": "year-zero-padded",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1, 0000-02-29T00:00:00Z ,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "year_zero",
+    "message": "\u0413\u043e\u0434 0000 \u0432 \u043f\u043e\u043b\u0435 observed_at_utc (\u0441\u0442\u0440\u043e\u043a\u0430 2) \u043d\u0435 \u043f\u043e\u0434\u0434\u0435\u0440\u0436\u0438\u0432\u0430\u0435\u0442\u0441\u044f: \u0438\u0441\u043f\u0440\u0430\u0432\u044c\u0442\u0435 \u0432\u0440\u0435\u043c\u044f \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 2
+   }
+  },
+  {
+   "name": "order-whitespace-before-quote",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ\u001c,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,r\"aw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001C \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "char": "U+001C",
+    "row": 2
+   }
+  },
+  {
+   "name": "order-quote-before-mixed",
+   "note": "",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,r\"aw\r\no2,KZ-DEMO-A,S1,2026-01-01T01:00:00Z,CO2,2,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "quote_in_field",
+    "message": "\u041d\u0430\u0440\u0443\u0448\u0435\u043d\u0430 \u0441\u0442\u0440\u0443\u043a\u0442\u0443\u0440\u0430 CSV: \u043a\u0430\u0432\u044b\u0447\u043a\u0430 \u0432\u043d\u0443\u0442\u0440\u0438 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u044f \u0431\u0435\u0437 \u043a\u0430\u0432\u044b\u0447\u0435\u043a (\u0441\u0442\u0440\u043e\u043a\u0430 2). \u0417\u0430\u043a\u043b\u044e\u0447\u0438\u0442\u0435 \u0437\u043d\u0430\u0447\u0435\u043d\u0438\u0435 \u0432 \u043a\u0430\u0432\u044b\u0447\u043a\u0438 \u0446\u0435\u043b\u0438\u043a\u043e\u043c \u0438\u043b\u0438 \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u043a\u0430\u0432\u044b\u0447\u043a\u0443.",
+    "row": 2
+   }
+  },
+  {
+   "name": "order-delimiter-before-everything",
+   "note": "",
+   "segments": [
+    [
+     "observation_id;facility_id\f,source_id,observed_at_utc,indicator,value,unit,status\r\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": {
+    "code": "ambiguous_delimiter",
+    "message": "\u0420\u0430\u0437\u0434\u0435\u043b\u0438\u0442\u0435\u043b\u044c \u0441\u0442\u043e\u043b\u0431\u0446\u043e\u0432 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044f \u043d\u0435\u043e\u0434\u043d\u043e\u0437\u043d\u0430\u0447\u043d\u043e: \u0441\u043e\u0445\u0440\u0430\u043d\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441 \u043f\u0435\u0440\u0435\u0432\u043e\u0434\u043e\u043c \u0441\u0442\u0440\u043e\u043a\u0438 CRLF \u0438\u043b\u0438 LF \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0441\u043d\u043e\u0432\u0430."
+   }
+  }
+ ],
+ "upload": [
+  {
+   "name": "ignored-non-csv-name",
+   "filename": "case.txt",
+   "segments": [
+    [
+     "\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  },
+  {
+   "name": "refused-stemless",
+   "filename": ".csv",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0444\u0430\u0439\u043b .csv"
+  },
+  {
+   "name": "refused-content",
+   "filename": "CASE.CSV",
+   "segments": [
+    [
+     "\nobservation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": "\u041f\u0435\u0440\u0435\u0434 \u0441\u0442\u0440\u043e\u043a\u043e\u0439 \u0437\u0430\u0433\u043e\u043b\u043e\u0432\u043a\u0430 \u0435\u0441\u0442\u044c \u043f\u0443\u0441\u0442\u044b\u0435 \u0441\u0442\u0440\u043e\u043a\u0438: \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0438\u0445 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430."
+  },
+  {
+   "name": "accepted",
+   "filename": "case.csv",
+   "segments": [
+    [
+     "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no1,KZ-DEMO-A,S1,2026-01-01T00:00:00Z,CO2,1,kg,raw\n",
+     1
+    ]
+   ],
+   "encoding": "utf-8",
+   "expect": null
+  }
+ ],
+ "filenames": [
+  {
+   "filename": ".csv",
+   "expect": {
+    "code": "filename",
+    "message": "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0444\u0430\u0439\u043b .csv"
+   }
+  },
+  {
+   "filename": ".CSV",
+   "expect": {
+    "code": "filename",
+    "message": "\u0422\u0440\u0435\u0431\u0443\u0435\u0442\u0441\u044f \u0444\u0430\u0439\u043b .csv"
+   }
+  },
+  {
+   "filename": "a.csv",
+   "expect": null
+  },
+  {
+   "filename": "case.csv",
+   "expect": null
+  },
+  {
+   "filename": " .csv",
+   "expect": null
+  },
+  {
+   "filename": "..csv",
+   "expect": null
+  },
+  {
+   "filename": "case.xlsx",
+   "expect": null
+  },
+  {
+   "filename": ".xlsx",
+   "expect": null
+  }
+ ],
+ "storage": [
+  {
+   "name": "ok",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": null
+  },
+  {
+   "name": "indicator-33",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 indicator \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 32 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "indicator",
+    "row": 2,
+    "limit": 32
+   }
+  },
+  {
+   "name": "indicator-32",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": null
+  },
+  {
+   "name": "value-129",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "value",
+    "row": 2,
+    "limit": 128
+   }
+  },
+  {
+   "name": "time-65",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 observed_at_utc \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 64 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "observed_at_utc",
+    "row": 2,
+    "limit": 64
+   }
+  },
+  {
+   "name": "astral-unit-32",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00",
+     "status": "raw"
+    }
+   ],
+   "expect": null
+  },
+  {
+   "name": "astral-unit-33",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00",
+     "status": "raw"
+    }
+   ],
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 unit \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 2 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 32 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "unit",
+    "row": 2,
+    "limit": 32
+   }
+  },
+  {
+   "name": "row-3",
+   "filename": "case.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    },
+    {
+     "row": 3,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 source_id \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 3 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "field": "source_id",
+    "row": 3,
+    "limit": 128
+   }
+  },
+  {
+   "name": "filename-256",
+   "filename": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": {
+    "code": "storage_filename",
+    "message": "\u0418\u043c\u044f \u0444\u0430\u0439\u043b\u0430 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 255 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432 \u0438\u043b\u0438 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 NUL"
+   }
+  },
+  {
+   "name": "filename-255",
+   "filename": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": null
+  },
+  {
+   "name": "filename-astral",
+   "filename": "\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00\ud835\udc00.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": null
+  },
+  {
+   "name": "filename-nul",
+   "filename": "a\u0000.csv",
+   "records": [
+    {
+     "row": 2,
+     "observation_id": "o1",
+     "facility_id": "KZ-DEMO-A",
+     "source_id": "S1",
+     "observed_at_utc": "2026-01-01T00:00:00Z",
+     "indicator": "CO2",
+     "value": "1",
+     "unit": "kg",
+     "status": "raw"
+    }
+   ],
+   "expect": {
+    "code": "storage_filename",
+    "message": "\u0418\u043c\u044f \u0444\u0430\u0439\u043b\u0430 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 255 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432 \u0438\u043b\u0438 \u0441\u043e\u0434\u0435\u0440\u0436\u0438\u0442 NUL"
+   }
+  }
+ ],
+ "corrections": [
+  {
+   "name": "ok-decimal-comma",
+   "action": "replace",
+   "value": "12,5",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-exponent",
+   "action": "replace",
+   "value": "1e3",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-padded",
+   "action": "replace",
+   "value": " 42 ",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-nbsp-padding",
+   "action": "replace",
+   "value": "\u00a012\u3000",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-lab-annotation",
+   "action": "replace",
+   "value": "<0,5",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-invalid-text-left-to-engine",
+   "action": "replace",
+   "value": "1\u066b5",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "ok-128",
+   "action": "replace",
+   "value": "1.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "too-long-129",
+   "action": "replace",
+   "value": "1.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
+  },
+  {
+   "name": "too-long-padding-counts",
+   "action": "replace",
+   "value": " 1                                                                                                                               ",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
+  },
+  {
+   "name": "too-long-confirm",
+   "action": "confirm",
+   "value": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
+  },
+  {
+   "name": "ok-128-with-padding",
+   "action": "replace",
+   "value": "1111111111111111111111111111111111111111111111111111111111111111\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "whitespace-fs",
+   "action": "replace",
+   "value": "12\u001c",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001C \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+001C"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-us-alone",
+   "action": "replace",
+   "value": "\u001f",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001F \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+001F"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-nel",
+   "action": "replace",
+   "value": "\u008512",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+0085 \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+0085"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-bom",
+   "action": "replace",
+   "value": "\ufeff12",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+FEFF \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+FEFF"
+   },
+   "row": 7
+  },
+  {
+   "name": "whitespace-before-digits",
+   "action": "replace",
+   "value": "\u001e\u0661",
+   "expect": {
+    "code": "whitespace_character",
+    "message": "\u0421\u0438\u043c\u0432\u043e\u043b U+001E \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u043f\u0440\u043e\u0433\u0440\u0430\u043c\u043c\u044b \u0447\u0438\u0442\u0430\u044e\u0442 \u043f\u043e-\u0440\u0430\u0437\u043d\u043e\u043c\u0443 (\u043a\u0430\u043a \u043f\u0440\u043e\u0431\u0435\u043b \u0438\u043b\u0438 \u043a\u0430\u043a \u0442\u0435\u043a\u0441\u0442): \u0443\u0434\u0430\u043b\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "char": "U+001E"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-arabic-indic",
+   "action": "replace",
+   "value": "\u0661\u0662",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-fullwidth",
+   "action": "replace",
+   "value": "\uff11\uff12,\uff15",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-devanagari",
+   "action": "replace",
+   "value": "\u0967\u0968.5",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-astral-100-code-points",
+   "action": "replace",
+   "value": "\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf\ud835\udfcf",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "digits-unicode-16",
+   "action": "replace",
+   "value": "1\ud81b\udd72",
+   "expect": {
+    "code": "non_ascii_digits",
+    "message": "\u0426\u0438\u0444\u0440\u044b \u043d\u0435 \u0438\u0437 \u043d\u0430\u0431\u043e\u0440\u0430 0\u20139 \u0432 \u043f\u043e\u043b\u0435 value (\u0441\u0442\u0440\u043e\u043a\u0430 7): \u0437\u0430\u043c\u0435\u043d\u0438\u0442\u0435 \u0438\u0445 \u0446\u0438\u0444\u0440\u0430\u043c\u0438 0\u20139 \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value"
+   },
+   "row": 7
+  },
+  {
+   "name": "confirm-ignores-value-text",
+   "action": "confirm",
+   "value": "\u0661\u001c",
+   "expect": null,
+   "row": 7
+  },
+  {
+   "name": "too-long-before-whitespace",
+   "action": "replace",
+   "value": "\u001c11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "expect": {
+    "code": "storage_field",
+    "message": "\u0422\u0435\u043a\u0441\u0442 \u043d\u0435 \u043f\u043e\u043c\u0435\u0449\u0430\u0435\u0442\u0441\u044f \u0432 \u0445\u0440\u0430\u043d\u0438\u043b\u0438\u0449\u0435: \u043f\u043e\u043b\u0435 value \u0432 \u0441\u0442\u0440\u043e\u043a\u0435 7 \u0434\u043b\u0438\u043d\u043d\u0435\u0435 128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432. \u0421\u043e\u043a\u0440\u0430\u0442\u0438\u0442\u0435 \u0435\u0433\u043e \u0438 \u0437\u0430\u0433\u0440\u0443\u0437\u0438\u0442\u0435 \u0444\u0430\u0439\u043b \u0441\u043d\u043e\u0432\u0430.",
+    "row": 7,
+    "field": "value",
+    "limit": 128
+   },
+   "row": 7
+  }
+ ]
+}

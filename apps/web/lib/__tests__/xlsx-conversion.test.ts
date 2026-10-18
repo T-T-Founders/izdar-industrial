@@ -4,7 +4,8 @@ import fixture from "../../../../data/synthetic/xlsx-fixture.json";
 import { zipStore } from "../../../desktop/src/openxml.cjs";
 import { xlsxCsv as xlsxV1 } from "../xlsx-v1";
 import { xlsxCsv as xlsxV2 } from "../xlsx-v2";
-import { xlsxCsv as xlsxV3, xlsxResult, CONVERSION_XLSX } from "../xlsx-v3";
+import { xlsxCsv as xlsxV3 } from "../xlsx-v3";
+import { xlsxCsv as xlsxV4, xlsxResult, CONVERSION_XLSX } from "../xlsx-v4";
 import * as facade from "../xlsx";
 import { CsvValidationError, EXCEL_DATE_CODE, validateCsvBytes } from "../validate-csv";
 import { validateCsvBytes as validateV3 } from "../validate-csv-v3";
@@ -18,8 +19,9 @@ const book = (edit: (parts: Record<string, string>) => void) => {
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 
 test("the xlsx facade points at the current converter and old versions stay importable", () => {
-  assert.equal(CONVERSION_XLSX, "openxml-v3");
-  assert.equal(facade.xlsxCsv, xlsxV3);
+  assert.equal(CONVERSION_XLSX, "openxml-v4");
+  assert.equal(facade.xlsxCsv, xlsxV4);
+  assert.equal(typeof xlsxV3, "function");
   assert.equal(typeof xlsxV1, "function");
   assert.equal(typeof xlsxV2, "function");
 });
