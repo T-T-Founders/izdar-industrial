@@ -25,6 +25,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 from services.gateway.__main__ import backup_file, cli, publish_no_replace
@@ -118,7 +119,7 @@ class SpoolFaultTests(unittest.TestCase):
             for n in range(1, 200):
                 path, spool = self.fresh(f"{label}-{n}")
                 faulty = FaultyConnection(spool.db, n, error)
-                spool.db = faulty
+                spool.db = cast(sqlite3.Connection, faulty)
                 try:
                     capture(spool, "test", 1, synthetic_time(simulator(), 1))
                 except (sqlite3.Error, KeyboardInterrupt, GatewayError):
@@ -270,7 +271,7 @@ class ExportAndBackupFaultTests(unittest.TestCase):
             def backup(self, *_args, **_kwargs):
                 raise sqlite3.OperationalError("disk I/O error")
 
-        self.spool.db = FailingBackup(real, 0, None)
+        self.spool.db = cast(sqlite3.Connection, FailingBackup(real, 0, None))
         try:
             with self.assertRaises(sqlite3.OperationalError):
                 backup_file(self.spool, output)
