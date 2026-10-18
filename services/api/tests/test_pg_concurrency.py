@@ -560,13 +560,19 @@ def reads_batch(identifier: str) -> Callable[[str, Any], bool]:
     )
 
 
-def test_a_correction_and_an_import_of_the_same_facility_apply_in_one_order(race, target):
-    """The import reads the corrected import as history. A correction committing in the middle
-    of that read must neither tear it (a spurious history-integrity 409) nor leave the import
-    with a baseline older than a correction committed before it."""
+HISTORY_ROWS = sql_has("from measurements join import_batches")
+
+
+@pytest.mark.parametrize("stop", ["history_rows", "integrity_check"])
+def test_a_correction_and_an_import_of_the_same_facility_apply_in_one_order(race, target, stop):
+    """The import reads the corrected import as history: its accepted rows (the baseline), then
+    its integrity. A correction committing in the middle of that must neither tear the
+    integrity read (a spurious history-integrity 409) nor leave the import with a baseline
+    older than a correction committed before it."""
     engineer = target.header
-    # Stop the import at its first read of the target batch (its history integrity check).
-    gate = race.gate("import", reads_batch(target.id))
+    # Stop the import after its history rows were read, or at its first read of the target
+    # batch row (the history integrity check).
+    gate = race.gate("import", HISTORY_ROWS if stop == "history_rows" else reads_batch(target.id))
     importing = upload(race, "import", engineer, "b.csv", FILE_B)
     gate.wait_reached()
     correcting = correct(race, "correct", engineer, target.id, "11")
