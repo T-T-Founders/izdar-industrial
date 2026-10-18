@@ -184,3 +184,32 @@ government forms, legal calculations or electronically signed submissions.
 компьютере; сервер не требуется. Результаты требуют профессиональной проверки:
 это не сертифицированные государственные формы, юридически подтверждённые
 расчёты или документы с ЭЦП.
+
+## Linux packaging fallback
+
+When a Windows runner is unavailable, the pinned electron-builder can create the
+Windows x64 unpacked directory on Linux without disabling resource editing or
+production fuses. Build Microsoft's official `microsoft/msix-packaging` SDK with
+`MSIX_PACK=ON`, `USE_VALIDATION_PARSER=ON` and `LINUX=ON`. The single-package build
+may use `SKIP_BUNDLES=ON`; bundles are not used for this x64 AppX. Build tools are
+external and are never runtime dependencies.
+
+From `apps/desktop`:
+
+```sh
+node scripts/configure.cjs
+npx electron-builder --config electron-builder.store.cjs --win --x64 --dir --publish never
+IZDAR_MSIX_SDK_COMMIT=<verified-sdk-source-commit> node scripts/build-store-linux.cjs /absolute/path/to/makemsix
+```
+
+The helper uses the pinned builder's manifest renderer and Microsoft's SDK for
+packaging and unpacking with manifest/block validation. It validates packaged
+resources, AMD64 PE headers and all production fuses before and after packaging.
+Unsigned submission packages do not require a development certificate; only
+signature enforcement is disabled on the verification unpack. SHA-256 and
+provenance record the source commit and SDK executable hash.
+
+This path **does not run native Windows installation, upgrade/recovery or WACK**.
+The provenance explicitly marks those checks as not run, and Microsoft Store
+acceptance/certification remains external. Do not present this package as having
+passed installed Windows QA or publish it to customers without that verification.
