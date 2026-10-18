@@ -854,6 +854,245 @@ def gen_profile(c: Corpus) -> None:
         c.add("profile", "case.xlsx", workbook([("Журнал", [(1, header), (2, row)])], date1904=True), note=f"1904 serial {serial}")
 
 
+# ---- quoted multiline fields, quoted delimiters, escaped quotes ------------------------------
+QUOTED_BREAKS = ["\n", "\r\n", "\n\n", "\r\n\r\n", "\r\n\n", "\n\r\n"]
+
+
+def gen_multiline_quoted(c: Corpus, n: int) -> None:
+    """Every column (ids, timestamp, value, codes) with a line break, a delimiter or an escaped
+    quote inside a quoted field, in LF and CRLF files with ',' and ';' delimiters."""
+    rng = c.rng
+    inserts = [("break", b) for b in QUOTED_BREAKS] + [("delimiter", ""), ("escaped", '""'), ("escaped-only", "")]
+    plan = [(col, ins, eol, delim) for col in range(len(H)) for ins in inserts
+            for eol in ("\n", "\r\n") for delim in (",", ";")]
+    rng.shuffle(plan)
+    plan = plan[:n] + [rng.choice(plan) for _ in range(max(0, n - len(plan)))]
+    for col, (kind, text), eol, delim in plan:
+        rows = table(rng, rng.randint(1, 3))
+        if delim == ";":
+            for r in rows:
+                r[5] = r[5].replace(".", ",")
+        r = rng.randrange(len(rows))
+        cell = rows[r][col]
+        where = rng.choice(["start", "middle", "end"])
+        if kind == "break":
+            piece = text
+        elif kind == "delimiter":
+            piece = rng.choice([",", ";", ", ", ";;"])
+        elif kind == "escaped":
+            piece = '"'
+        else:
+            cell, piece = "", '"'
+        cut = {"start": 0, "middle": min(1, len(cell)), "end": len(cell)}[where]
+        rows[r][col] = cell[:cut] + piece + cell[cut:]
+        header = list(H)
+        if rng.random() < 0.1:  # the header cell of that column carries it too
+            header[col] = header[col] + piece if where == "end" else piece + header[col]
+        quote_all = rng.random() < 0.25
+        c.csv("multiline-quoted", csv_text(header, rows, delimiter=delim, eol=eol, quote_all=quote_all),
+              note=f"{H[col]} {kind} {piece!r} at {where} eol={eol!r} delim={delim!r}")
+
+
+# ---- XLSX: sheet order, string storage, date systems and styles, typed value cells -------------
+STYLES_Y = (
+    f'<styleSheet xmlns="{MAIN}"><numFmts count="6">'
+    '<numFmt numFmtId="165" formatCode="yyyy-mm-dd hh:mm:ss"/>'
+    '<numFmt numFmtId="166" formatCode="0.000"/>'
+    '<numFmt numFmtId="167" formatCode="[$-409]yyyy\\-mm\\-dd"/>'
+    '<numFmt numFmtId="168" formatCode="&quot;day&quot; 0.0"/>'
+    '<numFmt numFmtId="169" formatCode="[h]:mm:ss"/>'
+    '<numFmt numFmtId="170" formatCode="#,##0.00;[Red]-#,##0.00"/></numFmts>'
+    '<cellXfs count="14"><xf numFmtId="0"/><xf numFmtId="165"/><xf numFmtId="14"/><xf numFmtId="2"/>'
+    '<xf numFmtId="22"/><xf numFmtId="166"/><xf numFmtId="167"/><xf numFmtId="168"/><xf numFmtId="169"/>'
+    '<xf numFmtId="49"/><xf numFmtId="47"/><xf numFmtId="10"/><xf numFmtId="170"/><xf numFmtId="45"/>'
+    '</cellXfs></styleSheet>'
+)
+DATE_STYLES = [1, 2, 4, 6, 8, 10, 13]  # date/time number formats (built-in and custom)
+NUMBER_STYLES = [0, 3, 5, 7, 9, 11, 12, None]  # General, 0.00, custom numbers, quoted text, @, %
+
+
+def _rich(runs: list[str], styled: bool) -> str:
+    out = ""
+    for i, run in enumerate(runs):
+        props = '<rPr><b/><sz val="11"/></rPr>' if styled and i % 2 else ""
+        out += f'<r>{props}<t xml:space="preserve">{esc(run)}</t></r>'
+    return out
+
+
+def workbook_y(sheets: list[tuple[str, list]], *, date1904: bool = False, order: list[int] | None = None,
+               hidden: frozenset[int] = frozenset(), sst_order: random.Random | None = None,
+               sst_unused: list[str] | None = None) -> bytes:
+    """A workbook with the given sheets (parts sheet1..N in list order). ``order`` lists the sheets in
+    workbook.xml order (indices into ``sheets``), ``hidden`` sets state="hidden", ``sst_order``
+    shuffles the shared-string table (cell indices follow), ``sst_unused`` adds strings no cell uses.
+    Cells: (kind, payload, style) as cell_xml, plus "rich"/"rich-inline" (payload: list of runs) and
+    "formula-n"/"formula-str"/"formula-b"/"formula-e" (the cached value of a formula cell)."""
+    keys: list[tuple] = []
+
+    def shared_key(key: tuple) -> int:
+        if key not in keys:
+            keys.append(key)
+        return keys.index(key)
+
+    bodies = []
+    for _, rows in sheets:
+        body = ""
+        for number, cells in rows:
+            body += f'<row r="{number}">'
+            for j, (kind, payload, style) in enumerate(cells):
+                ref = f"{COLS[j]}{number}"
+                s = f' s="{style}"' if style is not None else ""
+                if kind == "skip":
+                    continue
+                if kind == "shared":
+                    body += f'<c r="{ref}" t="s"{s}><v>@@{shared_key(("t", payload))}@@</v></c>'
+                elif kind == "rich":
+                    body += f'<c r="{ref}" t="s"{s}><v>@@{shared_key(("r", tuple(payload)))}@@</v></c>'
+                elif kind == "rich-inline":
+                    body += f'<c r="{ref}" t="inlineStr"{s}><is>{_rich(payload, True)}</is></c>'
+                elif kind.startswith("formula-"):
+                    t = {"n": "", "str": ' t="str"', "b": ' t="b"', "e": ' t="e"'}[kind[8:]]
+                    body += f'<c r="{ref}"{t}{s}><f>1+0</f><v>{esc(payload)}</v></c>'
+                else:
+                    body += cell_xml(ref, kind, payload, [], style)
+            body += "</row>"
+        bodies.append(body)
+    for text in sst_unused or []:
+        shared_key(("t", text))
+    order_map = list(range(len(keys)))
+    if sst_order is not None:
+        sst_order.shuffle(order_map)  # position p of the table holds key order_map[p]
+    index_of = {k: p for p, k in enumerate(order_map)}
+    parts: dict[str, str | bytes] = {"[Content_Types].xml": CONTENT_TYPES, "_rels/.rels": ROOT_RELS, "xl/styles.xml": STYLES_Y}
+    entries, rels = [], []
+    for i, body in enumerate(bodies, start=1):
+        for k in range(len(keys)):
+            body = body.replace(f"@@{k}@@", str(index_of[k]))
+        parts[f"xl/worksheets/sheet{i}.xml"] = f'<worksheet xmlns="{MAIN}"><sheetData>{body}</sheetData></worksheet>'
+        rels.append(f'<Relationship Id="rId{i}" Type="{REL}/worksheet" Target="worksheets/sheet{i}.xml"/>')
+    for i in (order if order is not None else range(len(sheets))):
+        state = ' state="hidden"' if i in hidden else ""
+        entries.append(f'<sheet name="{esc(sheets[i][0])}" sheetId="{i + 1}"{state} r:id="rId{i + 1}"/>')
+    pr = '<workbookPr date1904="1"/>' if date1904 else ""
+    parts["xl/workbook.xml"] = f'<workbook xmlns="{MAIN}" xmlns:r="{REL}">{pr}<sheets>{"".join(entries)}</sheets></workbook>'
+    parts["xl/_rels/workbook.xml.rels"] = f'<Relationships xmlns="{PKG}">{"".join(rels)}</Relationships>'
+    if keys:
+        items = []
+        for p in range(len(keys)):
+            kind, payload = keys[order_map[p]]
+            items.append(f'<si><t xml:space="preserve">{esc(payload)}</t></si>' if kind == "t" else f"<si>{_rich(list(payload), True)}</si>")
+        parts["xl/sharedStrings.xml"] = f'<sst xmlns="{MAIN}" count="{len(keys)}" uniqueCount="{len(keys)}">' + "".join(items) + "</sst>"
+    return build(parts)
+
+
+def journal(rng: random.Random, count: int) -> list:
+    """Header + ``count`` rows of inline text cells (row numbers 1..count+1)."""
+    rows = [(1, [("inline", f, None) for f in FIELDS])]
+    for i in range(count):
+        r = base_row(rng, i + 1)
+        r["value"] = r["value"].replace(",", ".")
+        rows.append((i + 2, [("inline", r[f], None) for f in FIELDS]))
+    return rows
+
+
+def split_runs(rng: random.Random, text: str) -> list[str]:
+    if len(text) < 2:
+        return [text]
+    cuts = sorted(rng.sample(range(1, len(text)), min(len(text) - 1, rng.randint(1, 3))))
+    return [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)])]
+
+
+def gen_xlsx_sheets(c: Corpus, n: int) -> None:
+    """Which worksheet is read: workbook order vs part order, empty and hidden sheets first."""
+    rng = c.rng
+    for _ in range(n):
+        blank = [(1, [("empty", "", None), ("empty", "", 3)])]
+        whitespace = [(1, [("inline", " ", None), ("inline", "", None)])]
+        title = [(1, [("inline", "Отчёт (синтетика)", None)])]
+        pool = [("Журнал", journal(rng, rng.randint(1, 3))), ("Пусто", []), ("Пустые ячейки", blank),
+                ("Пробелы", whitespace), ("Второй", journal(rng, rng.randint(1, 2))), ("Титул", title)]
+        chosen = [pool[0]] + rng.sample(pool[1:], rng.randint(1, 4))
+        rng.shuffle(chosen)
+        order = list(range(len(chosen)))
+        if rng.random() < 0.6:
+            rng.shuffle(order)  # workbook.xml order differs from the sheetN.xml part order
+        hidden = frozenset(i for i in range(len(chosen)) if rng.random() < 0.25)
+        data = workbook_y(chosen, order=order, hidden=hidden)
+        listed = [chosen[i][0] + (" (hidden)" if i in hidden else "") for i in order]
+        c.add("xlsx-sheets", "case.xlsx", data, note=f"workbook order {listed}")
+
+
+def gen_xlsx_strings(c: Corpus, n: int) -> None:
+    """The same content as shared, inline, rich (shared and inline) and str cells, with the shared
+    table in a different order and with unused entries."""
+    rng = c.rng
+    for _ in range(n):
+        base = journal(rng, rng.randint(1, 3))
+        if rng.random() < 0.3:  # text that needs care in the canonical CSV: breaks, delimiters, quotes
+            r = rng.randrange(1, len(base))
+            j = rng.choice([0, 2, 4])
+            kind, payload, style = base[r][1][j]
+            base[r][1][j] = (kind, payload + rng.choice(["\n", "\r\n", ",", ";", '"', " "]), style)
+        variant = rng.choice(["shared", "inline", "rich", "rich-inline", "str", "mixed"])
+        rows = []
+        for number, cells in base:
+            out = []
+            for _, payload, style in cells:
+                kind = variant if variant != "mixed" else rng.choice(["shared", "inline", "rich", "rich-inline", "str"])
+                out.append((kind, split_runs(rng, payload) if kind.startswith("rich") else payload, style))
+            rows.append((number, out))
+        shuffle = rng.random() < 0.7
+        unused = ["не используется", "o999", "1e999"] if rng.random() < 0.3 else None
+        data = workbook_y([("Журнал", rows)], sst_order=random.Random(rng.random()) if shuffle else None, sst_unused=unused)
+        c.add("xlsx-strings", "case.xlsx", data, note=f"{variant} shuffled={shuffle} unused={bool(unused)}")
+
+
+SERIALS_1900 = ["0", "0.5", "1", "59", "59.5", "59.999988425926", "60", "60.25", "60.999999", "61", "61.5",
+                "46200", "46200.000005787037", "46200.4999999", "46200.999994212963", "46200.99999999",
+                "46309.5", "46309.583333333336", "2958465", "2958465.99999", "2958465.999999999", "2958466",
+                "-1", "-0.5", "1e-9", "4.62E4", "46200.5E0", "1E5"]
+SERIALS_1904 = ["0", "0.5", "1", "1462", "44738", "44738.75", "2957002.9999", "2957003", "2957003.999988",
+                "2957003.999999999", "2957004", "2957004.5", "-1", "-1462", "1E3"]
+
+
+def gen_xlsx_date_systems(c: Corpus) -> None:
+    """Serial dates in both date systems under date and non-date styles, and in the value column."""
+    rng = c.rng
+    for date1904, serials in ((False, SERIALS_1900), (True, SERIALS_1904)):
+        for serial in serials:
+            for style in (rng.choice(DATE_STYLES), rng.choice(NUMBER_STYLES)):
+                rows = journal(rng, 1)
+                rows[1][1][3] = (rng.choice(["n", "nt"]), serial, style)
+                c.add("xlsx-date-systems", "case.xlsx", workbook_y([("Журнал", rows)], date1904=date1904),
+                      note=f"date1904={date1904} time serial={serial} style={style}")
+        for serial in rng.sample(serials, 6):  # a serial in the value column under a date style
+            rows = journal(rng, 2)
+            rows[2][1][5] = ("n", serial, rng.choice(DATE_STYLES))
+            c.add("xlsx-date-systems", "case.xlsx", workbook_y([("Журнал", rows)], date1904=date1904),
+                  note=f"date1904={date1904} value serial={serial} date style")
+    for style in DATE_STYLES + NUMBER_STYLES:  # one ordinary serial under every style
+        rows = journal(rng, 2)
+        rows[1][1][3] = ("n", "46200.25", style)
+        rows[2][1][5] = ("n", "12.5", style)
+        c.add("xlsx-date-systems", "case.xlsx", workbook_y([("Журнал", rows)]), note=f"style {style} on time and value")
+
+
+def gen_xlsx_typed_values(c: Corpus, n: int) -> None:
+    """Booleans, errors, dates and formula results in the value column (and in other columns)."""
+    rng = c.rng
+    typed = [("b", "0"), ("b", "1"), ("b", "true"), ("b", ""), ("e", "#N/A"), ("e", "#DIV/0!"), ("e", "#VALUE!"),
+             ("e", "#NUM!"), ("d", "2026-10-01T10:00:00Z"), ("d", "12.5"), ("str", "12.5"), ("str", " 12,5 "),
+             ("formula-n", "12.5"), ("formula-n", "1E-400"), ("formula-str", "12.5"), ("formula-str", "<5"),
+             ("formula-b", "1"), ("formula-e", "#REF!"), ("nt", "7"), ("n", "1e3"), ("n", "-0")]
+    for _ in range(n):
+        rows = journal(rng, rng.randint(1, 3))
+        r = rng.randrange(1, len(rows))
+        column = 5 if rng.random() < 0.75 else rng.randrange(len(FIELDS))
+        kind, payload = rng.choice(typed)
+        rows[r][1][column] = (kind, payload, rng.choice([None, None, 3, 2]))
+        c.add("xlsx-typed", "case.xlsx", workbook_y([("Журнал", rows)]), note=f"{FIELDS[column]} {kind} {payload!r}")
+
+
 def generate(seed: int, scale: int = 1) -> list[dict]:
     """~2400 cases at scale 1 (deterministic for a given seed)."""
     c = Corpus(seed)
@@ -879,4 +1118,11 @@ def generate(seed: int, scale: int = 1) -> list[dict]:
     gen_xlsx(c, 420 * scale)
     gen_xlsx_dates(c)
     gen_profile(c)
+    # Families added later draw from the generator after the ones above, so the bytes of every
+    # earlier case stay as they were.
+    gen_multiline_quoted(c, 200 * scale)
+    gen_xlsx_sheets(c, 80 * scale)
+    gen_xlsx_strings(c, 120 * scale)
+    gen_xlsx_date_systems(c)
+    gen_xlsx_typed_values(c, 80 * scale)
     return c.cases
