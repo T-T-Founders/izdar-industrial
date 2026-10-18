@@ -1276,7 +1276,8 @@ class LocalStore {
       if (action==="confirm" && !current.issues.some(x=>x.row===rowNumber&&confirmable.includes(x.code)))
         throw Error("Подтвердить можно только статистическую аномалию");
       const proposed=action==="confirm"?record.value:String(newValue??"").trim();
-      if (action==="replace" && (!proposed || proposed===record.value)) throw Error("Укажите новое значение");
+      if (action==="replace" && !proposed) throw Error("Укажите новое значение");
+      if (action==="replace" && proposed===record.value) throw Error("Значение не изменилось: чтобы оставить его, используйте подтверждение");
       // A literal the engine would read as 0 or infinity (1e-400 -> a valid 0 kg row) is refused, never revalidated.
       const lossy=action==="replace"?lossyValue(proposed):null;
       if (lossy!==null) throw Error("Исправление нельзя представить числом (оно стало бы 0 или бесконечностью): "+[...lossy].slice(0,40).join(""));
@@ -1290,9 +1291,12 @@ class LocalStore {
       const report=converterWarnings(row,replay(Buffer.from(row.canonical_csv || row.original_csv),row.source_format ? "canonical.csv" : row.filename,facility.code,
         row.limit_profile_json?JSON.parse(row.limit_profile_json):null,
         row.validation_ruleset,[...current.remediations,event],contract,row.created_at,importScreening(row)),contract);
-      if(action==="replace" && report.issues.some(x=>x.row===rowNumber&&
-          ["invalid_number","negative_value","demo_range","below_detection_limit","not_detected","facility_offline"].includes(x.code)))
-        throw Error("Исправление должно быть допустимым числом");
+      // As the API: whatever is still an error on the row after a replacement (scale_suspect, a duplicate,
+      // a stale timestamp ...) refuses it, not just the value codes; a row the replay drops is refused too.
+      const remaining=[...new Set(report.issues.filter(x=>x.row===rowNumber&&x.severity==="error").map(x=>x.code))].sort();
+      if(!report.records.some(x=>x.row===rowNumber)) throw Error("Исправление должно быть допустимым числом");
+      if(action==="replace" && remaining.length)
+        throw Error("Исправление должно быть допустимым числом; в строке остаются ошибки: "+remaining.join(", "));
       this.db.run("INSERT INTO row_remediations(id,import_id,sequence,payload_json) VALUES(?,?,?,?)",
         [randomUUID(),importId,event.sequence,JSON.stringify(event)]);
       this.db.run("UPDATE imports SET remediation_head=?, summary_json=?, records_json=?, issues_json=?, totals_json=?, timeline_json=? WHERE id=?",

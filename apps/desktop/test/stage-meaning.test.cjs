@@ -18,9 +18,6 @@ const profile = require("../src/input-profile.cjs");
 const CORPUS = require("../../../data/contracts/stage-meaning-cases.json");
 
 const COLUMNS = ["observation_id", "facility_id", "source_id", "observed_at_utc", "indicator", "value", "unit", "status"];
-// Findings a corrected value can cause on its own: Desktop refuses a correction that leaves one (it records
-// a correction that leaves another error, such as a stale time; the API and Web refuse that one too).
-const VALUE_CODES = new Set(["invalid_number", "negative_value", "demo_range", "below_detection_limit", "not_detected", "facility_offline"]);
 const csvText = (rows, delimiter) => [COLUMNS, ...rows].map(row => row.map(cell => cell.includes(delimiter) || cell.includes('"') ? '"' + cell + '"' : cell).join(delimiter)).join("\r\n") + "\r\n";
 const dataRow = (c, observation, source, value, code = "PLANTA") => [observation, code, source, c.observed_at_utc, "CO2", value, c.unit, "raw"];
 const placeholder = c => c.value === "н/обн" ? "abc" : "н/обн";
@@ -83,7 +80,8 @@ test("preview, mapped import, import, correction, replay and export give the sam
   const target = await store.importCsv(site.id, "corrections.csv", Buffer.from(csvText(correctable.map((c, i) => dataRow(c, "c" + i, "C" + i, placeholder(c))), ",")));
   for (const [position, c] of correctable.entries()) {
     const row = position + 2, want = c.expect;
-    const refused = want.kind === "refused" || want.codes.some(code => VALUE_CODES.has(code));
+    // As on the API and Web: a correction that leaves any error on the row (not only a value code) is refused.
+    const refused = want.kind === "refused" || want.quality === "error";
     let after = null, error = null;
     try { after = await store.remediateRow(target.id, row, "replace", c.value, "Synthetic"); } catch (e) { error = e; }
     if (refused) { expect(error !== null, c.name + ": correction must be refused, got " + JSON.stringify(after && meaning(after.records.find(r => r.row === row), after.issues))); continue; }

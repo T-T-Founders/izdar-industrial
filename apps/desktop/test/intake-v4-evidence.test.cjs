@@ -111,7 +111,11 @@ test("a literal that underflows or overflows is invalid_number, not 0 or infinit
   assert.equal(store.verifyImport(report.id).status, "verified");
   // The operator decides the real value, recorded in the ledger.
   const row = byValue["1e-400"].row;
-  const fixed = await store.remediateRow(report.id, row, "replace", "0.0001", "Synthetic: value read from the logbook");
-  assert.equal(fixed.records.find(r => r.row === row).value_kg, 0.0001);
+  // 0.0001 is at most 1/500 of the file's typical level: the row would stay in error (scale_suspect), so the
+  // replacement is refused as on the API; a value of the usual size is recorded.
+  await assert.rejects(store.remediateRow(report.id, row, "replace", "0.0001", "Synthetic: value read from the logbook"),
+    /в строке остаются ошибки: scale_suspect$/);
+  const fixed = await store.remediateRow(report.id, row, "replace", "0.3", "Synthetic: value read from the logbook");
+  assert.equal(fixed.records.find(r => r.row === row).value_kg, 0.3);
   assert.equal(store.verifyImport(report.id).status, "verified");
 });
