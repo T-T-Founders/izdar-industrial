@@ -70,12 +70,12 @@ const SOURCES = ["S1", "S2", "S10", "K-1"], INDICATORS = ["CO2", "SO2", "NOX"];
 const FACTOR = { g: 0.001, kg: 1, t: 1000 };
 const pad = n => String(n).padStart(2, "0");
 /** [written stamp, canonical stamp or null for rows the engine refuses]. Few instants: many ties. */
-function stamp(next) {
+function stamp(next, hours) {
   const roll = next();
   if (roll < 0.03) return ["1999-12-31T23:59:59Z", null]; // stale_timestamp
   if (roll < 0.05) return ["2099-01-01T00:00:00Z", null]; // future_timestamp
   if (roll < 0.07) return ["2026-09-01 00:00:00", null]; // invalid_timestamp
-  const day = 1 + Math.floor(next() * 3), hour = Math.floor(next() * 4), ms = next() < 0.25 ? 500 : 0;
+  const day = 1 + Math.floor(next() * 3), hour = Math.floor(next() * hours), ms = next() < 0.25 ? 500 : 0;
   const base = "2026-09-" + pad(day) + "T" + pad(hour) + ":00:00";
   const canonical = base + (ms ? ".500Z" : "Z");
   const form = next();
@@ -99,7 +99,7 @@ function value(next, level, delimiter) {
   else if (form < 0.32 && !literal.includes("e")) literal = literal + "e0";
   return [literal, unit];
 }
-function generate(next, name, code, limit) {
+function generate(next, name, code, limit, hours = 4) {
   const delimiter = next() < 0.5 ? "," : ";";
   const sources = SOURCES.filter(() => next() < 0.45);
   if (!sources.length) sources.push(SOURCES[Math.floor(next() * SOURCES.length)]);
@@ -108,7 +108,7 @@ function generate(next, name, code, limit) {
   const rows = [], keys = [];
   for (let r = 0; r < count; r++) {
     const source = sources[Math.floor(next() * sources.length)], indicator = INDICATORS[Math.floor(next() * (next() < 0.7 ? 1 : 3))];
-    const [written, canonical] = stamp(next), [literal, unit] = value(next, source === "S10" ? 0.5 : 10, delimiter);
+    const [written, canonical] = stamp(next, hours), [literal, unit] = value(next, source === "S10" ? 0.5 : 10, delimiter);
     const status = next() < 0.1 ? (next() < 0.5 ? "rejected" : "Rejected") : next() < 0.2 ? "reviewed" : "raw";
     const cells = [name + "-" + r, code, next() < 0.15 ? " " + source + " " : source, written, next() < 0.15 ? indicator.toLowerCase() : indicator, literal, unit, status];
     rows.push(cells.map(cell => cell.includes(delimiter) ? '"' + cell + '"' : cell).join(delimiter));
@@ -122,7 +122,8 @@ function generate(next, name, code, limit) {
 async function runCase(caseSeed, stats) {
   const count = name => { stats[name] = (stats[name] || 0) + 1; };
   const next = rng(caseSeed), where = "seed " + caseSeed + " (IZDAR_PROPERTY_SEED=" + SEED + ")";
-  const limit = [3, 5, 8][Math.floor(next() * 3)];
+  // Few distinct instants in some cases: many equal times across imports (import order decides).
+  const limit = [3, 5, 8][Math.floor(next() * 3)], hours = [1, 2, 4][Math.floor(next() * 3)];
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-href-"));
   const store = await LocalStore.open(folder);
   const original = CONTRACT.screening.history_max_values;
@@ -136,7 +137,7 @@ async function runCase(caseSeed, stats) {
     const steps = 6 + Math.floor(next() * 7);
     for (let step = 0; step < steps; step++) {
       if (next() < 0.15) { offset = [-120, 0, 300, 345, 840][Math.floor(next() * 5)]; await store.setReportingOffset(siteA.id, offset); }
-      const other = next() < 0.2, name = "f" + step, file = generate(next, name, other ? "PLANTB" : "PLANTA", limit);
+      const other = next() < 0.2, name = "f" + step, file = generate(next, name, other ? "PLANTB" : "PLANTA", limit, hours);
       let bytes = file.bytes;
       // Files refused as a whole never reach the history.
       const refusal = next();
@@ -187,7 +188,7 @@ async function runCase(caseSeed, stats) {
       raw(store, db => inputs
         ? db.run("UPDATE imports SET original_csv=? WHERE id=?", [Buffer.from(store.db.native.prepare("SELECT original_csv FROM imports WHERE id=?").get(victim.id).original_csv.toString("utf8").replace(/,(\d)/, ",9$1").replace(/;(\d)/, ";9$1")), victim.id])
         : db.run("UPDATE imports SET records_json=? WHERE id=?", [JSON.stringify(victim.records.map(r => typeof r.value_kg === "number" ? { ...r, value_kg: r.value_kg + 1 } : r)), victim.id]));
-      const file = generate(next, "last", "PLANTA", limit);
+      const file = generate(next, "last", "PLANTA", limit, hours);
       // Damaged inputs also reach every later import sharing a source with the damaged one (its history
       // snapshot no longer rebuilds); any of them sharing a source with the new file stops it.
       const shares = (a, b) => [...a].some(s => b.has(s));
