@@ -1270,10 +1270,6 @@ class LocalStore {
       const confirmable=confirmableCodes(row);
       if (action==="confirm" && !current.issues.some(x=>x.row===rowNumber&&confirmable.includes(x.code)))
         throw Error("Подтвердить можно только статистическую аномалию");
-      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (a character
-      // only one runtime trims, a non-ASCII digit, the storage bound): refused with the same message as the API.
-      const typed=action==="replace"?inputProfile.correctionValueProblem(String(newValue??""),this._sourceRows(importId)?.[rowNumber-2]??rowNumber):null;
-      if (typed) throw Error(typed.message);
       const proposed=action==="confirm"?record.value:String(newValue??"").trim();
       if (action==="replace" && (!proposed || proposed===record.value)) throw Error("Укажите новое значение");
       // A literal the engine would read as 0 or infinity (1e-400 -> a valid 0 kg row) is refused, never revalidated.
@@ -1282,6 +1278,11 @@ class LocalStore {
       // A literal whose exact decimal and double fall on different sides of the range is refused (see value-literals.cjs).
       const ranged=action==="replace"?rangeMismatch(proposed):null;
       if (ranged!==null) throw Error(rangeCorrectionMessage(ranged));
+      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (a character
+      // only one runtime trims, a non-ASCII digit, the storage bound): refused with the same message as the API.
+      // (A literal those rules and the guards above both refuse is refused either way; the guards name it first.)
+      const typed=action==="replace"?inputProfile.correctionValueProblem(String(newValue??""),this._sourceRows(importId)?.[rowNumber-2]??rowNumber):null;
+      if (typed) throw Error(typed.message);
       const event=newEvent(importId,rowNumber,record.value,proposed,reason,
         os.userInfo().username,now(),action,current.remediations,row.sha256);
       const facility=selectOne(this.db,"SELECT code FROM facilities WHERE id=?",[row.facility_id]);

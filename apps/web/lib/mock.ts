@@ -295,15 +295,16 @@ export const mockApi: MockDataSource = {
       throw new ApiError(422, "Only statistical anomalies can be confirmed");
     }
     if (request.action === "replace") {
-      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (as the API).
+      const refusal = valueCorrectionRefusal(next, report.contract_snapshot || contract);
+      if (refusal) throw new ApiError(422, refusal);
+      // The value as typed, before trimming, under the file-cell rules of the accepted input profile (as the API
+      // and Desktop, in Desktop's order: the value-literal guard first).
       const typed = correctionValueProblem(request.new_value ?? "", row.row);
       if (typed) throw new ApiError(422, typed.message);
       const numeric = Number(next.replace(",", "."));
       if (next === old || !next || Number.isNaN(numeric)) {
         throw new ApiError(422, "A changed finite numeric value is required");
       }
-      const refusal = valueCorrectionRefusal(next, report.contract_snapshot || contract);
-      if (refusal) throw new ApiError(422, refusal);
     }
     if (request.action !== "replace" && request.action !== "confirm") throw new ApiError(422, "Invalid action");
     const remediations = report.remediations || [];
