@@ -1440,6 +1440,22 @@ def remediate_import_row(
     db: Session = Depends(get_db),
 ) -> dict:
     """Append-only review decision, with a hash chain and unchanged source CSV."""
+    # The facility row first, then the import row: the order imports take them. An import of
+    # the same facility reads this import as screening history over several statements (rows,
+    # then the integrity check: batch, measurements, findings, ledger); a correction committing
+    # in between tore that read into a spurious history-integrity 409, or left the new import
+    # with a baseline from before a correction that committed ahead of it.
+    facility_id = db.scalar(
+        select(ImportBatch.facility_id).where(
+            ImportBatch.id == import_id, ImportBatch.tenant_id == user.tenant_id
+        )
+    )
+    if facility_id is not None:
+        db.scalar(
+            select(Facility.id)
+            .where(Facility.id == facility_id, Facility.tenant_id == user.tenant_id)
+            .with_for_update()
+        )
     batch = db.scalar(
         select(ImportBatch)
         .where(
