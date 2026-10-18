@@ -1,0 +1,21 @@
+{
+  "artifact": "IZDAR-Industrial-1.0.2-Microsoft-Store-x64.appx",
+  "sha256": "1ccafa72ea4bd442e25c84cacb8acc862d1c640852886e79e54e4ef91b8ade9c",
+  "source_sha": "b2e80faabdf4cee79eab06497732bc6340a86752",
+  "format": "appx",
+  "architecture": "x64",
+  "identity": "TTLabs.IZDARIndustrial",
+  "publisher": "CN=4976180B-9C73-4187-A3A1-4AA2BE00F9C9",
+  "identity_version": "1.0.2.0",
+  "builder": "26.17.0",
+  "electron": "44.7.1",
+  "packaging_tool": "Microsoft MSIX SDK makemsix",
+  "packaging_tool_sha256": "a70af658f6635c8db2dfd411c42422cb1baf3df6deb2ebef9abee6fca14ce292",
+  "packaging_sdk_commit": "25a65f5c1690930813bcc10cdf1d59fa865f2bb1",
+  "build_host": "Linux",
+  "submission_signature": "unsigned; Store signing required",
+  "package_structure_and_block_hashes": "passed",
+  "asar_resources_and_production_fuses": "passed",
+  "native_windows_install_update_recovery": "not run; Windows host unavailable",
+  "microsoft_certification": "not performed"
+}
