@@ -51,7 +51,7 @@ async function openDemo() {
 const exportName = (...parts) => parts.filter(Boolean).join(" ").replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, " ")
   .replace(/\s+/g, " ").trim().slice(0, 150).replace(/[. ]+$/, "") || "IZDAR";
 
-function guarded(handler) {
+function sandboxedHandler(handler) {
   return guardIpc(async (...args) => {
     try { return await handler(...args); }
     catch (error) {
@@ -61,6 +61,16 @@ function guarded(handler) {
       throw new Error("Неверный запрос");
     }
   }, () => mainWindow, rendererPaths.entrypoint);
+}
+// Handlers bound by the *-ipc modules check their own argument counts.
+const guardedVariadic = sandboxedHandler;
+// Handlers declared in this file take exactly the parameters the preload forwards; any other
+// argument count is a call the application never makes and is refused before the handler runs.
+function guarded(handler) {
+  return sandboxedHandler((...args) => {
+    if (args.length !== handler.length) throw new Error("ipc.invalidRequest");
+    return handler(...args);
+  });
 }
 /** A save dialog must never point at the working database or its WAL/SHM siblings. */
 function assertNotProtected(selected, code) {
@@ -79,14 +89,14 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
-  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guarded, localStore, async () => {
+  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, localStore, async () => {
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "IZDAR — Gateway evidence / Пакет шлюза",
       properties: ["openFile"], filters: [{ name: "IZDAR gateway JSON", extensions: ["json"] }],
     });
     return selected.canceled ? null : selected.filePaths[0] || null;
   });
-  require("./forecast-ipc.cjs").bindForecastIpc(ipcMain, guarded, localStore.forecasts, async (revision, format, bytes) => {
+  require("./forecast-ipc.cjs").bindForecastIpc(ipcMain, guardedVariadic, localStore.forecasts, async (revision, format, bytes) => {
     const choice = await dialog.showSaveDialog(mainWindow, {
       title: "IZDAR — Rate scenario / Сценарный прогноз",
       defaultPath: path.join(app.getPath("documents"), "IZDAR-FORECAST-" + revision.id + "." + format),
@@ -102,7 +112,7 @@ function bindDesktopApi() {
     if (args.length) throw Error("approval.invalidRequest");
     return require("./ncalayer-probe.cjs").probeNCALayer();
   }));
-  require("./approval-ipc.cjs").bindApprovalIpc(ipcMain, guarded, localStore.approvals, async (artifact, bytes) => {
+  require("./approval-ipc.cjs").bindApprovalIpc(ipcMain, guardedVariadic, localStore.approvals, async (artifact, bytes) => {
     const choice = await dialog.showSaveDialog(mainWindow, {
       title: "IZDAR — Internal review / Внутреннее согласование",
       defaultPath: path.join(app.getPath("documents"), "IZDAR-INTERNAL-" + artifact.id + ".json"),
@@ -113,7 +123,7 @@ function bindDesktopApi() {
     await require("./storage.cjs").atomicWrite(selected, bytes);
     return { success: true, sha256: require("node:crypto").createHash("sha256").update(bytes).digest("hex"), head_sha256: artifact.head_sha256, source_state: artifact.source_state };
   });
-  require("./finance-ipc.cjs").bindFinanceIpc(ipcMain, guarded, localStore.finance, async (revision, format, bytes) => {
+  require("./finance-ipc.cjs").bindFinanceIpc(ipcMain, guardedVariadic, localStore.finance, async (revision, format, bytes) => {
     const choice=await dialog.showSaveDialog(mainWindow,{
       title:"IZDAR — Illustrative scenario / Сценарная оценка",
       defaultPath:path.join(app.getPath("documents"),"IZDAR-SCENARIO-v"+revision.version+"."+format),
@@ -124,9 +134,9 @@ function bindDesktopApi() {
     await require("./storage.cjs").atomicWrite(selected,bytes);
     return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state,rule_state:revision.rule_state};
   });
-  require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guarded, localStore.accounting);
-  require("./core-ipc.cjs").bindCoreIpc(ipcMain, guarded, localStore.core);
-  require("./report-ipc.cjs").bindReportIpc(ipcMain, guarded, localStore.reports, async (revision, format, bytes) => {
+  require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guardedVariadic, localStore.accounting);
+  require("./core-ipc.cjs").bindCoreIpc(ipcMain, guardedVariadic, localStore.core);
+  require("./report-ipc.cjs").bindReportIpc(ipcMain, guardedVariadic, localStore.reports, async (revision, format, bytes) => {
     const m=revision.manifest;
     const choice=await dialog.showSaveDialog(mainWindow,{
       title:"IZDAR DRAFT — not submitted / Черновик — не отправлен",
