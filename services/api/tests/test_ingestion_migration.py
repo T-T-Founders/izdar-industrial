@@ -1,31 +1,29 @@
 """Verify migration 0005 without weakening existing PostgreSQL ledger guards."""
 
-import os
 import uuid
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 
-def test_ingestion_migration_preserves_append_only_guards_and_nullable_history():
-    url = os.getenv("IZDAR_DATABASE_URL")
-    if not url:
-        pytest.skip("PostgreSQL checks require IZDAR_DATABASE_URL")
-    engine = create_engine(url)
+def test_ingestion_migration_preserves_append_only_guards_and_nullable_history(
+    migrated_postgresql,
+):
+    engine = migrated_postgresql  # a fresh schema at head (conftest); skipped without PostgreSQL
     try:
         with engine.connect() as db:
             transaction = db.begin()
             try:
                 columns = db.execute(
                     text(
-                        "SELECT column_name,is_nullable FROM information_schema.columns WHERE table_name='import_batches' AND column_name IN ('canonical_csv','canonical_sha256','source_format','conversion_version','source_system','external_batch_id')"
+                        "SELECT column_name,is_nullable FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='import_batches' AND column_name IN ('canonical_csv','canonical_sha256','source_format','conversion_version','source_system','external_batch_id')"
                     )
                 ).all()
                 assert len(columns) == 6 and {row[1] for row in columns} == {"YES"}
                 assert (
                     db.scalar(
                         text(
-                            "SELECT count(*) FROM pg_constraint WHERE conname='uq_telemetry_external_batch'"
+                            "SELECT count(*) FROM pg_constraint WHERE conname='uq_telemetry_external_batch' AND connamespace=current_schema()::regnamespace"
                         )
                     )
                     == 1

@@ -646,31 +646,37 @@ def test_inline_remediation_recalculates_report_and_verifies_chain(workspace):
 def test_remediation_detects_tampered_chain_and_blocks_further_fixes(workspace):
     from app.models import RowRemediation
 
+    from sqlalchemy.exc import DBAPIError
+
     client, factory, facility_a, _ = workspace
-    lift_guards(factory)  # simulate a privileged writer
     admin = auth(client, "admin-a@test.invalid")
     result = upload(client, admin, facility_a, value="-1")
     row_id = result.json()["id"]
     path = f"/api/v1/imports/{row_id}/remediations"
     good = {"row_number": 2, "action": "replace", "new_value": "2", "reason": "Протокол"}
     assert client.post(path, headers=admin, json=good).status_code == 200
-    with factory() as db:
+
+    def tamper(db):
         entry = db.scalar(select(RowRemediation).where(RowRemediation.import_id == row_id))
         broken = dict(entry.payload_json)
         broken["reason"] = "изменено постфактум"
         entry.payload_json = broken
-        if db.bind.dialect.name == "postgresql":
-            from sqlalchemy.exc import DBAPIError
-
-            with pytest.raises(DBAPIError, match="append-only"):
-                db.commit()
-            db.rollback()
-            assert (
-                client.get(f"/api/v1/imports/{row_id}/integrity", headers=admin).json()["status"]
-                == "verified"
-            )
-            return
         db.commit()
+
+    # Both engines refuse an ordinary UPDATE of the ledger (PostgreSQL: revision 0004 trigger;
+    # SQLite: app/immutability.py). This used to run after lift_guards, so on PostgreSQL the
+    # expected refusal never happened and the detection below was never reached.
+    with factory() as db:
+        with pytest.raises(DBAPIError, match="append-only"):
+            tamper(db)
+        db.rollback()
+    assert (
+        client.get(f"/api/v1/imports/{row_id}/integrity", headers=admin).json()["status"]
+        == "verified"
+    )
+    lift_guards(factory)  # a privileged writer can still rewrite it: the chain must notice
+    with factory() as db:
+        tamper(db)
     integrity = client.get(f"/api/v1/imports/{row_id}/integrity", headers=admin)
     assert integrity.status_code == 200
     assert integrity.json()["status"] == "mismatch"

@@ -55,7 +55,9 @@ def audit(client, admin):
         "UPDATE validation_findings SET code = 'x'",
         "UPDATE import_batches SET sha256 = 'x'",
         "UPDATE import_batches SET facility_id = tenant_id",
-        "UPDATE import_batches SET original_bytes = x'00'",
+        # A bound bytes value: x'00' is a BLOB in SQLite but a bit string in PostgreSQL, which
+        # refused it with DatatypeMismatch before the trigger could run.
+        "UPDATE import_batches SET original_bytes = :blob",
         "UPDATE import_batches SET filename = 'other.csv'",
         "UPDATE import_batches SET created_at = '2000-01-01 00:00:00'",
         "UPDATE import_batches SET validation_ruleset = 'x'",
@@ -88,8 +90,12 @@ def test_database_refuses_changes_to_stored_imports_and_the_chain_head(workspace
             )
         )
         db.commit()
-    with pytest.raises(DBAPIError, match=REFUSED):
-        run(factory, statement)
+    params = {"blob": b"\x00"} if ":blob" in statement else {}
+    with pytest.raises(DBAPIError, match=REFUSED) as refused:
+        run(factory, statement, **params)
+    if factory.kw["bind"].dialect.name == "postgresql":
+        # Refused by the 0004/0008/0012 trigger (RAISE EXCEPTION), not by a type or constraint error.
+        assert refused.value.orig.sqlstate == "P0001", refused.value
     with factory() as db:
         assert db.get(ImportBatch, report["id"]) is not None
 

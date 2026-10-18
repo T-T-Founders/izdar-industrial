@@ -1,52 +1,41 @@
 """Checks audit mutation guards deployed by the Alembic migration in PostgreSQL."""
 
-import os
+from sqlalchemy import text
 
-import pytest
-from sqlalchemy import create_engine, text
-
-
-def test_postgresql_audit_tables_have_immutable_triggers():
-    url = os.getenv("IZDAR_DATABASE_URL")
-    if not url:
-        pytest.skip("PostgreSQL migration checks require IZDAR_DATABASE_URL")
-    engine = create_engine(url)
-    try:
-        with engine.connect() as db:
-            names = set(
-                db.execute(
-                    text(
-                        "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND "
-                        "tgrelid IN ('row_remediations'::regclass, 'audit_events'::regclass)"
-                    )
-                ).scalars()
-            )
-        assert {"izdar_row_remediations_immutable", "izdar_audit_events_immutable"} <= names
-    finally:
-        engine.dispose()
+# `migrated_postgresql` (conftest): a fresh schema upgraded to head; skipped without PostgreSQL.
 
 
-def test_audit_events_trigger_uses_dedicated_function_and_message():
-    url = os.getenv("IZDAR_DATABASE_URL")
-    if not url or not url.startswith("postgresql"):
-        pytest.skip("PostgreSQL migration checks require IZDAR_DATABASE_URL")
-    engine = create_engine(url)
-    try:
-        with engine.connect() as db:
-            function = db.execute(
+def test_postgresql_audit_tables_have_immutable_triggers(migrated_postgresql):
+    with migrated_postgresql.connect() as db:
+        names = set(
+            db.execute(
                 text(
-                    "SELECT p.proname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid "
-                    "WHERE t.tgname = 'izdar_audit_events_immutable' "
-                    "AND t.tgrelid = 'audit_events'::regclass"
+                    "SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND "
+                    "tgrelid IN ('row_remediations'::regclass, 'audit_events'::regclass)"
                 )
-            ).scalar_one()
-            source = db.execute(
-                text("SELECT prosrc FROM pg_proc WHERE proname = :n"), {"n": function}
-            ).scalar_one()
-        assert function == "izdar_deny_audit_event_mutation"
-        assert "audit_events is append-only" in source
-    finally:
-        engine.dispose()
+            ).scalars()
+        )
+    assert {"izdar_row_remediations_immutable", "izdar_audit_events_immutable"} <= names
+
+
+def test_audit_events_trigger_uses_dedicated_function_and_message(migrated_postgresql):
+    with migrated_postgresql.connect() as db:
+        function = db.execute(
+            text(
+                "SELECT p.proname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid "
+                "WHERE t.tgname = 'izdar_audit_events_immutable' "
+                "AND t.tgrelid = 'audit_events'::regclass"
+            )
+        ).scalar_one()
+        source = db.execute(
+            text(
+                "SELECT prosrc FROM pg_proc WHERE proname = :n "
+                "AND pronamespace = current_schema()::regnamespace"
+            ),
+            {"n": function},
+        ).scalar_one()
+    assert function == "izdar_deny_audit_event_mutation"
+    assert "audit_events is append-only" in source
 
 
 def test_alembic_revisions_match_frozen_manifest():
