@@ -85,15 +85,19 @@ def test_python_digits_lie_inside_the_pinned_ranges():
 
 
 NODE_SETS = """
-const ws = [], nd = [];
+const ws = [], nd = [], cn = [];
 for (let c = 0; c <= 0x10ffff; c++) {
   if (c >= 0xd800 && c <= 0xdfff) continue;
   const s = String.fromCodePoint(c);
   if (/\\s/.test(s)) ws.push(c);
   if (c >= 0x80 && /\\p{Nd}/u.test(s)) nd.push(c);
+  if (c >= 0x11de0 && c <= 0x11de9 && /\\p{Cn}/u.test(s)) cn.push(c);
 }
-console.log(JSON.stringify({ ws, nd, trimmed: ws.every(c => String.fromCodePoint(c).trim() === "") }));
+console.log(JSON.stringify({ ws, nd, cn, trimmed: ws.every(c => String.fromCodePoint(c).trim() === "") }));
 """
+
+# Unicode 17.0 Tolong Siki digits: pinned so that a runtime that knows them is already covered.
+PINNED_AHEAD = set(range(0x11DE0, 0x11DEA))
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
@@ -107,7 +111,14 @@ def test_disagreement_set_is_computed_across_every_code_point_in_both_runtimes()
     assert sorted(python ^ set(found["ws"])) == sorted(map(ord, input_profile.WHITESPACE_REFUSED))
     pinned = {c for low, high in input_profile.DIGIT_RANGES for c in range(low, high + 1)}
     python_digits = {c for c in range(0x80, 0x110000) if unicodedata.category(chr(c)) == "Nd"}
-    assert python_digits | set(found["nd"]) == pinned
+    known = python_digits | set(found["nd"])
+    assert known <= pinned, sorted(known - pinned)
+    # The pins may run ahead of an older runtime, but only by the digits listed here, and only
+    # while that runtime has them unassigned (never as some other character).
+    ahead = pinned - known
+    assert ahead <= PINNED_AHEAD, sorted(ahead - PINNED_AHEAD)
+    unassigned = set(found["cn"])
+    assert all(unicodedata.category(chr(c)) == "Cn" and c in unassigned for c in ahead)
 
 
 def test_cp1251_differs_from_whatwg_only_at_0x98():
