@@ -129,10 +129,10 @@ MUTATIONS = [
     Mutation(
         "main.get_import: tenant filter dropped",
         "main.py",
-        "            ImportBatch.id == import_id,\n            ImportBatch.tenant_id == user.tenant_id,\n"
-        "        )\n    )\n    if batch is None:\n        raise HTTPException(status_code=404, "
+        "                ImportBatch.id == import_id,\n                ImportBatch.tenant_id == user.tenant_id,\n"
+        "            )\n        )\n    )\n    if batch is None:\n        raise HTTPException(status_code=404, "
         'detail="Import not found")\n    return import_report(db, batch)',
-        "            ImportBatch.id == import_id,\n        )\n    )\n    if batch is None:\n"
+        "                ImportBatch.id == import_id,\n            )\n        )\n    )\n    if batch is None:\n"
         '        raise HTTPException(status_code=404, detail="Import not found")\n'
         "    return import_report(db, batch)",
         (T + "tenant_isolation_routes.py",),

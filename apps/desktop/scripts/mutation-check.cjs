@@ -90,7 +90,8 @@ const MUTATIONS = [
   ["writes: a failed write is not rolled back", "src/storage.cjs",
     "catch (error) { this._rollback(); throw error; }", "catch (error) { throw error; }", [T("write-failures")]],
   ["open: a failed open keeps the file handle", "src/storage.cjs",
-    "catch (error) { db.close(); throw error; }\n  }\n  static async _prepare(", "catch (error) { throw error; }\n  }\n  static async _prepare(", [T("write-failures")]],
+    "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { db.close(); throw error; }",
+    "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { throw error; }", [T("write-failures")]],
   ["open: temporary files of a killed process are kept", "src/storage.cjs",
     "await store._removeStaleTemporaries();", "", [T("write-failures")]],
   // Acceptance plan items 2, 3 and 7 (populated upgrades, backups, history reference, IPC surface).

@@ -85,13 +85,14 @@ const INJECTED = "injected statement failure";
  * Wraps run/exec/prepare of `target` (a DiskDatabase or its prototype): call `at` fails, before the statement
  * runs ("before") or after it ran ("after", statements that change the database only).
  */
-function inject(target, at, mode = "before") {
+function inject(target, at, mode = "before", seen = null) {
   let count = 0, writes = 0;
   const originals = {};
   for (const name of ["run", "exec", "prepare"]) {
     originals[name] = Object.prototype.hasOwnProperty.call(target, name) ? target[name] : undefined;
     const call = target[name];
     target[name] = function(...args) {
+      seen?.add(this);
       if (mode === "before" && ++count === at) throw new Error(INJECTED + " #" + at);
       const result = call.apply(this, args);
       if (mode === "after" && name === "run" && ++writes === at) throw new Error(INJECTED + " after #" + at);
@@ -161,9 +162,14 @@ async function v15Folder() {
 }
 /** Opens with a fault at statement `at` of the whole open (every migration). */
 async function openWithFault(folder, at) {
-  const fault = inject(DiskDatabase.prototype, at);
+  const seen = new Set(), fault = inject(DiskDatabase.prototype, at, "before", seen);
   try { const store = await LocalStore.open(folder); fault.restore(); await store.close(); return { error: null, count: fault.count }; }
-  catch (error) { return { error, count: fault.count }; }
+  catch (error) {
+    // A failed open releases every connection it made: a handle left open locks the file on Windows
+    // until the application exits (on Linux nothing else would show it).
+    const open = [...seen].filter(db => db.native.isOpen).length;
+    return { error, count: fault.count, open };
+  }
   finally { fault.restore(); }
 }
 async function assertUpgraded(folder, label, imports) {
@@ -191,8 +197,9 @@ test("upgrade faults: a failure at any statement of the schema 15 -> 16 upgrade 
     for (let at = 1; at <= total; at++) {
       const folder = await copy(source), label = "upgrade #" + at + "/" + total;
       try {
-        const { error } = await openWithFault(folder, at);
+        const { error, open } = await openWithFault(folder, at);
         assert.ok(error, label + ": the open reports the failure");
+        assert.equal(open, 0, label + ": the failed open leaves no connection open");
         // Reported as itself or as the schema check it made fail; never as a failed ROLLBACK.
         assert.doesNotMatch(String(error.message), /rollback|no transaction|within a transaction/i, label + ": " + error.message);
         // Nothing half-upgraded: still the schema-15 content, or the complete upgrade.
@@ -210,8 +217,9 @@ test("creation faults: a failure at any statement while a new database is create
   for (let at = 1; at <= total; at++) {
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-faults-new-")), label = "create #" + at + "/" + total;
     try {
-      const { error } = await openWithFault(folder, at);
+      const { error, open } = await openWithFault(folder, at);
       assert.ok(error, label + ": the open reports the failure");
+      assert.equal(open, 0, label + ": the failed open leaves no connection open");
       assert.deepEqual(temporaries(folder), [], label);
       const store = await LocalStore.open(folder);
       try {
