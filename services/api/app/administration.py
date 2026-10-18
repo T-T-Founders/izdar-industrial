@@ -47,7 +47,16 @@ def locked_actor(db, actor, *, serialize_tenant=False):
     order as set_active, so two admins acting on each other cannot deadlock.
     """
     if serialize_tenant:
-        db.scalar(select(Tenant.id).where(Tenant.id == actor.tenant_id).with_for_update())
+        # FOR NO KEY UPDATE, not FOR UPDATE: every insert that references the tenant (audit
+        # event, chain head, import, session...) takes FOR KEY SHARE on this row for its foreign
+        # key, which FOR UPDATE blocks. A writer holding its own User lock and inserting would
+        # then wait for us while we wait for its User row: a deadlock (PostgreSQL aborts one,
+        # a 500). NO KEY UPDATE still serializes these admin actions with each other.
+        db.scalar(
+            select(Tenant.id)
+            .where(Tenant.id == actor.tenant_id)
+            .with_for_update(key_share=True)
+        )
     return locked_role_user(db, actor, "admin")
 
 
