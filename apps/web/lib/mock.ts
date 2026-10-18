@@ -289,8 +289,9 @@ export const mockApi: MockDataSource = {
     // rule and in the API's order (as the API and Desktop).
     const typed = typeof request.new_value === "string" ? correctionValueProblem(request.new_value, request.row_number, request.action) : null;
     if (typed) throw new ApiError(422, typed.message);
+    // Then the API's order: empty value, integrity, row, confirmable / unchanged, lossy / range literal, malformed rows.
+    if (request.action === "replace" && !(request.new_value || "").trim()) throw new ApiError(422, "A reason and new numeric value are required");
     if (isMismatch(report)) throw new ApiError(409, "Import integrity mismatch; remediation blocked");
-    if (report.issues.some(i => i.code === "column_count")) throw new ApiError(422, "Cannot remediate malformed CSV rows");
     const row = report.records.find(r => r.row === request.row_number);
     if (!row) throw new ApiError(404, "Observation row not found");
     const old = row.value;
@@ -299,14 +300,15 @@ export const mockApi: MockDataSource = {
       throw new ApiError(422, "Only statistical anomalies can be confirmed");
     }
     if (request.action === "replace") {
+      if (next === old) throw new ApiError(422, "Use confirm to acknowledge an unchanged value");
       const refusal = valueCorrectionRefusal(next, report.contract_snapshot || contract);
       if (refusal) throw new ApiError(422, refusal);
-      const numeric = Number(next.replace(",", "."));
-      if (next === old || !next || Number.isNaN(numeric)) {
-        throw new ApiError(422, "A changed finite numeric value is required");
-      }
+      // Whether the text is a usable number is the engine's verdict after the replay below (remaining errors),
+      // as on the API: a pre-check of its own would refuse in a different order (malformed rows first).
     }
     if (request.action !== "replace" && request.action !== "confirm") throw new ApiError(422, "Invalid action");
+    // Like the API replay (remediation.revalidate): a file with malformed rows is refused once the decision is checked.
+    if (report.issues.some(i => i.code === "column_count")) throw new ApiError(422, "Cannot remediate malformed CSV rows");
     const remediations = report.remediations || [];
     const evt = {
       sequence: remediations.length + 1, import_id: id, row_number: row.row, field: "value" as const,
