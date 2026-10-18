@@ -10,6 +10,7 @@ import json
 import os
 import socket
 import sqlite3
+import stat
 import struct
 import subprocess
 import sys
@@ -426,7 +427,10 @@ class GatewayTests(unittest.TestCase):
         original = os.fsync
 
         def require_write(fd):
-            os.write(fd, b"")
+            # The rule concerns file handles; the POSIX-only directory fsync of the published
+            # entry (Windows has none) is a read-only directory descriptor by nature.
+            if stat.S_ISREG(os.fstat(fd).st_mode):
+                os.write(fd, b"")
             original(fd)
 
         output = Path(self.temp.name) / "write-flushed-backup.sqlite"
