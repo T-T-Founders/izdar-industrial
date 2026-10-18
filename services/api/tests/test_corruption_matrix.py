@@ -43,6 +43,18 @@ CORRECT_BASELINE = {"n": 4, "median": 13.0, "mad": 2.0}
 
 @pytest.fixture
 def history(workspace):
+    x = build_history(workspace)
+    lift_guards(x.factory)  # every row below writes as a privileged database user would
+    return x
+
+
+@pytest.fixture
+def guarded_history(workspace):
+    """The same history with the append-only guards in place (ordinary database user)."""
+    return build_history(workspace)
+
+
+def build_history(workspace):
     client, factory, site, _ = workspace
     admin = login(client, ADMIN)
     other = client.post(
@@ -83,7 +95,6 @@ def history(workspace):
     )
     assert fixed.status_code == 200, fixed.text
     assert fixed.json()["integrity"]["status"] == "verified"
-    lift_guards(factory)  # every row below writes as a privileged database user would
     return SimpleNamespace(
         client=client,
         factory=factory,
@@ -537,3 +548,53 @@ def test_legacy_event_without_snapshot_digest_still_binds_the_facility(history):
     assert {"facility_binding", "audit_binding"} <= {
         k for k, ok in checked["checks"].items() if not ok
     }
+
+
+# --- the same changes without privileges: the database guards come first --------------------
+#
+# Without lifting the triggers (PostgreSQL: revisions 0004/0008/0012; SQLite: app/immutability.py)
+# an ordinary statement making the change is refused and leaves every table as it was. The
+# artifacts below are the ones the guards deliberately do not cover - the results a remediation
+# recomputes (summary, totals, timeline, head, measurement values and quality), appended findings
+# and audit events, and the facility row: for those the integrity checks of the matrix above are
+# the only line, which is why each of them is a matrix row.
+NOT_GUARDED = {
+    "measurement_value_kg",
+    "measurement_raw_value",
+    "rows_hidden_by_quality",
+    "rows_hidden_by_null_value",
+    "rows_hidden_by_negative_value",
+    "finding_added",
+    "summary",
+    "totals",
+    "timeline",
+    "remediation_head",
+    "audit_event_duplicated",
+    "facility_code",
+}
+REFUSED = "append-only|immutable|only moves forward"
+
+
+@pytest.mark.parametrize("row", MATRIX, ids=lambda r: r.name)
+def test_ordinary_statements_making_the_change_are_refused(guarded_history, row):
+    from sqlalchemy.exc import DBAPIError
+
+    from acceptance_helpers import database_state
+
+    x = guarded_history
+    before = database_state(x.factory)
+    with x.factory() as db:
+        if row.name in NOT_GUARDED:
+            row.change(db, x)
+            assert database_state(x.factory) != before, row.name  # applied: the matrix catches it
+            return
+        with pytest.raises(DBAPIError, match=REFUSED) as refused:
+            row.change(db, x)
+        db.rollback()
+    if x.factory.kw["bind"].dialect.name == "postgresql":
+        assert refused.value.orig.sqlstate == "P0001", refused.value  # RAISE in the trigger
+    assert database_state(x.factory) == before
+    checked = x.client.get(f"/api/v1/imports/{x.t}/integrity", headers=x.admin).json()
+    assert checked["status"] == "verified", checked["checks"]
+    tenant = x.client.get("/api/v1/audit/integrity", headers=x.admin).json()
+    assert tenant["status"] == "verified", tenant

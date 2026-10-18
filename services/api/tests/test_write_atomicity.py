@@ -1,4 +1,4 @@
-"""Write-failure atomicity (acceptance criterion 4) on SQLite.
+"""Write-failure atomicity (acceptance criterion 4) on SQLite and PostgreSQL.
 
 A fault is injected at statement k (k = 1, 2, ...) of one request - every SELECT, INSERT, UPDATE
 and DELETE the request sends, flushes included - and separately at the COMMIT itself. After each
@@ -8,8 +8,12 @@ statement before COMMIT, the write is complete: the new state verifies (import i
 audit chain and import binding).
 
 Covered writers: CSV import, telemetry batch, row remediation, facility limit change.
-PostgreSQL: the same handlers rely on the same single-transaction commit; the injection itself
-is engine-agnostic but has only been run on SQLite here.
+Both sweeps are engine-agnostic and run on every `workspace` engine (SQLite always, PostgreSQL
+when IZDAR_DATABASE_URL points at it). The injected COMMIT failure keeps the transaction open,
+which is what SQLite does on SQLITE_BUSY; PostgreSQL ends a transaction whose COMMIT fails, so the
+"PostgreSQL only" section below makes the server itself fail: a deferred trigger raising at
+COMMIT, an immediate trigger raising mid-write and inside the remediation window, each followed by
+requests through the same pooled connection (a pool of one).
 """
 
 from __future__ import annotations
@@ -18,7 +22,8 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import create_engine, event, text
+from sqlalchemy.orm import sessionmaker
 
 from acceptance_helpers import csv_body, database_state, login, post_csv, telemetry
 from guards import engine_of
@@ -289,3 +294,190 @@ def test_a_failed_commit_leaves_no_partial_write(setting, name, monkeypatch):
     retried = WRITERS[name](x)
     assert retried.status_code in (200, 201), retried.text
     complete(x, name, before, database_state(x.factory), retried)
+
+
+# --- PostgreSQL only: the server fails the write --------------------------------------------------
+
+
+@pytest.fixture
+def one_connection(setting):
+    """The app on a pool of exactly one connection to the test schema (so the next request
+    provably reuses the connection the failed one returned), with the production pool hygiene."""
+    from app.database import get_db
+    from app.db_safety import reset_on_checkin
+    from app.main import app
+
+    x = setting
+    if x.engine.dialect.name != "postgresql":
+        pytest.skip("server-side COMMIT and trigger failures are PostgreSQL behaviour")
+    with x.engine.connect() as connection:
+        schema = connection.scalar(text("SELECT current_schema()"))
+    engine = reset_on_checkin(
+        create_engine(
+            x.engine.url.render_as_string(hide_password=False),
+            connect_args={"options": "-csearch_path=" + schema},
+            pool_size=1,
+            max_overflow=0,
+            pool_timeout=10,
+        )
+    )
+    factory = sessionmaker(engine, autoflush=False, expire_on_commit=False)
+
+    def single():
+        with factory() as session:
+            yield session
+
+    previous = app.dependency_overrides[get_db]
+    app.dependency_overrides[get_db] = single
+    try:
+        yield SimpleNamespace(engine=engine, schema=schema)
+    finally:
+        app.dependency_overrides[get_db] = previous
+        engine.dispose()
+
+
+def backend(single):
+    with single.engine.connect() as connection:
+        pid = connection.scalar(text("SELECT pg_backend_pid()"))
+    return pid
+
+
+def idle_outside_transaction(x, pid):
+    with x.engine.connect() as connection:
+        state = connection.scalar(
+            text("SELECT state FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}
+        )
+    return state == "idle"
+
+
+def install(x, sql):
+    with x.engine.begin() as connection:
+        connection.execute(text(sql))
+
+
+COMMIT_FAILS = """
+CREATE FUNCTION qa_fail_at_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.filename = 'commit-fails.csv' THEN
+    RAISE EXCEPTION USING ERRCODE = '{code}', MESSAGE = 'qa: deferred check failed at COMMIT';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER qa_fail_at_commit AFTER INSERT ON import_batches
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION qa_fail_at_commit();
+"""
+
+
+@pytest.mark.parametrize(
+    "code, answer",
+    [("23505", 409), ("40001", None)],
+    ids=["unique_violation_at_commit", "serialization_failure_at_commit"],
+)
+def test_a_commit_refused_by_the_server_leaves_nothing_and_the_connection_reusable(
+    setting, one_connection, code, answer
+):
+    x = setting
+    install(x, COMMIT_FAILS.format(code=code))
+    pid = backend(one_connection)
+    before = database_state(x.factory)
+    body = csv_body("PLANTA", [("c1", "S1", "2026-09-04T00:00:00Z", "11")])
+    failing = attempt_server(lambda: post_csv(x.client, x.header, x.site, "commit-fails.csv", body))
+    if answer is None:  # not an integrity error: a 500, raised by the TestClient
+        assert failing is None
+    else:
+        assert failing is not None and failing.status_code == answer, failing.text
+    assert database_state(x.factory) == before  # every statement before COMMIT is gone
+    assert backend(one_connection) == pid and idle_outside_transaction(x, pid)
+    # The same pooled connection serves the next requests normally.
+    other = post_csv(x.client, x.header, x.site, "next.csv", body)
+    assert other.status_code == 201, other.text
+    assert verified(x, other.json()["id"]) and verified(x, x.history) and verified(x, x.target)
+    assert backend(one_connection) == pid
+    assert tenant_chain_verified(x)
+
+
+def attempt_server(call):
+    """call(), or None when the server raised (the TestClient re-raises server errors)."""
+    try:
+        return call()
+    except Exception as exc:  # noqa: BLE001 - only database errors are expected here
+        from sqlalchemy.exc import DBAPIError
+
+        assert isinstance(exc, DBAPIError) or any(
+            isinstance(inner, DBAPIError) for inner in getattr(exc, "exceptions", ())
+        ), repr(exc)
+        return None
+
+
+MID_WRITE_FAILS = """
+CREATE FUNCTION qa_fail_mid_write() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.observation_id = 'poison' THEN
+    RAISE EXCEPTION USING MESSAGE = 'qa: storage refused a measurement';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE TRIGGER qa_fail_mid_write BEFORE INSERT ON measurements
+  FOR EACH ROW EXECUTE FUNCTION qa_fail_mid_write();
+"""
+
+
+def test_an_error_inside_the_transaction_does_not_poison_the_next_request(setting, one_connection):
+    """After a statement fails, PostgreSQL refuses everything else in that transaction
+    (InFailedSqlTransaction). The failed request must not hand that state to the next one."""
+    x = setting
+    install(x, MID_WRITE_FAILS)
+    pid = backend(one_connection)
+    before = database_state(x.factory)
+    poisoned = csv_body(
+        "PLANTA",
+        [
+            ("ok", "S1", "2026-09-04T00:00:00Z", "11"),
+            ("poison", "S1", "2026-09-04T01:00:00Z", "12"),
+        ],
+    )
+    with pytest.raises(Exception, match="qa: storage refused a measurement"):
+        post_csv(x.client, x.header, x.site, "poison.csv", poisoned)
+    assert database_state(x.factory) == before
+    assert backend(one_connection) == pid and idle_outside_transaction(x, pid)
+    # Reads and writes through the same connection: no InFailedSqlTransaction, no 500.
+    listed = x.client.get("/api/v1/imports", headers=x.header)
+    assert listed.status_code == 200 and listed.json()["total"] == 2
+    fine = csv_body("PLANTA", [("fine", "S1", "2026-09-04T00:00:00Z", "11")])
+    created = post_csv(x.client, x.header, x.site, "fine.csv", fine)
+    assert created.status_code == 201, created.text
+    assert backend(one_connection) == pid
+    assert verified(x, created.json()["id"]) and tenant_chain_verified(x)
+
+
+WINDOW_FAILS = """
+CREATE FUNCTION qa_fail_in_window() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM import_mutation_windows WHERE import_id = '{target}') THEN
+    RAISE EXCEPTION USING MESSAGE = 'qa: refused inside the remediation window';
+  END IF;
+  RETURN NULL;
+END $$;
+CREATE TRIGGER qa_fail_in_window BEFORE DELETE ON validation_findings
+  FOR EACH STATEMENT EXECUTE FUNCTION qa_fail_in_window();
+"""
+
+
+def test_a_failure_inside_the_remediation_window_keeps_its_cause_and_closes_the_window(
+    setting, one_connection
+):
+    """The window cleanup cannot run in the aborted transaction; the original error must be
+    what surfaces (not InFailedSqlTransaction), and the rollback must drop the window row."""
+    x = setting
+    install(x, WINDOW_FAILS.format(target=x.target))
+    pid = backend(one_connection)
+    before = database_state(x.factory)
+    with pytest.raises(Exception, match="qa: refused inside the remediation window") as failed:
+        WRITERS["remediation"](x)
+    assert "InFailedSqlTransaction" not in repr(failed.value)
+    assert database_state(x.factory) == before  # window row, ledger, rows: all rolled back
+    assert backend(one_connection) == pid and idle_outside_transaction(x, pid)
+    install(x, "DROP TRIGGER qa_fail_in_window ON validation_findings")
+    retried = WRITERS["remediation"](x)
+    assert retried.status_code == 200, retried.text
+    complete(x, "remediation", before, database_state(x.factory), retried)
