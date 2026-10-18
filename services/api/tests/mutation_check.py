@@ -11,6 +11,9 @@ killed; the script exits 1 if one survives or if the unmutated copy does not pas
 Mutations marked postgresql=True are killed only by PostgreSQL-only tests: set IZDAR_DATABASE_URL to
 a PostgreSQL URL, otherwise they are reported NOT RUN and the script exits 1.
 
+The baseline files and the mutations run in IZDAR_MUTATION_WORKERS parallel workers (default 3), each
+on its own copy; every test works in its own SQLite file or PostgreSQL schema.
+
 The repository itself is never written. Synthetic test data only.
 """
 
@@ -21,7 +24,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -387,11 +392,15 @@ def run_tests(copy: Path, tests: tuple[str, ...]) -> tuple[int, float]:
 
 def main(argv: list[str]) -> int:
     selected = [m for m in MUTATIONS if not argv or any(a in m.name for a in argv)]
-    copy = Path(tempfile.mkdtemp(prefix="izdar-mutation-"))
-    assert ROOT not in copy.parents, "the mutation copy must live outside the repository"
+    workers = max(1, int(os.getenv("IZDAR_MUTATION_WORKERS", "3")))
+    copies: list[Path] = []
     try:
-        copy_tree(copy)
-        app = copy / "services/api/app"
+        for _ in range(workers):
+            copy = Path(tempfile.mkdtemp(prefix="izdar-mutation-"))
+            copies.append(copy)
+            assert ROOT not in copy.parents, "the mutation copy must live outside the repository"
+            copy_tree(copy)
+        app = copies[0] / "services/api/app"
         for mutation in selected:
             text = (app / mutation.path).read_text(encoding="utf-8")
             count = text.count(mutation.original)
@@ -399,21 +408,49 @@ def main(argv: list[str]) -> int:
                 raise SystemExit(
                     f"{mutation.name}: original found {count} times in {mutation.path}"
                 )
+        # Each task borrows a copy of its own for as long as it runs.
+        free = list(copies)
+        lock = threading.Lock()
+
+        def borrow(task):
+            def run(*args):
+                with lock:
+                    copy = free.pop()
+                try:
+                    return task(copy, *args)
+                finally:
+                    with lock:
+                        free.append(copy)
+
+            return run
+
         baseline = sorted({test for m in selected for test in m.tests})
-        code, seconds = run_tests(copy, tuple(baseline))
-        if code != 0:
-            raise SystemExit("the unmutated copy fails its tests; fix that first")
-        print(f"baseline: {len(baseline)} test files pass ({seconds:.0f}s)\n")
-        rows, survivors = [], []
+        started = time.monotonic()
+        with ThreadPoolExecutor(workers) as pool:
+            failing = [
+                name
+                for name, (code, _) in zip(
+                    baseline,
+                    pool.map(borrow(lambda copy, name: run_tests(copy, (name,))), baseline),
+                )
+                if code != 0
+            ]
+        if failing:
+            raise SystemExit(
+                f"the unmutated copy fails its tests ({', '.join(failing)}); fix that first"
+            )
+        print(f"baseline: {len(baseline)} test files pass ({time.monotonic() - started:.0f}s)\n")
         postgresql = os.getenv("IZDAR_DATABASE_URL", "").startswith("postgresql")
-        for mutation in selected:
+
+        def attempt(copy: Path, mutation: Mutation) -> tuple[str, float]:
             if mutation.postgresql and not postgresql:
                 # Its killing tests would be skipped and the mutation would "survive" vacuously.
-                survivors.append(mutation.name)
-                rows.append((mutation.name, mutation.path, ", ".join(mutation.tests), "NOT RUN", 0))
-                print(f"NOT RUN   {mutation.name}  [needs a PostgreSQL IZDAR_DATABASE_URL]")
-                continue
-            source = app / mutation.path
+                print(
+                    f"NOT RUN   {mutation.name}  [needs a PostgreSQL IZDAR_DATABASE_URL]",
+                    flush=True,
+                )
+                return "NOT RUN", 0
+            source = copy / "services/api/app" / mutation.path
             pristine = source.read_text(encoding="utf-8")
             source.write_text(pristine.replace(mutation.original, mutation.mutated), "utf-8")
             try:
@@ -421,17 +458,24 @@ def main(argv: list[str]) -> int:
             finally:
                 source.write_text(pristine, encoding="utf-8")
             verdict = "killed" if code == 1 else "SURVIVED"
-            if code != 1:
-                survivors.append(mutation.name)
-            rows.append((mutation.name, mutation.path, ", ".join(mutation.tests), verdict, seconds))
             print(f"{verdict:8}  {mutation.name}  [{seconds:.0f}s]", flush=True)
+            return verdict, seconds
+
+        with ThreadPoolExecutor(workers) as pool:
+            results = list(pool.map(borrow(attempt), selected))
+        rows = [
+            (m.name, m.path, ", ".join(m.tests), verdict, seconds)
+            for m, (verdict, seconds) in zip(selected, results)
+        ]
+        survivors = [name for name, _, _, verdict, _ in rows if verdict != "killed"]
         print("\n| mutation | file | killing tests | result |\n|---|---|---|---|")
         for name, path, tests, verdict, _ in rows:
             print(f"| {name} | {path} | {tests} | {verdict} |")
         print(f"\n{len(rows) - len(survivors)}/{len(rows)} killed")
         return 1 if survivors else 0
     finally:
-        shutil.rmtree(copy, ignore_errors=True)
+        for copy in copies:
+            shutil.rmtree(copy, ignore_errors=True)
 
 
 if __name__ == "__main__":
