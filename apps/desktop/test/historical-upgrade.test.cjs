@@ -192,4 +192,7 @@ for (const version of versions) test(`schema ${version} written by its own relea
   await store.close(); store = null;
   store = await LocalStore.open(directory);
   for (const item of facts.imports) assert.equal(store.verifyImport(item.row.id).status, "verified", "reopened " + item.row.filename);
+  // t.after hooks run in registration order, so the folder removal registered first would run while the
+  // store is still open: Windows refuses to delete an open database file (EBUSY).
+  await store.close(); store = null;
 });
