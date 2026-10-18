@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict, ValidationError, field_validator
-from sqlalchemy import delete, func, select, true
+from sqlalchemy import Select, delete, func, select, true
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, load_only
 
@@ -329,6 +329,19 @@ def batch_overview(batch: ImportBatch) -> dict:
         },
         "summary": batch.summary,
     }
+
+
+def stable_read(query: Select) -> Select:
+    """Read the import row FOR SHARE when its state is about to be read in several statements.
+
+    The verdict reads the batch row, then its measurements, findings and ledger, each in its own
+    statement (READ COMMITTED: each sees the latest commit). A correction committing in between
+    produced a torn state - an old batch row with new rows - answered as an integrity mismatch
+    (detail, integrity, evidence 409) or as damaged history refusing an import. The share lock
+    waits for a correction in flight (it holds the row FOR UPDATE) and keeps the next one out
+    until this transaction ends. Several readers share it; on SQLite it is a no-op.
+    """
+    return query.with_for_update(read=True)
 
 
 def import_integrity(db: Session, batch: ImportBatch, detail: dict) -> dict:
@@ -1685,9 +1698,11 @@ def get_import(
     import_id: str, user: User = Depends(auth_user), db: Session = Depends(get_db)
 ) -> dict:
     batch = db.scalar(
-        select(ImportBatch).where(
-            ImportBatch.id == import_id,
-            ImportBatch.tenant_id == user.tenant_id,
+        stable_read(
+            select(ImportBatch).where(
+                ImportBatch.id == import_id,
+                ImportBatch.tenant_id == user.tenant_id,
+            )
         )
     )
     if batch is None:
@@ -1762,9 +1777,11 @@ def get_audit_integrity(
 
 def _owned_import(db: Session, user: User, import_id: str) -> ImportBatch:
     batch = db.scalar(
-        select(ImportBatch).where(
-            ImportBatch.id == import_id,
-            ImportBatch.tenant_id == user.tenant_id,
+        stable_read(
+            select(ImportBatch).where(
+                ImportBatch.id == import_id,
+                ImportBatch.tenant_id == user.tenant_id,
+            )
         )
     )
     if batch is None:
@@ -1885,8 +1902,10 @@ def _verdict(db: Session, tenant_id: str, import_id: str) -> dict:
     db.flush()
     with Session(bind=db.connection()) as scratch:
         batch = scratch.scalar(
-            select(ImportBatch).where(
-                ImportBatch.id == import_id, ImportBatch.tenant_id == tenant_id
+            stable_read(
+                select(ImportBatch).where(
+                    ImportBatch.id == import_id, ImportBatch.tenant_id == tenant_id
+                )
             )
         )
         if batch is None:
