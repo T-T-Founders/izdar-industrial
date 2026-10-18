@@ -6,6 +6,8 @@ on:
       - 'apps/desktop/**'
       - 'data/**'
       - '.github/workflows/microsoft-store-package.yml'
+      # Runs the Windows unit tests that desktop-package-smoke.yml leaves to it on pull requests.
+      - '.github/workflows/desktop-package-smoke.yml'
   workflow_dispatch:
     inputs:
       upload_store_artifact:
@@ -15,6 +17,11 @@ on:
 
 permissions:
   contents: read
+
+# A newer push to the same pull request supersedes this run; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   store-package:
