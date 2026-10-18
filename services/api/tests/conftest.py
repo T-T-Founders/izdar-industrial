@@ -16,6 +16,15 @@ from app.security import hash_password
 PASSWORD = "SampleOnlyPassword_12345"
 
 
+def pytest_configure(config):
+    # CI sets IZDAR_REQUIRE_POSTGRESQL=1: without a PostgreSQL URL every PostgreSQL-only test
+    # (races, triggers, populated upgrades) would be skipped and the run would still be green.
+    if os.getenv("IZDAR_REQUIRE_POSTGRESQL") == "1" and not os.getenv(
+        "IZDAR_DATABASE_URL", ""
+    ).startswith("postgresql"):
+        raise pytest.UsageError("IZDAR_REQUIRE_POSTGRESQL=1 needs a PostgreSQL IZDAR_DATABASE_URL")
+
+
 @pytest.fixture(
     params=["sqlite"]
     + (["postgresql"] if os.getenv("IZDAR_DATABASE_URL", "").startswith("postgresql") else [])

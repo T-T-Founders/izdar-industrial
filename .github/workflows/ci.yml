@@ -27,6 +27,8 @@ jobs:
           --health-retries 10
     env:
       IZDAR_DATABASE_URL: postgresql+psycopg://izdar:ci_ephemeral_only@localhost:5432/izdar
+      # PostgreSQL-only suites (races, 0011/0012 triggers, populated upgrades) must run, not skip.
+      IZDAR_REQUIRE_POSTGRESQL: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -91,6 +93,9 @@ jobs:
       - name: Typecheck
         working-directory: apps/web
         run: npm run typecheck
+      - name: Lint (types and locale-free sources)
+        working-directory: apps/web
+        run: npm run lint
       - name: Frontend tests
         working-directory: apps/web
         run: npm test
@@ -98,6 +103,54 @@ jobs:
         working-directory: apps/web
         run: npm run build
 
+
+  # Acceptance evidence that ordinary tests cannot give: the three import engines compared on
+  # generated inputs and corrections, and every integrity guard broken on purpose (each mutation
+  # must make its tests fail). PostgreSQL is required for the race/trigger/upgrade mutations.
+  integrity-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: izdar
+          POSTGRES_PASSWORD: ci_ephemeral_only
+          POSTGRES_DB: izdar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U izdar -d izdar"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      IZDAR_DATABASE_URL: postgresql+psycopg://izdar:ci_ephemeral_only@localhost:5432/izdar
+      IZDAR_REQUIRE_POSTGRESQL: '1'
+      PYTHONPATH: services/api
+    steps:
+      - name: Preserve exact source bytes for frozen replay
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Install dependencies (no Electron download)
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          pip install --require-hashes -r services/api/requirements-dev.lock
+          npm --prefix apps/web ci --ignore-scripts --no-audit --no-fund
+          npm --prefix apps/desktop ci --ignore-scripts --no-audit --no-fund
+      - name: Cross-engine differential (API, Desktop, Web; imports and corrections; strict)
+        run: python scripts/differential/run.py
+      - name: API mutation check (every mutation must be killed; PostgreSQL ones included)
+        run: python services/api/tests/mutation_check.py
+      - name: Desktop mutation check (every mutation must be killed)
+        run: node apps/desktop/scripts/mutation-check.cjs
 
   desktop-security:
     runs-on: ubuntu-latest
