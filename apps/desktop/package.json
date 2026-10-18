@@ -10,7 +10,7 @@
     "start": "electron .",
     "check": "node scripts/check-syntax.cjs",
     "test:ui": "node scripts/smoke-accounting.cjs",
-    "test": "node --test test/*.test.cjs",
+    "test": "node --test --test-concurrency=4 test/*.test.cjs",
     "build:win": "electron-builder --win nsis --x64 --publish never",
     "build:mac": "electron-builder --mac dmg zip --universal --publish never",
     "test:intake-ui": "node scripts/smoke-intake.cjs",

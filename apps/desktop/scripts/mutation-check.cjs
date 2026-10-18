@@ -18,6 +18,8 @@ const { spawnSync } = require("node:child_process");
 const DESKTOP = path.resolve(__dirname, "..");
 const REPO = path.resolve(DESKTOP, "..", "..");
 const T = name => "test/" + name + ".test.cjs";
+// The write-failure suite is split into three files that run in parallel.
+const WRITE_FAILURES = [T("write-failures"), T("write-failures-open"), T("write-failures-crash")];
 
 // [guard, file, exact text, replacement, test files]. The text must occur exactly once.
 const MUTATIONS = [
@@ -88,12 +90,12 @@ const MUTATIONS = [
   ["remediation: a correction across a range bound is accepted", "src/storage.cjs",
     "if (ranged!==null) throw Error(rangeCorrectionMessage(ranged));", "", [T("review-n1-n4-n5")]],
   ["writes: a failed write is not rolled back", "src/storage.cjs",
-    "catch (error) { this._rollback(); throw error; }", "catch (error) { throw error; }", [T("write-failures")]],
+    "catch (error) { this._rollback(); throw error; }", "catch (error) { throw error; }", WRITE_FAILURES],
   ["open: a failed open keeps the file handle", "src/storage.cjs",
     "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { db.close(); throw error; }",
-    "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { throw error; }", [T("write-failures")]],
+    "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { throw error; }", WRITE_FAILURES],
   ["open: temporary files of a killed process are kept", "src/storage.cjs",
-    "await store._removeStaleTemporaries();", "", [T("write-failures")]],
+    "await store._removeStaleTemporaries();", "", WRITE_FAILURES],
   // Acceptance plan items 2, 3 and 7 (populated upgrades, backups, history reference, IPC surface).
   ["ipc: a renderer call with surplus arguments reaches the handler", "src/main.cjs",
     'if (args.length !== handler.length) throw new Error("ipc.invalidRequest");', "", [T("ipc-surface")]],
@@ -134,7 +136,7 @@ function scratchCopy() {
   return { root, desktop };
 }
 function runTests(desktop, files) {
-  const result = spawnSync(process.execPath, ["--test", "--test-reporter=dot", ...files], {
+  const result = spawnSync(process.execPath, ["--test", "--test-concurrency=4", "--test-reporter=dot", ...files], {
     cwd: desktop, encoding: "utf8", timeout: 15 * 60 * 1000,
     // Dependencies (csv-parse) resolve from the repository's install; nothing is installed.
     env: { ...process.env, NODE_PATH: path.join(DESKTOP, "node_modules"), NODE_NO_WARNINGS: "1" },

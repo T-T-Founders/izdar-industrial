@@ -172,7 +172,7 @@ jobs:
         run: node node_modules/electron/install.js
       - name: Offline storage, persistence and format security tests
         working-directory: apps/desktop
-        run: node --test test/*.test.cjs
+        run: npm test
       - name: Syntax-check all local desktop entrypoints
         working-directory: apps/desktop
         run: npm run check
