@@ -13,7 +13,7 @@
     "pretest": "node scripts/sync-demo-data.cjs --check"
   },
   "dependencies": {
-    "next": "^15.5.0",
+    "next": "^16.4.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
