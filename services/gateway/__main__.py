@@ -39,6 +39,26 @@ def backoff_ms(interval_ms: int, unreachable_ticks: int) -> int:
     return min(interval_ms * 2 ** min(unreachable_ticks, 16), max(interval_ms, BACKOFF_CAP_MS))
 
 
+SQLITE_HEADER = b"SQLite format 3\x00"
+
+
+def check_existing_spool(path: Path, command: str):
+    """Refuse an existing spool file that is not a complete SQLite database.
+
+    SQLite opens a file shorter than its 100-byte header as a new, empty database, and Spool
+    then initializes a fresh journal in it: a backup copy cut short and restored would verify
+    as an empty, valid spool (and be overwritten). Only `collect` may continue an empty file,
+    which is what an interrupted spool creation leaves (spool.private_file creates it empty).
+    """
+    with path.open("rb") as stream:
+        header = stream.read(100)
+    if len(header) == 100 and header.startswith(SQLITE_HEADER):
+        return
+    if command == "collect" and not header:
+        return
+    raise GatewayError("not_a_supported_gateway_database")
+
+
 def export_destination(path: Path, spool: Path):
     path = path.resolve()
     protected = {
@@ -200,6 +220,8 @@ def cli(argv=None):
                 raise GatewayError("real_poll_requires_opt_in_and_current_time")
         if args.command != "collect" and not args.spool.is_file():
             raise GatewayError("spool_not_found")
+        if args.spool.is_file():
+            check_existing_spool(args.spool, args.command)
         spool = Spool(args.spool, args.max_ticks)
         if args.command == "collect":
             spool.create_run(args.run, config)

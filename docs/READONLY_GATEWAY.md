@@ -122,6 +122,9 @@ responsibilities; this CLI does not pretend to supply a 24/7 service or retentio
 policy. `backup` uses SQLite's WAL-inclusive backup API, verifies the actual copy,
 then publishes it exclusively. Stop collectors before replacing a live spool with
 a separately verified backup. Do not copy just an open `.sqlite` file without WAL.
+The CLI refuses an existing spool file that is not a complete SQLite database (empty or cut
+inside its 100-byte header) instead of starting a new journal in it; only `collect` continues an
+empty file, which is what an interrupted spool creation leaves.
 
 JSON exports are paged (`--limit` 1–250, `--after` sequence) and include the explicit
 `next_after`; they do not cap a run at 100 observations. Pin subsequent pages and
