@@ -28,7 +28,7 @@
     "@electron/fuses": "1.8.0",
     "electron": "44.7.1",
     "electron-builder": "26.17.0",
-    "sql.js": "1.14.2"
+    "sql.js": "1.15.0"
   },
   "build": {
     "appId": "kz.izdar.industrial.desktop",
