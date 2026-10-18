@@ -259,7 +259,15 @@ class LocalStore {
     const folder = path.resolve(directory);
     await fsp.mkdir(folder, { recursive: true, mode: 0o700 });
     const filename = path.join(folder, "izdar-data.sqlite");
+    await LocalStore._removeStaleCreations(folder);
     const existed = fs.existsSync(filename);
+    // SQLite opens a file shorter than its 100-byte header as a new, empty database (and then writes over
+    // it). An existing file without a complete header is not a new installation: it is a backup copy cut
+    // short or a failed restore, and opening it would silently show an empty workspace. This application
+    // never leaves one behind (a new database is moved into place complete, see _create).
+    if (existed && !(await LocalStore._hasHeader(filename)))
+      throw new Error("Локальная база повреждена. Не удаляйте файл; восстановите из резервной копии.");
+    if (!existed) await LocalStore._create(folder, filename);
     let db;
     try { db = new DiskDatabase(filename); }
     catch { throw new Error("Локальная база повреждена. Не удаляйте файл; восстановите из резервной копии."); }
@@ -267,6 +275,38 @@ class LocalStore {
     // open would lock it on Windows until the application exits.
     try { return await LocalStore._prepare(db, folder, filename, existed); }
     catch (error) { db.close(); throw error; }
+  }
+  /**
+   * A new database is built in a temporary file and renamed into place once its schema is complete and on
+   * disk, so an interrupted first start leaves a temporary file (removed at the next open), never an empty
+   * or half-made izdar-data.sqlite. The application holds a single-instance lock, so nothing races the rename.
+   */
+  static async _create(folder, filename) {
+    const temp = filename + "." + randomUUID() + ".tmp";
+    let db;
+    try {
+      db = new DiskDatabase(temp);
+      await LocalStore._prepare(db, folder, temp, false);
+      db.close(); // the last connection: SQLite checkpoints and removes the WAL
+      const handle = await fsp.open(temp, "r+");
+      try { await handle.sync(); } finally { await handle.close(); }
+      await replaceFile(temp, filename);
+    } finally {
+      db?.close();
+      for (const suffix of ["", "-wal", "-shm", "-journal"]) await fsp.rm(temp + suffix, { force: true }).catch(() => {});
+    }
+  }
+  static async _hasHeader(filename) {
+    const handle = await fsp.open(filename, "r"), header = Buffer.alloc(100);
+    try {
+      const { bytesRead } = await handle.read(header, 0, 100, 0);
+      return bytesRead === 100 && header.subarray(0, 16).equals(Buffer.from("SQLite format 3\0", "latin1"));
+    } finally { await handle.close(); }
+  }
+  static async _removeStaleCreations(folder) {
+    const stale = /^izdar-data\.sqlite\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp(?:-wal|-shm|-journal)?$/;
+    for (const name of (await fsp.readdir(folder)).filter(n => stale.test(n)))
+      await fsp.rm(path.join(folder, name), { force: true }).catch(() => console.warn("IZDAR: stale temporary file not removed (temp_cleanup_failed)"));
   }
   static async _prepare(db, folder, filename, existed) {
     if (process.platform !== "win32") await fsp.chmod(filename, 0o600);
