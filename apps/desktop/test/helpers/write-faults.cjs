@@ -79,13 +79,13 @@ async function baseline(folder) {
 // ---- statement faults ---------------------------------------------------------------------------
 const INJECTED = "injected statement failure";
 /**
- * Wraps run/exec/prepare of `target` (a DiskDatabase or its prototype): call `at` fails, before the statement
+ * Wraps run/exec/prepare/all of `target` (a DiskDatabase or its prototype): call `at` fails, before the statement
  * runs ("before") or after it ran ("after", statements that change the database only).
  */
 function inject(target, at, mode = "before", seen = null) {
   let count = 0, writes = 0;
   const originals = {};
-  for (const name of ["run", "exec", "prepare"]) {
+  for (const name of ["run", "exec", "prepare", "all"]) {
     originals[name] = Object.prototype.hasOwnProperty.call(target, name) ? target[name] : undefined;
     const call = target[name];
     target[name] = function(...args) {

@@ -242,6 +242,8 @@ function validateLabel(value, field) {
   return value.trim();
 }
 function selectAll(db, statement, params = []) {
+  // DiskDatabase reads through a cached prepared statement; other adapters (none today) iterate.
+  if (typeof db.all === "function") return db.all(statement, params);
   const query = db.prepare(statement);
   try {
     if (params.length) query.bind(params);
