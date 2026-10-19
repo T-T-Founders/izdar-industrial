@@ -460,9 +460,6 @@ input[type=checkbox] { flex: none; width: 24px; height: 24px; margin: 0; accent-
 .check { display: flex; align-items: center; gap: var(--s-4); min-height: var(--hit-min); cursor: pointer; }
 .check > span { display: grid; }
 .check small { font-size: var(--fs-sm); color: var(--c-ink-2); }
-.check.two-line { align-items: flex-start; }
-.check.two-line strong { font-weight: var(--fw-semibold); }
-.check.two-line input { margin-top: 2px; }
 
 /* ---------- Главная (SCREENS.md 17) and charts (DESIGN.md 13) ---------- */
 .page-heading{display:grid;gap:var(--s-2);min-width:0}

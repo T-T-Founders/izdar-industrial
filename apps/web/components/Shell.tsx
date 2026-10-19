@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
-import { AiCheckToggle, Preferences } from "./ui";
+import { Preferences } from "./ui";
 import { Wordmark } from "./Wordmark";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/locales/ru";
@@ -72,7 +72,6 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
         </div>
         <div className="sidebar-foot">
           <Preferences />
-          <AiCheckToggle compact />
           <div className="user-block">
             <span className="avatar" aria-hidden="true">{user.email.slice(0, 2).toUpperCase()}</span>
             <span className="user-lines"><span className="user-name" title={user.email}>{user.email}</span><span className="user-role">{t(`role.${user.role}`)}</span></span>

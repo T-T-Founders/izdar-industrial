@@ -103,34 +103,16 @@ export function Dialog({ title, onClose, children, actions }: { title: string; o
   );
 }
 
-/** «Как проверяются файлы». The AI wording is a draft until the owner confirms ZDR (DESIGN.md 26 p. 7). */
+/** «Как проверяются файлы»: the local checks only. */
 export function ChecksDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
-  const settings = () => { onClose(); window.setTimeout(() => document.getElementById("ai-check")?.focus(), 0); };
   return (
-    <Dialog title={t("ui.howFilesChecked")} onClose={onClose} actions={<>
-      <button type="button" className="btn" onClick={settings}>{t("dialog.checks.settings")}</button>
+    <Dialog title={t("ui.howFilesChecked")} onClose={onClose} actions={
       <button type="button" className="btn primary" onClick={onClose}>{t("dialog.checks.ok")}</button>
-    </>}>
+    }>
       <p>{t("dialog.checks.intro")}</p>
       <ul>{(["dialog.checks.format", "dialog.checks.dates", "dialog.checks.units", "dialog.checks.duplicates"] as Key[]).map(k => <li key={k}>{t(k)}</li>)}</ul>
-      <p>{t("dialog.checks.ai")}</p>
     </Dialog>
-  );
-}
-
-/** «Дополнительная ИИ-проверка»: a UI preference only, off by default; nothing is sent anywhere. */
-export const AI_CHECK_KEY = "izdar.aiCheck";
-export function AiCheckToggle({ compact = false }: { compact?: boolean }) {
-  const { t } = useI18n();
-  const [on, setOn] = useState(false);
-  useEffect(() => { try { setOn(localStorage.getItem(AI_CHECK_KEY) === "on"); } catch { /* private mode */ } }, []);
-  const change = (next: boolean) => { setOn(next); try { localStorage.setItem(AI_CHECK_KEY, next ? "on" : "off"); } catch { /* kept for this page */ } };
-  return (
-    <label className="check two-line" title={compact ? t("settings.aiCheckHint") : undefined}>
-      <input type="checkbox" id="ai-check" checked={on} onChange={e => change(e.target.checked)} />
-      <span>{compact ? t("settings.aiCheck") : <><strong>{t("settings.aiCheck")}</strong><small>{t("settings.aiCheckHint")}</small></>}</span>
-    </label>
   );
 }
 
