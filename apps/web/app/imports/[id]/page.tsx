@@ -7,7 +7,7 @@ import { Icon } from "@/components/Icon";
 import { IntegrityPanel } from "@/components/IntegrityPanel";
 import { ReportView, type ReportTab } from "@/components/ReportView";
 import { FixScreen, type FixFilter, type FixItem } from "@/components/fix/FixScreen";
-import { earlierReadings, HISTORY_FILES, type FixReport } from "@/components/fix/fix-model";
+import { earlierReadings, HISTORY_FILES, retainWhileReloading, saveBatch, type FixReport } from "@/components/fix/fix-model";
 import { Shell } from "@/components/Shell";
 import { ErrorBanner, RowsSkeleton, StatsSkeleton, Toast } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
@@ -15,7 +15,7 @@ import { describeError } from "@/lib/errors";
 import { dateTime } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
-import type { RemediationRequest } from "@/lib/types";
+import type { ImportReport, RemediationRequest } from "@/lib/types";
 import { remainingErrorCodes } from "@/lib/remediation-notice";
 import { useRequest } from "@/lib/use-request";
 import { createVerificationGuard, integrityGate, verifyGuarded, type Verdict } from "@/lib/verdict";
@@ -125,22 +125,21 @@ function ImportDetail() {
   // Every row corrected on the screen, one reason, the existing request per row in turn (18.8); then the report is read again.
   async function saveFixes(items: FixItem[], reason: string): Promise<number> {
     if (demo) { let next = demo.report; for (const item of items) next = demo.remediate(next, item); setDemo({ ...demo, report: next }); return items.length; }
-    const saved: number[] = [];
-    try {
-      for (const item of items) {
-        await withToken(tk => dataSource.remediateImport(tk, id, { row_number: item.row, action: item.action, new_value: item.action === "replace" ? item.value : undefined, reason }));
-        saved.push(item.row);
-      }
-    } catch (error) {
+    const { saved, failedRow, error } = await saveBatch(items, item =>
+      withToken(tk => dataSource.remediateImport(tk, id, { row_number: item.row, action: item.action, new_value: item.action === "replace" ? item.value : undefined, reason })));
+    if (failedRow !== null) {
       if (saved.length) report.reload();
       const failed = new Error(error instanceof Error ? describeError(error, "load", t) : t("report.fixFailed")) as Error & { row?: number; saved?: number[] };
-      failed.row = items[saved.length]?.row; failed.saved = saved;
+      failed.row = failedRow; failed.saved = saved;
       throw failed;
     }
     report.reload();
     return items.length;
   }
-  const loaded2 = demo ? demo.report : report.status === "ready" ? report.data : null;
+  // While a reload runs the previous report stays on screen, so a partial save keeps its pending corrections and error.
+  const lastReport = useRef<ImportReport | null>(null);
+  if (loaded) lastReport.current = loaded;
+  const loaded2 = demo ? demo.report : retainWhileReloading(loaded, lastReport.current, id);
   const code = loaded2 ? facilities.find(f => f.id === loaded2.facility_id)?.code : undefined;
   const siteName = demo ? "Цементный завод, Актобе" : loaded2 ? facilities.find(f => f.id === loaded2.facility_id)?.name || "" : "";
 

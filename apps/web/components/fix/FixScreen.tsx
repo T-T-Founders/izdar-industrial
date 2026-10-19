@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { ChartTip, usePlural } from "@/components/charts/HomeCharts";
-import { dayMonth } from "@/components/charts/home-model";
+import { dayMonth, reportingOffset } from "@/components/charts/home-model";
 import { Icon } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
 import { Toast } from "@/components/ui";
@@ -13,7 +13,7 @@ import { number } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/locales/ru";
 import { FIX_PAGE, ZONES, fileNumber, fixRows, formula, miniChart, plainNumber, plantDay, plantTime, readUnitValue, readable, valueText, zoneLabel,
-  type FixReport, type FixRow, type Pending } from "./fix-model";
+  reportingDayRows, settlePending, type FixReport, type FixRow, type Pending } from "./fix-model";
 
 export interface FixFilter { errors: boolean; date: string | null; sub: string | null; subName: string }
 export interface FixItem { row: number; action: "replace" | "confirm"; value: string }
@@ -58,7 +58,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   const last = useRef<number | null>(null), focusNext = useRef<(() => void) | null>(null), saveRef = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
   const open = (row: FixRow) => row.error && !pending.has(row.rec.row);
-  const list = rows.filter(row => (!filter.errors || seen.has(row.rec.row)) && (!filter.date || plantDay(row.rec.observed_at_utc, zone) === filter.date) && (!filter.sub || row.rec.indicator === filter.sub));
+  const list = rows.filter(row => (!filter.errors || seen.has(row.rec.row)) && (!filter.date || reportingDayRows([row], filter.date, reportingOffset(report)).length > 0) && (!filter.sub || row.rec.indicator === filter.sub));
   const left = rows.filter(open), fixable = left.filter(row => row.kind !== "upload");
   const maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1), current = Math.min(page, maxPage);
   const paged = list.slice(current * FIX_PAGE, (current + 1) * FIX_PAGE);
@@ -162,7 +162,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
       focusNext.current = () => saveRef.current?.focus();
     } catch (error) {
       const failed = error as Error & { row?: number; saved?: number[] };
-      if (failed.saved?.length) { const copy = new Map(pending); for (const row of failed.saved) copy.delete(row); setPending(copy); }
+      if (failed.saved?.length) setPending(settlePending(pending, failed.saved));
       setSaveError((failed.row ? t("fix.rowFailed", { n: number(failed.row), text: failed.message }) : failed.message) + (failed.saved?.length ? " " + t("fix.partial", { n: number(failed.saved.length) }) : ""));
     } finally { setSaving(false); }
   }

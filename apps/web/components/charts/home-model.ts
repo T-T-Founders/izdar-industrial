@@ -45,6 +45,9 @@ export const pluralForm = (lang: Lang, n: number) => {
 const siteDay = (ms: number, offset: number) => { const d = new Date(ms + offset * 60000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 // The contract's default reporting day: UTC+5 (Kazakhstan), as the API builds the timeline.
 const DEFAULT_OFFSET = 300;
+/** Reporting offset of a report in minutes; the contract default (UTC+5) when it carries none. */
+export const reportingOffset = (report: { reporting_utc_offset_minutes?: number | null }): number =>
+  Number.isInteger(report.reporting_utc_offset_minutes) ? report.reporting_utc_offset_minutes as number : DEFAULT_OFFSET;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Days, equipment and gaps of the current month, from the stored rows of the reports the page loaded. */
@@ -65,7 +68,7 @@ export interface Coverage {
  */
 export function homeCoverage(reports: ImportReport[], total: number, now = Date.now()): Coverage | null {
   if (!reports.length) return null;
-  const offset = Number.isInteger(reports[0].reporting_utc_offset_minutes) ? reports[0].reporting_utc_offset_minutes as number : DEFAULT_OFFSET;
+  const offset = reportingOffset(reports[0]);
   const today = siteDay(now, offset), anchor = new Date(today), year = anchor.getUTCFullYear(), month = anchor.getUTCMonth();
   const length = new Date(Date.UTC(year, month + 1, 0)).getUTCDate(), start = Date.UTC(year, month, 1) - offset * 60000, end = Date.UTC(year, month + 1, 1) - offset * 60000;
   const sources: Record<string, string[]> = {};

@@ -125,3 +125,26 @@ export function miniChart(row: FixRow, rows: FixRow[], open: (row: FixRow) => bo
     rangeY: y(to), rangeH: Math.max(2, y(from) - y(to)), zeroY: bottom < 0 ? y(0) : null, from, to, read,
   };
 }
+
+/** Rows whose reporting day (the site reporting offset, not UTC) is `date` (YYYY-MM-DD), as the home calendar counts days. */
+export const reportingDayRows = (rows: FixRow[], date: string, offsetMinutes: number): FixRow[] => rows.filter(row => plantDay(row.rec.observed_at_utc, offsetMinutes) === date);
+
+export interface BatchResult { saved: number[]; failedRow: number | null; error: unknown }
+/** Saves corrections one by one and stops at the first failure: what saved, which row failed and why. Later rows are not attempted. */
+export async function saveBatch<T extends { row: number }>(items: T[], save: (item: T) => Promise<unknown>): Promise<BatchResult> {
+  const saved: number[] = [];
+  for (const item of items) {
+    try { await save(item); saved.push(item.row); }
+    catch (error) { return { saved, failedRow: item.row, error }; }
+  }
+  return { saved, failedRow: null, error: null };
+}
+/** Pending corrections after a partial save: saved ones are done; the failed and not-yet-attempted stay pending. */
+export function settlePending(pending: Map<number, Pending>, saved: readonly number[]): Map<number, Pending> {
+  const done = new Set(saved);
+  return new Map([...pending].filter(([row]) => !done.has(row)));
+}
+/** The report to show while a reload is in flight: the previous one of the same file, so the screen (its unsaved state and error) is not unmounted. */
+export function retainWhileReloading<T extends { id: string }>(current: T | null, previous: T | null, id: string): T | null {
+  return current ?? (previous && previous.id === id ? previous : null);
+}
