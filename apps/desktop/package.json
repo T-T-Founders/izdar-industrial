@@ -1,6 +1,6 @@
 {
   "name": "@izdar/desktop",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "IZDAR Industrial — offline local-first workstation",
   "private": true,
   "main": "src/main.cjs",
