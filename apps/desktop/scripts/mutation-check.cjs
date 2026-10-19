@@ -96,7 +96,7 @@ const MUTATIONS = [
   ["remediation: a correction across a range bound is accepted", "src/storage.cjs",
     "if (ranged!==null) throw Error(rangeCorrectionMessage(ranged));", "", [T("review-n1-n4-n5")]],
   ["writes: a failed write is not rolled back", "src/storage.cjs",
-    "catch (error) { this._rollback(); throw error; }", "catch (error) { throw error; }", WRITE_FAILURES],
+    "catch (error) { this._rollback(changes); throw error; }", "catch (error) { throw error; }", WRITE_FAILURES],
   ["open: a failed open keeps the file handle", "src/storage.cjs",
     "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { db.close(); throw error; }",
     "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { throw error; }", WRITE_FAILURES],

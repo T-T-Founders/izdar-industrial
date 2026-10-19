@@ -70,6 +70,16 @@ const remember = (cache, key, value, limit) => {
   while (cache.size > limit) cache.delete(cache.keys().next().value);
 };
 const now = () => new Date().toISOString();
+// rowsDigest of the compact rows an import replays to: those arrays are cached and never changed, so the digest of
+// one array under one file name is computed once.
+const rowsDigests = new WeakMap();
+function rowsSha(filename, rows) {
+  let known = rowsDigests.get(rows);
+  if (!known) rowsDigests.set(rows, known = new Map());
+  const name = String(filename);
+  if (!known.has(name)) known.set(name, rowsDigest(name, rows));
+  return known.get(name);
+}
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b), m = Math.floor(sorted.length / 2);
@@ -514,9 +524,9 @@ class LocalStore {
   async _mutate(fn) {
     const run = async () => {
       await this._dailyBackup();
-      let result;
-      try { this.db.run("BEGIN TRANSACTION"); result = fn(); this.db.run("COMMIT"); }
-      catch (error) { this._rollback(); throw error; }
+      let result, changes = null;
+      try { this.db.run("BEGIN TRANSACTION"); changes = this._changes(); result = fn(); this.db.run("COMMIT"); }
+      catch (error) { this._rollback(changes); throw error; }
       return result;
     };
     const pending = this.tail.then(run);
@@ -525,9 +535,19 @@ class LocalStore {
   }
   // A failed COMMIT may have ended the transaction already (SQLite rolls back on some errors): only an open
   // one is rolled back, and a failing ROLLBACK never replaces the error that caused it.
-  _rollback() {
+  _rollback(changes = null) {
+    // A rollback leaves total_changes() where it was: answers kept for the current epoch may describe rows that
+    // no longer exist, so they are dropped (digest-keyed caches stay valid). Nothing was written: nothing to drop.
+    try { if (changes === null || this._changes() !== changes) this._forgetEpoch(); } catch { this._forgetEpoch(); }
     if (this.db.native?.isTransaction === false) return;
     try { this.db.run("ROLLBACK"); } catch { console.warn("IZDAR: rollback failed (rollback_failed)"); }
+  }
+  _changes() { return selectOne(this.db, "SELECT total_changes() AS c").c; }
+  _forgetEpoch() {
+    this._candidateMemo = null;
+    this._fingerprintCache?.clear();
+    this._integrityCache?.clear();
+    this.home?.answers?.clear();
   }
   async flush() { await this.tail; }
   async close() { await this.flush(); this.db.close(); }
@@ -612,7 +632,7 @@ class LocalStore {
       // duplicate_measurement are errors): a snapshot that does not rebuild changes which of its rows count.
       if (!local?.inputsOk || this._historyFailed(prior.id)) { damaged.push(String(prior.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60)); continue; }
       priors.push({ filename: prior.filename, rows: local.rows });
-      sources.push({ id: prior.id, head: local.head, sha256: rowsDigest(prior.filename, local.rows) });
+      sources.push({ id: prior.id, head: local.head, sha256: rowsSha(prior.filename, local.rows) });
     }
     // An import of this site re-pointed to another one leaves the candidates without a trace here; its seal
     // (which covers facility_id) still names this site.
@@ -657,6 +677,15 @@ class LocalStore {
    */
   _historyCandidates(facilityId, codes) {
     if (!codes.length) return [];
+    // One answer per question until the database changes (every earlier import of a site asks the same one).
+    const epoch = this._epoch(), memo = this._candidateMemo?.epoch === epoch ? this._candidateMemo : (this._candidateMemo = { epoch, answers: new Map() });
+    const question = facilityId + "\0" + codes.join("\0");
+    if (memo.answers.has(question)) return memo.answers.get(question);
+    const found = this._historyCandidatesNow(facilityId, codes);
+    memo.answers.set(question, found);
+    return found;
+  }
+  _historyCandidatesNow(facilityId, codes) {
     // Codes outside the identifier pattern never come from a file (historyCodes); they are searched the original way.
     if (!codes.every(validCode)) return this._historyCandidatesScan(facilityId, codes);
     // The source index (schema 17) decides for an import whose stored input, seal and records are those it was
@@ -745,9 +774,11 @@ class LocalStore {
         row.canonical_sha256 === null && row.source_format === null && row.conversion_version === null;
       quick.remediation_chain = ledgerOk && verifyChain(events, row.remediation_head, row.sha256, id);
     } catch { /* unreadable stays a failed check */ }
-    const sources = this._indexedFrom(row, quick);
+    const sources = this._indexedFrom(row, quick), named = parsed(row.screening_options_json)?.history?.sources;
     this._fingerprintCache ??= new Map();
-    remember(this._fingerprintCache, id, { epoch, key: fp.key, quick, sources }, FINGERPRINT_CACHE_LIMIT);
+    // The earlier imports its screening snapshot names (verdicts depend on them), read with the row.
+    remember(this._fingerprintCache, id, { epoch, key: fp.key, quick, sources, facility_id: row.facility_id, created_at: row.created_at,
+      named: Array.isArray(named) ? named.map(s => typeof s?.id === "string" ? s.id : null) : null }, FINGERPRINT_CACHE_LIMIT);
     return fp;
   }
   /** {key, quick} of an import; hashed again only after a write to the database (epoch). */
@@ -874,7 +905,7 @@ class LocalStore {
       if (!relevant.has(s.id)) continue;
       let rows = null;
       try { rows = this._rowsAt(s.id, s.head); } catch { rows = null; }
-      if (!rows || rowsDigest(prior.filename, rows) !== s.sha256) return false;
+      if (!rows || rowsSha(prior.filename, rows) !== s.sha256) return false;
       priors.push({ filename: prior.filename, rows });
     }
     // Nothing earlier that shares a source may be missing from the history the import was screened with.
@@ -1263,15 +1294,18 @@ class LocalStore {
    * earlier imports its history names, and which imports share a source with it.
    */
   _verdictKey(id, epoch, records = null) {
-    const own = this._fingerprintKey(id, epoch).key;
-    const row = selectOne(this.db, "SELECT facility_id, screening_options_json, records_json FROM imports WHERE id=?", [id]);
-    const sources = parsed(row.screening_options_json)?.history?.sources;
-    const named = Array.isArray(sources) ? sources.map(s => {
-      if (typeof s?.id !== "string" || !selectOne(this.db, "SELECT 1 AS x FROM imports WHERE id=?", [s.id])) return null;
-      return this._fingerprintKey(s.id, epoch).key;
+    const own = this._fingerprintKey(id, epoch);
+    const named = own.named ? own.named.map(source => {
+      if (source === null || !selectOne(this.db, "SELECT 1 AS x FROM imports WHERE id=?", [source])) return null;
+      return this._fingerprintKey(source, epoch).key;
     }) : null;
-    const candidates = this._historyCandidates(row.facility_id, historyCodes(records ?? parsed(row.records_json))).map(c => [c.id, c.created_at]);
-    return createHash("sha256").update(JSON.stringify([own, named, candidates])).digest("hex");
+    own.storedCodes ??= historyCodes(parsed(selectOne(this.db, "SELECT records_json FROM imports WHERE id=?", [id]).records_json));
+    // What the history check reads of the site's other imports: which earlier ones share a source with this
+    // one, and whether each import it names does. Imports added later change neither.
+    const listed = new Set(own.named ?? []);
+    const candidates = this._historyCandidates(own.facility_id, records ? historyCodes(records) : own.storedCodes)
+      .filter(c => c.created_at < own.created_at || listed.has(c.id)).map(c => [c.id, c.created_at]);
+    return createHash("sha256").update(JSON.stringify([own.key, named, candidates])).digest("hex");
   }
   _integritySummary(result, level) {
     return { status: result.status, level, failed: Object.keys(result.checks).filter(name => !result.checks[name]) };
