@@ -31,23 +31,22 @@ function computeHistory(priors, records, historyMax) {
   const groups = new Set(records.map(r => r.source_id + "|" + r.indicator));
   const wanted = new Set(records.map(r => r.source_id + "|" + r.indicator + "|" + r.observed_at_utc));
   // Only the historyMax most recent values of a group are used (most recent by time, equal times in the
-  // order read): a group's list is cut back to them whenever it doubles, never the whole history held at once.
-  const bounded = Number.isInteger(historyMax) && historyMax >= 1;
+  // order read: priors oldest first, rows in file order), so each prior contributes at most its own
+  // historyMax most recent values per group; those are kept per prior (summarize) instead of re-reading
+  // and sorting the whole history of the site for every file.
+  const limit = Number.isInteger(historyMax) && historyMax >= 1 ? historyMax : Infinity;
   const measurements = new Map(), values = new Map();
-  let order = 0;
-  for (const prior of priors) {
-    for (const [source, indicator, observed, valueKg] of prior.rows) {
-      const group = source + "|" + indicator;
-      if (!groups.has(group)) continue;
-      const key = group + "|" + observed;
+  priors.forEach((prior, p) => {
+    const summary = summarize(prior.rows, limit);
+    for (const [key, valueKg] of summary.firsts)
       if (wanted.has(key) && !measurements.has(key)) measurements.set(key, { value_kg: valueKg, filename: String(prior.filename).slice(0, 255) });
-      let list = values.get(group);
-      if (!list) values.set(group, list = []);
-      // An unreadable time sorts as 0, as it always has.
-      list.push([Date.parse(observed) || 0, order++, valueKg]);
-      if (bounded && list.length >= 2 * historyMax + 32) { list.sort(newestFirst); list.length = historyMax; }
+    for (const [group, list] of summary.groups) {
+      if (!groups.has(group)) continue;
+      if (!values.has(group)) values.set(group, []);
+      const into = values.get(group);
+      for (const [time, row, valueKg] of list) into.push([time, p * 4294967296 + row, valueKg]);
     }
-  }
+  });
   const baselines = new Map();
   for (const [group, list] of values) {
     const recent = list.sort(newestFirst).slice(0, historyMax).map(x => x[2]);
@@ -57,7 +56,32 @@ function computeHistory(priors, records, historyMax) {
   }
   return { baselines: Object.fromEntries(baselines), measurements: Object.fromEntries(measurements) };
 }
-// Most recent first; equal times keep the order the values were read in (priors oldest first, rows in file order).
+// Most recent first; equal times keep the order the values were read in.
 const newestFirst = (a, b) => b[0] - a[0] || a[1] - b[1];
+/**
+ * One prior's rows as the history reads them: per source|indicator its `limit` most recent values
+ * ([time, row, value_kg], groups in order of first appearance) and per source|indicator|time the value of
+ * its first row. Compact row arrays are cached and never changed, so this is computed once per array.
+ */
+const summaries = new WeakMap();
+function summarize(rows, limit) {
+  let byLimit = summaries.get(rows);
+  if (!byLimit) summaries.set(rows, byLimit = new Map());
+  if (byLimit.has(limit)) return byLimit.get(limit);
+  const groups = new Map(), firsts = new Map();
+  rows.forEach(([source, indicator, observed, valueKg], row) => {
+    const group = source + "|" + indicator, key = group + "|" + observed;
+    if (!firsts.has(key)) firsts.set(key, valueKg);
+    let list = groups.get(group);
+    if (!list) groups.set(group, list = []);
+    // An unreadable time sorts as 0, as it always has.
+    list.push([Date.parse(observed) || 0, row, valueKg]);
+    if (list.length >= 2 * limit + 32) { list.sort(newestFirst); list.length = limit; }
+  });
+  for (const list of groups.values()) { list.sort(newestFirst); if (list.length > limit) list.length = limit; }
+  const summary = { groups, firsts };
+  byLimit.set(limit, summary);
+  return summary;
+}
 
 module.exports = { median, compactRows, rowsDigest, computeHistory };
