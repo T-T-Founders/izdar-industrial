@@ -1,6 +1,10 @@
 """Checks audit mutation guards deployed by the Alembic migration in PostgreSQL."""
 
+import pytest
 from sqlalchemy import text
+
+# Races, locks and migrations share one PostgreSQL server: one xdist worker runs them in order.
+pytestmark = pytest.mark.xdist_group("pg-serial")
 
 # `migrated_postgresql` (conftest): a fresh schema upgraded to head; skipped without PostgreSQL.
 

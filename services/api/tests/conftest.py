@@ -1,3 +1,4 @@
+import functools
 import os
 import uuid
 from pathlib import Path
@@ -14,6 +15,16 @@ from app.models import Base, Tenant, Facility, User
 from app.security import hash_password
 
 PASSWORD = "SampleOnlyPassword_12345"
+
+
+@functools.cache
+def password_hash() -> str:
+    """Argon2 hash of PASSWORD, computed once per test process.
+
+    Hashing is deliberately slow (production parameters, app/security.py) and the
+    `workspace` fixture needs four users per test; any valid hash verifies at login.
+    """
+    return hash_password(PASSWORD)
 
 
 def pytest_configure(config):
@@ -70,7 +81,7 @@ def workspace(tmp_path, monkeypatch, request):
                     tenant_id=tenant.id,
                     email=email,
                     role=role,
-                    password_hash=hash_password(PASSWORD),
+                    password_hash=password_hash(),
                 )
             )
         db.commit()

@@ -14,6 +14,9 @@ from app.database import get_db
 from app.models import User, AuditEvent
 from test_persistence import PASSWORD, auth
 
+# Races, locks and migrations share one PostgreSQL server: one xdist worker runs them in order.
+pytestmark = pytest.mark.xdist_group("pg-serial")
+
 
 def enroll(client, monkeypatch):
     step = int(time.time()) // 30

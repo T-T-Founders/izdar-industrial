@@ -84,7 +84,8 @@ jobs:
       - name: API tests on SQLite, including API/Desktop parity (PostgreSQL suite runs nightly)
         env:
           IZDAR_REQUIRE_DESKTOP_PARITY: '1'
-        run: pytest -q services/api/tests
+        # Parallel workers; races/locks/migrations share the xdist group pg-serial.
+        run: pytest -q -n auto --dist loadgroup services/api/tests
       - name: Cross-platform golden corpus, converter acceptance and frozen replay archives
         run: python scripts/check-validator-parity.py
       - name: Archived modules import only archived modules (replay closure)

@@ -92,7 +92,8 @@ jobs:
       - name: Verify PostgreSQL schema migration
         run: alembic -c services/api/alembic.ini upgrade head
       - name: Test API and tenant isolation on PostgreSQL
-        run: pytest -q services/api/tests
+        # Each test gets its own qa_<uuid> schema; races/locks/migrations run in xdist group pg-serial.
+        run: pytest -q -n auto --dist loadgroup services/api/tests
 
   integrity:
     needs: guard
