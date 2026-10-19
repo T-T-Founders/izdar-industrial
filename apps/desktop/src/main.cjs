@@ -275,7 +275,7 @@ async function createWindow(config) {
   const win = new BrowserWindow({
     title: windowTitle(preferences.language),
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#141B19" : "#F7F6F2", autoHideMenuBar: true, show: false,
     webPreferences: rendererWebPreferences(rendererPaths.preload, { devTools: !app.isPackaged }),
   });
   mainWindow = win;

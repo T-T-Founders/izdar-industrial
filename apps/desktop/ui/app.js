@@ -257,13 +257,6 @@ function applyPreferences() {
     button.setAttribute("aria-pressed", String(button.dataset.themeChoice === state.preferences.theme));
   }
 }
-let themeFadeTimer = 0;
-function fadeTheme() {
-  const root = document.documentElement;
-  window.clearTimeout(themeFadeTimer);
-  root.classList.add("theme-fade");
-  themeFadeTimer = window.setTimeout(() => root.classList.remove("theme-fade"), 250);
-}
 let preferenceSequence = 0;
 async function savePreferences(change) {
   state.preferences = { ...state.preferences, ...change };
@@ -942,7 +935,7 @@ document.addEventListener("click", async event => {
   const lang = event.target.closest("[data-lang]");
   if (lang) { const kept = keepInputs(); await savePreferences({ language: lang.dataset.lang }); restoreInputs(kept); return; }
   const theme = event.target.closest("[data-theme-choice]");
-  if (theme) { fadeTheme(); await savePreferences({ theme: theme.dataset.themeChoice }); return; }
+  if (theme) { await savePreferences({ theme: theme.dataset.themeChoice }); return; }
   const nav = event.target.closest("[data-nav]");
   if (nav) { setPage(nav.dataset.nav); return; }
   const open = event.target.closest("[data-open]");

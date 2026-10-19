@@ -2,9 +2,9 @@
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-/** The renderer is restricted to four bundled UI files and its preload. */
+/** The renderer is restricted to the bundled UI files, the local Inter font and its preload. */
 const RENDERER_PARTITION = "izdar-offline-ui";
-const UI_FILES = Object.freeze(["index.html", "styles.css", "i18n.js", "app.js"]);
+const UI_FILES = Object.freeze(["index.html", "styles.css", "i18n.js", "app.js", "fonts/InterVariable.woff2"]);
 
 function resolveRendererPaths(appDirectory) {
   if (typeof appDirectory !== "string" || !path.isAbsolute(appDirectory)) throw new Error("Absolute application directory required");
