@@ -120,7 +120,7 @@ for s in smoke-accounting smoke-intake smoke-intake-v4 smoke-core smoke-reports 
 ```
 From the repo root: `python scripts/check-validator-parity.py` and `python scripts/check-archive-imports.py`.
 From `apps/web`: `npm run typecheck && npm run lint && npm test && npm run build`.
-Finally start the app once (`npm run demo -- --scene=issues`) and confirm the window opens.
+Finally start the real program once (`npm start`, no flags) and confirm the window opens. Do not use or add any demo/trial mode.
 
 ## 4. Report back
 - One line per R01–R06: fixed / not fixed, commit hash, the test that now passes.

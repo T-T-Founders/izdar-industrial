@@ -1,79 +1,60 @@
-# Prompt 1 — clone and run IZDAR locally (for the demo video)
+# Prompt 1 — clone and run IZDAR locally
 
 Paste everything below the line to the local agent.
 
 ---
 
-You are setting up the IZDAR Industrial desktop app on this computer so the owner can record a demo video today.
-Do NOT change any source code. Only clone, install, run, and generate demo data. Report every command you ran and its result.
+You are setting up the IZDAR Industrial desktop app on this computer. Run only the real program — no demo or trial modes.
+Do NOT change any source code. Only clone, install, run, and prepare synthetic input files. Report every command and its result.
 
 ## 1. Requirements
-- Git, Node.js **22.20.0** exactly (the repo has `.nvmrc`). Check with `node -v`.
-  - Windows: install nvm-windows if needed, then `nvm install 22.20.0` and `nvm use 22.20.0`.
-  - macOS/Linux: `nvm install 22.20.0 && nvm use 22.20.0`.
-  - Node older than 22.13 will NOT work (built-in SQLite is missing). npm will refuse to install with a wrong Node (`engine-strict`) — that is expected, fix Node, do not remove the check.
-- About 1.5 GB free disk space. Internet access for `npm ci` (downloads Electron).
+- Git and Node.js **22.20.0** exactly (the repo has `.nvmrc`). Check with `node -v`.
+  - Windows: nvm-windows → `nvm install 22.20.0` and `nvm use 22.20.0`. macOS/Linux: `nvm install 22.20.0 && nvm use 22.20.0`.
+  - Older Node will not work. If npm refuses to install because of the Node version (`engine-strict`), fix Node; do not remove the check.
+- ~1.5 GB free disk, internet for `npm ci` (downloads Electron).
 
-## 2. Clone the right branch
-The repository is private; use the GitHub account that has access to `T-T-Founders`.
+## 2. Clone
+The repository is private; use the GitHub account with access to `T-T-Founders`.
 ```bash
 git clone --branch v1.1.0-izdar-new-feel https://github.com/T-T-Founders/izdar-industrial.git
 cd izdar-industrial
 git log --oneline -1
 ```
-The last commit must be `e13aa27` or newer on branch `v1.1.0-izdar-new-feel`. Do not use `main` (it is the old 1.0.2).
+Use branch `v1.1.0-izdar-new-feel` (not `main`, which is the old 1.0.2).
 
-## 3. Install the desktop app
+## 3. Install and check
 ```bash
 cd apps/desktop
 npm ci
-```
-If `npm ci` fails while downloading Electron (proxy/antivirus), run it again once. If it still fails, report the exact error and stop.
-
-Quick sanity check (should print no errors):
-```bash
 npm run check
 ```
+If `npm ci` fails downloading Electron, retry once; if it fails again, report the exact error and stop.
 
-## 4. Launch modes (run each from `apps/desktop`)
-Close the app window before starting the next mode.
-
-A) **Designed Home screen with demo scenes (best for the video).** Uses a throw-away profile, nothing is saved:
-```bash
-npm run demo -- --scene=issues
-npm run demo -- --scene=ok
-npm run demo -- --scene=gaps
-npm run demo -- --scene=over
-npm run demo -- --scene=issues --issues=10 --days=5
-npm run demo -- --tz=none
-```
-On Windows PowerShell, if `--` arguments are swallowed, use: `node scripts/dev-demo.cjs --scene=issues`.
-
-B) **Trial mode with synthetic plant data** (separate demo database, real calculations):
-```bash
-npx electron . --demo
-```
-
-C) **Normal start** (empty, like a real user):
+## 4. Start the program
 ```bash
 npm start
 ```
+This is the normal program with its own database. Do not use `--demo` or any other flag.
 
-## 5. Demo data for the «Охрана труда» (labor safety) module
-Generate synthetic registers (302 fictional employees, controlled violations):
+## 5. Input files to work with (synthetic, safe)
+Generate files from the `apps/desktop` folder:
 ```bash
-node scripts/hse-demo-data.cjs ../../demo-data/hse --date 2026-10-19
+node scripts/hse-demo-data.cjs ../../input/hse --date 2026-10-19
+node scripts/esf-demo-data.cjs ../../input/esf
 ```
-Then in the app (mode B or C): sidebar top switch **«Охрана труда»** → **Реестры** → upload each of the 6 files from `demo-data/hse` (employees, medical checkups, briefings, knowledge checks, PPE issues, PPE norms) and confirm column mapping → **Проверка** → run the check. Expected result: **74 «Нужно исправить» + 27 «Проверьте»**.
-Optional ESF demo data (no UI yet, generator only): `node scripts/esf-demo-data.cjs ../../demo-data/esf`.
+(The scripts only write synthetic CSV/XLSX files with fictional names; they do not change the program.)
+Ecology: in the program, create an enterprise and a site in «Настройки», then upload a CSV from `data/` in the repo
+`data/synthetic/observations.csv` via «Загрузить файл» (the enterprise/site codes must match the file; if the import
+reports a site mismatch, create the site with the code the error names).
+Labor safety: switch the module at the top of the sidebar to **«Охрана труда»** → **Реестры** → upload the 6 files from
+`input/hse` and confirm the column mapping → **Проверка** → run. Expected: **74 «Нужно исправить» + 27 «Проверьте»**.
 
 ## 6. If the window does not open
-- Windows: allow the app in Windows Defender / SmartScreen if asked; run the terminal as the normal user (not as Administrator).
-- Linux without a desktop: use `xvfb-run -a npm start` only for testing; for video you need a real desktop.
+- Windows: allow the app in Defender/SmartScreen if asked; run as a normal user, not Administrator.
 - Report the full terminal output.
 
 ## 7. Report back
-1. `node -v`, the commit hash, and the result of `npm ci` and `npm run check`.
-2. Which launch modes opened a window (A/B/C) and any errors in the terminal.
-3. Whether the HSE check showed 74 + 27.
-4. The full path of the project folder (the next agent will work there).
+1. `node -v`, commit hash, results of `npm ci` and `npm run check`.
+2. Whether `npm start` opened the window; any terminal errors.
+3. Ecology upload result and whether the HSE check showed 74 + 27.
+4. Full path of the project folder (the next agent works there).
