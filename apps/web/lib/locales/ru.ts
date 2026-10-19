@@ -3,7 +3,7 @@ export const ru = {
   "nav.overview": "Обзор", "nav.upload": "Загрузить файл", "nav.files": "Файлы", "nav.analytics": "Аналитика", "nav.audit": "Аудит",
   "nav.facility": "Площадка", "nav.noFacilities": "Площадки не назначены", "nav.logout": "Выйти",
   "menu.open": "Открыть меню", "menu.close": "Закрыть меню",
-  "ui.language": "Язык", "ui.theme": "Тема", "theme.system": "Как в системе", "theme.light": "Светлая", "theme.dark": "Тёмная",
+  "ui.tagline": "Экологическая отчётность", "ui.language": "Язык", "ui.theme": "Тема", "theme.system": "Как в системе", "theme.light": "Светлая", "theme.dark": "Тёмная",
   "common.retry": "Повторить", "common.close": "Закрыть", "common.loading": "Загрузка", "common.back": "Назад", "common.next": "Далее",
   "common.cancel": "Отмена", "common.open": "Открыть", "common.range": "{a}–{b} из {n}", "common.page": "{p} / {n}", "common.noResults": "Ничего не найдено",
   "col.date": "Дата", "col.file": "Файл", "col.facility": "Площадка", "col.accepted": "Принято строк", "col.errors": "Ошибки", "col.warnings": "Предупр.",

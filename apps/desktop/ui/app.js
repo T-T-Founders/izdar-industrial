@@ -106,7 +106,7 @@ const note = text => '<p class="note">' + html(text) + "</p>";
 /** Check codes, versions and authors: collapsed, for an auditor; the worker does not need them to do the job. */
 function techDetails(rows, extra = "") {
   const items = rows.filter(([, value]) => value !== undefined && value !== null && value !== "");
-  return items.length || extra ? '<details class="tech"><summary>' + html(t("ui.techDetails")) + "</summary>" +
+  return items.length || extra ? '<details class="tech"><summary>' + icon("chevron-down", 16) + html(t("ui.techDetails")) + "</summary>" +
     (items.length ? "<dl>" + items.map(([label, value]) => "<dt>" + html(label) + "</dt><dd" + (/^[0-9a-f]{16,}$/i.test(value) ? ' class="mono"' : "") + ">" + html(value) + "</dd>").join("") + "</dl>" : "") + extra + "</details>" : "";
 }
 // Electron prefixes rejected IPC calls with "Error invoking remote method '…': Error: ".
@@ -711,7 +711,7 @@ function accountingView() {
       "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
         "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
       (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) || result.input_manifest.facts.length > 100 ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
-      '<details><summary>' + html(t("accounting.trace")) + "</summary><ul>" +
+      '<details><summary>' + icon("chevron-down", 16) + html(t("accounting.trace")) + "</summary><ul>" +
       result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
         " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
       techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
@@ -758,7 +758,7 @@ function detailsView() {
   // Rows are shown with their number in the plant file (title rows and blank lines included).
   const fileRow = row => r.source_rows?.[row - 2] ?? row;
   const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
-  return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" + integrityBanner(r) +
+  return '<div><button class="link" data-nav="imports" type="button">' + icon("chevron-left") + "<span>" + html(t("details.backLink")) + "</span></button></div>" + integrityBanner(r) +
     '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) + "</span></div>" +
     '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
     '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
@@ -785,8 +785,8 @@ function detailsView() {
     (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
     '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count" title="' + html(t("records.count")) + '">' + fmt(recs.length) + "</span>" +
     (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="' + html(t("records.prev")) + '"' + (state.recordPage === 0 ? " disabled" : "") +
-    ">←</button><span>" + (state.recordPage + 1) + " / " + (maxPage + 1) +
-    '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">→</button></div>" : "") +
+    ">" + icon("chevron-left") + "</button><span>" + (state.recordPage + 1) + " / " + (maxPage + 1) +
+    '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">" + icon("chevron-right") + "</button></div>" : "") +
     '</div><div class="table-wrap"><table><thead><tr>' + th("records.row", "num") + th("records.id") + th("records.source") + th("records.time") +
     th("records.indicator") + th("records.value", "num") + th("records.quality") + "<th></th></tr></thead><tbody>" +
     paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(fileRow(rec.row)) + '</td><td class="mono">' + html(rec.observation_id) +
@@ -1221,11 +1221,11 @@ function coreView() {
     coreField('method',coreSelect('core-method',coreRefs('method'),'',true))+
     coreField('uncertainty',coreInput('core-uncertainty'))+coreField('reason',coreInput('core-reason'))+
     // Gas flow is needed only for a concentration; it opens by itself when that type is chosen.
-    '<details class="more" id="core-flow"><summary>'+html(coreLabel('flowGroup'))+'</summary><div class="inline-form">'+
+    '<details class="more" id="core-flow"><summary>' + icon("chevron-down", 16)+html(coreLabel('flowGroup'))+'</summary><div class="inline-form">'+
     coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h'].map(u=>[u,unitLabel(u)])))+
     coreField('flowReference',coreInput('core-flow-reference','',true))+coreField('flowHash',coreInput('core-flow-hash','',true))+'</div></details>'+
     '<button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
-  const revisions=state.coreRevisions.length?'<section class="panel"><details><summary>'+html(coreLabel('revisions')+' · '+fmt(state.coreRevisions.length))+'</summary>'+(state.coreRevisions.length>100?'<p class="muted">'+html(coreLabel('limited'))+'</p>':'')+'<ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
+  const revisions=state.coreRevisions.length?'<section class="panel"><details><summary>' + icon("chevron-down", 16)+html(coreLabel('revisions')+' · '+fmt(state.coreRevisions.length))+'</summary>'+(state.coreRevisions.length>100?'<p class="muted">'+html(coreLabel('limited'))+'</p>':'')+'<ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
     '<li>'+html(revisionLabel(r))+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></details></section>':'';
   const run=state.coreResult, result=run?.result;
   // The result names its source and substance; a missing total carries no unit.
@@ -1236,7 +1236,7 @@ function coreView() {
     '<div><dt>'+html(coreLabel('missing'))+'</dt><dd>'+fmt(result.coverage.missing_ms/3600000)+'</dd></div></dl><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
     '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
     '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?'<ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+limitName(l.revision_id))+'</li>').join('')+'</ul>':none('noLimit'))+
-    '<details><summary>'+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
+    '<details><summary>' + icon("chevron-down", 16)+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
     techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+'</section>':(revealOnce("core",null),'');
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li'+(run?.id===r.id?' class="active-item"':'')+'><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
@@ -1425,7 +1425,7 @@ function financeView() {
             "</li>",
         )
         .join("") +
-      "</ul><details><summary>" +
+      "</ul><details><summary>" + icon("chevron-down", 16) +
       html(financeLabel("assumptions")) +
       "</summary><ul>" +
       result.input_manifest.items
@@ -1813,10 +1813,10 @@ function reportsView(){
   reportField('runs',runSelect)+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+
   reportField('reason',coreInput('report-reason'))+
   // Where the typed company details come from: optional, so kept folded.
-  '<details class="more"><summary>'+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
+  '<details class="more"><summary>' + icon("chevron-down", 16)+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
   reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>'+
   '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
- const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li><span class="badge '+(i.severity==='blocking'?'error':'plain')+'">'+html(reportLabel(i.severity))+'</span> '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li><span class="badge '+(i.severity==='blocking'?'error':'plain')+'">'+html(reportLabel(i.severity))+'</span> '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>' + icon("chevron-down", 16)+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
   techDetails([[t('ui.checkCode'),draft.output_sha256],[t('ui.author'),m.actor+' · '+date(m.created_at)]])+downloadButtons('data-report-export')+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><h3 class="subhead">'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</h3>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
  const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
  return note(reportLabel('disclaimer'))+context+preview+inputForm+history;
@@ -1878,7 +1878,7 @@ function approvalsView() {
   const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
   const context = note(approvalLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
     // Electronic signature stays visibly unavailable; the connection check is there for the specialist.
-    '<details><summary>' + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
+    '<details><summary>' + icon("chevron-down", 16) + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
     (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') + '</details></section>';
   const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><form id="approval-create-form">' +
     field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + date(r.created_at)]), choices[0].id)) +

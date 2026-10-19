@@ -134,12 +134,14 @@ details .mono { font-family: var(--font-mono); }
   display: flex; flex-direction: column; gap: var(--s-5); padding: var(--s-5) var(--s-3) var(--s-4);
   background: var(--c-surface); border-right: 1px solid var(--c-line);
 }
-.wordmark { display: flex; align-items: center; gap: 10px; padding: 0 var(--s-2) 6px; border-bottom: 1px solid var(--c-line); }
-.wordmark strong { font-size: var(--fs-lg); letter-spacing: -.03em; }
-.brand-icon {
-  width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-sm);
-  background: var(--c-primary); color: var(--c-on-primary); font-weight: 800; font-size: var(--fs-sm); letter-spacing: -.05em;
-}
+/* Horizontal logo (DESIGN.md 8): 40px mark, «IZDAR» 22/700 and the descriptor 13/500 — the only text under 15px. */
+.wordmark { display: flex; align-items: center; gap: var(--s-3); padding-left: var(--s-2); }
+.brand-mark { width: 40px; height: 40px; flex: none; }
+.brand-text { display: grid; min-width: 0; }
+.brand-name { font-size: 22px; font-weight: var(--fw-bold); letter-spacing: .02em; line-height: 1.1; color: var(--c-ink); }
+.brand-tagline { font-size: 13px; font-weight: var(--fw-medium); line-height: 1.3; color: var(--c-ink-2); white-space: nowrap; }
+/* Lucide icons (components/Icon.tsx): stroke follows the text colour, never filled. */
+.i { flex: none; display: inline-block; fill: none; stroke: currentColor; }
 .nav { display: grid; gap: 2px; }
 .nav a {
   position: relative; display: flex; align-items: center; gap: 10px; min-height: var(--hit-min); padding: var(--s-2) 10px; border-radius: var(--r-sm);
@@ -153,7 +155,6 @@ details .mono { font-family: var(--font-mono); }
 .nav a:hover { color: var(--c-ink); background: var(--c-surface-2); }
 .nav a.active { color: var(--c-primary-hover); background: var(--c-primary-soft); font-weight: var(--fw-semibold); }
 .nav a.active::before { opacity: 1; transform: scaleY(1); }
-.nav a > i { font-style: normal; width: 20px; text-align: center; }
 .facility-block { display: grid; gap: var(--s-1); }
 .side-label { padding: 0 2px; font-size: var(--fs-sm); color: var(--c-ink-2); }
 .facility-select, .search-box, .field input, .field textarea, .filters select {
@@ -170,10 +171,6 @@ details .mono { font-family: var(--font-mono); }
 }
 .segmented button:hover { color: var(--c-ink); background: var(--c-surface-2); }
 .segmented button[aria-pressed=true] { background: var(--c-surface); color: var(--c-primary); box-shadow: var(--sh-1), 0 0 0 1px var(--c-line); }
-/* Font-independent theme marks: hollow = light, filled = dark, half = follow system. */
-.theme-icon { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid currentColor; }
-.theme-icon.dark { background: currentColor; }
-.theme-icon.system { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
 .user-chip { display: flex; align-items: center; gap: var(--s-2); padding: 0 2px; font-size: var(--fs-sm); }
 .user-chip b { flex: 1; min-width: 0; font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .link-button { border: 0; background: none; padding: var(--s-1) 0; color: var(--c-primary); font-weight: var(--fw-semibold); }
@@ -343,14 +340,14 @@ tr.highlight td { animation: flash 1.4s var(--ease-out) both; }
 .field-error { font-size: var(--fs-sm); color: var(--c-danger); font-weight: var(--fw-semibold); }
 .login-page { min-height: 100vh; display: grid; place-items: center; padding: var(--s-5) var(--s-4); }
 .login-form { width: 100%; max-width: 400px; display: grid; gap: var(--s-1); }
-.login-form .wordmark { padding: 0 0 10px; margin-bottom: var(--s-4); }
+.login-form .wordmark { padding: 0; margin-bottom: var(--s-4); }
 .login-form h1 { font-size: var(--fs-xl); letter-spacing: -.01em; margin-bottom: var(--s-3); }
 .login-form .banner { margin-bottom: var(--s-2); }
 .login-form .prefs { margin-top: var(--s-5); grid-template-columns: 1fr 1fr; }
 
 /* ---------- mobile ---------- */
 .backdrop { display: none; }
-.menu-button { width: var(--hit-min); height: var(--hit-min); display: grid; place-items: center; border: 1px solid var(--c-line-strong); border-radius: var(--r-sm); background: var(--c-surface); font-size: var(--fs-lg); }
+.menu-button { width: var(--hit-min); height: var(--hit-min); display: grid; place-items: center; border: 1px solid var(--c-line-strong); border-radius: var(--r-sm); background: var(--c-surface); color: var(--c-ink); }
 @media (max-width: 860px) {
   .sidebar { position: fixed; left: 0; top: 0; z-index: var(--z-dialog); width: 280px; transform: translateX(-100%); transition: transform var(--d-slow) var(--ease-out); }
   .sidebar.open { transform: none; box-shadow: var(--sh-3); }
@@ -378,6 +375,7 @@ tr.highlight td { animation: flash 1.4s var(--ease-out) both; }
 .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-weight: var(--fw-regular); font-size: var(--fs-sm); }
 .checks .ok { color: var(--c-ok); }
 .checks .bad { color: var(--c-danger); }
+.checks .i { vertical-align: -3px; }
 .excluded-imports ul { margin: var(--s-1) 0 0; padding-left: 18px; }
 .meta { margin: 0; display: grid; gap: 2px; }
 .meta > div { display: flex; gap: 6px; flex-wrap: wrap; }

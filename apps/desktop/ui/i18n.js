@@ -8,7 +8,7 @@
 const DICTIONARIES = {
   ru: {
     "nav.label": "Разделы", "nav.overview": "Обзор", "nav.imports": "Файлы", "nav.audit": "Исправления", "nav.organizations": "Предприятия",
-    "ui.backup": "Резервная копия", "ui.demo": "ДЕМО", "ui.demoHint": "Демо-режим: отдельная база с синтетическими данными", "ui.language": "Язык", "ui.theme": "Тема",
+    "ui.backup": "Резервная копия", "ui.demo": "Пробные данные", "ui.tagline": "Экологическая отчётность", "ui.demoHint": "Демо-режим: отдельная база с синтетическими данными", "ui.language": "Язык", "ui.theme": "Тема",
     "theme.system": "Как в системе", "theme.light": "Светлая", "theme.dark": "Тёмная",
     "scope.organization": "Предприятие", "scope.facility": "Площадка", "scope.noOrganizations": "Нет предприятий", "scope.noFacilities": "Нет площадок",
     "action.template": "Скачать шаблон", "action.import": "Загрузить файл", "action.add": "Добавить",
@@ -24,7 +24,7 @@ const DICTIONARIES = {
     "limits.save": "Сохранить порог", "limits.threshold": "Порог, кг", "limits.remove": "Удалить", "limits.all": "Все",
     "audit.time": "Время", "audit.actor": "Пользователь", "audit.row": "Строка", "audit.change": "Было → стало",
     "audit.reason": "Причина", "audit.empty": "Исправлений пока нет",
-    "details.unavailable": "Файл недоступен", "details.back": "К файлам", "details.backLink": "← Файлы",
+    "details.unavailable": "Файл недоступен", "details.back": "К файлам", "details.backLink": "Файлы",
     "details.verify": "Проверить файл", "details.pekXlsx": "Ведомость ПЭК · Excel", "details.pekCsv": "Ведомость ПЭК для импорта (CSV)",
     "details.accepted": "Принято", "details.errors": "Ошибки", "details.warnings": "Предупреждения",
     "fix.title": "Исправить строку {n}", "fix.action": "Действие", "fix.replace": "Заменить значение",
@@ -55,7 +55,7 @@ const DICTIONARIES = {
   },
   kk: {
     "nav.label": "Бөлімдер", "nav.overview": "Шолу", "nav.imports": "Файлдар", "nav.audit": "Түзетулер", "nav.organizations": "Кәсіпорындар",
-    "ui.backup": "Сақтық көшірме", "ui.demo": "ДЕМО", "ui.demoHint": "Демо режимі: синтетикалық деректері бар бөлек база", "ui.language": "Тіл", "ui.theme": "Тақырып",
+    "ui.backup": "Сақтық көшірме", "ui.demo": "Сынақ деректері", "ui.tagline": "Экологиялық есептілік", "ui.demoHint": "Демо режимі: синтетикалық деректері бар бөлек база", "ui.language": "Тіл", "ui.theme": "Тақырып",
     "theme.system": "Жүйедегідей", "theme.light": "Ашық", "theme.dark": "Қараңғы",
     "scope.organization": "Кәсіпорын", "scope.facility": "Алаң", "scope.noOrganizations": "Кәсіпорын жоқ", "scope.noFacilities": "Алаң жоқ",
     "action.template": "Үлгіні жүктеу", "action.import": "Файлды жүктеу", "action.add": "Қосу",
@@ -71,7 +71,7 @@ const DICTIONARIES = {
     "limits.save": "Шекті сақтау", "limits.threshold": "Шек, кг", "limits.remove": "Жою", "limits.all": "Барлығы",
     "audit.time": "Уақыты", "audit.actor": "Пайдаланушы", "audit.row": "Жол", "audit.change": "Бұрын → қазір",
     "audit.reason": "Себебі", "audit.empty": "Әзірге түзету жоқ",
-    "details.unavailable": "Файл қолжетімсіз", "details.back": "Файлдарға", "details.backLink": "← Файлдар",
+    "details.unavailable": "Файл қолжетімсіз", "details.back": "Файлдарға", "details.backLink": "Файлдар",
     "details.verify": "Файлды тексеру", "details.pekXlsx": "ӨЭБ ведомосы · Excel", "details.pekCsv": "Импортқа арналған ӨЭБ ведомосы (CSV)",
     "details.accepted": "Қабылданды", "details.errors": "Қателер", "details.warnings": "Ескертулер",
     "fix.title": "{n}-жолды түзету", "fix.action": "Әрекет", "fix.replace": "Мәнді ауыстыру",
@@ -102,7 +102,7 @@ const DICTIONARIES = {
   },
   en: {
     "nav.label": "Sections", "nav.overview": "Overview", "nav.imports": "Files", "nav.audit": "Corrections", "nav.organizations": "Companies & sites",
-    "ui.backup": "Backup", "ui.demo": "DEMO", "ui.demoHint": "Demo mode: a separate database with synthetic data", "ui.language": "Language", "ui.theme": "Theme",
+    "ui.backup": "Backup", "ui.demo": "Trial data", "ui.tagline": "Environmental reporting", "ui.demoHint": "Demo mode: a separate database with synthetic data", "ui.language": "Language", "ui.theme": "Theme",
     "theme.system": "Match system", "theme.light": "Light", "theme.dark": "Dark",
     "scope.organization": "Company", "scope.facility": "Site", "scope.noOrganizations": "No companies", "scope.noFacilities": "No sites",
     "action.template": "Download template", "action.import": "Upload file", "action.add": "Add",
@@ -118,7 +118,7 @@ const DICTIONARIES = {
     "limits.save": "Save threshold", "limits.threshold": "Threshold, kg", "limits.remove": "Remove", "limits.all": "All",
     "audit.time": "Time", "audit.actor": "User", "audit.row": "Row", "audit.change": "Before → after",
     "audit.reason": "Reason", "audit.empty": "No corrections yet",
-    "details.unavailable": "File unavailable", "details.back": "Go to files", "details.backLink": "← Files",
+    "details.unavailable": "File unavailable", "details.back": "Go to files", "details.backLink": "Files",
     "details.verify": "Check file", "details.pekXlsx": "PEK sheet · Excel", "details.pekCsv": "PEK sheet for import (CSV)",
     "details.accepted": "Accepted", "details.errors": "Errors", "details.warnings": "Warnings",
     "fix.title": "Correct row {n}", "fix.action": "Action", "fix.replace": "Replace value",

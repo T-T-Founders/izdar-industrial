@@ -3,18 +3,19 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { Icon, type IconName } from "./Icon";
 import { Preferences } from "./ui";
 import { Wordmark } from "./Wordmark";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/locales/ru";
 import { useSession } from "@/lib/session";
 
-const NAV: { href: string; label: Key; glyph: string; roles?: string[] }[] = [
-  { href: "/workspace", label: "nav.overview", glyph: "▦" },
-  { href: "/imports/new", label: "nav.upload", glyph: "↑" },
-  { href: "/imports", label: "nav.files", glyph: "▤" },
-  { href: "/analytics", label: "nav.analytics", glyph: "⌁" },
-  { href: "/audit", label: "nav.audit", glyph: "≡", roles: ["admin", "auditor"] }
+const NAV: { href: string; label: Key; icon: IconName; roles?: string[] }[] = [
+  { href: "/workspace", label: "nav.overview", icon: "house" },
+  { href: "/imports/new", label: "nav.upload", icon: "upload" },
+  { href: "/imports", label: "nav.files", icon: "folder-open" },
+  { href: "/analytics", label: "nav.analytics", icon: "chart-column" },
+  { href: "/audit", label: "nav.audit", icon: "history", roles: ["admin", "auditor"] }
 ];
 
 export function Shell({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
@@ -38,7 +39,7 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
         <nav className="nav">
           {NAV.filter(n => !n.roles || n.roles.includes(user.role)).map(n => (
             <Link key={n.href} href={n.href} className={isActive(n.href) ? "active" : ""} aria-current={isActive(n.href) ? "page" : undefined}>
-              <i aria-hidden="true">{n.glyph}</i><span>{t(n.label)}</span>
+              <Icon name={n.icon} /><span>{t(n.label)}</span>
             </Link>
           ))}
         </nav>
@@ -63,7 +64,7 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
       </aside>
       <main className="content">
         <header className="topbar">
-          <button className="menu-button" aria-label={t(menu ? "menu.close" : "menu.open")} aria-expanded={menu} onClick={() => setMenu(m => !m)}>{menu ? "×" : "≡"}</button>
+          <button className="menu-button" aria-label={t(menu ? "menu.close" : "menu.open")} aria-expanded={menu} onClick={() => setMenu(m => !m)}><Icon name={menu ? "x" : "menu"} /></button>
           <Wordmark />
         </header>
         <div className="workarea" key={pathname}>

@@ -3,6 +3,9 @@
 import type { ReactNode } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Quality } from "@/lib/types";
+import { Icon, type IconName } from "./Icon";
+
+const THEME_ICONS: Record<"system" | "light" | "dark", IconName> = { system: "monitor", light: "sun", dark: "moon" };
 
 /** Only problems get a badge; valid rows stay unmarked. */
 export function QualityBadge({ quality }: { quality: Quality }) {
@@ -17,7 +20,7 @@ export function ErrorBanner({ message, onRetry, onClose }: { message: string; on
     <div role="alert" className="banner error">
       <span>{message}</span>
       {onRetry && <button onClick={onRetry}>{t("common.retry")}</button>}
-      {onClose && <button onClick={onClose} aria-label={t("common.close")}>×</button>}
+      {onClose && <button onClick={onClose} aria-label={t("common.close")}><Icon name="x" /></button>}
     </div>
   );
 }
@@ -46,7 +49,7 @@ export function Preferences() {
       <div className="segmented" role="group" aria-label={t("ui.theme")}>
         {(["system", "light", "dark"] as const).map(th => (
           <button key={th} type="button" aria-pressed={theme === th} aria-label={t(`theme.${th}`)} title={t(`theme.${th}`)} onClick={() => setTheme(th)}>
-            <span className={"theme-icon " + th} aria-hidden="true" />
+            <Icon name={THEME_ICONS[th]} />
           </button>
         ))}
       </div>

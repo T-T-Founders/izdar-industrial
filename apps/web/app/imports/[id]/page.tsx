@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/Icon";
 import { IntegrityPanel } from "@/components/IntegrityPanel";
 import { ReportView, type ReportTab } from "@/components/ReportView";
 import { Shell } from "@/components/Shell";
@@ -105,7 +106,7 @@ function ImportDetail() {
   const code = report.status === "ready" ? facilities.find(f => f.id === report.data.facility_id)?.code : undefined;
 
   return (
-    <Shell title={title} actions={<Link href="/imports" className="btn">← {t("nav.files")}</Link>}>
+    <Shell title={title} actions={<Link href="/imports" className="btn"><Icon name="chevron-left" />{t("nav.files")}</Link>}>
       {report.status === "loading" && <><StatsSkeleton /><section className="panel"><RowsSkeleton rows={4} /></section></>}
       {report.status === "error" && <ErrorBanner message={report.message} onRetry={report.reload} />}
       {report.status === "ready" && (

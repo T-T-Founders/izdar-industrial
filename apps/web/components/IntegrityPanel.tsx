@@ -3,6 +3,7 @@
 import { useI18n } from "@/lib/i18n";
 import { ru, type Key } from "@/lib/locales/ru";
 import type { Verdict } from "@/lib/verdict";
+import { Icon } from "./Icon";
 
 /** Result of the manual integrity check: seal, status, every check and the server's disclaimer. */
 export function IntegrityPanel({ verdict, digest }: { verdict: Verdict; digest: string }) {
@@ -19,7 +20,7 @@ export function IntegrityPanel({ verdict, digest }: { verdict: Verdict; digest: 
       <p className="seal" aria-label={t("report.checkCode")}>{(digest.match(/.{1,8}/g) || []).map((g, i) => <span key={i}>{g}</span>)}</p>
       <span>{t(verified ? "report.verified" : "report.mismatch")}</span>
       <ul className="checks" aria-label={t("report.checksTitle")}>
-        {Object.entries(report.checks).map(([key, ok]) => <li key={key} className={ok ? "ok" : "bad"}>{ok ? "✓" : "✗"} {checkLabel(key)}: {t(ok ? "report.checkPass" : "report.checkFail")}</li>)}
+        {Object.entries(report.checks).map(([key, ok]) => <li key={key} className={ok ? "ok" : "bad"}><Icon name={ok ? "circle-check" : "triangle-alert"} size={16} /> {checkLabel(key)}: {t(ok ? "report.checkPass" : "report.checkFail")}</li>)}
       </ul>
       {report.disclaimer && <p className="note disclaimer"><b>{t("report.disclaimerLabel")}:</b> {report.disclaimer}</p>}
     </div>

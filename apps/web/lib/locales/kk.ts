@@ -4,7 +4,7 @@ export const kk: Dict = {
   "nav.overview": "Шолу", "nav.upload": "Файлды жүктеу", "nav.files": "Файлдар", "nav.analytics": "Талдау", "nav.audit": "Аудит",
   "nav.facility": "Алаң", "nav.noFacilities": "Алаңдар тағайындалмаған", "nav.logout": "Шығу",
   "menu.open": "Мәзірді ашу", "menu.close": "Мәзірді жабу",
-  "ui.language": "Тіл", "ui.theme": "Тақырып", "theme.system": "Жүйедегідей", "theme.light": "Ашық", "theme.dark": "Қараңғы",
+  "ui.tagline": "Экологиялық есептілік", "ui.language": "Тіл", "ui.theme": "Тақырып", "theme.system": "Жүйедегідей", "theme.light": "Ашық", "theme.dark": "Қараңғы",
   "common.retry": "Қайталау", "common.close": "Жабу", "common.loading": "Жүктелуде", "common.back": "Артқа", "common.next": "Келесі",
   "common.cancel": "Болдырмау", "common.open": "Ашу", "common.range": "{n} ішінен {a}–{b}", "common.page": "{p} / {n}", "common.noResults": "Ештеңе табылмады",
   "col.date": "Күні", "col.file": "Файл", "col.facility": "Алаң", "col.accepted": "Қабылданған жолдар", "col.errors": "Қателер", "col.warnings": "Ескерт.",

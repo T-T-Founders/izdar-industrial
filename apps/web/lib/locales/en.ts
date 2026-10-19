@@ -4,7 +4,7 @@ export const en: Dict = {
   "nav.overview": "Overview", "nav.upload": "Upload file", "nav.files": "Files", "nav.analytics": "Analytics", "nav.audit": "Audit",
   "nav.facility": "Site", "nav.noFacilities": "No sites assigned", "nav.logout": "Sign out",
   "menu.open": "Open menu", "menu.close": "Close menu",
-  "ui.language": "Language", "ui.theme": "Theme", "theme.system": "Match system", "theme.light": "Light", "theme.dark": "Dark",
+  "ui.tagline": "Environmental reporting", "ui.language": "Language", "ui.theme": "Theme", "theme.system": "Match system", "theme.light": "Light", "theme.dark": "Dark",
   "common.retry": "Retry", "common.close": "Close", "common.loading": "Loading", "common.back": "Back", "common.next": "Next",
   "common.cancel": "Cancel", "common.open": "Open", "common.range": "{a}–{b} of {n}", "common.page": "{p} / {n}", "common.noResults": "Nothing found",
   "col.date": "Date", "col.file": "File", "col.facility": "Site", "col.accepted": "Rows accepted", "col.errors": "Errors", "col.warnings": "Warnings",
