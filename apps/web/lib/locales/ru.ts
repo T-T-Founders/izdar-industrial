@@ -2,7 +2,7 @@
 export const ru = {
   "nav.overview": "Главная", "nav.upload": "Загрузить таблицу", "nav.files": "Мои файлы", "nav.analytics": "Графики", "nav.audit": "История изменений",
   "nav.facility": "Площадка", "nav.noFacilities": "Площадки не назначены", "nav.logout": "Выйти",
-  "menu.open": "Открыть меню", "menu.close": "Закрыть меню",
+  "menu.label": "Меню", "menu.open": "Открыть меню", "menu.close": "Закрыть меню",
   "ui.tagline": "Экологическая отчётность", "ui.language": "Язык", "ui.theme": "Тема", "theme.system": "Как в системе", "theme.light": "Светлая", "theme.dark": "Тёмная",
   "common.retry": "Повторить", "common.close": "Закрыть", "common.loading": "Загрузка", "common.back": "Назад", "common.next": "Далее",
   "common.cancel": "Отмена", "common.open": "Открыть", "common.range": "{a}–{b} из {n}", "common.page": "{p} / {n}", "common.noResults": "Ничего не найдено",
@@ -44,7 +44,7 @@ export const ru = {
   "login.title": "Вход", "login.email": "Email", "login.password": "Пароль", "login.emailInvalid": "Укажите корректный email",
   "login.passwordRequired": "Введите пароль", "login.submit": "Войти", "login.submitting": "Вход…",
   "login.mfaTitle": "Подтверждение входа",
-  "login.mfaCode": "Код из приложения или резервный код", "login.mfaRequired": "Введите код", "login.mfaSubmit": "Подтвердить", "login.mfaBack": "Назад",
+  "login.showPassword": "Показать пароль", "login.hidePassword": "Скрыть пароль", "login.mfaHint": "Введите 6 цифр из приложения", "login.mfaCode": "Код из приложения или резервный код", "login.mfaRequired": "Введите код", "login.mfaSubmit": "Подтвердить", "login.mfaBack": "Назад",
   "login.tenant": "Предприятие (необязательно)", "login.tenantInvalid": "3–64 символа: латинские буквы, цифры, дефис",
   "login.tenantHint": "Если ваш email есть в нескольких предприятиях, укажите предприятие.",
   "err.network": "Нет связи с сервером", "err.loginFailed": "Неверный email или пароль", "err.mfaFailed": "Неверный код или истёк срок подтверждения", "err.sessionExpired": "Сессия истекла", "err.forbidden": "Нет доступа",

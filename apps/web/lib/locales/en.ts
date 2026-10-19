@@ -3,7 +3,7 @@ import type { Dict } from "./ru";
 export const en: Dict = {
   "nav.overview": "Home", "nav.upload": "Upload a table", "nav.files": "My files", "nav.analytics": "Charts", "nav.audit": "Change history",
   "nav.facility": "Site", "nav.noFacilities": "No sites assigned", "nav.logout": "Sign out",
-  "menu.open": "Open menu", "menu.close": "Close menu",
+  "menu.label": "Menu", "menu.open": "Open menu", "menu.close": "Close menu",
   "ui.tagline": "Environmental reporting", "ui.language": "Language", "ui.theme": "Theme", "theme.system": "Match system", "theme.light": "Light", "theme.dark": "Dark",
   "common.retry": "Retry", "common.close": "Close", "common.loading": "Loading", "common.back": "Back", "common.next": "Next",
   "common.cancel": "Cancel", "common.open": "Open", "common.range": "{a}–{b} of {n}", "common.page": "{p} / {n}", "common.noResults": "Nothing found",
@@ -45,7 +45,7 @@ export const en: Dict = {
   "login.title": "Sign in", "login.email": "Email", "login.password": "Password", "login.emailInvalid": "Enter a valid email",
   "login.passwordRequired": "Enter your password", "login.submit": "Sign in", "login.submitting": "Signing in…",
   "login.mfaTitle": "Confirm sign-in",
-  "login.mfaCode": "Authenticator or recovery code", "login.mfaRequired": "Enter the code", "login.mfaSubmit": "Confirm", "login.mfaBack": "Back",
+  "login.showPassword": "Show password", "login.hidePassword": "Hide password", "login.mfaHint": "Enter the 6 digits from the app", "login.mfaCode": "Authenticator or recovery code", "login.mfaRequired": "Enter the code", "login.mfaSubmit": "Confirm", "login.mfaBack": "Back",
   "login.tenant": "Company (optional)", "login.tenantInvalid": "3–64 characters: Latin letters, digits, hyphen",
   "login.tenantHint": "If your email is used in several companies, enter the company.",
   "err.network": "No connection to the server", "err.loginFailed": "Wrong email or password", "err.mfaFailed": "Wrong code or the confirmation has expired", "err.sessionExpired": "Session expired", "err.forbidden": "No access",

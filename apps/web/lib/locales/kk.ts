@@ -3,7 +3,7 @@ import type { Dict } from "./ru";
 export const kk: Dict = {
   "nav.overview": "Басты бет", "nav.upload": "Кестені жүктеу", "nav.files": "Менің файлдарым", "nav.analytics": "Графиктер", "nav.audit": "Өзгерістер тарихы",
   "nav.facility": "Алаң", "nav.noFacilities": "Алаңдар тағайындалмаған", "nav.logout": "Шығу",
-  "menu.open": "Мәзірді ашу", "menu.close": "Мәзірді жабу",
+  "menu.label": "Мәзір", "menu.open": "Мәзірді ашу", "menu.close": "Мәзірді жабу",
   "ui.tagline": "Экологиялық есептілік", "ui.language": "Тіл", "ui.theme": "Тақырып", "theme.system": "Жүйедегідей", "theme.light": "Ашық", "theme.dark": "Қараңғы",
   "common.retry": "Қайталау", "common.close": "Жабу", "common.loading": "Жүктелуде", "common.back": "Артқа", "common.next": "Келесі",
   "common.cancel": "Болдырмау", "common.open": "Ашу", "common.range": "{n} ішінен {a}–{b}", "common.page": "{p} / {n}", "common.noResults": "Ештеңе табылмады",
@@ -45,7 +45,7 @@ export const kk: Dict = {
   "login.title": "Кіру", "login.email": "Email", "login.password": "Құпиясөз", "login.emailInvalid": "Дұрыс email енгізіңіз",
   "login.passwordRequired": "Құпиясөзді енгізіңіз", "login.submit": "Кіру", "login.submitting": "Кіру…",
   "login.mfaTitle": "Кіруді растау",
-  "login.mfaCode": "Қолданбадағы код немесе резервтік код", "login.mfaRequired": "Кодты енгізіңіз", "login.mfaSubmit": "Растау", "login.mfaBack": "Артқа",
+  "login.showPassword": "Құпиясөзді көрсету", "login.hidePassword": "Құпиясөзді жасыру", "login.mfaHint": "Қолданбадағы 6 цифрды енгізіңіз", "login.mfaCode": "Қолданбадағы код немесе резервтік код", "login.mfaRequired": "Кодты енгізіңіз", "login.mfaSubmit": "Растау", "login.mfaBack": "Артқа",
   "login.tenant": "Кәсіпорын (міндетті емес)", "login.tenantInvalid": "3–64 таңба: латын әріптері, сандар, сызықша",
   "login.tenantHint": "Email бірнеше кәсіпорында тіркелген болса, кәсіпорынды көрсетіңіз.",
   "err.network": "Сервермен байланыс жоқ", "err.loginFailed": "Email немесе құпиясөз қате", "err.mfaFailed": "Код қате немесе растау мерзімі өтті", "err.sessionExpired": "Сессия аяқталды", "err.forbidden": "Қолжетімділік жоқ",

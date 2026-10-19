@@ -132,14 +132,17 @@ export function Toast({ message, tone = "ok", drawn = false, onClose }: { messag
 }
 
 /** Language and theme switches; used in the sidebar and on the login screen. */
+/** «Язык» and «Тема» in the user card at the bottom of the sidebar (SCREENS.md 16). */
 export function Preferences() {
   const { lang, setLang, theme, setTheme, t } = useI18n();
   return (
     <div className="prefs">
-      <div className="segmented" role="group" aria-label={t("ui.language")}>
+      <span className="pref-label" id="pref-language">{t("ui.language")}</span>
+      <div className="segmented" role="group" aria-labelledby="pref-language">
         {(["ru", "kk", "en"] as const).map(l => <button key={l} type="button" aria-pressed={lang === l} onClick={() => setLang(l)}>{l.toUpperCase()}</button>)}
       </div>
-      <div className="segmented" role="group" aria-label={t("ui.theme")}>
+      <span className="pref-label" id="pref-theme">{t("ui.theme")}</span>
+      <div className="segmented" role="group" aria-labelledby="pref-theme">
         {(["system", "light", "dark"] as const).map(th => (
           <button key={th} type="button" aria-pressed={theme === th} aria-label={t(`theme.${th}`)} title={t(`theme.${th}`)} onClick={() => setTheme(th)}>
             <Icon name={THEME_ICONS[th]} />
@@ -147,5 +150,16 @@ export function Preferences() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** The sign-in page chooses the language with plain links at the bottom (SCREENS.md 19.5). */
+export function LanguageLinks() {
+  const { lang, setLang, t } = useI18n();
+  const names = { ru: "Русский", kk: "Қазақша", en: "English" } as const;
+  return (
+    <nav className="lang-links" aria-label={t("ui.language")}>
+      {(["ru", "kk", "en"] as const).map(l => <button key={l} type="button" className="link-button" lang={l} aria-current={lang === l ? "true" : undefined} onClick={() => setLang(l)}>{names[l]}</button>)}
+    </nav>
   );
 }

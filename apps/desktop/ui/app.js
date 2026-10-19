@@ -360,8 +360,9 @@ async function openForecastScreen() {
 }
 function render(animate = false) {
   const focus = captureContentFocus();
+  const section = NAV_PARENT[state.view] || state.view;
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
-    const active = node.dataset.nav === state.view || (["details", "intake"].includes(state.view) && node.dataset.nav === "imports");
+    const active = node.dataset.nav === section;
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
   }
@@ -370,16 +371,17 @@ function render(animate = false) {
   const home = state.view === "overview" && homeActive(), homeModelNow = home ? homeData() : null;
   // «Исправить» (18.2): the file name is the heading, its facts under it, the way back above it and the save button beside it.
   const fixing = state.view === "details" && Boolean(state.detail);
-  $("#page-title").textContent = home ? (homeModelNow.name ? t("home.greetingName", { name: homeModelNow.name }) : t("home.greeting")) : fixing ? state.detail.dataset.filename : t("title." + state.view);
+  $("#page-title").textContent = home ? (homeModelNow.name ? t("home.greetingName", { name: homeModelNow.name }) : t("home.greeting")) : fixing ? state.detail.dataset.filename : TABS[section] && state.view !== "intake" ? t("nav." + section) : t("title." + state.view);
   // Главная: the site under the greeting, the pickers only on request, and «Загрузить таблицу» as the secondary button.
   $("#page-sub").innerHTML = home ? homeSite(homeModelNow) : fixing ? html(fixMeta(state.detail)) : "";
   $("#page-back").innerHTML = fixing ? '<button type="button" class="link back-link" data-nav="' + fixState.from + '">' + icon("chevron-left", 16) + "<span>" + html(t(fixState.from === "overview" ? "fix.back.overview" : "fix.back.imports")) + "</span></button>" : "";
   $(".page-head").classList.toggle("home-head", home);
   $(".page-head").classList.toggle("fix-head", fixing);
   if (!home) $(".page-head").classList.remove("scope-open");
-  $("#import-button").classList.toggle("primary", !home);
+  $("#import-button").classList.toggle("primary", !home && state.view !== "intake");
   hideChartTip();
   $(".page-actions").classList.toggle("hidden", !["overview", "imports", "details", "intake", "audit"].includes(state.view));
+  scopeHeader();
   const content = $("#content");
   const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
   setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
@@ -392,7 +394,7 @@ function render(animate = false) {
   const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
   animatingView = Boolean(animate || viewKey !== renderedView);
   // The Главная places the upload slot under its steps (17.2); other screens show it on top.
-  content.innerHTML = (home ? "" : uploadCard()) + views[state.view]();
+  content.innerHTML = (home ? "" : sectionTabs() + uploadCard()) + views[state.view]();
   animatingView = false;
   const saveFocused = ["fix-save", "fix-next"].includes(document.activeElement?.id);
   $("#page-action").innerHTML = fixing ? fixSaveButton(fixView(state.detail)) : "";
@@ -513,6 +515,82 @@ function showUploadLimit(error, name = "") {
   state.uploadCard = { view: state.view, kind, name };
   clearNotice(); render();
   return true;
+}
+// ---- Five sections (SCREENS.md 16, PLAN.md 4.1–4.2): the screens keep their state.view; the menu marks their section. ----
+const NAV_PARENT = { details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
+/** Tabs inside a section carry the same data-nav as the screens they open; «Расчёт» keeps two more under «Дополнительно». */
+const TABS = {
+  imports: [["imports", "tab.files"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
+  core: [["core", "tab.result"], ["accounting", "nav.accounting"]],
+  reports: [["reports", "tab.drafts"], ["approvals", "nav.approvals"]],
+};
+const TAB_MORE = { core: [["forecast", "nav.forecast"], ["finance", "nav.finance"]] };
+function sectionTabs() {
+  const section = NAV_PARENT[state.view] || state.view, items = TABS[section];
+  if (!items || ["details", "intake"].includes(state.view)) return "";
+  const tab = ([view, key]) => '<button type="button" role="tab" class="tab" data-nav="' + view + '" aria-selected="' + String(view === state.view) + '" tabindex="' + (view === state.view ? "0" : "-1") + '">' + html(t(key)) + "</button>";
+  const more = TAB_MORE[section], extra = more?.some(([view]) => view === state.view);
+  return '<div class="tab-row"><div class="tabs" role="tablist" aria-label="' + html(t("nav." + section)) + '">' + items.map(tab).join("") + "</div>" +
+    (more ? '<details class="more tab-more" id="' + section + '-more"' + (extra ? " open" : "") + "><summary>" + icon("chevron-down", 16) + html(t("tab.more")) + '</summary><div class="tab-links">' +
+      more.map(([view, key]) => '<button type="button" class="tab-link" data-nav="' + view + '"' + (view === state.view ? ' aria-current="true"' : "") + ">" + html(t(key)) + "</button>").join("") + "</div></details>" : "") + "</div>";
+}
+// Arrow keys move between the tabs of a row; Enter or Space opens one (22).
+document.addEventListener("keydown", event => {
+  const tab = event.target.closest?.('[role="tab"]');
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const items = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = items.indexOf(tab);
+  const next = items[{ ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: items.length - 1 }[event.key]] || (event.key === "ArrowLeft" ? items[items.length - 1] : items[0]);
+  event.preventDefault(); next.focus();
+});
+// ---- Step-by-step wizard (DESIGN.md 12.7, PLAN.md 6.8): the existing fields regrouped by steps. ----
+// Display state only: every field keeps its id, its form, its checks and its api call; hidden steps stay in the DOM.
+const wizards = new Map();
+/** The step shown for a wizard; a new `key` (another file, site or draft) starts again at step 1. */
+function wizardState(name, key) {
+  let w = wizards.get(name);
+  if (!w || w.key !== key) { w = { key, step: 1, entered: false }; wizards.set(name, w); }
+  return w;
+}
+/**
+ * steps: [{ title, body }]; `skip` holds step numbers that are passed over (a time zone the file already has).
+ * `finish` is the last step's main button: named by its result («Загрузить», «Создать черновик»).
+ */
+function wizard(name, w, steps, { finish, skip = [], cancel = "" }) {
+  const n = steps.length, at = Math.min(Math.max(1, w.step), n);
+  const near = (i, d) => { let j = i + d; while (skip.includes(j)) j += d; return j; };
+  const dots = steps.map((step, i) => {
+    const k = i + 1, kind = k < at ? "done" : k === at ? "current" : "next", label = step.title + (kind === "done" ? " — " + t("home.step.done") : "");
+    const pill = '<span class="step-dot">' + (kind === "done" ? icon("check", 16) : k) + '</span><span class="step-name">' + html(step.title) + "</span>";
+    return '<li class="step ' + kind + '"' + (kind === "current" ? ' aria-current="step"' : "") + ">" +
+      (kind === "done" ? '<button type="button" class="step-pill" data-wizard-go="' + name + ":" + k + '" aria-label="' + html(label) + '">' + pill + "</button>" : '<span class="step-pill" aria-label="' + html(label) + '">' + pill + "</span>") +
+      (k < n ? '<span class="step-line" aria-hidden="true"></span>' : "") + "</li>";
+  }).join("");
+  const panels = steps.map((step, i) => '<div class="wizard-step' + (i + 1 === at && w.entered ? " entering" : "") + '" data-step="' + (i + 1) + '"' + (i + 1 === at ? "" : " hidden") + '><h3 class="wizard-title" tabindex="-1">' +
+    html(t("wizard.step", { n: i + 1, total: n }) + ". " + step.title) + "</h3>" + step.body + "</div>").join("");
+  w.entered = false;
+  const back = at > 1 ? '<button type="button" class="btn secondary" data-wizard-go="' + name + ":" + near(at, -1) + '">' + icon("chevron-left", 16) + "<span>" + html(t("wizard.back")) + "</span></button>" : "";
+  const next = at < n ? '<button type="button" class="btn primary" data-wizard-go="' + name + ":" + near(at, 1) + '"><span>' + html(t("wizard.next")) + "</span>" + icon("chevron-right", 16) + "</button>" : finish;
+  return '<div class="wizard" data-wizard="' + name + '"><nav aria-label="' + html(t("wizard.label")) + '"><ol class="steps wizard-steps">' + dots + "</ol></nav>" + panels +
+    '<div class="wizard-actions">' + back + '<span class="wizard-spacer"></span>' + cancel + next + "</div></div>";
+}
+/** Moving between steps keeps what was typed; focus goes to the new step's heading (12.7). */
+document.addEventListener("click", event => {
+  const go = event.target.closest("[data-wizard-go]");
+  if (!go) return;
+  const [name, step] = go.dataset.wizardGo.split(":"), w = wizards.get(name);
+  if (!w) return;
+  w.step = Number(step); w.entered = true;
+  wizardMoved(name, w);
+  const kept = keepInputs(); render(); restoreInputs(kept);
+  document.querySelector('[data-wizard="' + name + '"] .wizard-step:not([hidden]) .wizard-title')?.focus();
+});
+/** Header (4.5): one enterprise or one site is shown as text; the select stays in the DOM, hidden. The site code is never shown. */
+function scopeHeader() {
+  const sites = state.facilities.filter(f => f.organization_id === state.orgId), site = sites.find(f => f.id === state.facilityId);
+  const one = (id, hidden) => { const select = $(id); select.hidden = hidden; select.closest(".scope-field").hidden = hidden; };
+  one("#org-picker", state.organizations.length < 2);
+  one("#facility-picker", sites.length < 2);
+  $("#scope-site").innerHTML = sites.length < 2 && site ? icon("map-pin", 16) + "<span>" + html(site.name || "") + "</span>" : "";
 }
 // The sidebar: one bar slides to the active item (transform only, 280 ms), and the user block below.
 function placeNavIndicator() {
@@ -722,7 +800,8 @@ function homeModel() {
   const gapDays = c ? c.days.filter(d => d.state === "gap") : [];
   const missing = [...new Set(gapDays.flatMap(d => d.missing || []))];
   const gaps = gapDays.length ? { equipment: missing.slice(0, 3).join(", ") + (missing.length > 3 ? " …" : ""), days: gapDays.map(d => d.d), year: c.year, month: c.month } : null;
-  const scene = !files.length ? "empty" : over ? "over" : issues ? "issues" : gaps ? "gaps" : "ok";
+  // A period without a single reading yet is «no files yet», not a row of gaps (the calendar still shows its days).
+  const scene = !files.length ? "empty" : over ? "over" : issues ? "issues" : gaps ? (h && !h.range ? "empty" : "gaps") : "ok";
   return {
     name: "", site: site?.name || "", sites: sites.length + (state.organizations.length > 1 ? 1 : 0), scene, issues, gaps,
     over: over ? { substance: over.name, emitted: over.emitted, limit: over.limit, period: limitsPeriod || periodName } : null, limitsPeriod,
@@ -1010,16 +1089,17 @@ function intakeView() {
         (mode === "custom" ? '<input class="form-input" data-source-code="' + html(c.key) + '" maxlength="64" aria-label="' + html(t("intake.sourceCode")) + '" value="' + html(chosen ?? "") + '" />' : "") + "</div>";
     }).join("") + "</div>" : "",
   ].join("");
-  return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
-    fmt(r.rows) + "</span></div>" +
-    (notes.length ? '<ul class="intake-notes">' + notes.map(text => "<li>" + html(text) + "</li>").join("") + "</ul>" : "") +
-    (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
+  // Wizard (19.1): 1 Файл → 2 Лист и столбцы → 3 Часовой пояс (only when the file needs one) → 4 Проверка; the same fields and the same form.
+  const w = wizardState("intake", state.facilityId + "|" + r.filename);
+  const kind = '<div class="choice-row" role="group" aria-label="' + html(t("upload.kind")) + '"><button type="button" class="choice" aria-pressed="true">' + icon("file-spreadsheet") + "<span>" + html(t("upload.kind.table")) + "</span></button>" +
+    '<button type="button" class="choice" aria-pressed="false" data-nav="gateway">' + icon("hard-drive-download") + "<span>" + html(t("nav.gateway")) + "</span></button></div>";
+  const file = '<div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' + fmt(r.rows) + "</span></div>" + kind + '<p class="muted">' + html(t("upload.limitWizard")) + "</p>";
+  const columns = (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
       r.sheets.map((name, i) => option(i, name + ((r.hiddenSheets || []).includes(i) ? " (" + t("intake.hidden") + ")" : ""), m.sheet === i)).join("") + "</select></div></div>" : "") +
+    '<p class="muted">' + html(t("intake.checkColumns")) + "</p>" +
     '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") +
     '<div class="input-field"><label for="map-time">' + html(t("intake.timeColumn")) + '</label><select class="form-input" id="map-time">' +
       option("", t("intake.noTimeColumn"), m.time_column == null) + r.headers.map((label, i) => option(i, label, m.time_column === i)).join("") + "</select></div></div>" +
-    (showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
-      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
     decisions +
     (indicators.length ? '<h3 class="subhead">' + html(t("intake.indicators")) + '</h3><div class="mapping-grid">' + indicators.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-indicator="' + html(s.key) + '">' +
@@ -1027,11 +1107,18 @@ function intakeView() {
       "</select></div>").join("") + "</div>" : "") +
     (statuses.length ? '<h3 class="subhead">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
-      STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
+      STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "");
+  const zone = showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
+      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : '<p class="muted">' + html(t("intake.zoneKnown")) + "</p>";
+  const check = (notes.length ? '<ul class="intake-notes">' + notes.map(text => "<li>" + html(text) + "</li>").join("") + "</ul>" : "") +
     '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + icon("triangle-alert", 16) + "<span>" + html(errorText(preview.error, t("intake.previewFailed"))) + "</span></p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
-      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
-    '<div class="actions subhead"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
+      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
+  return '<form id="intake-form" class="panel">' + wizard("intake", w, [
+    { title: t("wizard.intake.file"), body: file }, { title: t("wizard.intake.columns"), body: columns },
+    { title: t("wizard.intake.zone"), body: zone }, { title: t("wizard.intake.check"), body: check },
+  ], { skip: showZone ? [] : [3], cancel: '<button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + "</button>",
+    finish: '<button class="btn primary" type="submit">' + html(t("intake.load")) + "</button>" }) + "</form>";
 }
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
@@ -1042,42 +1129,71 @@ async function refreshIntakePreview() {
   if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
 }
 
+/** Настройки (19.4): company and sites, thresholds, backup, appearance and the trial mode, each in its own card. */
 function organizationsView() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId);
   const orgName = state.organizations.find(o => o.id === state.orgId)?.name;
   const label = (key, control, hint = "") => '<label class="input-field">' + html(t(key)) + control + hint + "</label>";
-  return '<div class="panel"><h2>' + html(t("org.new")) + "</h2>" +
-    '<form id="org-form" class="inline-form">' +
-    label("org.name", '<input class="form-input" id="org-name" maxlength="160" required />') +
-    '<button class="btn primary" type="submit">' + html(t("org.add")) + "</button></form></div>" +
-    '<div class="panel"><div class="panel-head"><h2>' + html(t("org.card")) + (orgName ? " · " + html(orgName) : "") + "</h2>" +
-    (sites.length ? '<span class="count">' + fmt(sites.length) + "</span>" : "") + "</div>" +
-    (state.orgId ? '<form id="facility-form" class="inline-form">' +
-    label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />',
-      "<small>" + html(t("org.codeHint")) + "</small>") +
+  const fold = (id, key, body, open = false) => '<details class="more" id="' + id + '"' + (open ? " open" : "") + "><summary>" + icon("chevron-down", 16) + html(t(key)) + "</summary>" + body + "</details>";
+  const orgForm = '<form id="org-form" class="inline-form">' + label("org.name", '<input class="form-input" id="org-name" maxlength="160" required />') +
+    '<button class="btn secondary" type="submit">' + html(t("org.add")) + "</button></form>";
+  const facilityForm = '<form id="facility-form" class="inline-form">' +
     label("org.facilityName", '<input class="form-input" id="facility-name" required maxlength="160" />', "<small>" + html(t("org.facilityNameHint")) + "</small>") +
-    '<button type="submit" class="btn primary">' + html(t("org.addFacility")) + "</button></form>" +
-    (sites.length ? '<div class="table-wrap"><table><thead><tr>' + th("org.code") + th("org.facility") + th("org.created") + "</tr></thead><tbody>" +
-      sites.map(site => '<tr><td class="mono">' + html(site.code) + "</td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") +
-      "</tbody></table></div>" : "") :
-    empty(t("org.first"))) + "</div>" +
-    (state.facilityId ? '<div class="panel"><form id="reporting-form" class="inline-form">' +
-    label("limits.reportingDay", '<select class="form-input" id="reporting-offset">' +
-      TIME_ZONES.filter(([v]) => v >= -720).map(([v, l]) => '<option value="' + v + '"' + (v === state.reportingOffset ? " selected" : "") + ">" + html(l) + "</option>").join("") + "</select>") +
-    "</form></div>" : "") +
-    (state.facilityId ? '<div class="panel"><h2>' + html(t("limits.title")) + "</h2>" +
-    '<form id="limit-form" class="inline-form">' +
-    label("limits.indicator", '<select class="form-input" id="limit-indicator">' +
-      state.indicators.map(x => '<option value="' + html(x) + '">' + html(x) + "</option>").join("") + "</select>") +
-    label("limits.source", '<input class="form-input mono" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="' + html(t("limits.allSources")) + '" />') +
-    label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
-    '<button class="btn primary" type="submit">' + html(t("limits.save")) + "</button></form>" +
+    label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />', "<small>" + html(t("org.codeHint")) + "</small>") +
+    '<button type="submit" class="btn primary">' + html(t("org.addFacility")) + "</button></form>";
+  const zoneOf = minutes => Number.isInteger(minutes) ? zoneLabel(minutes) : "";
+  const company = '<section class="panel settings-card"><h2>' + html(t("org.card")) + "</h2>" + (state.orgId ?
+    '<p class="settings-org">' + icon("factory") + "<span>" + html(orgName || "") + "</span></p>" +
+    (sites.length ? '<ul class="plain-list site-list">' + sites.map(site => "<li>" + icon("map-pin", 16) + "<span>" + html([site.name, zoneOf(site.reporting_utc_offset_minutes)].filter(Boolean).join(" · ")) + "</span></li>").join("") + "</ul>" : "") +
+    (state.facilityId ? '<form id="reporting-form" class="inline-form">' + label("limits.reportingDay", '<select class="form-input" id="reporting-offset">' +
+      TIME_ZONES.filter(([v]) => v >= -720).map(([v, l]) => '<option value="' + v + '"' + (v === state.reportingOffset ? " selected" : "") + ">" + html(l) + "</option>").join("") + "</select>") + "</form>" : "") +
+    fold("add-facility", "org.addFacility", facilityForm, !sites.length) + fold("add-org", "org.new", orgForm) :
+    empty(t("org.first")) + orgForm) + "</section>";
+  const limits = state.facilityId ? '<section class="panel settings-card"><h2>' + html(t("limits.title")) + "</h2>" +
     (state.limits.length ? '<div class="table-wrap"><table><thead><tr>' + th("limits.indicator") + th("limits.source") + th("limits.threshold", "num") + "<th></th></tr></thead><tbody>" +
-      state.limits.map((l, i) => "<tr><td>" + html(l.indicator) + '</td><td class="mono">' + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
+      state.limits.map((l, i) => "<tr><td>" + html(substanceName(l.indicator, l.indicator)) + "</td><td>" + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
       '</td><td class="num"><button type="button" class="link" data-limit-remove="' + i + '">' + html(t("limits.remove")) + "</button></td></tr>").join("") +
       "</tbody></table></div>" : "") +
-    "</div>" : "");
+    fold("add-limit", "settings.addLimit", '<form id="limit-form" class="inline-form">' +
+      label("limits.indicator", '<select class="form-input" id="limit-indicator">' + state.indicators.map(x => '<option value="' + html(x) + '">' + html(x) + "</option>").join("") + "</select>") +
+      label("limits.source", '<input class="form-input mono" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="' + html(t("limits.allSources")) + '" />') +
+      label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
+      '<button class="btn secondary" type="submit">' + html(t("limits.save")) + "</button></form>", !state.limits.length) + "</section>" : "";
+  const backup = '<section class="panel settings-card"><h2>' + html(t("ui.backup")) + '</h2><p class="muted">' + html(t("settings.backupText")) + "</p>" +
+    '<div class="actions"><button id="backup-button" type="button" class="btn secondary">' + icon("hard-drive-download") + "<span>" + html(t("settings.backupNow")) + "</span></button></div></section>";
+  const choice = (attr, value, text, pressed, extra = "") => '<button type="button" ' + attr + '="' + value + '" aria-pressed="' + String(pressed) + '"' + extra + ">" + html(text) + "</button>";
+  const row = (key, buttons) => '<div class="pref-row"><span class="pref-label" id="pref-' + key.replace(/\./g, "-") + '">' + html(t(key)) + '</span><div class="segmented" role="group" aria-labelledby="pref-' + key.replace(/\./g, "-") + '">' + buttons + "</div></div>";
+  const ui = uiPreferences();
+  const appearance = '<section class="panel settings-card"><h2>' + html(t("settings.appearance")) + "</h2>" +
+    row("ui.language", [["ru", "Русский"], ["kk", "Қазақша"], ["en", "English"]].map(([v, l]) => choice("data-lang", v, l, state.preferences.language === v, ' lang="' + v + '"')).join("")) +
+    row("ui.theme", [["system", "theme.system"], ["light", "theme.light"], ["dark", "theme.dark"]].map(([v, key]) => choice("data-theme-choice", v, t(key), state.preferences.theme === v)).join("")) +
+    row("settings.textSize", [["normal", "settings.textSize.normal"], ["large", "settings.textSize.large"], ["xlarge", "settings.textSize.xlarge"]].map(([v, key]) => choice("data-text-size", v, t(key), ui.textSize === v)).join("")) +
+    row("settings.motion", [["on", "settings.motion.on"], ["off", "settings.motion.off"]].map(([v, key]) => choice("data-motion-choice", v, t(key), ui.motion === v)).join("")) + "</section>";
+  const trial = state.status?.demo ? '<section class="panel settings-card"><h2>' + html(t("settings.trial")) + '</h2><p class="settings-org">' + icon("flask-conical") + "<span>" + html(t("settings.trialOn")) + "</span></p></section>" : "";
+  return company + limits + '<div class="settings-pair">' + backup + trial + "</div>" + appearance;
 }
+// Text size and animations are preferences of this computer's interface (4.3): kept in localStorage, applied through CSSOM.
+const TEXT_SIZES = { normal: 17, large: 19, xlarge: 21 };
+function uiPreferences() {
+  let textSize = "normal", motion = "on";
+  try { textSize = localStorage.getItem("izdar.textSize") || textSize; motion = localStorage.getItem("izdar.motion") || motion; } catch { /* defaults */ }
+  return { textSize: TEXT_SIZES[textSize] ? textSize : "normal", motion: motion === "off" ? "off" : "on" };
+}
+function applyUiPreferences() {
+  const { textSize, motion } = uiPreferences(), root = document.documentElement, step = TEXT_SIZES[textSize] - 17;
+  root.style.fontSize = TEXT_SIZES[textSize] + "px";
+  for (const [token, px] of [["--fs-sm", 15], ["--fs-base", 17], ["--fs-lg", 20], ["--fs-xl", 24], ["--fs-2xl", 30]]) {
+    if (step) root.style.setProperty(token, px + step + "px"); else root.style.removeProperty(token);
+  }
+  if (motion === "off") root.dataset.motion = "off"; else delete root.dataset.motion;
+}
+document.addEventListener("click", event => {
+  const size = event.target.closest("[data-text-size]"), motion = event.target.closest("[data-motion-choice]");
+  if (!size && !motion) return;
+  try { localStorage.setItem(size ? "izdar.textSize" : "izdar.motion", size ? size.dataset.textSize : motion.dataset.motionChoice); } catch { /* applies for this session only */ }
+  applyUiPreferences(); render(); placeNavIndicator();
+});
+applyUiPreferences();
 
 const templateAction =() => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
 function importsView() {
@@ -1085,16 +1201,18 @@ function importsView() {
     filesEmpty('<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
 }
 
+function auditTable(entries) {
+  return '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
+    th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
+    entries.map(e => '<tr><td class="nowrap">' + html(date(e.timestamp)) + '</td><td class="nowrap">' + html(e.actor) +
+    '</td><td class="file"><button type="button" class="link" data-open="' + html(e.import_id) + '">' + html(e.filename ?? importName(e.import_id)) + "</button>" +
+    '</td><td class="num">' + fmt(e.file_row ?? e.row_number) + "</td><td>" +
+    // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
+    (e.kind === "confirm" ? html(t("audit.confirmed", { value: e.old_value })) : html(e.old_value) + " → " + html(e.new_value)) + "</td><td>" + html(e.reason) +
+    "</td></tr>").join("") + "</tbody></table></div>";
+}
 function auditView() {
-  return '<section class="panel">' +
-    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
-      th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
-      state.audit.map(e => '<tr><td class="nowrap">' + html(date(e.timestamp)) + '</td><td class="nowrap">' + html(e.actor) +
-      '</td><td class="file"><button type="button" class="link" data-open="' + html(e.import_id) + '">' + html(e.filename ?? importName(e.import_id)) + "</button>" +
-      '</td><td class="num">' + fmt(e.file_row ?? e.row_number) + "</td><td>" +
-      // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
-      (e.kind === "confirm" ? html(t("audit.confirmed", { value: e.old_value })) : html(e.old_value) + " → " + html(e.new_value)) + "</td><td>" + html(e.reason) +
-      "</td></tr>").join("") + "</tbody></table></div>" :
+  return '<section class="panel">' + (state.audit.length ? auditTable(state.audit) :
       empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>";
 }
 
@@ -1111,14 +1229,14 @@ function accountingView() {
     field("accounting.period", '<select class="form-input" id="accounting-period">' + periodOptions + "</select>") +
     field("accounting.indicator", '<select class="form-input" id="accounting-indicator">' + state.indicators.map(i => '<option' +
       (i === state.coverageIndicator ? " selected" : "") + ">" + html(i) + "</option>").join("") + "</select>") +
-    '<button class="btn primary" type="button" data-action="coverage"' +
+    '<button class="btn secondary" type="button" data-action="coverage"' +
       (!state.sourceId || !state.periodId || state.coverageLoading ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
     note(t("accounting.noMass")) + "</div>";
-  const create = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
+  const sourceForm = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
     field("accounting.code", input("source-code", 'maxlength="64" pattern="[A-Za-z0-9_\\-]+"')) +
     field("accounting.name", input("source-name", 'maxlength="160"')) +
-    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>" +
-    '<div class="panel"><h2>' + html(t("accounting.newPeriod")) + '</h2><form id="period-form" class="inline-form">' +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>";
+  const periodForm = '<div class="panel"><h2>' + html(t("accounting.newPeriod")) + '</h2><form id="period-form" class="inline-form">' +
     field("accounting.name", input("period-name", 'maxlength="160"')) +
     field("accounting.start", input("period-start", 'maxlength="35" placeholder="2026-10-01T00:00:00Z"')) +
     field("accounting.end", input("period-end", 'maxlength="35" placeholder="2026-10-02T00:00:00Z"')) +
@@ -1158,8 +1276,39 @@ function accountingView() {
         " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
       techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
   } else revealOnce("coverage", null);
-  return controls + report + mapping + create;
+  // «Настройка расчёта» (19.2, 27): 1 Площадка → 2 Оборудование → 3 Вещества и нормативы → 4 Период. The accounting forms and the
+  // typed reference forms of «Расчёт» are placed by step; #core-kind picks the reference and with it the step.
+  const core = coreParts(), w = wizardState("setup", state.facilityId);
+  if (w.kind === undefined) Object.assign(w, { kind: state.coreKind, edit: state.coreEdit });
+  else if (w.kind !== state.coreKind || (state.coreEdit && w.edit !== state.coreEdit)) Object.assign(w, { kind: state.coreKind, edit: state.coreEdit, step: kindStep(state.coreKind), entered: true });
+  const here = n => kindStep(state.coreKind) === n ? core.configuration : "";
+  const site = state.facilities.find(f => f.id === state.facilityId), org = state.organizations.find(o => o.id === state.orgId);
+  const zone = TIME_ZONES.find(([v]) => v === state.reportingOffset)?.[1] || "";
+  const siteStep = '<dl class="facts"><div><dt>' + html(t("org.facilityName")) + "</dt><dd>" + html(site?.name || "") + "</dd></div>" + (org ? "<div><dt>" + html(t("org.name")) + "</dt><dd>" + html(org.name) + "</dd></div>" : "") +
+    (zone ? "<div><dt>" + html(t("limits.reportingDay")) + "</dt><dd>" + html(zone) + "</dd></div>" : "") + "</dl>" +
+    '<p class="muted">' + html(t("setup.counts", { sources: fmt(state.sources.length), periods: fmt(state.periods.length) })) + '</p><button type="button" class="link" data-nav="organizations">' + html(t("setup.editSite")) + "</button>";
+  const sourceList = state.sources.length ? '<ul class="plain-list">' + state.sources.map(src => "<li>" + html(src.name || src.code) + "</li>").join("") + "</ul>" : "";
+  const manual = mapping || core.bind ? '<details class="more" id="setup-binding"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" + mapping + core.bind + "</details>" : "";
+  const finish = '<button type="button" class="btn primary" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
+  return '<section class="panel setup-wizard"><h2>' + html(t("nav.accounting")) + "</h2>" + wizard("setup", w, [
+    { title: t(SETUP_TITLES[0]), body: siteStep },
+    { title: t(SETUP_TITLES[1]), body: sourceList + sourceForm + here(2) + manual },
+    { title: t(SETUP_TITLES[2]), body: here(3) },
+    { title: t(SETUP_TITLES[3]), body: periodForm + here(4) + controls + report },
+  ], { finish }) + "</section>" + core.revisions;
 }
+/** The reference kinds of #core-kind by wizard step (Оборудование: source; Вещества и нормативы: catalog, permit, method, limit; Период: period, review). */
+const SETUP_TITLES = ["wizard.setup.site", "wizard.setup.equipment", "wizard.setup.substances", "wizard.setup.period"];
+const SETUP_KINDS = [[], ["source"], ["catalog", "permit", "method", "limit"], ["period", "review"]];
+const kindStep = kind => SETUP_KINDS.findIndex(list => list.includes(kind)) + 1 || 3;
+/** A step of «Настройка расчёта» with references opens its first one, the way choosing it in #core-kind does. */
+function wizardMoved(name, w) {
+  if (name !== "setup") return;
+  const kinds = SETUP_KINDS[w.step - 1] || [];
+  if (kinds.length && !kinds.includes(state.coreKind)) { state.coreKind = kinds[0]; state.coreEdit = ""; }
+  Object.assign(w, { kind: state.coreKind, edit: state.coreEdit });
+}
+
 
 async function checkCoverage() {
   if(state.scopeLoading)return;
@@ -1478,10 +1627,11 @@ function detailsView() {
   const table = '<div class="card fix-table"><div class="table-wrap fix-wrap"><table><caption class="sr-only">' + html(t("fix.caption", { name: r.dataset.filename })) + "</caption><thead><tr>" +
     th("fix.col.row", "c-row") + th("fix.col.time", "c-time", { zone: zoneLabel(v.zone) }) + th("fix.col.equipment", "c-eq") + th("fix.col.substance", "c-sub") + th("fix.col.value", "c-val") + th("fix.col.unit", "c-unit") +
     "</tr></thead><tbody>" + (body || '<tr><td colspan="6" class="fix-none">' + html(t("fix.noRows")) + "</td></tr>") + "</tbody></table></div>" + pager + "</div>";
-  // Everything else about the file (check, PEK export, findings list) stays under «Подробнее» until PR-7 gives the file its tabs.
+  // «Мои файлы → файл» (19.1): the PEK statement to download; the check, its code and the findings list under «Подробнее».
+  const downloads = '<div class="file-downloads"><span>' + html(t("file.download")) + '</span><button type="button" class="btn secondary" data-pek="xlsx">' + icon("file-spreadsheet") + "<span>" + html(t("details.pekXlsx")) +
+    '</span></button><button type="button" class="btn ghost" data-pek="csv">' + html(t("details.pekCsv")) + "</button></div>";
   const more = '<details class="more fix-more" id="file-more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
-    '<div class="panel"><div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
-    '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' + html(t("details.pekCsv")) + "</button></div>" +
+    '<div class="panel"><div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button></div>" +
     '<div id="seal-slot" aria-live="polite">' + seal(r.dataset.sha256) + "</div>" +
     (r.gateway_evidence ? '<p class="note" id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p>' +
       techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]]) : '') +
@@ -1491,8 +1641,28 @@ function detailsView() {
       const sev = item.severity === "error" ? "error" : "warning";
       return '<div class="issue"><span class="issue-row ' + sev + '">' + icon(sev === "error" ? "triangle-alert" : "info", 16) + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
     }).join("") + "</div>" + (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") + "</div>" : "") + "</details>";
-  return integrityBanner(r) + fixToolbar(v) + fixZoneCard(v, fileRow) + table + more + fixDialog(v);
+  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, history: false });
+  const stat = (key, n, tone) => '<div class="file-stat ' + tone + '"><span>' + html(t(key)) + "</span><b>" + html(fmt(n)) + "</b></div>";
+  const stats = '<div class="file-stats">' + stat("file.accepted", r.summary.accepted_rows, "ok") + stat("file.check", r.summary.warnings, r.summary.warnings ? "warn" : "") + stat("file.fix", v.left.length, v.left.length ? "warn" : "") + "</div>";
+  const tab = (key, label, selected) => '<button type="button" role="tab" class="tab" data-file-tab="' + key + '" aria-selected="' + String(selected) + '" tabindex="' + (selected ? "0" : "-1") + '">' + label + "</button>";
+  const tabs = '<div class="tabs" role="tablist" aria-label="' + html(r.dataset.filename) + '">' +
+    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), !fileTab.history && fixState.filter.errors) +
+    tab("data", html(t("file.dataTab")), !fileTab.history && !fixState.filter.errors) + tab("history", html(t("file.historyTab")), fileTab.history) + "</div>";
+  const history = state.audit.filter(e => e.import_id === r.id);
+  const content = fileTab.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
+    fixToolbar(v) + fixZoneCard(v, fileRow) + table;
+  return integrityBanner(r) + stats + tabs + content + downloads + more + fixDialog(v);
 }
+/** The tab of the open file (19.1): «Нужно исправить» and «Данные» are the rows filter of «Исправить», «История» the file's corrections. */
+const fileTab = { id: null, history: false };
+document.addEventListener("click", event => {
+  const tab = event.target.closest("[data-file-tab]");
+  if (!tab || state.view !== "details") return;
+  fileTab.history = tab.dataset.fileTab === "history";
+  if (!fileTab.history) fixState.filter.errors = tab.dataset.fileTab === "fix";
+  state.recordPage = 0; render();
+  $('[data-file-tab="' + tab.dataset.fileTab + '"]')?.focus();
+});
 // A cell other than the value with an open error shows what was written in a plate.
 const openField = (row, v, field) => v.open(row) && row.field === field;
 
@@ -2121,8 +2291,7 @@ function coreRefs(type) {
   return (type==='targets'?state.coreRevisions:currentRevisions()).filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
 }
 function coreScope() { return {source_id:state.sourceId,period_id:state.periodId,catalog_revision_id:state.coreCatalogId}; }
-function coreView() {
-  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+function coreParts() {
   const kind=state.coreKind,edit=state.coreRevisions.find(r=>r.id===state.coreEdit),p=edit?.payload||{};
   const fields=Object.entries(CORE_FORMS[kind]).map(([name,type])=>{
     let value=p[name]??(name==='source_id'?state.sourceId:name==='period_id'?state.periodId:'');
@@ -2131,7 +2300,8 @@ function coreView() {
       ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value,false,type==='time'?TIME_EXAMPLE:'')+
       (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':'')+(name==='valid_to'?'<small>'+html(coreLabel('valid_toHint'))+'</small>':''));
   }).join('');
-  const configuration='<section class="panel"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',coreSelect('core-kind',Object.keys(CORE_FORMS).map(k=>[k,coreLabel(k)]),kind))+
+  const kinds='<select class="form-input" id="core-kind">'+SETUP_KINDS.map((list,i)=>list.length?'<optgroup label="'+html(t('wizard.step',{n:i+1,total:4})+'. '+t(SETUP_TITLES[i]))+'">'+list.map(k=>'<option value="'+k+'"'+(k===kind?' selected':'')+'>'+html(coreLabel(k))+'</option>').join('')+'</optgroup>':'').join('')+'</select>';
+  const configuration='<section class="panel" id="core-configuration"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',kinds)+
     '<form id="core-revision-form" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
     (kind==='catalog'?'':coreField('evidenceReference',coreInput('core-evidence-reference',p.evidence?.reference||''))+coreField('evidenceHash',coreInput('core-evidence-hash',p.evidence?.sha256||'')))+
     (edit?'<p>'+html(coreLabel('appendRevision')+' '+edit.code+' v'+edit.version)+'</p>':'')+'<button class="btn secondary" type="submit">'+html(coreLabel('save'))+'</button></form></section>';
@@ -2159,13 +2329,37 @@ function coreView() {
     '<dl class="facts"><div><dt>'+html(coreLabel('mass'))+'</dt><dd>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</dd></div>'+
     '<div><dt>'+html(coreLabel('missing'))+'</dt><dd>'+fmt(result.coverage.missing_ms/3600000)+'</dd></div></dl><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
     '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
-    '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?'<ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+limitName(l.revision_id))+'</li>').join('')+'</ul>':none('noLimit'))+
+    '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?coreLimitTable(result):none('noLimit'))+
     '<details><summary>' + icon("chevron-down", 16)+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
-    techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+'</section>':(revealOnce("core",null),'');
+    techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+
+    '<div class="actions"><button type="button" class="btn secondary" data-nav="reports"><span>'+html(t('core.toReport'))+'</span>'+icon('chevron-right',16)+'</button></div></section>':(revealOnce("core",null),'');
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li'+(run?.id===r.id?' class="active-item"':'')+'><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
     (state.corePeriodState.source_state?'<p>'+html(coreLabel(state.corePeriodState.source_state))+'</p>':'')+techDetails([[t('ui.checkCode'),state.corePeriodState.output_sha256]])+'</section>':'';
-  return trustBanner()+closed+context+output+bind+history+configuration+revisions;
+  return {configuration,bind,revisions,view:trustBanner()+closed+context+output+history};
+}
+/**
+ * «Статус» of each limit of a result (19.2, 12.5): a period mass compared with its limit in percent — under 90% «В порядке», 90–100% «Близко
+ * к лимиту», over 100% «Превышен лимит». Display only, from the stored compared value; other limits keep the calculation's own wording.
+ */
+function coreLimitTable(result){
+  const substance=substanceName(result.input_manifest.catalog?.code,result.input_manifest.catalog?.payload?.name||result.input_manifest.catalog?.code||'');
+  const rows=result.limit_status.map(l=>{
+    const limit=state.coreRevisions.find(r=>r.id===l.revision_id),p=limit?.payload;
+    const name=limit?limit.code+' v'+limit.version:l.revision_id,allowed=p?formatDecimal(p.value)+' '+unitLabel(p.unit):'—';
+    const emitted=l.compared_value?ratio(l.compared_value):NaN,cap=p&&p.basis==='period_mass'&&MASS_TO_KG[p.unit]?Number(p.value)*MASS_TO_KG[p.unit]:NaN;
+    let status=statusPill('neutral','info',coreLabel(l.status));
+    if(Number.isFinite(emitted)&&cap>0){
+      const share=emitted/cap,percent=fmt(Math.round(share*100))+'%';
+      status=(share>1?statusPill('danger','triangle-alert',t('status.overLimit')):share>=NEAR_LIMIT?statusPill('warn','triangle-alert',t('status.nearLimit')):statusPill('ok','circle-check',t('status.ok')))+' <b class="pct">'+percent+'</b><small>'+html(coreLabel(l.status))+'</small>';
+    }
+    return '<tr><td>'+html(substance)+'<small>'+html(name)+'</small></td><td class="num">'+(l.compared_value&&p?.basis==='period_mass'?quantity(l.compared_value,'kg'):'—')+'</td><td class="num">'+html(allowed)+'</td><td>'+status+'</td></tr>';
+  }).join('');
+  return '<div class="table-wrap"><table><thead><tr>'+th('core.col.substance')+th('core.col.emitted','num')+th('core.col.limit','num')+th('core.col.status')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+function coreView() {
+  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+  return coreParts().view;
 }
 // `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
 // `formId`: a failure is shown next to that form's button and the typed values are kept.
@@ -2718,27 +2912,45 @@ function reportsView(){
  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
  const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),draft=state.reportDraft,m=draft?.manifest,r=m?.result;
  const entries=m?.result.input_manifest.manual_entries||[];
- const context='<section class="panel"><div class="inline-form">'+reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType))+
-  reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+'</div>'+note(reportLabel('periodHint'))+'</section>';
- if(!definition)return context;
+ // «Новый отчёт» (19.3): 1 Форма → 2 Период → 3 Реквизиты → 4 Что включить; the same selects, fields and form as before, placed by step.
+ const typeStep=reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType));
+ const periodStep=reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+note(reportLabel('periodHint'));
+ if(!definition)return trustBanner()+'<section class="panel">'+typeStep+periodStep+'</section>';
  const selected=new Set(m?.result.input_manifest.runs.map(r=>r.id)||[]);
  const savedRuns=m?.result.input_manifest.runs||[],availableRuns=[...state.coreRuns,...savedRuns.filter(r=>!state.coreRuns.some(current=>current.id===r.id))];
  const runOptions=availableRuns.map(run=>[run.id,(state.sources.find(s=>s.id===run.source_id)?.code||run.source_id)+' · '+(state.coreRevisions.find(c=>c.id===run.catalog_revision_id)?.code||'')+' · '+date(run.created_at)]);
  const runSelect=coreSelect('report-runs',runOptions,'',false,true).replace(/<option value="([^"]+)"/g,(match,id)=>match+(selected.has(id)?' selected':''));
  const latest=state.reportRevisions.filter(row=>row.report_type===state.reportType).sort((a,b)=>b.version-a.version)[0];
  const chooseLatest=latest&&(!m||m.version<latest.version)?'<section class="panel"><p>'+html(reportLabel('chooseLatest'))+'</p><button type="button" class="link" data-report-open="'+html(latest.id)+'">v'+latest.version+'</button></section>':'';
- const inputForm=chooseLatest|| (state.periodId?'<section class="panel"><h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2><form id="report-draft-form" class="inline-form">'+
-  reportField('runs',runSelect)+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+
-  reportField('reason',coreInput('report-reason'))+
+ const canDraft=!chooseLatest&&Boolean(state.periodId);
+ const details='<div class="inline-form">'+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+'</div>'+
   // Where the typed company details come from: optional, so kept folded.
   '<details class="more"><summary>' + icon("chevron-down", 16)+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
-  reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>'+
-  '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
+  reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>';
+ const include='<div class="inline-form">'+reportField('runs',runSelect)+reportField('reason',coreInput('report-reason'))+'</div>';
+ const w=wizardState('report',[state.facilityId,state.reportType,state.periodId,m?.id||''].join('|'));
+ const steps=[{title:t('wizard.report.form'),body:typeStep},{title:t('wizard.report.period'),body:periodStep},
+  {title:t('wizard.report.details'),body:canDraft?details:chooseLatest||note(reportLabel('periodHint'))},{title:t('wizard.report.include'),body:canDraft?include:chooseLatest||note(reportLabel('periodHint'))}];
+ const finish=canDraft?'<button class="btn primary" type="submit">'+html(t('wizard.report.create'))+'</button>':'';
+ const inputForm=(canDraft?'<form id="report-draft-form" class="panel report-wizard">':'<section class="panel report-wizard">')+'<h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2>'+
+  wizard('report',w,steps,{finish})+(canDraft?'</form>':'</section>');
  const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+statusPill(i.severity==='blocking'?'warn':'neutral',i.severity==='blocking'?'triangle-alert':'info',reportLabel(i.severity))+' '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>' + icon("chevron-down", 16)+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
   techDetails([[t('ui.checkCode'),draft.output_sha256],[t('ui.author'),m.actor+' · '+date(m.created_at)]])+downloadButtons('data-report-export')+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><h3 class="subhead">'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</h3>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
- const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
- return trustBanner()+context+preview+inputForm+history;
+ // Drafts of the chosen form and period, newest first: each with its status steps «Черновик → На проверке у коллеги → Согласовано в компании».
+ const period=state.periods.find(p=>p.id===state.periodId)?.name||'';
+ const rows=state.reportRevisions.filter(row=>row.report_type===state.reportType).sort((a,b)=>b.version-a.version);
+ const history='<section class="panel"><h2>'+html([reportLabel(state.reportType),period].filter(Boolean).join(' · '))+'</h2>'+(rows.length?'<ul class="drafts">'+rows.map(row=>{
+  const stage=REPORT_STAGE[row.approval_state]??0;
+  return '<li class="draft"><div class="draft-head"><span class="draft-name">v'+row.version+' · '+html(date(row.created_at))+'</span>'+reportStatus(stage)+'</div>'+reportStages(stage)+
+   '<div class="actions"><button type="button" class="btn secondary" data-report-open="'+html(row.id)+'">'+html(t('report.open'))+'</button>'+
+   (stage<2?'<button type="button" class="btn ghost" data-nav="approvals">'+html(t('report.toColleague'))+'</button>':'')+'</div></li>';
+ }).join('')+'</ul>':'<p class="muted">'+html(t('report.noDrafts'))+'</p>')+'</section>';
+ return trustBanner()+history+preview+inputForm;
 }
+/** Report states shown as three plain stages (12.5); the states themselves are unchanged. */
+const REPORT_STAGE={DRAFT:0,READY_FOR_SPECIALIST_REVIEW:1,REVIEWED_INTERNALLY:2};
+const reportStatus=stage=>stage===2?statusPill('ok','badge-check',t('status.approved')):stage===1?statusPill('neutral','clock',t('status.review')):statusPill('neutral','file-pen',t('status.draft'));
+const reportStages=stage=>'<ol class="stages" aria-label="'+html(t('report.stages'))+'">'+['status.draft','status.review','status.approved'].map((key,i)=>'<li class="'+(i<stage?'done':i===stage?'current':'next')+'"'+(i===stage?' aria-current="step"':'')+'><span class="stage-dot" aria-hidden="true">'+(i<stage?icon('check',16):'')+'</span>'+html(t(key))+'</li>').join('')+'</ol>';
 async function reportAction(action, quiet = false, formId = null){
   const sameContext = contextGuard();
  if(state.reportBusy || state.scopeLoading)return;

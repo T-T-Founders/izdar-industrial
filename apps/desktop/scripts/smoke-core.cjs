@@ -29,7 +29,7 @@ if(!process.versions.electron){
      const site=${JSON.stringify(site.id)}, source=${JSON.stringify(source.id)}, period=${JSON.stringify(period.id)},importId=${JSON.stringify(imported.id)};
      await wait(()=>document.querySelector('#facility-picker')?.value===site);
      document.querySelector('[data-lang="ru"]').click();await wait(async()=>document.documentElement.lang==='ru' && (await window.izdar.getPreferences()).language==='ru');
-     document.querySelector('[data-nav="core"]').click();
+     document.querySelector('[data-nav="core"]').click();document.querySelector('[data-nav="accounting"]').click();
      const revision=async(kind,code,values)=>{
        field('core-kind',kind);document.getElementById('core-kind').dispatchEvent(new Event('change',{bubbles:true}));
        field('core-code',code);
@@ -52,7 +52,7 @@ if(!process.versions.electron){
      field('core-import',importId);field('core-row','2');field('core-fact-type','interval_rate');field('core-start','2026-10-01T00:00:00Z');field('core-end','2026-10-01T01:00:00Z');field('core-method',method.id);field('core-uncertainty','Synthetic; not evaluated');field('core-reason','Explicit synthetic interval');submit('core-fact-form');
      const scope={source_id:source,period_id:period,catalog_revision_id:catalog.id};
      await wait(async()=>(await window.izdar.listCoreFacts(scope)).length===1 && !document.getElementById('core-reason').value);
-     document.getElementById('core-calculate').click();await wait(()=>document.getElementById('core-result'));
+     document.querySelector('.nav [data-nav="core"]').click();document.getElementById('core-calculate').click();await wait(()=>document.getElementById('core-result'));
      assert(document.getElementById('core-result').textContent.includes('3,6 кг'),'Physical mass is missing');
      assert(document.getElementById('core-result').textContent.includes('не проверено'),'Unreviewed limit was treated as approved');
      assert(document.querySelector('[data-open="'+importId+'"]'),'Source trace is missing');

@@ -12,7 +12,7 @@ import { useSession } from "@/lib/session";
 
 const NAV: { href: string; label: Key; icon: IconName; roles?: string[] }[] = [
   { href: "/workspace", label: "nav.overview", icon: "house" },
-  { href: "/imports/new", label: "nav.upload", icon: "upload" },
+  // «Загрузить таблицу» is the main button of /workspace and /imports, not a menu item (SCREENS.md 16).
   { href: "/imports", label: "nav.files", icon: "folder-open" },
   { href: "/analytics", label: "nav.analytics", icon: "chart-column" },
   { href: "/audit", label: "nav.audit", icon: "history", roles: ["admin", "auditor"] }
@@ -44,7 +44,8 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
   });
 
   if (!user) return null;
-  const isActive = (href: string) => (href === "/imports" ? pathname === "/imports" || /^\/imports\/(?!new)/.test(pathname) : pathname.startsWith(href));
+  // «Мои файлы» stays active on /imports/new and /imports/[id].
+  const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   return (
     <div className="shell">
@@ -70,18 +71,18 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
             </select>
           )}
         </div>
-        <div className="sidebar-foot">
-          <Preferences />
+        <div className="sidebar-foot user-card">
           <div className="user-block">
             <span className="avatar" aria-hidden="true">{user.email.slice(0, 2).toUpperCase()}</span>
             <span className="user-lines"><span className="user-name" title={user.email}>{user.email}</span><span className="user-role">{t(`role.${user.role}`)}</span></span>
           </div>
+          <Preferences />
           <button className="link-button" onClick={() => void logout()}>{t("nav.logout")}</button>
         </div>
       </aside>
       <main className="content">
         <header className="topbar">
-          <button className="menu-button" aria-label={t(menu ? "menu.close" : "menu.open")} aria-expanded={menu} onClick={() => setMenu(m => !m)}><Icon name={menu ? "x" : "menu"} /></button>
+          <button className="menu-button" aria-label={t(menu ? "menu.close" : "menu.open")} aria-expanded={menu} onClick={() => setMenu(m => !m)}><Icon name={menu ? "x" : "menu"} /><span aria-hidden="true">{t("menu.label")}</span></button>
           <Wordmark />
         </header>
         <div className="workarea" key={pathname}>
