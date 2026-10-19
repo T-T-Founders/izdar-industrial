@@ -942,7 +942,10 @@ class LocalStore {
     const first = validateCsv(bytes, filename, facility.code, profile, createdAt, { reporting_utc_offset_minutes: reportingOffset(facility) });
     foreignFacilityCheck(first, facility.code);
     const screening = this._screening(facility, first);
-    return { report: validateCsv(bytes, filename, facility.code, profile, createdAt, screening), screening };
+    // The engine reads only the offset, confirmed rows, baselines and measurements of the options: with no
+    // baseline and no earlier measurement the second pass is the first one, so it is not run again.
+    const empty = !Object.keys(screening.history.baselines).length && !Object.keys(screening.history.measurements).length;
+    return { report: empty ? first : validateCsv(bytes, filename, facility.code, profile, createdAt, screening), screening };
   }
   _insertImport(row) {
     const sealed = { ...row, input_seal: inputSeal(row) }, keys = Object.keys(sealed);
