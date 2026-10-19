@@ -207,7 +207,7 @@ const PARAMS = {
 };
 const COMPARE_OPS = ["eq", "ne", "lt", "lte", "gt", "gte"];
 PARAMS.latest_due = function latestDue(c, p, ds, path) {
-  if (!c.strict(p, path, ["key", "with", "with_key", "date", "interval"], ["window", "due_column", "where", "with_where", "start", "grace", "report"])) return;
+  if (!c.strict(p, path, ["key", "with", "with_key", "date", "interval"], ["window", "due_column", "where", "with_where", "start", "grace", "report", "exclude_future"])) return;
   if (!c.dataset(p.with, path + ".with")) return;
   c.columns(ds, p.key, path + ".key"); c.columns(p.with, p.with_key, path + ".with_key");
   if (Array.isArray(p.key) && Array.isArray(p.with_key) && p.key.length !== p.with_key.length) c.err(path + ".with_key", "must have as many columns as key");
@@ -221,6 +221,7 @@ PARAMS.latest_due = function latestDue(c, p, ds, path) {
   if ("start" in p && "grace" in p) { c.column(ds, p.start, path + ".start", ["date"]); c.interval(p.grace, path + ".grace"); }
   if ("window" in p && ("start" in p || p.report !== undefined)) c.err(path, "window (expiring mode) cannot be combined with start/grace or report");
   if ("report" in p && !["both", "missing", "overdue"].includes(p.report)) c.err(path + ".report", "must be both/missing/overdue");
+  if ("exclude_future" in p && typeof p.exclude_future !== "boolean") c.err(path + ".exclude_future", "must be true or false");
 };
 PARAMS.lookup_pick = function lookupPickParams(c, p, ds, path) {
   if (!c.strict(p, path, ["key", "with", "with_key", "pick"], ["where", "with_where", "then", "compare"])) return;
@@ -255,7 +256,7 @@ PARAMS.entitlement_coverage = function entitlementCoverageParams(c, p, ds, path)
     c.column(req.dataset, req.amount, path + ".requirements.amount", NUMERIC);
     reqOk = true;
   }
-  if (c.strict(sup, path + ".supplies", ["dataset", "key", "item", "amount"], ["date", "valid_for"]) && c.dataset(sup.dataset, path + ".supplies.dataset")) {
+  if (c.strict(sup, path + ".supplies", ["dataset", "key", "item", "amount"], ["date", "valid_for", "exclude_future"]) && c.dataset(sup.dataset, path + ".supplies.dataset")) {
     c.columns(sup.dataset, sup.key, path + ".supplies.key"); c.columns(sup.dataset, sup.item, path + ".supplies.item");
     c.column(sup.dataset, sup.amount, path + ".supplies.amount", NUMERIC);
     if ("date" in sup) c.column(sup.dataset, sup.date, path + ".supplies.date", ["date"]);
@@ -264,6 +265,8 @@ PARAMS.entitlement_coverage = function entitlementCoverageParams(c, p, ds, path)
       if (sup.valid_for.unit !== "days" && sup.valid_for.unit !== "months") c.err(path + ".supplies.valid_for.unit", 'must be "days" or "months"');
       if (!("date" in sup)) c.err(path + ".supplies.valid_for", "needs supplies.date");
     }
+    if ("exclude_future" in sup && typeof sup.exclude_future !== "boolean") c.err(path + ".supplies.exclude_future", "must be true or false");
+    if (sup.exclude_future === true && !("date" in sup)) c.err(path + ".supplies.exclude_future", "needs supplies.date");
     supOk = true;
   }
   if (reqOk && Array.isArray(p.match) && Array.isArray(req.match) && p.match.length !== req.match.length) c.err(path + ".requirements.match", "must have as many columns as match");

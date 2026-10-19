@@ -349,10 +349,12 @@ function pickRow(rows, col, which) {
  * Overdue mode (no `window`): finding kind "missing" (no usable B record) and/or "overdue" (latest + interval < reference, or the `due_column` date of that record when it has one).
  * Expiring mode (`window`): finding kind "expiring" when the due date is between the reference date and reference + window (inclusive).
  * `start` + `grace` (overdue mode): an A row without a B record is "missing" only after start + grace has passed.
+ * `exclude_future: true`: B records dated after the reference date are not completed events and are ignored (opt-in so that packs
+ * evaluated before it existed replay to the same result).
  */
 function latestDue(rule, ctx) {
   const a = ctx.table(rule.dataset), b = ctx.table(rule.params.with), p = rule.params;
-  const { key, with_key: withKey, date, interval, window, due_column: dueColumn, where, with_where: withWhere, start, grace, report = "both" } = p;
+  const { key, with_key: withKey, date, interval, window, due_column: dueColumn, where, with_where: withWhere, start, grace, report = "both", exclude_future: excludeFuture = false } = p;
   const miss = missingColumns([[a, [...key, ...(where ? conditionColumns(where) : []), ...(start ? [start] : [])]], [b, [...withKey, date, ...(dueColumn ? [dueColumn] : []), ...(withWhere ? conditionColumns(withWhere) : [])]]]);
   if (miss) return miss;
   const known = index(b, withKey, withWhere), ref = ctx.runDate, out = [];
@@ -360,7 +362,8 @@ function latestDue(rule, ctx) {
     if (where && !holds(where, r, a)) continue;
     const k = keyOf(r, key);
     if (!k) continue;
-    const group = known.get(k.join(SEP)), latest = group && pickRow(group.rows, date, "latest");
+    const group = known.get(k.join(SEP)), usable = group && (excludeFuture ? group.rows.filter(x => x.values[date] === null || x.values[date] === undefined || x.values[date] <= ref) : group.rows);
+    const latest = usable && pickRow(usable, date, "latest");
     const base = { rows: [r.row], key: show(k) };
     if (!latest) {
       if (window || report === "overdue") continue;
@@ -432,7 +435,9 @@ function lookupPick(rule, ctx) {
  * entitlement_coverage: every A row (optionally filtered) is entitled to the items listed for its `match` value in `requirements`
  * (amount per item; duplicate (match, item) rows: the largest amount wins). The supplies of that A row (rows of `supplies` with the same key and item)
  * that are still valid at the run date (date + valid_for.column {days|months} >= run date; no date or no period = valid) must add up to at least the amount.
- * Finding per unmet entitlement, kind "not_issued" (nothing supplied), "expired" (only expired supplies short it) or "short".
+ * Finding per unmet entitlement, kind "not_issued" (nothing supplied), "invalid_wear_life" (a supply whose period cannot be applied, e.g. a date
+ * out of the supported range: it is not counted and the run goes on), "expired" (only expired supplies short it) or "short".
+ * `supplies.exclude_future: true`: supplies dated after the run date are not issued yet and are ignored (opt-in, see latest_due).
  */
 function entitlementCoverage(rule, ctx) {
   const a = ctx.table(rule.dataset), p = rule.params, req = p.requirements, sup = p.supplies;
@@ -454,6 +459,7 @@ function entitlementCoverage(rule, ctx) {
   for (const r of st.rows) {
     const k = keyOf(r, sup.key), item = keyOf(r, sup.item);
     if (!k || !item) continue;
+    if (sup.exclude_future && sup.date && r.values[sup.date] !== null && r.values[sup.date] !== undefined && r.values[sup.date] > ctx.runDate) continue;
     const id = k.join(SEP) + SEP + SEP + item.join(SEP);
     if (!supplied.has(id)) supplied.set(id, []);
     supplied.get(id).push(r);
@@ -464,15 +470,18 @@ function entitlementCoverage(rule, ctx) {
     const k = keyOf(r, p.key), m = keyOf(r, p.match);
     if (!k || !m) continue;
     for (const need of byMatch.get(m.join(SEP)) || []) {
-      const rows = supplied.get(k.join(SEP) + SEP + SEP + need.item.join(SEP)) || [], good = [], stale = [];
+      const rows = supplied.get(k.join(SEP) + SEP + SEP + need.item.join(SEP)) || [], good = [], stale = [], invalid = [];
       for (const s of rows) {
         const months = sup.valid_for ? s.values[sup.valid_for.column] : null, from = sup.date ? s.values[sup.date] : null;
-        const expired = from && months !== null && months !== undefined && dates.addInterval(from, months, sup.valid_for.unit) < ref;
-        (expired ? stale : good).push(s);
+        let until = null;
+        if (from && months !== null && months !== undefined) {
+          try { until = dates.addInterval(from, months, sup.valid_for.unit); } catch { invalid.push(s); continue; }
+        }
+        (until !== null && until < ref ? stale : good).push(s);
       }
       const valid = sumOf(good, sup.amount) ?? dec.ZERO, old = sumOf(stale, sup.amount) ?? dec.ZERO;
       if (dec.cmp(valid, need.n) >= 0) continue;
-      const kind = !rows.length ? "not_issued" : stale.length ? "expired" : "short";
+      const kind = !rows.length ? "not_issued" : invalid.length ? "invalid_wear_life" : stale.length ? "expired" : "short";
       const item = show(need.item), shown = { required: dec.toString(need.n), valid: dec.toString(valid), expired: dec.toString(old) };
       out.push({ rows: [r.row], key: show(k), observed: { kind, item, ...shown, with_rows: rowNums(rows) }, expected: { min_amount: shown.required }, params: { value: show(k), kind, item, ...shown } });
     }

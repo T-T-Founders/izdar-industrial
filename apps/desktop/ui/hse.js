@@ -1,12 +1,12 @@
 "use strict";
 /**
- * Модуль «Охрана труда» (HSE): журналы → проверка по правилам пакета hse-kz-v1 → исправление → отчёт.
+ * Модуль «Охрана труда» (HSE): журналы → проверка по правилам пакета hse-kz-v2 → исправление → отчёт.
  * Только отображение и вызовы rules* IPC: движок, хранилище и расчёты находятся в главном процессе (src/rules*).
  * Файл загружается после app.js и использует его общие функции (state, html, t, icon, notify, render, wizard ...).
  * Экологические экраны, id и data-nav не затрагиваются: модуль включается переключателем в верхней части меню.
  */
 (() => {
-  const PACK_ID = "hse-kz-v1";
+  const PACK_ID = "hse-kz-v2";
   const VIEWS = ["hseHome", "hseRegisters", "hseCheck", "hseSettings", "hseReport"];
   const EXPIRY_RULES = { W1: "hse.kind.checkup", W2: "hse.kind.briefing", W3: "hse.kind.knowledge" };
   const LEGAL_RULES = ["R1", "R1M", "R2", "R2M", "R3", "R3M", "R4", "R5", "R5M", "R6", "W1", "W2", "W3"];
