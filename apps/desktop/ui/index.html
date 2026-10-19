@@ -9,6 +9,7 @@
   <script defer src="./icons.js"></script>
   <script defer src="./i18n.js"></script>
   <script defer src="./app.js"></script>
+  <script defer src="./hse.js"></script>
 </head>
 <body>
 <button type="button" class="skip-link" data-i18n="ux.skip"></button>
@@ -16,13 +17,24 @@
   <aside class="sidebar">
     <div class="brand"><svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 298 302" width="32" height="32" aria-hidden="true" focusable="false"><rect width="72" height="302" rx="6" fill="currentColor"/><rect x="113" width="72" height="97" rx="6" fill="currentColor"/><rect x="113" y="122" width="72" height="60" rx="6" fill="#2475FE"/><rect x="113" y="206" width="72" height="96" rx="6" fill="currentColor"/><rect x="226" width="72" height="302" rx="6" fill="currentColor"/></svg><strong class="brand-name">IZDAR</strong></div>
     <span id="demo-badge" class="demo-badge hidden" data-i18n-title="ui.demoHint"><span data-icon="flask-conical" data-icon-size="16"></span><span data-i18n="ui.demo"></span></span>
-    <nav class="nav" data-i18n-aria="nav.label">
+    <div class="segmented module-switch" role="group" data-i18n-aria="module.label">
+      <button type="button" data-module="ecology" aria-pressed="true" data-i18n="module.ecology"></button><button type="button" data-module="hse" aria-pressed="false" data-i18n="module.hse"></button>
+    </div>
+    <nav class="nav" id="nav-ecology" data-i18n-aria="nav.label">
       <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
       <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" data-icon="house"></span><span data-i18n="nav.overview"></span></button>
       <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" data-icon="folder-open"></span><span data-i18n="nav.imports"></span></button>
       <button type="button" class="nav-item" data-nav="core"><span class="nav-icon" data-icon="calculator"></span><span data-i18n="nav.core"></span></button>
       <button type="button" class="nav-item" data-nav="reports"><span class="nav-icon" data-icon="file-text"></span><span data-i18n="nav.reports"></span></button>
       <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" data-icon="settings"></span><span data-i18n="nav.organizations"></span></button>
+    </nav>
+    <nav class="nav" id="nav-hse" data-i18n-aria="nav.label" hidden>
+      <span class="nav-indicator" id="nav-indicator-hse" aria-hidden="true"></span>
+      <button type="button" class="nav-item" data-nav="hseHome"><span class="nav-icon" data-icon="house"></span><span data-i18n="hse.nav.home"></span></button>
+      <button type="button" class="nav-item" data-nav="hseRegisters"><span class="nav-icon" data-icon="file-spreadsheet"></span><span data-i18n="hse.nav.registers"></span></button>
+      <button type="button" class="nav-item" data-nav="hseCheck"><span class="nav-icon" data-icon="shield-check"></span><span data-i18n="hse.nav.check"></span></button>
+      <button type="button" class="nav-item" data-nav="hseSettings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="hse.nav.settings"></span></button>
+      <button type="button" class="nav-item" data-nav="hseReport"><span class="nav-icon" data-icon="file-text"></span><span data-i18n="hse.nav.report"></span></button>
     </nav>
     <div class="sidebar-foot">
       <div class="segmented" role="group" data-i18n-aria="ui.language">

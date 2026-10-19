@@ -3,7 +3,7 @@
 const api = window.izdar;
 const { t, formatNumber: fmt, formatDecimal, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
-  view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
+  view: "overview", module: "ecology", orgId: "", facilityId: "", organizations: [], facilities: [],
   imports: [], importIndex: [], home: null, detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false, gatewayReview: null, gatewayBusy: false,
@@ -114,7 +114,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -359,6 +359,7 @@ async function openForecastScreen() {
   }
 }
 function render(animate = false) {
+  window.HSE?.beforeRender();
   const focus = captureContentFocus();
   const section = NAV_PARENT[state.view] || state.view;
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
@@ -383,7 +384,7 @@ function render(animate = false) {
   $(".page-actions").classList.toggle("hidden", !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   scopeHeader();
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
   setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   // A new screen or site whose data is still loading shows placeholders of the coming layout;
@@ -594,7 +595,7 @@ function scopeHeader() {
 }
 // The sidebar: one bar slides to the active item (transform only, 280 ms), and the user block below.
 function placeNavIndicator() {
-  const bar = $("#nav-indicator"), active = $(".nav .nav-item.active");
+  const active = $(".nav:not([hidden]) .nav-item.active"), bar = (active?.closest(".nav") || $("#nav-ecology"))?.querySelector(".nav-indicator");
   if (!bar) return;
   if (!active || !active.offsetParent) { bar.classList.remove("placed"); return; }
   bar.classList.toggle("moving", bar.classList.contains("placed"));
@@ -605,7 +606,7 @@ window.addEventListener("resize", placeNavIndicator);
 document.fonts?.ready.then(placeNavIndicator).catch(() => {});
 // Desktop has no user accounts: the block names the role and the company (no personal data is stored).
 function userBlock() {
-  const org = state.organizations.find(o => o.id === state.orgId)?.name || "", role = t("ui.userRole");
+  const org = state.organizations.find(o => o.id === state.orgId)?.name || "", role = t(state.module === "hse" ? "hse.userRole" : "ui.userRole");
   const words = org.replace(/[«»"“”']/g, " ").split(/\s+/).filter(w => /^\p{L}/u.test(w) && !/^(ТОО|АО|ИП|ЖШС|АҚ|LLP|JSC|LLC)$/i.test(w));
   $("#user-avatar").textContent = (words.slice(0, 2).map(w => w[0]).join("") || role[0]).toUpperCase();
   $("#user-name").textContent = role; $("#user-name").title = role;
@@ -664,6 +665,7 @@ function showDropzone(open) {
 window.addEventListener("dragenter", event => {
   if (!draggingFiles(event)) return;
   event.preventDefault();
+  if (state.module === "hse") return; // the registers of «Охрана труда» have their own drop targets
   if (++dragDepth === 1 && !$("#dialog-scrim")) showDropzone(true);
 });
 window.addEventListener("dragover", event => { if (draggingFiles(event)) event.preventDefault(); });

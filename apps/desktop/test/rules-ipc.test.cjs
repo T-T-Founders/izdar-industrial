@@ -20,7 +20,7 @@ async function setup(t, overrides = {}) {
   const dropped = [];
   const service = {
     facility: id => f.store._facilityForIntake(id), listPacks: () => f.rules.listPacks(), getPack: h => f.rules.getPack(h), installPack: p => f.rules.installPack(p),
-    listDatasets: id => f.rules.listDatasets(id), getDataset: id => f.rules.getDataset(id), previewDataset: (...a) => f.rules.previewDataset(...a),
+    listDatasets: id => f.rules.listDatasets(id), getDataset: id => f.rules.getDataset(id), getDatasetRows: (id, rows) => f.rules.getDatasetRows(id, rows), previewDataset: (...a) => f.rules.previewDataset(...a),
     addDataset: (...a) => f.rules.addDataset(...a), run: (...a) => f.rules.run(...a), listRuns: id => f.rules.listRuns(id), getRun: id => f.rules.getRun(id),
     replayRun: id => f.rules.replayRun(id), addCorrections: (...a) => f.rules.addCorrections(...a), exportRunXlsx: (id, lang) => f.rules.exportRunXlsx(id, lang),
   };
@@ -95,7 +95,7 @@ test("malformed arguments are refused on every rules channel before anything run
   const { hash } = await s.invoke("rulesInstallPack", pack());
   const UUID = s.site.id, junk = [undefined, null, true, 0, -1, 1.5, NaN, "", "x", "../../etc/passwd", "a".repeat(5000), [], [[]], {}, { a: 1 }, Object.create(null), new Date(0), Buffer.from("abc"), () => 1, 10n,
     JSON.parse('{"__proto__":{"x":1}}')];
-  const arity = { rulesListPacks: 0, rulesGetPack: 1, rulesInstallPack: 1, rulesListDatasets: 1, rulesGetDataset: 1, rulesPickDataset: 3, rulesDropDataset: 4, rulesCommitDataset: 2,
+  const arity = { rulesListPacks: 0, rulesGetPack: 1, rulesInstallPack: 1, rulesEnsureBuiltinPack: 1, rulesListDatasets: 1, rulesGetDataset: 1, rulesGetDatasetRows: 2, rulesPickDataset: 3, rulesDropDataset: 4, rulesCommitDataset: 2,
     rulesCancelDataset: 1, rulesRun: 1, rulesListRuns: 1, rulesGetRun: 1, rulesReplayRun: 1, rulesAddCorrections: 1, rulesExportRun: 2 };
   assert.deepEqual([...s.handlers.keys()].map(k => k.slice(6)).sort(), Object.keys(arity).sort());
   const rows = () => s.store.db.native.prepare("SELECT (SELECT count(*) FROM rule_packs)+(SELECT count(*) FROM rule_datasets)+(SELECT count(*) FROM rule_runs)+(SELECT count(*) FROM rule_corrections) c").get().c;
@@ -139,7 +139,7 @@ test("the import worker runs rules operations in its own connection: progress, c
   const worker = new ImportWorker(f.store);
   t.after(() => worker.close());
   for (const name of ["rules.installPack", "rules.addDataset", "rules.run", "rules.addCorrections"]) assert.equal(OPERATIONS[name], true, name);
-  for (const name of ["rules.previewDataset", "rules.getRun", "rules.replayRun", "rules.exportRunXlsx"]) assert.equal(OPERATIONS[name], false, name);
+  for (const name of ["rules.previewDataset", "rules.getDatasetRows", "rules.getRun", "rules.replayRun", "rules.exportRunXlsx"]) assert.equal(OPERATIONS[name], false, name);
   await assert.rejects(worker.run("rules.nothing", []), /ipc\.invalidRequest/);
   await assert.rejects(worker.run("rules.constructor", []), /ipc\.invalidRequest/);
   const installed = await worker.run("rules.installPack", [pack()]);
@@ -172,4 +172,30 @@ test("a run cancelled before it writes stores nothing", async t => {
   f.store.cancelRequested = () => false;
   await f.rules.run(f.pack.hash, f.inputs, RUN_DATE);
   assert.equal(count(), 1);
+});
+
+test("rulesEnsureBuiltinPack installs a shipped pack by closed id, idempotently, and nothing else", async t => {
+  const s = await setup(t);
+  const first = await s.invoke("rulesEnsureBuiltinPack", "hse-kz-v1"), again = await s.invoke("rulesEnsureBuiltinPack", "hse-kz-v1");
+  assert.deepEqual([first.id, first.version, first.created, again.created, again.hash], ["hse-kz-v1", "1.0.0", true, false, first.hash]);
+  assert.equal((await s.invoke("rulesListPacks")).length, 1);
+  assert.deepEqual(await s.invoke("rulesGetPack", first.hash), require("../src/rules/packs/hse-kz-v1.json"));
+  for (const bad of ["../hse-kz-v1", "hse-kz-v1.json", "HSE-KZ-V1", "", "constructor", "__proto__", null, 5, {}, ["hse-kz-v1"], "/etc/passwd"]) await assert.rejects(s.invoke("rulesEnsureBuiltinPack", bad), /rules\.invalidRequest/, String(bad));
+  await assert.rejects(s.invoke("rulesEnsureBuiltinPack"), /rules\.invalidRequest/);
+  assert.equal((await s.invoke("rulesListPacks")).length, 1);
+});
+
+test("rulesGetDatasetRows returns the current cells (original plus corrections) of the requested rows", async t => {
+  const s = await setup(t);
+  const { hash } = await s.invoke("rulesInstallPack", pack());
+  const review = await s.invoke("rulesPickDataset", s.site.id, hash, "employees"), stored = await s.invoke("rulesCommitDataset", review.token, null);
+  const all = await s.invoke("rulesGetDatasetRows", stored.id, null);
+  assert.deepEqual([all.dataset, all.version, all.rows.length, all.columns.includes("license")], ["employees", 0, 7, true]);
+  assert.deepEqual(all.rows[0], { row: 2, cells: { emp_id: "E001", name: "Aidar", role: "driver", risk_class: "2", hired: "01.02.2020", terminated: "", license: "B123" } });
+  await s.invoke("rulesAddCorrections", { datasetId: stored.id, corrections: [{ row: 3, column: "license", newRaw: "B2", reason: "supplied" }] });
+  const some = await s.invoke("rulesGetDatasetRows", stored.id, [3, 99]);
+  assert.deepEqual([some.version, some.rows.map(r => [r.row, r.cells.license])], [1, [[3, "B2"]]]);
+  for (const bad of [[], [0], [1.5], ["3"], [-1], Array(1001).fill(2), "3", {}, undefined]) await assert.rejects(s.invoke("rulesGetDatasetRows", stored.id, bad), /rules\.invalidRequest/, JSON.stringify(bad));
+  await assert.rejects(s.invoke("rulesGetDatasetRows", "x", null), /rules\.invalidRequest/);
+  await assert.rejects(s.invoke("rulesGetDatasetRows", "00000000-0000-4000-8000-000000000000", null), /rules\.datasetNotFound/);
 });

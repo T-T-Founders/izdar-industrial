@@ -42,7 +42,7 @@ const CHANNELS = {
   listApprovalPackets: ["R", 1], createApprovalPacket: ["W", 1], appendApprovalDecision: ["W", 1], getApprovalPacket: ["R", 1],
   exportApprovalPacket: ["F", 1], signingStatus: ["R", 0], listForecastRuns: ["R", 1], createForecastRun: ["W", 1],
   getForecastRun: ["R", 1], exportForecastRun: ["F", 2], probeNCALayer: ["R", 0],
-  rulesListPacks: ["R", 0], rulesGetPack: ["R", 1], rulesInstallPack: ["W", 1], rulesListDatasets: ["R", 1], rulesGetDataset: ["R", 1],
+  rulesListPacks: ["R", 0], rulesGetPack: ["R", 1], rulesInstallPack: ["W", 1], rulesEnsureBuiltinPack: ["W", 1], rulesListDatasets: ["R", 1], rulesGetDataset: ["R", 1], rulesGetDatasetRows: ["R", 2],
   rulesPickDataset: ["P", 3], rulesDropDataset: ["W", 4], rulesCommitDataset: ["W", 2], rulesCancelDataset: ["T", 1], rulesRun: ["W", 1],
   rulesListRuns: ["R", 1], rulesGetRun: ["R", 1], rulesReplayRun: ["R", 1], rulesAddCorrections: ["W", 1], rulesExportRun: ["F", 2],
 };

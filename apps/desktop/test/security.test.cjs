@@ -86,7 +86,7 @@ test("electron fuses harden the packaged binary", () => {
 test("renderer accepts only explicit bundled assets and never remote or arbitrary files", () => {
   const ui = path.resolve(__dirname, "../ui");
   const preload = path.resolve(__dirname, "../src/preload.cjs");
-  for (const name of ["index.html", "styles.css", "icons.js", "i18n.js", "app.js", "fonts/InterVariable.woff2"]) {
+  for (const name of ["index.html", "styles.css", "icons.js", "i18n.js", "app.js", "hse.js", "fonts/InterVariable.woff2"]) {
     assert.equal(isAllowedRendererRequest(pathToFileURL(path.join(ui, name)).href, ui, preload), true);
   }
   assert.equal(isAllowedRendererRequest(pathToFileURL(preload).href, ui, preload), true);

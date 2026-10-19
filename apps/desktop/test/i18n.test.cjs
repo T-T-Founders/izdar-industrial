@@ -14,7 +14,7 @@ function loadI18n() {
 
 test("every UI key used by the renderer exists in ru, kk and en", () => {
   const i18n = loadI18n();
-  const sources = ["app.js", "index.html"].map(f => fs.readFileSync(path.resolve(__dirname, "../ui", f), "utf8")).join("\n");
+  const sources = ["app.js", "hse.js", "index.html"].map(f => fs.readFileSync(path.resolve(__dirname, "../ui", f), "utf8")).join("\n");
   const keys = new Set([...sources.matchAll(/\bt\("([a-z]+\.[A-Za-z.]+)"/g), ...sources.matchAll(/data-i18n(?:-aria|-title)?="([^"]+)"/g),
     ...sources.matchAll(/\["(stat\.[a-z]+)"/g), ...sources.matchAll(/(?:label|th|fact)\("([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]));
   assert.ok(keys.size > 40, "expected to find renderer keys, found " + keys.size);

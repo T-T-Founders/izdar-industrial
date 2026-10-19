@@ -3,7 +3,7 @@
 const { canonicalJson, sha256Hex } = require("./canonical.cjs");
 const { COLUMN_TYPES, DECIMAL_MODES, parseValue } = require("./table.cjs");
 
-const BLOCKS = ["required", "type", "range", "pattern", "unique", "date_order", "within_interval", "expires_within", "when_then", "lookup_exists", "lookup_missing", "reconcile", "aggregate_equals", "count_at_least"];
+const BLOCKS = ["required", "type", "range", "pattern", "unique", "date_order", "within_interval", "expires_within", "when_then", "lookup_exists", "lookup_missing", "reconcile", "aggregate_equals", "count_at_least", "latest_due", "lookup_pick", "entitlement_coverage"];
 const SEVERITIES = ["error", "warning", "info"];
 const LANGS = ["ru", "kk", "en"];
 const ID_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
@@ -204,6 +204,69 @@ const PARAMS = {
     }
     if ("where" in p) c.condition(p.where, ds, path + ".where");
   }
+};
+const COMPARE_OPS = ["eq", "ne", "lt", "lte", "gt", "gte"];
+PARAMS.latest_due = function latestDue(c, p, ds, path) {
+  if (!c.strict(p, path, ["key", "with", "with_key", "date", "interval"], ["window", "due_column", "where", "with_where", "start", "grace", "report"])) return;
+  if (!c.dataset(p.with, path + ".with")) return;
+  c.columns(ds, p.key, path + ".key"); c.columns(p.with, p.with_key, path + ".with_key");
+  if (Array.isArray(p.key) && Array.isArray(p.with_key) && p.key.length !== p.with_key.length) c.err(path + ".with_key", "must have as many columns as key");
+  c.column(p.with, p.date, path + ".date", ["date"]);
+  c.interval(p.interval, path + ".interval");
+  if ("window" in p) c.interval(p.window, path + ".window");
+  if ("due_column" in p) c.column(p.with, p.due_column, path + ".due_column", ["date"]);
+  if ("where" in p) c.condition(p.where, ds, path + ".where");
+  if ("with_where" in p) c.condition(p.with_where, p.with, path + ".with_where");
+  if (("start" in p) !== ("grace" in p)) c.err(path, "start and grace go together");
+  if ("start" in p && "grace" in p) { c.column(ds, p.start, path + ".start", ["date"]); c.interval(p.grace, path + ".grace"); }
+  if ("window" in p && ("start" in p || p.report !== undefined)) c.err(path, "window (expiring mode) cannot be combined with start/grace or report");
+  if ("report" in p && !["both", "missing", "overdue"].includes(p.report)) c.err(path + ".report", "must be both/missing/overdue");
+};
+PARAMS.lookup_pick = function lookupPickParams(c, p, ds, path) {
+  if (!c.strict(p, path, ["key", "with", "with_key", "pick"], ["where", "with_where", "then", "compare"])) return;
+  if (!c.dataset(p.with, path + ".with")) return;
+  c.columns(ds, p.key, path + ".key"); c.columns(p.with, p.with_key, path + ".with_key");
+  if (Array.isArray(p.key) && Array.isArray(p.with_key) && p.key.length !== p.with_key.length) c.err(path + ".with_key", "must have as many columns as key");
+  if (c.strict(p.pick, path + ".pick", ["column", "which"], [])) {
+    c.column(p.with, p.pick.column, path + ".pick.column", ORDERED);
+    if (p.pick.which !== "earliest" && p.pick.which !== "latest") c.err(path + ".pick.which", "must be earliest or latest");
+  }
+  if ("where" in p) c.condition(p.where, ds, path + ".where");
+  if ("with_where" in p) c.condition(p.with_where, p.with, path + ".with_where");
+  if (!("then" in p) && !("compare" in p)) c.err(path, "needs then and/or compare");
+  if ("then" in p) c.condition(p.then, p.with, path + ".then");
+  if ("compare" in p && c.strict(p.compare, path + ".compare", ["with_column", "op", "column"], [])) {
+    const a = c.column(ds, p.compare.column, path + ".compare.column", ORDERED), b = c.column(p.with, p.compare.with_column, path + ".compare.with_column", ORDERED);
+    if (!COMPARE_OPS.includes(p.compare.op)) c.err(path + ".compare.op", "must be one of " + COMPARE_OPS.join("/"));
+    const family = col => (NUMERIC.includes(col.type) ? "number" : col.type);
+    if (a && b && family(a) !== family(b)) c.err(path + ".compare", "columns must be both dates, both datetimes or both numeric");
+  }
+};
+PARAMS.entitlement_coverage = function entitlementCoverageParams(c, p, ds, path) {
+  if (!c.strict(p, path, ["key", "match", "requirements", "supplies"], ["where"])) return;
+  c.columns(ds, p.key, path + ".key"); c.columns(ds, p.match, path + ".match");
+  if ("where" in p) c.condition(p.where, ds, path + ".where");
+  const req = p.requirements, sup = p.supplies;
+  let reqOk = false, supOk = false;
+  if (c.strict(req, path + ".requirements", ["dataset", "match", "item", "amount"], []) && c.dataset(req.dataset, path + ".requirements.dataset")) {
+    c.columns(req.dataset, req.match, path + ".requirements.match"); c.columns(req.dataset, req.item, path + ".requirements.item");
+    c.column(req.dataset, req.amount, path + ".requirements.amount", NUMERIC);
+    reqOk = true;
+  }
+  if (c.strict(sup, path + ".supplies", ["dataset", "key", "item", "amount"], ["date", "valid_for"]) && c.dataset(sup.dataset, path + ".supplies.dataset")) {
+    c.columns(sup.dataset, sup.key, path + ".supplies.key"); c.columns(sup.dataset, sup.item, path + ".supplies.item");
+    c.column(sup.dataset, sup.amount, path + ".supplies.amount", NUMERIC);
+    if ("date" in sup) c.column(sup.dataset, sup.date, path + ".supplies.date", ["date"]);
+    if ("valid_for" in sup && c.strict(sup.valid_for, path + ".supplies.valid_for", ["column", "unit"], [])) {
+      c.column(sup.dataset, sup.valid_for.column, path + ".supplies.valid_for.column", ["integer"]);
+      if (sup.valid_for.unit !== "days" && sup.valid_for.unit !== "months") c.err(path + ".supplies.valid_for.unit", 'must be "days" or "months"');
+      if (!("date" in sup)) c.err(path + ".supplies.valid_for", "needs supplies.date");
+    }
+    supOk = true;
+  }
+  if (reqOk && Array.isArray(p.match) && Array.isArray(req.match) && p.match.length !== req.match.length) c.err(path + ".requirements.match", "must have as many columns as match");
+  if (supOk && Array.isArray(p.key) && Array.isArray(sup.key) && p.key.length !== sup.key.length) c.err(path + ".supplies.key", "must have as many columns as key");
+  if (reqOk && supOk && Array.isArray(req.item) && Array.isArray(sup.item) && req.item.length !== sup.item.length) c.err(path + ".supplies.item", "must have as many columns as requirements.item");
 };
 function lookup(c, p, ds, path) {
   if (!c.strict(p, path, ["key", "with", "with_key"], ["where", "with_where"])) return;

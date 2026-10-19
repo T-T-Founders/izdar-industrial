@@ -7,6 +7,7 @@
  */
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const { BUILTIN_IDS, loadBuiltinPack } = require("./rules/builtin-packs.cjs");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -27,7 +28,7 @@ function shaped(value, required, optional = []) {
 const need = (ok) => { if (!ok) throw invalid(); };
 
 /**
- * service: { facility(id), listPacks(), getPack(hash), installPack(pack), listDatasets(facilityId), getDataset(id), previewDataset(...),
+ * service: { facility(id), listPacks(), getPack(hash), installPack(pack), listDatasets(facilityId), getDataset(id), getDatasetRows(id, rows), previewDataset(...),
  *            addDataset(...), run(...), listRuns(facilityId), getRun(id), replayRun(id), addCorrections(...), exportRunXlsx(id, lang) }
  * deps:    { pick() -> file path | null, droppedPath(candidate) -> checked path, read(path) -> bytes, save(runId, lang, bytes) -> result | null, clock }
  */
@@ -38,8 +39,16 @@ function bindRulesIpc(ipcMain, guarded, service, { pick, droppedPath, read = req
   handle("rulesListPacks", 0, () => service.listPacks());
   handle("rulesGetPack", 1, hashValue => { need(hash(hashValue)); return service.getPack(hashValue); });
   handle("rulesInstallPack", 1, pack => { need(isPlain(pack)); return service.installPack(pack); });
+  // The shipped packs are installed from the application's own files by a closed id (never a renderer path or pack body).
+  handle("rulesEnsureBuiltinPack", 1, name => { need(typeof name === "string" && BUILTIN_IDS.includes(name)); return service.installPack(loadBuiltinPack(name)); });
   handle("rulesListDatasets", 1, facilityId => { need(uuid(facilityId)); return service.listDatasets(facilityId); });
   handle("rulesGetDataset", 1, datasetRecordId => { need(uuid(datasetRecordId)); return service.getDataset(datasetRecordId); });
+  // Cells of a stored table as they are now (original file plus corrections): `rows` = original row numbers, or null for every row.
+  handle("rulesGetDatasetRows", 2, (datasetRecordId, rows) => {
+    need(uuid(datasetRecordId));
+    need(rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= 1000 && rows.every(n => Number.isSafeInteger(n) && n >= 1)));
+    return service.getDatasetRows(datasetRecordId, rows === null ? null : [...rows]);
+  });
 
   // A table for a dataset of a pack: pick (or drop) a file, review the suggested mapping, then commit with the token.
   async function review(facilityId, packHash, datasetId, file) {

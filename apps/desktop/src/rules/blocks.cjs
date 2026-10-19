@@ -328,7 +328,158 @@ function countAtLeast(rule, ctx) {
   return out;
 }
 
+// ---- generic "latest record" and "entitlement" blocks (added after the first 14; additive, existing behaviour untouched) ----------------
+/** The row of `rows` with the greatest (or smallest) value of date/number column `col`; ties go to the highest (lowest) original row. null when no row has a value. */
+function pickRow(rows, col, which) {
+  let best = null;
+  for (const r of rows) {
+    const v = r.values[col];
+    if (v === null || v === undefined) continue;
+    if (!best) { best = { v, r }; continue; }
+    const later = which === "latest" ? v > best.v || (v === best.v && r.row > best.r.row) : v < best.v || (v === best.v && r.row < best.r.row);
+    if (later) best = { v, r };
+  }
+  return best && best.r;
+}
+
+/**
+ * latest_due: for each row of A (optionally filtered by `where`) the LATEST matching record of B (by `date`) must not be older than `interval`.
+ * Overdue mode (no `window`): finding kind "missing" (no usable B record) and/or "overdue" (latest + interval < reference, or the `due_column` date of that record when it has one).
+ * Expiring mode (`window`): finding kind "expiring" when the due date is between the reference date and reference + window (inclusive).
+ * `start` + `grace` (overdue mode): an A row without a B record is "missing" only after start + grace has passed.
+ */
+function latestDue(rule, ctx) {
+  const a = ctx.table(rule.dataset), b = ctx.table(rule.params.with), p = rule.params;
+  const { key, with_key: withKey, date, interval, window, due_column: dueColumn, where, with_where: withWhere, start, grace, report = "both" } = p;
+  const miss = missingColumns([[a, [...key, ...(where ? conditionColumns(where) : []), ...(start ? [start] : [])]], [b, [...withKey, date, ...(dueColumn ? [dueColumn] : []), ...(withWhere ? conditionColumns(withWhere) : [])]]]);
+  if (miss) return miss;
+  const known = index(b, withKey, withWhere), ref = ctx.runDate, out = [];
+  for (const r of a.rows) {
+    if (where && !holds(where, r, a)) continue;
+    const k = keyOf(r, key);
+    if (!k) continue;
+    const group = known.get(k.join(SEP)), latest = group && pickRow(group.rows, date, "latest");
+    const base = { rows: [r.row], key: show(k) };
+    if (!latest) {
+      if (window || report === "overdue") continue;
+      let due = null;
+      if (start && grace && r.values[start] !== null) {
+        due = dates.addInterval(r.values[start], grace.value, grace.unit);
+        if (due >= ref) continue;
+      }
+      out.push({ ...base, observed: { kind: "missing", due, reference: ref }, expected: { record: "present" }, params: { value: show(k), kind: "missing", latest: "", due: due ?? "", reference: ref, days_overdue: due ? dates.diffDays(due, ref) : "", days_left: "", interval: interval.value + " " + interval.unit } });
+      continue;
+    }
+    const last = latest.values[date], own = dueColumn ? latest.values[dueColumn] : null;
+    const due = own ?? dates.addInterval(last, interval.value, interval.unit);
+    const shared = { latest: last, due, reference: ref, with_rows: [latest.row] };
+    if (!window) {
+      if (due >= ref || report === "missing") continue;
+      const days = dates.diffDays(due, ref);
+      out.push({ ...base, observed: { kind: "overdue", ...shared, days_overdue: days }, expected: { due_on_or_after: ref }, params: { value: show(k), kind: "overdue", latest: last, due, reference: ref, days_overdue: days, days_left: "", interval: interval.value + " " + interval.unit } });
+    } else {
+      const limit = dates.addInterval(ref, window.value, window.unit);
+      if (due < ref || due > limit) continue;
+      const left = dates.diffDays(ref, due);
+      out.push({ ...base, observed: { kind: "expiring", ...shared, days_left: left }, expected: { due_after: limit }, params: { value: show(k), kind: "expiring", latest: last, due, reference: ref, days_overdue: "", days_left: left, interval: interval.value + " " + interval.unit, window: window.value + " " + window.unit } });
+    }
+  }
+  return out;
+}
+
+const comparison = (op, k) => (op === "eq" ? k === 0 : op === "ne" ? k !== 0 : op === "lt" ? k < 0 : op === "lte" ? k <= 0 : op === "gt" ? k > 0 : k >= 0);
+function compareCells(ra, ca, rb, cb, type) {
+  if (type === "number" || type === "integer") { const x = decOf(ra, ca), y = decOf(rb, cb); return x && y ? dec.cmp(x, y) : null; }
+  const x = ra.values[ca], y = rb.values[cb];
+  return x === null || x === undefined || y === null || y === undefined ? null : x < y ? -1 : x > y ? 1 : 0;
+}
+/**
+ * lookup_pick: for each A row (optionally filtered) pick ONE matching B row (the `earliest` or `latest` by `pick.column`, after `with_where`) and check it:
+ * `then` is a condition on that B row; `compare` {with_column, op, column} requires B.with_column <op> A.column. A rows without any B row are not reported
+ * (use lookup_exists). Findings: kind "then" and/or "compare".
+ */
+function lookupPick(rule, ctx) {
+  const a = ctx.table(rule.dataset), b = ctx.table(rule.params.with), p = rule.params;
+  const { key, with_key: withKey, where, with_where: withWhere, pick, then, compare } = p;
+  const miss = missingColumns([[a, [...key, ...(where ? conditionColumns(where) : []), ...(compare ? [compare.column] : [])]],
+    [b, [...withKey, pick.column, ...(withWhere ? conditionColumns(withWhere) : []), ...(then ? conditionColumns(then) : []), ...(compare ? [compare.with_column] : [])]]]);
+  if (miss) return miss;
+  const known = index(b, withKey, withWhere), out = [];
+  for (const r of a.rows) {
+    if (where && !holds(where, r, a)) continue;
+    const k = keyOf(r, key), group = k && known.get(k.join(SEP)), picked = group && pickRow(group.rows, pick.column, pick.which);
+    if (!picked) continue;
+    const base = { rows: [r.row], key: show(k) }, shared = { with: p.with, with_row: picked.row, picked: picked.values[pick.column] };
+    if (then && !holds(then, picked, b)) {
+      const cols = uniq(conditionColumns(then));
+      out.push({ ...base, observed: { kind: "then", ...shared, values: Object.fromEntries(cols.map(c => [c, blank(picked.raw[c]) ? null : rawText(picked, c)])) }, expected: { then }, params: { value: show(k), kind: "then", with_row: picked.row, picked: shared.picked, column: cols.join(", ") } });
+    }
+    if (compare) {
+      const kind = compareCells(picked, compare.with_column, r, compare.column, a.columns[compare.column].type);
+      if (kind !== null && !comparison(compare.op, kind)) {
+        const av = r.dec[compare.column] ?? r.values[compare.column], bv = picked.dec[compare.with_column] ?? picked.values[compare.with_column];
+        out.push({ ...base, observed: { kind: "compare", ...shared, [compare.column]: av, ["with_" + compare.with_column]: bv }, expected: { relation: "with_" + compare.with_column + " " + compare.op + " " + compare.column },
+          params: { value: show(k), kind: "compare", with_row: picked.row, picked: shared.picked, column: compare.column, with_column: compare.with_column, a_value: av, b_value: bv, op: compare.op } });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * entitlement_coverage: every A row (optionally filtered) is entitled to the items listed for its `match` value in `requirements`
+ * (amount per item; duplicate (match, item) rows: the largest amount wins). The supplies of that A row (rows of `supplies` with the same key and item)
+ * that are still valid at the run date (date + valid_for.column {days|months} >= run date; no date or no period = valid) must add up to at least the amount.
+ * Finding per unmet entitlement, kind "not_issued" (nothing supplied), "expired" (only expired supplies short it) or "short".
+ */
+function entitlementCoverage(rule, ctx) {
+  const a = ctx.table(rule.dataset), p = rule.params, req = p.requirements, sup = p.supplies;
+  const rt = ctx.table(req.dataset), st = ctx.table(sup.dataset);
+  const miss = missingColumns([[a, [...p.key, ...p.match, ...(p.where ? conditionColumns(p.where) : [])]], [rt, [...req.match, ...req.item, req.amount]],
+    [st, [...sup.key, ...sup.item, sup.amount, ...(sup.date ? [sup.date] : []), ...(sup.valid_for ? [sup.valid_for.column] : [])]]]);
+  if (miss) return miss;
+  const needs = new Map();
+  for (const r of rt.rows) {
+    const m = keyOf(r, req.match), item = keyOf(r, req.item), n = decOf(r, req.amount);
+    if (!m || !item || !n) continue;
+    const id = m.join(SEP) + SEP + SEP + item.join(SEP), at = needs.get(id);
+    if (!at || dec.cmp(n, at.n) > 0) needs.set(id, { match: m.join(SEP), item, n });
+  }
+  const byMatch = new Map();
+  for (const need of needs.values()) { if (!byMatch.has(need.match)) byMatch.set(need.match, []); byMatch.get(need.match).push(need); }
+  for (const list of byMatch.values()) list.sort((x, y) => compareText(show(x.item), show(y.item)));
+  const supplied = new Map();
+  for (const r of st.rows) {
+    const k = keyOf(r, sup.key), item = keyOf(r, sup.item);
+    if (!k || !item) continue;
+    const id = k.join(SEP) + SEP + SEP + item.join(SEP);
+    if (!supplied.has(id)) supplied.set(id, []);
+    supplied.get(id).push(r);
+  }
+  const out = [], ref = ctx.runDate;
+  for (const r of a.rows) {
+    if (p.where && !holds(p.where, r, a)) continue;
+    const k = keyOf(r, p.key), m = keyOf(r, p.match);
+    if (!k || !m) continue;
+    for (const need of byMatch.get(m.join(SEP)) || []) {
+      const rows = supplied.get(k.join(SEP) + SEP + SEP + need.item.join(SEP)) || [], good = [], stale = [];
+      for (const s of rows) {
+        const months = sup.valid_for ? s.values[sup.valid_for.column] : null, from = sup.date ? s.values[sup.date] : null;
+        const expired = from && months !== null && months !== undefined && dates.addInterval(from, months, sup.valid_for.unit) < ref;
+        (expired ? stale : good).push(s);
+      }
+      const valid = sumOf(good, sup.amount) ?? dec.ZERO, old = sumOf(stale, sup.amount) ?? dec.ZERO;
+      if (dec.cmp(valid, need.n) >= 0) continue;
+      const kind = !rows.length ? "not_issued" : stale.length ? "expired" : "short";
+      const item = show(need.item), shown = { required: dec.toString(need.n), valid: dec.toString(valid), expired: dec.toString(old) };
+      out.push({ rows: [r.row], key: show(k), observed: { kind, item, ...shown, with_rows: rowNums(rows) }, expected: { min_amount: shown.required }, params: { value: show(k), kind, item, ...shown } });
+    }
+  }
+  return out;
+}
+
 module.exports = {
   required, type, range, pattern, unique, date_order: dateOrder, within_interval: withinInterval, expires_within: expiresWithin,
-  when_then: whenThen, lookup_exists: lookupExists, lookup_missing: lookupMissing, reconcile, aggregate_equals: aggregateEquals, count_at_least: countAtLeast
+  when_then: whenThen, lookup_exists: lookupExists, lookup_missing: lookupMissing, reconcile, aggregate_equals: aggregateEquals, count_at_least: countAtLeast,
+  latest_due: latestDue, lookup_pick: lookupPick, entitlement_coverage: entitlementCoverage
 };

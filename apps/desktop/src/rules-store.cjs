@@ -28,6 +28,7 @@ const now = () => new Date().toISOString();
 const PACK_LIMIT = 1024 * 1024;
 const BATCH_LIMIT = 1000;
 const EXPORT_ROWS_LIMIT = 100000;
+const READ_ROWS_LIMIT = 20000;
 const MAX_CELL = 32767;
 const LANGS = ["ru", "kk", "en"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -183,6 +184,19 @@ class RulesStore {
     void source_bytes;
     const corrections = this._corrections(id);
     return { ...row, mapping: parse(mapping_json), parse_options: parse(parse_options_json), corrections, version: corrections.length, head: corrections.at(-1)?.hash ?? GENESIS };
+  }
+  /**
+   * The cells of a stored table as they are now (original bytes plus all corrections), by original row number: [{ row, cells: { columnId: text | null } }].
+   * `rows` = a list of row numbers or null for every row. Read only; refuses a table whose bytes or ledger no longer hold.
+   */
+  getDatasetRows(id, rows = null) {
+    const row = this._datasetRow(id), pack = this.getPack(row.pack_hash);
+    if (rows !== null && (!Array.isArray(rows) || rows.length > BATCH_LIMIT || rows.some(n => !Number.isSafeInteger(n) || n < 1))) fail("invalidRequest");
+    const table = this._table(pack, row, this._corrections(id));
+    if (rows === null && table.rows.length > READ_ROWS_LIMIT) fail("tooMuchData");
+    const wanted = rows === null ? null : new Set(rows);
+    const cells = r => Object.fromEntries(table.present.map(c => [c, rawText(r.raw[c])]));
+    return { dataset_id: id, dataset: row.dataset_id, version: this._all("SELECT count(*) AS n FROM rule_corrections WHERE dataset_id=?", [id])[0].n, columns: [...table.present], rows: table.rows.filter(r => !wanted || wanted.has(r.row)).map(r => ({ row: r.row, cells: cells(r) })) };
   }
   /** The ledger of a dataset, verified link by link; throws rules.correctionsTampered when it does not hold. */
   _corrections(datasetId) {

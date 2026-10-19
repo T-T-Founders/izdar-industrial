@@ -120,7 +120,7 @@ function bindDesktopApi() {
   require("./rules-ipc.cjs").bindRulesIpc(ipcMain, guardedVariadic, {
     facility: facilityId => localStore._facilityForIntake(facilityId),
     listPacks: () => rules.listPacks(), getPack: hash => rules.getPack(hash), installPack: pack => inWorker("installPack", [pack]),
-    listDatasets: facilityId => rules.listDatasets(facilityId), getDataset: id => rules.getDataset(id),
+    listDatasets: facilityId => rules.listDatasets(facilityId), getDataset: id => rules.getDataset(id), getDatasetRows: (id, rowNumbers) => inWorker("getDatasetRows", [id, rowNumbers]),
     previewDataset: (...args) => inWorker("previewDataset", args), addDataset: (...args) => tracked("rules.addDataset", args),
     run: (...args) => tracked("rules.run", args), listRuns: facilityId => rules.listRuns(facilityId),
     getRun: id => inWorker("getRun", [id]), replayRun: id => inWorker("replayRun", [id]),

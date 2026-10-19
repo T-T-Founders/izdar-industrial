@@ -350,3 +350,23 @@ test("exportRunXlsx writes a findings report with RU, KK and EN headers and refu
   f.store.db.run("UPDATE rule_runs SET findings_json='[]' WHERE id=?", [run.id]);
   assert.throws(() => f.rules.exportRunXlsx(run.id, "en"), /rules\.integrity/);
 });
+
+test("getDatasetRows reads the current version of a table (read only) and refuses damaged data", async t => {
+  const f = await rulesFixture(t);
+  const before = f.store.db.native.prepare("SELECT (SELECT count(*) FROM rule_datasets)+(SELECT count(*) FROM rule_corrections)+(SELECT count(*) FROM rule_runs) c").get().c;
+  const all = f.rules.getDatasetRows(f.employees.id);
+  assert.equal(all.rows.length, 7);
+  assert.deepEqual(all.rows.map(r => r.row), [2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(all.rows[2].cells.name, "Dana");
+  await f.rules.addCorrections(f.employees.id, [{ row: 4, column: "name", newRaw: "Dana A.", reason: "typo" }]);
+  const some = f.rules.getDatasetRows(f.employees.id, [4, 2]);
+  assert.deepEqual([some.version, some.rows.map(r => [r.row, r.cells.name])], [1, [[2, "Aidar"], [4, "Dana A."]]]);
+  assert.deepEqual(f.rules.getDatasetRows(f.employees.id, [999]).rows, []);
+  for (const bad of [[0], [1.5], ["2"], "2", {}]) assert.throws(() => f.rules.getDatasetRows(f.employees.id, bad), /rules\.invalidRequest/);
+  assert.throws(() => f.rules.getDatasetRows("nope"), /rules\.invalidRequest/);
+  assert.equal(f.store.db.native.prepare("SELECT (SELECT count(*) FROM rule_datasets)+(SELECT count(*) FROM rule_corrections)+(SELECT count(*) FROM rule_runs) c").get().c, before + 1, "only the correction was written");
+  const triggers = f.store.db.native.prepare("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='rule_datasets'").all().map(r => r.name);
+  for (const name of triggers) f.store.db.native.exec('DROP TRIGGER "' + name + '"');
+  f.store.db.native.prepare("UPDATE rule_datasets SET source_bytes=? WHERE id=?").run(Buffer.from("emp_id;name\nX;Y\n"), f.employees.id);
+  assert.throws(() => f.rules.getDatasetRows(f.employees.id), /rules\.datasetTampered/);
+});

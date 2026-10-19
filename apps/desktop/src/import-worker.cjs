@@ -23,7 +23,7 @@ const OPERATIONS = Object.freeze({
   verifyImport: false, getImport: false, previewIntake: false, previewMapping: false, previewGateway: false,
   // Rule-pack engine (rules-store.cjs, called as store.rules.<name>): storing a table, running, correcting; replay and export read only.
   "rules.installPack": true, "rules.addDataset": true, "rules.run": true, "rules.addCorrections": true,
-  "rules.previewDataset": false, "rules.getRun": false, "rules.replayRun": false, "rules.exportRunXlsx": false,
+  "rules.previewDataset": false, "rules.getDatasetRows": false, "rules.getRun": false, "rules.replayRun": false, "rules.exportRunXlsx": false,
 });
 // The object that serves an operation: "rules.<name>" belongs to the rules store, every other name to the LocalStore.
 const handlerOf = (store, operation) => operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : [store, operation];

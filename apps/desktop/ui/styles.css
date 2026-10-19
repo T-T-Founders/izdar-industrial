@@ -644,3 +644,53 @@ td .pct{margin-left:var(--s-2)}
 }
 @keyframes import-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .import-progress-spinner { animation: none; } }
+
+/* ---- Модуль «Охрана труда» (ui/hse.js): те же токены и компоненты, что у экологии; цветовых литералов нет. ---- */
+.nav[hidden]{display:none}
+.module-switch button{white-space:normal;overflow-wrap:anywhere;line-height:1.2;padding:var(--s-1) var(--s-2)}
+.hse-registers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--s-5)}
+.hse-reg{align-content:start}
+.hse-reg.over{border-color:var(--c-primary);background:var(--c-primary-soft)}
+.hse-drop-area{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;padding:var(--s-4);border:2px dashed var(--c-line-strong);border-radius:var(--r-md);color:var(--c-ink-2)}
+.hse-drop-area>span{flex:1 1 140px}
+.hse-reg.over .hse-drop-area{border-color:var(--c-primary);color:var(--c-primary-hover)}
+.hse-file{display:flex;align-items:center;gap:var(--s-2);font-weight:var(--fw-semibold);overflow-wrap:anywhere}
+.hse-toolbar{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--s-3) var(--s-4)}
+.hse-toolbar .input-field{flex:0 1 240px}
+.hse-toolbar .segmented{flex:0 0 auto}
+.hse-toolbar .segmented button{padding:0 var(--s-4)}
+.hse-stale{display:flex;align-items:center;gap:var(--s-2);margin:0;padding:var(--s-3) var(--s-4);border-radius:var(--r-md);background:var(--c-warn-soft);color:var(--c-warn);font-weight:var(--fw-medium)}
+.hse-group{padding:var(--s-5) 0 0;gap:var(--s-3);overflow:hidden}
+.hse-group>.panel-head{padding:0 var(--s-5)}
+.hse-group h3 small{font-size:var(--fs-sm);font-weight:var(--fw-regular)}
+.hse-list{margin:0;padding:0;list-style:none;display:grid;border-top:1px solid var(--c-line)}
+.hse-finding{display:grid;grid-template-columns:auto minmax(150px,.7fr) minmax(0,1.6fr) auto;gap:var(--s-2) var(--s-4);align-items:center;padding:var(--s-3) var(--s-5);border-bottom:1px solid var(--c-line)}
+.hse-finding:last-child{border-bottom:0}
+.hse-finding:hover{background:var(--c-surface-2)}
+.hse-finding.fixed .hse-msg,.hse-finding.fixed .hse-who{opacity:.7}
+.hse-who{display:grid;min-width:0;overflow-wrap:anywhere}
+.hse-who small{color:var(--c-ink-2);font-size:var(--fs-sm)}
+.hse-msg{min-width:0;overflow-wrap:anywhere}
+.hse-act{justify-self:end}
+.hse-fix{grid-column:1 / -1;padding:var(--s-3) var(--s-4);border-radius:var(--r-md);background:var(--c-surface-2)}
+.hse-fix .input-field{flex:1 1 180px}
+.hse-param{gap:var(--s-3)}
+.hse-source{display:flex;align-items:flex-start;gap:var(--s-3);margin:0;font-size:var(--fs-sm);color:var(--c-ink-2)}
+.hse-source .status{flex:none}
+.hse-settings{display:grid;gap:var(--s-5)}
+.hse-runs{margin:0;padding:0;list-style:none;display:grid}
+.hse-run{display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap}
+.hse-run-name{display:grid;margin-right:auto;min-width:0}
+.hse-run-name small{color:var(--c-ink-2);font-size:var(--fs-sm)}
+.hse-run .btn{margin-left:auto}
+@media (max-width:1180px){
+  .hse-finding{grid-template-columns:auto minmax(0,1fr) auto}
+  .hse-msg{grid-column:1 / -1}
+}
+@media (max-width:760px){
+  .hse-finding{grid-template-columns:minmax(0,1fr) auto;padding:var(--s-3) var(--s-4)}
+  .hse-group>.panel-head{padding:0 var(--s-4)}
+}
+@media (forced-colors:active){
+  .hse-reg.over,.hse-drop-area,.hse-fix,.hse-stale{border:1.5px solid CanvasText}
+}

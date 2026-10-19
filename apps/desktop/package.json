@@ -20,6 +20,7 @@
     "test:finance-ui": "node scripts/smoke-finance.cjs",
     "test:approvals-ui": "node scripts/smoke-approvals.cjs",
     "test:forecast-ui": "node scripts/smoke-forecast.cjs",
+    "test:hse-ui": "node scripts/smoke-hse.cjs",
     "build:store": "electron-builder --config electron-builder.store.cjs --win appx --x64 --publish never"
   },
   "dependencies": {

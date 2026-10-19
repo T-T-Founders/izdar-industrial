@@ -7,7 +7,8 @@ Everything here is demo-grade until a pack carries verified sources; findings ar
 |---|---|
 | `pack-schema.cjs` | `validatePack`, `assertValidPack`, `canonicalPackHash` |
 | `table.cjs` | value parsing, `buildTable`, `suggestMapping`, `loadCsv`, `loadXlsx` |
-| `blocks.cjs` | the 14 rule blocks |
+| `blocks.cjs` | the 14 phase-1 rule blocks plus 3 generic blocks added for the HSE pack |
+| `builtin-packs.cjs` | packs shipped with the app (`packs/hse-kz-v1.json`), installed by id via `rulesEnsureBuiltinPack` |
 | `engine.cjs` | `evaluate`, `renderMessage`, `ENGINE_VERSION` |
 | `canonical.cjs`, `decimal.cjs`, `dates.cjs` | canonical JSON/SHA-256, exact BigInt decimals, calendar math |
 
@@ -72,6 +73,14 @@ A referenced column that is not mapped yields ONE finding `observed.missing_colu
 Tolerance (reconcile, aggregate_equals): `diff = |a - b|`, `allowed = max(abs_tolerance, rel_tolerance * max(|a|,|b|))`, both default 0; a finding only when `diff > allowed`
 (exactly at the limit passes). Sides with repeated keys are summed. Keys/groups compare as normalised text: numbers by canonical value (`1` = `1,0`), strings
 case-sensitively after trim. Lookup/reconcile skip rows with a blank key part; aggregate/count group blank parts together as `""`.
+
+### Generic blocks added with the HSE pack (additive: the 14 blocks above and `ENGINE_VERSION` are unchanged)
+
+| Block | params | Finding when |
+|---|---|---|
+| `latest_due` | `key[]`, `with`, `with_key[]`, `date` (col of B), `interval`, `where?`, `with_where?`, `report?`=both/missing/overdue, `start?`+`grace?`, `due_column?`, `window?` | Per A row only the LATEST B record (by `date`, ties: higher row) counts. Overdue mode: `missing` (no usable B record; with `start`+`grace` only once start+grace has passed) or `overdue` (latest + interval < run date, or the record's own `due_column` date; equal passes). With `window` (expiring mode): `expiring` when due is within [run date, run date + window], inclusive |
+| `lookup_pick` | `key[]`, `with`, `with_key[]`, `pick{column,which:earliest/latest}`, `where?`, `with_where?`, `then?` (condition on the picked B row), `compare?{with_column,op,column}` (B.with_column op A.column must hold) | the picked B row fails `then` (kind `then`) or the comparison (kind `compare`); A rows without B rows or with blank compared values are not reported |
+| `entitlement_coverage` | `key[]`, `match[]`, `where?`, `requirements{dataset,match[],item[],amount}`, `supplies{dataset,key[],item[],amount,date?,valid_for?{column,unit}}` | the amounts supplied to an A row that are still valid on the run date (date + valid_for >= run date; no date/period = valid) add up to less than a requirement of its `match`: kind `not_issued`, `expired` or `short`; duplicate requirement rows: the largest wins |
 
 ## Dates
 

@@ -13,8 +13,9 @@ const mutate = fn => { const p = load(); fn(p); return p; };
 
 test("the example pack fixture is valid and covers many blocks", () => {
   assert.deepEqual(validatePack(load()), { ok: true, errors: [] });
-  assert.equal(BLOCKS.length, 14);
-  assert.deepEqual(BLOCKS, ["required", "type", "range", "pattern", "unique", "date_order", "within_interval", "expires_within", "when_then", "lookup_exists", "lookup_missing", "reconcile", "aggregate_equals", "count_at_least"]);
+  // The first 14 blocks are the phase-1 set; latest_due, lookup_pick and entitlement_coverage were added (generic, additive) for the HSE pack.
+  assert.equal(BLOCKS.length, 17);
+  assert.deepEqual(BLOCKS, ["required", "type", "range", "pattern", "unique", "date_order", "within_interval", "expires_within", "when_then", "lookup_exists", "lookup_missing", "reconcile", "aggregate_equals", "count_at_least", "latest_due", "lookup_pick", "entitlement_coverage"]);
 });
 
 test("unknown fields, blocks and malformed structures are errors with exact paths", () => {
