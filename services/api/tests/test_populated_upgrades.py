@@ -49,9 +49,13 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 URL = os.getenv("IZDAR_DATABASE_URL", "")
-pytestmark = pytest.mark.skipif(
-    not URL.startswith("postgresql"), reason="Populated upgrade checks require PostgreSQL"
-)
+pytestmark = [
+    pytest.mark.skipif(
+        not URL.startswith("postgresql"), reason="Populated upgrade checks require PostgreSQL"
+    ),
+    # Upgrades share one PostgreSQL server: one xdist worker runs them in order.
+    pytest.mark.xdist_group("pg-serial"),
+]
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 PASSWORD = "SampleOnlyPassword_12345"

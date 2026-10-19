@@ -6,60 +6,63 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; media-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
   <title>IZDAR Industrial</title>
   <link rel="stylesheet" href="./styles.css">
+  <script defer src="./icons.js"></script>
   <script defer src="./i18n.js"></script>
   <script defer src="./app.js"></script>
+  <script defer src="./hse.js"></script>
 </head>
 <body>
 <button type="button" class="skip-link" data-i18n="ux.skip"></button>
 <div class="layout">
   <aside class="sidebar">
-    <div class="brand"><svg class="brand-mark" viewBox="0 0 298 302" aria-hidden="true" focusable="false"><rect width="72" height="302" rx="6" fill="currentColor"/><rect x="113" width="72" height="97" rx="6" fill="currentColor"/><rect x="113" y="122" width="72" height="60" rx="6" fill="#2475FE"/><rect x="113" y="206" width="72" height="96" rx="6" fill="currentColor"/><rect x="226" width="72" height="302" rx="6" fill="currentColor"/></svg><strong>IZDAR</strong><span id="demo-badge" class="demo-badge hidden" data-i18n="ui.demo" data-i18n-title="ui.demoHint"></span></div>
-    <nav class="nav" data-i18n-aria="nav.label">
-      <button type="button" class="nav-item active" data-nav="overview"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg><span data-i18n="nav.overview"></span></button>
-      <div class="nav-group" role="group" aria-labelledby="nav-data"><span class="nav-group-label" id="nav-data" data-i18n="nav.group.data"></span>
-        <button type="button" class="nav-item" data-nav="imports"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 2.5h6l4 4v11H5z"/><path d="M11 2.5v4h4"/></svg><span data-i18n="nav.imports"></span></button>
-        <button type="button" class="nav-item" data-nav="accounting"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="13" rx="2"/><path d="M3 8h14M7 2.5v3M13 2.5v3"/></svg><span data-i18n="nav.accounting"></span></button>
-        <button type="button" class="nav-item" data-nav="gateway"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 7h12l-3-3M17 13H5l3 3"/></svg><span data-i18n="nav.gateway"></span></button>
-        <button type="button" class="nav-item" data-nav="audit"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M4 16l1-4 8-8 3 3-8 8z"/><path d="M11 6l3 3"/></svg><span data-i18n="nav.audit"></span></button>
-      </div>
-      <div class="nav-group" role="group" aria-labelledby="nav-calculations"><span class="nav-group-label" id="nav-calculations" data-i18n="nav.group.calculations"></span>
-        <button type="button" class="nav-item" data-nav="core"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 17V9l4 3V9l4 3V4h3v13z"/><path d="M2 17h16"/></svg><span data-i18n="nav.core"></span></button>
-        <button type="button" class="nav-item" data-nav="forecast"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 15l4-4 3 3 7-7"/><path d="M12 7h5v5"/></svg><span data-i18n="nav.forecast"></span></button>
-        <button type="button" class="nav-item" data-nav="finance"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7"/><path d="M7 7h6M7 9.5h6M10 9.5V14"/></svg><span data-i18n="nav.finance"></span></button>
-      </div>
-      <div class="nav-group" role="group" aria-labelledby="nav-reporting"><span class="nav-group-label" id="nav-reporting" data-i18n="nav.group.reporting"></span>
-        <button type="button" class="nav-item" data-nav="reports"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 2.5h10v15H5z"/><path d="M8 7h4M8 10h4M8 13h2"/></svg><span data-i18n="nav.reports"></span></button>
-        <button type="button" class="nav-item" data-nav="approvals"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><circle cx="10" cy="10" r="7"/><path d="M7 10l2 2 4-4"/></svg><span data-i18n="nav.approvals"></span></button>
-      </div>
-      <div class="nav-group" role="group" aria-labelledby="nav-settings"><span class="nav-group-label" id="nav-settings" data-i18n="nav.group.settings"></span>
-        <button type="button" class="nav-item" data-nav="organizations"><svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 17V6l6-3v14M9 8h8v9"/><path d="M2 17h16M12 11h2M12 14h2M5 8h1M5 11h1M5 14h1"/></svg><span data-i18n="nav.organizations"></span></button>
-      </div>
+    <div class="brand"><svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 298 302" width="32" height="32" aria-hidden="true" focusable="false"><rect width="72" height="302" rx="6" fill="currentColor"/><rect x="113" width="72" height="97" rx="6" fill="currentColor"/><rect x="113" y="122" width="72" height="60" rx="6" fill="#2475FE"/><rect x="113" y="206" width="72" height="96" rx="6" fill="currentColor"/><rect x="226" width="72" height="302" rx="6" fill="currentColor"/></svg><strong class="brand-name">IZDAR</strong></div>
+    <span id="demo-badge" class="demo-badge hidden" data-i18n-title="ui.demoHint"><span data-icon="flask-conical" data-icon-size="16"></span><span data-i18n="ui.demo"></span></span>
+    <div class="segmented module-switch" role="group" data-i18n-aria="module.label">
+      <button type="button" data-module="ecology" aria-pressed="true" data-i18n="module.ecology"></button><button type="button" data-module="hse" aria-pressed="false" data-i18n="module.hse"></button>
+    </div>
+    <nav class="nav" id="nav-ecology" data-i18n-aria="nav.label">
+      <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
+      <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" data-icon="house"></span><span data-i18n="nav.overview"></span></button>
+      <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" data-icon="folder-open"></span><span data-i18n="nav.imports"></span></button>
+      <button type="button" class="nav-item" data-nav="core"><span class="nav-icon" data-icon="calculator"></span><span data-i18n="nav.core"></span></button>
+      <button type="button" class="nav-item" data-nav="reports"><span class="nav-icon" data-icon="file-text"></span><span data-i18n="nav.reports"></span></button>
+      <button type="button" class="nav-item" data-nav="organizations"><span class="nav-icon" data-icon="settings"></span><span data-i18n="nav.organizations"></span></button>
+    </nav>
+    <nav class="nav" id="nav-hse" data-i18n-aria="nav.label" hidden>
+      <span class="nav-indicator" id="nav-indicator-hse" aria-hidden="true"></span>
+      <button type="button" class="nav-item" data-nav="hseHome"><span class="nav-icon" data-icon="house"></span><span data-i18n="hse.nav.home"></span></button>
+      <button type="button" class="nav-item" data-nav="hseRegisters"><span class="nav-icon" data-icon="file-spreadsheet"></span><span data-i18n="hse.nav.registers"></span></button>
+      <button type="button" class="nav-item" data-nav="hseCheck"><span class="nav-icon" data-icon="shield-check"></span><span data-i18n="hse.nav.check"></span></button>
+      <button type="button" class="nav-item" data-nav="hseSettings"><span class="nav-icon" data-icon="settings"></span><span data-i18n="hse.nav.settings"></span></button>
+      <button type="button" class="nav-item" data-nav="hseReport"><span class="nav-icon" data-icon="file-text"></span><span data-i18n="hse.nav.report"></span></button>
     </nav>
     <div class="sidebar-foot">
       <div class="segmented" role="group" data-i18n-aria="ui.language">
         <button type="button" data-lang="ru">RU</button><button type="button" data-lang="kk">KK</button><button type="button" data-lang="en">EN</button>
       </div>
-      <div class="segmented icons" role="group" data-i18n-aria="ui.theme">
-        <button type="button" data-theme-choice="system" data-i18n-title="theme.system" data-i18n-aria="theme.system"><span class="theme-icon system"></span></button><button type="button" data-theme-choice="light" data-i18n-title="theme.light" data-i18n-aria="theme.light"><span class="theme-icon light"></span></button><button type="button" data-theme-choice="dark" data-i18n-title="theme.dark" data-i18n-aria="theme.dark"><span class="theme-icon dark"></span></button>
-      </div>
-      <button id="backup-button" type="button" class="btn ghost block" data-i18n="ui.backup"></button>
+      <button type="button" class="btn ghost block help-link" data-dialog="checks"><span data-icon="circle-help"></span><span data-i18n="ui.help"></span></button>
+      <div class="user-block" id="user-block"><span class="avatar" id="user-avatar" aria-hidden="true"></span><span class="user-lines"><span class="user-name" id="user-name"></span><span class="user-role" id="user-role"></span></span></div>
     </div>
   </aside>
   <main class="main" aria-labelledby="page-title">
     <header class="page-head">
-      <h1 id="page-title" tabindex="-1"></h1>
+      <div class="page-heading"><div id="page-back" class="page-back"></div><h1 id="page-title" tabindex="-1"></h1><div id="page-sub" class="page-sub"></div></div>
       <div class="page-actions">
-        <button class="btn primary" type="button" id="import-button" data-i18n="action.import"></button>
+        <span class="tip"><button class="btn primary" type="button" id="import-button" aria-describedby="import-limit"><span data-icon="upload"></span><span data-i18n="action.import"></span></button><span class="tip-text" id="import-limit" role="tooltip" data-i18n="upload.limitShort"></span></span>
+        <div id="page-action" class="page-action"></div>
       </div>
       <div class="scope">
         <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
         <label class="scope-field"><span data-i18n="scope.facility"></span><select id="facility-picker"></select></label>
+        <span id="scope-site" class="site-name"></span>
       </div>
     </header>
-    <div id="notice" class="notice hidden" role="status" aria-live="polite"><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close">×</button></div>
+    <div id="notice" class="notice hidden" role="status" aria-live="polite"><span class="notice-icon" id="notice-icon"></span><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close"><span data-icon="x"></span></button></div>
     <p id="screen-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="content"></div>
   </main>
 </div>
+<div id="dropzone" class="dropzone" aria-hidden="true"><div class="dropzone-frame"><span data-icon="upload" data-icon-size="48"></span><h2 data-i18n="upload.dropTitle"></h2><p data-i18n="upload.limitShort"></p></div></div>
+<div class="vtip" id="vtip" role="tooltip"></div>
 </body>
 </html>

@@ -54,7 +54,7 @@ test("the demo banner is permanent in mock mode, absent in live mode, and locali
   assert.ok(mock.includes(translate("ru", "demo.banner")));
   assert.match(mock, /role="status"/);
   assert.equal(withI18n(createElement(DemoBanner, { mode: "live" })), "");
-  assert.match(translate("ru", "demo.banner"), /ДЕМО/);
+  assert.match(translate("ru", "demo.banner"), /Пробный режим/);
   for (const lang of LANGS) assert.ok(translate(lang, "demo.banner").length > 10);
   assert.notEqual(translate("en", "demo.banner"), translate("ru", "demo.banner"));
 });
@@ -117,7 +117,7 @@ test("IntegrityPanel shows the verdict's disclaimer, the checks, and nothing gre
   const red = panel({ state: "done", report: integrityReport("mismatch", ["totals"]) });
   assert.ok(red.includes("INTEGRITY-DISCLAIMER-TEXT"));
   assert.match(red, /integrity bad/);
-  assert.ok(red.includes("Итоги по показателям"));
+  assert.ok(red.includes("Итоги по веществам"));
   const green = panel({ state: "done", report: integrityReport("verified") });
   assert.match(green, /integrity ok/);
   const failed = panel({ state: "failed" });
@@ -243,4 +243,119 @@ test("only the newest verification of the same import is applied", async () => {
   releaseOld();
   assert.equal(await old, false);
   assert.equal(shown.state, "failed");
+});
+
+// ---- Review findings 11 and 12 (web batch save, reporting-day drill-down) ----
+import { saveBatch, settlePending, reportingDayRows, retainWhileReloading, type FixRow, type Pending } from "../../components/fix/fix-model";
+import { reportingOffset } from "../../components/charts/home-model";
+
+test("finding 11: a batch that fails midway marks saved rows, keeps the failed and untried rows pending, and reports the error", async () => {
+  const items = [1, 2, 3, 4].map(row => ({ row, action: "replace" as const, value: String(row) }));
+  const calls: number[] = [];
+  const result = await saveBatch(items, async item => { calls.push(item.row); if (item.row === 3) throw new Error("boom"); });
+  assert.deepEqual(result.saved, [1, 2]);
+  assert.equal(result.failedRow, 3);
+  assert.equal((result.error as Error).message, "boom");
+  assert.deepEqual(calls, [1, 2, 3], "stops at the first failure");
+  const pending = new Map<number, Pending>(items.map(i => [i.row, { action: i.action, value: i.value }]));
+  assert.deepEqual([...settlePending(pending, result.saved).keys()], [3, 4]);
+  const ok = await saveBatch(items, async () => undefined);
+  assert.deepEqual(ok.saved, [1, 2, 3, 4]);
+  assert.equal(ok.error, null);
+});
+
+test("finding 11: the correction screen stays mounted (state kept) while the report reloads after a partial save", () => {
+  const prev = { id: "a" }, other = { id: "b" };
+  assert.equal(retainWhileReloading(null, prev, "a"), prev);
+  assert.equal(retainWhileReloading(null, other, "a"), null, "never shows another file's report");
+  const fresh = { id: "a" };
+  assert.equal(retainWhileReloading(fresh, prev, "a"), fresh);
+});
+
+test("finding 12: a day drill-down matches the reporting day, not the UTC day", () => {
+  const rec = (at: string) => ({ rec: { observed_at_utc: at, row: 1 } }) as unknown as FixRow;
+  // 2026-10-01T20:00Z is 2026-10-02 01:00 at UTC+5 (300 min); 2026-10-02T19:30Z is 2026-10-03 00:30.
+  const rows = [rec("2026-10-01T20:00:00Z"), rec("2026-10-02T10:00:00Z"), rec("2026-10-02T19:30:00Z")];
+  assert.deepEqual(reportingDayRows(rows, "2026-10-02", 300).map(r => r.rec.observed_at_utc), ["2026-10-01T20:00:00Z", "2026-10-02T10:00:00Z"]);
+  assert.deepEqual(reportingDayRows(rows, "2026-10-03", 300).map(r => r.rec.observed_at_utc), ["2026-10-02T19:30:00Z"]);
+  assert.equal(reportingDayRows(rows, "2026-10-02", 0).length, 2);
+});
+
+test("finding 12: the reporting offset comes from the report, defaulting to UTC+5", () => {
+  assert.equal(reportingOffset({ reporting_utc_offset_minutes: 180 }), 180);
+  assert.equal(reportingOffset({ reporting_utc_offset_minutes: 0 }), 0);
+  assert.equal(reportingOffset({}), 300);
+  assert.equal(reportingOffset({ reporting_utc_offset_minutes: null }), 300);
+});
+
+// Finding: web unit recalculation saved a different amount from its confirmation (the question showed 6 significant
+// digits, «Да» saved toFixed(4) of a float product). One decimal text now feeds both. Expected values hand-computed.
+import { convertedSaved, convertedShown, readUnitValue as readUnit } from "../../components/fix/fix-model";
+
+const unitCases: [string, string, string][] = [
+  // [cell, column unit, saved text] — power-of-ten factors move the decimal point of the typed digits.
+  ["12.34567 г", "kg", "0,01234567"],
+  ["12 кг", "g", "12000"],
+  ["1,23456789 кг", "g", "1234,56789"],
+  ["12.34567 кг", "t", "0,01234567"],
+  ["1.23456789 т", "kg", "1234,56789"],
+  ["1,5 т", "kg", "1500"],
+  ["12.34567 мг/с", "g/s", "0,01234567"],
+  ["1.23456789 г/с", "mg/s", "1234,56789"],
+  ["12.34567 мг", "g/s", "0,01234567"],
+  ["0 г", "kg", "0"],
+  ["-12,5 г", "kg", "-0,0125"],
+  ["-0 г", "kg", "0"],
+  // кг/ч ↔ г/с (factor 3.6) rounded once: four decimals, more only for small values (desktop fixValueText rule).
+  ["12.34567 кг/ч", "g/s", "3,4294"],
+  ["1.23456789 г/с", "kg/h", "4,4444"],
+  ["0,0001 кг/ч", "g/s", "0,000028"],
+  ["0 кг/ч", "g/s", "0"],
+  ["-3,6 кг/ч", "g/s", "-1"],
+];
+
+test("unit recalculation: «Да» saves the exact amount the question shows (unit pairs, long decimals, comma, zero, negative)", () => {
+  for (const [cell, column, saved] of unitCases) {
+    const read = readUnit(cell, column);
+    assert.ok(read, cell);
+    assert.equal(convertedSaved(read), saved, cell + " → " + column);
+    for (const lang of ["ru", "en"]) {
+      // Same digits: only grouping, the locale separator and the minus sign may differ.
+      let digits: string = convertedShown(read, lang).replace(/[\s  ]/g, "").replace("−", "-");
+      digits = lang === "en" ? digits.replace(/,/g, "") : digits.replace(",", ".");
+      assert.equal(digits, saved.replace(",", "."), `${cell} → ${column} (${lang})`);
+    }
+  }
+  assert.equal(convertedShown(readUnit("12.34567 г", "kg")!, "ru"), "0,01234567");
+  assert.equal(convertedShown(readUnit("12.34567 г", "kg")!, "en"), "0.01234567");
+  assert.equal(convertedShown(readUnit("-12,5 г", "kg")!, "ru"), "−0,0125");
+  assert.equal(convertedShown(readUnit("12.34567 кг/ч", "g/s")!, "ru"), "3,4294");
+});
+
+test("unit recalculation: the correction screen derives the question and «Да» from the one converted text", () => {
+  const source = fs.readFileSync(path.join(__dirname, "../../components/fix/FixScreen.tsx"), "utf8");
+  assert.doesNotMatch(source, /read\.result/);
+  assert.match(source, /convertedSaved\(read\)/);
+  assert.match(source, /convertedShown\(read, lang\)/);
+});
+
+test("unit recalculation: Web and Desktop save the same text for the same cell", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../../../desktop/ui/app.js"), "utf8");
+  const block = (start: string) => {
+    const at = app.indexOf(start);
+    assert.ok(at >= 0, start);
+    let depth = 0, i = app.indexOf("{", at);
+    for (; i < app.length; i++) { if (app[i] === "{") depth++; else if (app[i] === "}" && --depth === 0) break; }
+    return app.slice(at, i + 1);
+  };
+  const source = ["const FIX_RATE", "const FIX_MASS", "const FIX_TOKENS", "function readUnitValue(", "function fixConverted(", "function fixValueText("].map(block).join(";\n");
+  // Desktop «Да» saves fixConvertedSaved(read) = read.text with a decimal comma.
+  const desktop = new Function(source + "; return { readUnitValue, saved: read => read.text.replace('.', ',') };")() as
+    { readUnitValue: (text: string, column: string) => { text: string } | null; saved: (read: { text: string }) => string };
+  for (const [cell, column, saved] of unitCases) {
+    const read = desktop.readUnitValue(cell, column);
+    assert.ok(read, cell);
+    assert.equal(desktop.saved(read), saved, "desktop " + cell + " → " + column);
+    assert.equal(convertedSaved(readUnit(cell, column)!), desktop.saved(read), "web = desktop for " + cell);
+  }
 });

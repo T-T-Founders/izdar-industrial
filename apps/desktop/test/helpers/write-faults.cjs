@@ -35,7 +35,9 @@ function contents(file) {
   try {
     const tables = db.native.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(t => t.name);
     const schema = db.native.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all();
-    const rows = Object.fromEntries(tables.map(t => [t, db.native.prepare("SELECT * FROM \"" + t + "\" ORDER BY rowid").all()
+    // WITHOUT ROWID tables (the schema-18 rules tables) have no rowid; they are read in primary-key order.
+    const ordered = t => { try { return db.native.prepare("SELECT * FROM \"" + t + "\" ORDER BY rowid").all(); } catch { return db.native.prepare("SELECT * FROM \"" + t + "\"").all(); } };
+    const rows = Object.fromEntries(tables.map(t => [t, ordered(t)
       .map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v])))]));
     return JSON.stringify({ version: db.native.prepare("PRAGMA user_version").get().user_version, schema, rows });
   } finally { db.close(); }
@@ -79,13 +81,13 @@ async function baseline(folder) {
 // ---- statement faults ---------------------------------------------------------------------------
 const INJECTED = "injected statement failure";
 /**
- * Wraps run/exec/prepare of `target` (a DiskDatabase or its prototype): call `at` fails, before the statement
+ * Wraps run/exec/prepare/all of `target` (a DiskDatabase or its prototype): call `at` fails, before the statement
  * runs ("before") or after it ran ("after", statements that change the database only).
  */
 function inject(target, at, mode = "before", seen = null) {
   let count = 0, writes = 0;
   const originals = {};
-  for (const name of ["run", "exec", "prepare"]) {
+  for (const name of ["run", "exec", "prepare", "all"]) {
     originals[name] = Object.prototype.hasOwnProperty.call(target, name) ? target[name] : undefined;
     const call = target[name];
     target[name] = function(...args) {
@@ -139,7 +141,7 @@ async function assertUpgraded(folder, label, imports) {
   const store = await LocalStore.open(folder);
   try {
     assert.deepEqual(temporaries(folder), [], label + ": no temporary file is left");
-    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 16, label);
+    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 18, label);
     const list = store.imports();
     assert.equal(list.length, imports, label + ": every import is kept");
     for (const item of list) assert.equal(store.verifyImport(item.id).status, "verified", label + ": " + item.dataset.filename);

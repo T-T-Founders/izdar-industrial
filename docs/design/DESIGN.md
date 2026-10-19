@@ -1,222 +1,679 @@
-# DESIGN.md
+# IZDAR «Ясный журнал» — дизайн-система
 
-Shared by `apps/desktop/ui` and `apps/web`. Any new value is added here first.
+> Нумерация разделов сквозная по всему пакету. Где что лежит: 0–2, 4, 5, 23, 26, 29 → `00-RULES.md` · 3, 6–15, 20–22 → `DESIGN.md` · 16–19, 27 → `SCREENS.md` · 24 → `TEXTS.md` · 25 → `PLAN.md` · 28 → `CHECKS.md`. Ссылка «раздел N» или «N.M» ведёт в соответствующий файл.
 
-## Position
+## 3. Концепция «Ясный журнал»
 
-A measurement register that reads like a well-kept lab journal printed on blue-ruled office paper. Numbers and digests are the content. The chrome around them is quiet: one blue, tinted greys, a single mono face for anything that must be compared character by character.
+**Одна фраза:** «Аккуратная папка эколога: тёплая бумага, хвойно-зелёная печать, всё крупно и по порядку».
 
-## Why this is not an Anthropic cliché
+Что передаём:
 
-- **Not Cream & Terracotta:** the identity is the existing IZDAR blue, and the paper is a cool office white tinted with that blue. There is no serif and no warm accent.
-- **Not Cyber-Dark:** dark mode is a deep blue-grey of the same hue as the accent. Status colours are muted and never acid.
-- **Not Broadsheet:** radius is 4–8 px rather than 0, there are no hairline column rules or tracked mono eyebrows, and the mono face is reserved for data such as digests, codes and IDs.
-
-## Color tokens (OKLCH, hue 255–263)
-
-| Token | Light | Dark | Job |
-|---|---|---|---|
-| `--bg` | `oklch(96.8% .008 255)` | `oklch(16.8% .018 258)` | base page canvas |
-| `--bg-tint` | `oklch(95.4% .013 255)` | `oklch(15.2% .02 258)` | top ambient canvas tint |
-| `--surface` | `oklch(100% 0 0)` | `oklch(21.2% .022 258)` | opaque panels, tables, inputs |
-| `--surface-subtle` | `oklch(98.4% .005 255)` | `oklch(19.2% .02 258)` | table headers, stat cards, technical details |
-| `--surface-glass` | `oklch(99% .004 255 / .84)` | `oklch(20.5% .022 258 / .82)` | translucent sidebar & sticky notice |
-| `--fg` | `oklch(24% .042 262)` | `oklch(94% .012 255)` | primary text |
-| `--mute` | `oklch(48% .028 258)` | `oklch(73% .025 255)` | secondary text, column heads |
-| `--line` | `oklch(89.5% .015 255)` | `oklch(30% .024 258)` | borders, dividers |
-| `--line-strong` | `oklch(82% .022 255)` | `oklch(38% .03 258)` | control hover borders, active accents |
-| `--hover-soft` | `oklch(95.2% .014 256)` | `oklch(25% .028 258)` | restrained row, nav, and button hover |
-| `--accent` | `oklch(48% .19 263)` | `oklch(73% .13 258)` | the one action, the selected item |
-| `--accent-fg` | `oklch(99% 0 0)` | `oklch(18% .04 262)` | text on accent |
-| `--accent-soft` | `oklch(94.8% .028 258)` | `oklch(28.5% .048 260)` | active nav, focus halo, selected history item |
-| `--ok` | `oklch(50% .12 155)` | `oklch(76% .13 155)` | accepted, verified |
-| `--ok-soft` | `oklch(95.5% .028 155)` | `oklch(25% .04 155)` | verified seal & valid quality fill |
-| `--warn` | `oklch(55% .12 70)` | `oklch(81% .12 80)` | warnings |
-| `--warn-soft` | `oklch(96% .03 75)` | `oklch(26% .04 80)` | warning badge & intake note fill |
-| `--danger` | `oklch(52% .19 27)` | `oklch(71% .16 25)` | errors, mismatch |
-| `--danger-soft` | `oklch(95.8% .028 27)` | `oklch(25.5% .045 25)` | error badge & alert banner fill |
-| `--shadow-sm` | `0 1px 2px oklch(22% .03 258 / .04), 0 2px 6px oklch(22% .03 258 / .03)` | `0 1px 2px oklch(0% 0 0 / .22), 0 2px 6px oklch(0% 0 0 / .16)` | resting panels |
-| `--shadow` | `0 2px 6px oklch(22% .03 258 / .06), 0 8px 20px oklch(22% .03 258 / .05)` | `0 4px 12px oklch(0% 0 0 / .32), 0 10px 24px oklch(0% 0 0 / .24)` | sticky notice, mobile drawer |
-
-The status colours earn their place because a findings list is the product. Each one is used only on status marks, never as decoration.
-
-## Surface & glassmorphism policy (Industrial Fluent UI)
-
-- **Mica-inspired canvas:** `body` uses a top-to-bottom subtle ambient tint (`--bg-tint` → `--bg` over 260px) so `--surface` panels sit clearly above the workspace without heavy drop shadows.
-- **Selective frosted glass:** `backdrop-filter: blur(14px) saturate(1.15)` with `--surface-glass` is applied only to the persistent `.sidebar` and floating `.notice` / `.topbar` via `@supports`.
-- **Opaque data surfaces:** tables, forms, calculation outputs, reports, and remediation panels always use opaque `--surface` / `--surface-subtle` for readability and GPU efficiency on ordinary Windows business hardware.
-- **Fallbacks:** unsupported engines, `@media (prefers-reduced-transparency: reduce)`, and `@media (forced-colors: active)` fall back automatically to solid `--surface` with `backdrop-filter: none`.
-
-## Type roles
-
-| Role | Family | Weights | Size | Used for |
-|---|---|---|---|---|
-| Body | `system-ui, "Segoe UI Variable Text", "Segoe UI", Roboto, sans-serif` | 400/500/600/700 | 14px / 1.5 | UI, forms, tables |
-| Title | same | 700, tracking −0.02em | `clamp(20px, 1.2rem + .6vw, 26px)` | page title only |
-| Data | `ui-monospace, "Cascadia Mono", Consolas, monospace` | 400/600 | 12.5px, `tabular-nums` | digests, IDs, codes |
-
-No webfonts: Desktop is offline and its CSP is `font-src 'self'`. The system stack also renders Kazakh Cyrillic (ә, ғ, қ, ң, ө, ұ, ү, һ, і) natively on Windows and macOS.
-
-## Radius scale
-
-| Token | Value | Used on |
-|---|---|---|
-| `--r-0` | 0 | tables, the digest seal groups |
-| `--r-sm` | 6px | buttons, inputs, badges |
-| `--r-md` | 10px | panels |
-
-## Density
-
-Regular. The unit is 4px, and spacing steps are 4/8/12/16/20/24/32/40. Panels have 20/22px padding and 18px between them; the main column stops at 1200px so forms do not stretch across wide monitors.
-
-## Motion philosophy
-
-Motion appears only when state changes, and it shows what changed.
-
-Allowed:
-- view change: the first panels fade in with a 5px rise (200 ms, ease-out), 25 ms apart, capped at 75 ms
-- same-screen result reveal (`.result-reveal`): when a calculation, coverage check, report draft, finance scenario, approval packet, forecast run, gateway preview, intake mapping preview, or row-remediation form is newly loaded on the current screen, that single section fades in with a 4px rise once (180 ms) and does not replay on unrelated redraws or exports
-- active history selection (`.active-item`): the currently inspected calculation run, report revision, finance scenario, approval packet, or forecast run is highlighted in its history list
-- busy feedback: `#content[aria-busy=true]` gently accents `.page-head`; `#intake-form[data-preview-busy=true]` dims the preview table during column-mapping recalculation
-- the selected sidebar item grows a 3px accent bar (`scaleY`, 180 ms)
-- a disclosure (`<details>`) rotates its chevron and fades its content in (160 ms); a section kept open across a redraw does not replay it
-- notice arrives from the top (180 ms) and leaves the same way (160 ms); consecutive notices of the same severity update text without re-triggering layout reflow
-- the overview bars grow from the baseline once when the screen opens (400 ms, 18 ms stagger)
-- the edited row flashes `--accent-soft` once after a remediation is saved, and `.facts-updated` subtly highlights the updated summary counters
-- **signature:** after "Check file", the check-code groups confirm one by one (40 ms stagger)
-- theme switch: colours transition over 200 ms
-- controls: border, focus ring and background transition over 120 ms; button press is a 1px translate
-
-Budget: CSS only, `transform`/`opacity`/colour only, never layout properties, no `infinite` animation on Desktop, no permanent `will-change`, nothing runs while the screen is idle.
-
-Forbidden: hover scale, fade-up on scroll, looping shimmer on loaded data, pulsing dots. Everything collapses to instant under `prefers-reduced-motion: reduce`.
-
-## Signature (exactly one)
-
-**Name:** Digest seal.
-
-**What it is:** after the user presses "Check file" on the file report, a sentence says whether the file is unchanged, and the file's check code (SHA-256, 64 hex characters) appears in the data face as eight groups of eight characters, the way a notary writes a register number. The groups light up `--ok` left to right, or turn `--danger` on a mismatch. The code is never shown as standing text, because the worker does not need it until they ask for proof.
-
-**Why a competitor cannot take it:** it is the product's own proof of evidence made visible. Without stored source bytes and a re-hash there is nothing to animate.
-
-**What stays quiet:** stat numbers have no colour, panels have no icons, and the sidebar has no illustrations.
-
-## Layout concept
-
-A sidebar grouped in the order of the work — Overview, then **Data** (files, sources & periods, equipment data, corrections), **Calculations** (emissions calculation, forecast, cost scenarios), **Reporting** (reports, approvals) and **Settings** (companies & sites) — with one line icon per item. Then a header row with the page title and one primary action ("Upload file", only on the file screens), the company and site selectors under it, then the content. There is no breadcrumb because the sidebar already says where you are.
-
-```
-+------------+------------------------------------------+
-| IZDAR      | Title                          [Upload]  |
-| ▦ Overview | [company ▾] [site ▾]                     |
-| Data       |------------------------------------------|
-|  Files     | one-line note (what this is not)         |
-|  Sources   | +--------------------------------------+ |
-|  Equipment | | result: numbers, table               | |
-|  Corrections| | > Technical details  [Download …]    | |
-| Calculations| +--------------------------------------+ |
-| Reporting  | +--------------------------------------+ |
-| Settings   | | form                                  | |
-| RU KK EN ◐ | +--------------------------------------+ |
-+------------+------------------------------------------+
-```
-
-## Content model
-
-```
-BLOCK: Overview numbers
-JOB:   know how much is stored and how much needs attention
-SHAPE: one strip of four label/value pairs
-NOT:   four cards with captions repeating the label
-```
-```
-BLOCK: Recent imports
-JOB:   open the file you just loaded
-SHAPE: table, newest first, filename + date + accepted + errors
-NOT:   activity feed with avatars
-```
-```
-BLOCK: Import report
-JOB:   prove what was stored and what is wrong with it
-SHAPE: title, digest seal, 2 facts (accepted of total, errors / warnings), findings list, records table
-NOT:   4-card info grid with uppercase labels
-```
-```
-BLOCK: Findings
-JOB:   find the broken row
-SHAPE: list: row number, message, field badge
-NOT:   alert boxes
-```
-
-## Uniqueness tests
-
-1. *Swap logo, name and two accents — still plausible for another company?* Not on the report screen: the digest seal, the row-level findings and the ПЭК export belong to this product only. The overview alone would be generic, which is why it was cut down to one strip and one table.
-2. *Would this palette appear for a generic "modern SaaS" prompt?* Blue is the existing brand, not a default pick. To keep it from reading as generic SaaS blue, the neutrals are tinted to the same hue and there is no gradient or purple.
-
-## Domain artifact on the page
-
-The SHA-256 digest seal.
-
-## States that exist
-
-- [x] empty: one sentence plus one action
-- [x] error: instructs the user what to do
-- [x] loading: skeleton on web, the instant local read on desktop
-- [x] overflow: long filenames wrap, digests break into groups, tables scroll inside their own container
-- [x] zero data
-- [x] mobile ~390 px (web)
-- [x] `:focus-visible`
-- [x] `prefers-reduced-motion`
-
-## Chanel check
-
-Removed before shipping: the "LOCAL INDUSTRIAL ANALYTICS" hero, the privacy box, the cloud pill, eyebrows above every panel, breadcrumbs, captions under stat numbers and the fake avatar.
-
-## Copy rule: the 40-year-old shift worker
-
-Every visible string must pass one question: would a plant worker who loads a file once a week need this to do the job? If not, it goes.
-
-- Removed: version and "offline" line, the regulatory disclaimer footer, the database path, hash snippets in lists, import UUIDs, contract codes (`negative_value`) and column badges on findings, the hash and import-ID columns in the correction log, explanatory notes under thresholds, the audit chain and remediation, totals that add up rows across overlapping files, "норма" badges on every valid row.
-- Renamed: "Импорт" → "Файл / Загрузить файл", "Проверить целостность" → "Проверить файл", "Журнал исправлений" → "Исправления".
-- Kept: what tells the worker which rows are broken and lets them fix those rows.
-
-### Plain words (1.0 simplification)
-
-The audience is environmental engineers, not developers. Visible labels use their words:
-
-| Instead of | Say |
+| Качество | Как выражено |
 |---|---|
-| SHA-256, hash, digest | check code — only inside "Technical details", as «Контрольный код (SHA-256)» |
-| Export JSON / XLSX · Export snapshot | Download data / Download Excel |
-| Sheet XLSX / Sheet CSV | PEK sheet · Excel / PEK sheet for import (CSV) |
-| Save JSON package / Open JSON package | Download review package / Open equipment file |
-| snapshot, run, stream, binding, revision, successor | calculation, source and pollutant, what a row measures, version |
-| Industrial accounting / Gateway / Report drafts | Emissions calculation / Equipment data / Reports |
-| ISO 8601, UTC offset, IANA zone | an example placeholder (`2026-10-01T00:00+05:00`) and "time zone" |
-| `interval-mass-v1` and other algorithm ids | Mass per interval, Concentration × flow, … |
+| Доверие и спокойствие | Тёплый светлый фон вместо холодного серо-синего. Один глубокий хвойный цвет для действий. Нет неона, градиентов и «стекла». |
+| Простота | 5 разделов вместо 11. На экране одно главное действие. Технику (хеши, UTC, коды) не показываем, она лежит под «Подробнее». |
+| Читаемость | Базовый шрифт 17px, межстрочный интервал 1.6, контраст основного текста от 13:1 (AAA). Кнопки высотой 48–56px. |
+| Экология без кича | Знак «лист» и хвойный зелёный — единственный акцент. Голубая капля есть только в знаке логотипа. Никаких листиков и планет на каждом экране. |
+| Плавность без суеты | Короткие (120–280мс) анимации появления и подтверждения. Анимируются только `transform` и `opacity`. |
 
-**Technical details pattern.** Check codes, algorithm versions, authors and chain information live in one collapsed «Технические сведения» block per result. Optional evidence fields (gas flow, document check codes for typed company details) sit in a collapsed group inside their form; required fields are never collapsed. Dropdowns and history lines name items by date, never by a hash prefix.
+Чего избегаем: тёмной «хакерской» эстетики, моноширинного шрифта в основном интерфейсе, капслока и трекинга, мелких серых подписей, иконок без текста, отрицательных оговорок («Не является…»), модальных окон поверх модальных окон.
 
-**One-line notes.** Each screen states once, in one short muted line, what its result is not (not official, not signed, not a tax). These lines are required by the product policy and are shortened, never removed. Standing hints that repeat a label are removed; a "first N shown" note appears only when the limit is actually reached.
+## 6. Дизайн-токены (вставить как есть)
 
-## Stage 7 desktop workflow and accessibility
+Десктоп: заменить строки 1–50 `apps/desktop/ui/styles.css`. Веб: заменить строки 1–45 `apps/web/app/globals.css` (в вебе шрифт подключается через `next/font/local`, поэтому `@font-face` из блока убрать и задать `--font: var(--font-inter), "Segoe UI", system-ui, sans-serif`). После замены удалить или переименовать старые токены (`--bg`, `--fg`, `--accent`, `--mute`, `--line`, `--ok`…) во всех правилах. Старые имена не оставлять, алиасы не делать.
 
-The overview adds one scoped work route (files → periods → Core → report draft →
-internal review). Counts are plain metadata, never approval/readiness checkmarks.
-The period is explicit; files/periods are site-wide, downstream counts are per
-selected period. No new colour or typography token is introduced.
+```css
+/* IZDAR «Ясный журнал» — дизайн-токены v2. Единый источник: docs/design/DESIGN.md.
+   Цветовые литералы допускаются только в этом блоке. */
+@font-face {
+  font-family: "Inter";
+  src: url("./fonts/InterVariable.woff2") format("woff2");   /* web: /fonts/InterVariable.woff2 */
+  font-weight: 100 900; font-style: normal; font-display: swap;
+}
+:root {
+  /* Цвет: светлая тема (по умолчанию) */
+  --c-bg: #F7F6F2;            /* тёплая «бумага» — фон окна */
+  --c-surface: #FFFFFF;       /* карточки, таблицы, поля */
+  --c-surface-2: #EFEEE8;     /* шапка таблицы, вторичные блоки */
+  --c-ink: #1B2B28;           /* основной текст, 14.8:1 на белом */
+  --c-ink-2: #4D5C58;         /* вторичный текст, 7.0:1 на белом */
+  --c-line: #DCDAD2;          /* декоративные разделители */
+  --c-line-strong: #7E8A86;   /* рамки полей и чекбоксов, 3.6:1 */
+  --c-primary: #0B6B57;       /* хвойный: главная кнопка, ссылки, активный пункт */
+  --c-primary-hover: #085244;
+  --c-primary-soft: #E4F2EC;
+  --c-on-primary: #FFFFFF;
+  --c-sky: #8EC3EC;           /* ТОЛЬКО капля в знаке логотипа; в интерфейсе не используется */
+  --c-ok: #1E6E3E;      --c-ok-soft: #E6F4EA;
+  --c-warn: #7A4F00;    --c-warn-soft: #FFF2D3;
+  --c-danger: #A8261B;  --c-danger-soft: #FDECEA;
+  --c-neutral: #4D5C58; --c-neutral-soft: #EFEEE8; /* «Черновик», «На проверке», подсказки; синего второго акцента нет */
+  --c-focus: #085244;   /* кольцо фокуса 3px, тёмный хвойный */
+  --c-scrim: rgb(27 43 40 / .40);
 
-Use existing 8/12/16/24px spacing. Route columns have a 170px minimum; below 760px
-CSS viewport width the sidebar uses 180px and the main gutter 16px. Metadata
-lists stack at this width. A 1100px Windows window at 200% zoom must keep the
-page within its viewport, with wide tables scrolling inside named regions.
+  /* Типографика */
+  --font: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace; /* только в «Подробнее» */
+  --fs-sm: 15px;   /* подписи, мета; меньше не использовать */
+  --fs-base: 17px; /* весь основной текст, поля, таблицы */
+  --fs-lg: 20px;   /* h3, заголовки карточек */
+  --fs-xl: 24px;   /* h2 */
+  --fs-2xl: 30px;  /* h1, заголовок экрана */
+  --fs-num: 36px;  /* крупные итоговые числа */
+  --lh-tight: 1.25; --lh-base: 1.6;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
 
-A focus-visible skip button (8px top/left, 8px × 12px padding) focuses the title
-without changing the trusted file URL. Same-screen redraws preserve keyboard
-position; new pages focus the heading. Form errors name and describe fields,
-status and error announcements differ, captions/column headers name tables,
-and scroll regions join Tab order only when they overflow. The sidebar itself
-scrolls on short windows so language/theme/backup controls stay reachable.
-Reduced-motion preference applies to programmatic scrolling as well as CSS;
-forced-colour selection has a visible outline independent of background colour.
-Automated checks do not replace Windows screen-reader and native Kazakh review.
+  /* Отступы, шаг 4px */
+  /* Сетка 8pt: между секциями --s-7 (48), padding карточки --s-5 (24), между карточками 16–24, заголовок секции → контент 16 */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --control-h: 48px;     /* высота кнопок и полей */
+  --control-h-lg: 56px;  /* главная кнопка экрана */
+  --row-h: 64px;         /* строка списка файлов */
+  --hit-min: 44px;       /* минимальная зона нажатия */
+  --content-max: 1120px; --text-max: 68ch; --sidebar-w: 264px;
+
+  /* Радиусы */
+  --r-sm: 8px;    /* поля, плашки внутри таблиц */
+  --r-md: 12px;   /* кнопки, карточки */
+  --r-lg: 16px;   /* диалоги, большие блоки, логотип */
+  --r-pill: 999px;/* плашки статуса */
+
+  /* Тени: тёплые, мягкие, максимум 3 уровня */
+  --sh-1: 0 1px 2px rgb(27 43 40 / .06), 0 1px 3px rgb(27 43 40 / .04);
+  --sh-2: 0 2px 4px rgb(27 43 40 / .05), 0 8px 24px rgb(27 43 40 / .08);
+  --sh-3: 0 12px 40px rgb(27 43 40 / .16);
+  --focus-ring: 0 0 0 3px var(--c-surface), 0 0 0 6px var(--c-focus);
+
+  /* Движение: только transform и opacity */
+  --d-fast: 120ms;   /* нажатие, наведение */
+  --d-base: 200ms;   /* появление экрана, вкладки, плашки */
+  --d-slow: 280ms;   /* диалог, боковая панель, раскрытие «Подробнее» */
+  --d-draw: 400ms;   /* галочка успеха импорта «рисуется» линией */
+  --d-reveal: 480ms; /* ТОЛЬКО полоса прогресса загрузки файла; графики растут за --d-slow (280мс) */
+  --stagger: 40ms;   /* задержка между карточками, максимум 4 шага */
+  --ease-out: cubic-bezier(.22, 1, .36, 1);     /* вход */
+  --ease-in: cubic-bezier(.4, 0, 1, 1);         /* выход */
+  --ease-inout: cubic-bezier(.65, 0, .35, 1);   /* перемещение */
+  --lift: translateY(8px);   /* стартовая позиция при появлении */
+  --press: scale(.98);       /* нажатие кнопки */
+
+  /* Слои */
+  --z-base: 0; --z-raised: 2; --z-sticky: 5; --z-tooltip: 20; --z-toast: 30; --z-dialog: 40; --z-dropzone: 50;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --c-bg: #141B19; --c-surface: #1C2522; --c-surface-2: #222D29;
+  --c-ink: #E8EEEA; --c-ink-2: #A9B6B1;
+  --c-line: #2E3A36; --c-line-strong: #6F7D78;
+  --c-primary: #5FD0B0; --c-primary-hover: #7FE0C4; --c-primary-soft: #17342D; --c-on-primary: #0B1F1A;
+  --c-ok: #7FD99A;     --c-ok-soft: #173322;
+  --c-warn: #F2C46B;   --c-warn-soft: #3A2E12;
+  --c-danger: #FF9B8F; --c-danger-soft: #3D1F1C;
+  --c-neutral: #A9B6B1; --c-neutral-soft: #222D29;
+  --c-focus: #7FE0C4;  --c-scrim: rgb(0 0 0 / .55);
+  --sh-1: 0 1px 2px rgb(0 0 0 / .30);
+  --sh-2: 0 4px 16px rgb(0 0 0 / .35);
+  --sh-3: 0 16px 48px rgb(0 0 0 / .50);
+  color-scheme: dark;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --d-fast: 0ms; --d-base: 0ms; --d-slow: 0ms; --d-draw: 0ms; --d-reveal: 0ms; --stagger: 0ms; --lift: none; --press: none; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+/* Переключатель «Анимации: Выключены» в Настройках */
+:root[data-motion="off"] { --d-fast: 0ms; --d-base: 0ms; --d-slow: 0ms; --d-draw: 0ms; --d-reveal: 0ms; --stagger: 0ms; --lift: none; --press: none; }
+:root[data-motion="off"] *, :root[data-motion="off"] *::before, :root[data-motion="off"] *::after { animation: none !important; transition: none !important; }
+@media (forced-colors: active) {
+  .btn, .field input, .field select, .status { border: 1px solid CanvasText; }
+  .nav-item[aria-current="page"] { outline: 2px solid Highlight; }
+}
+```
+
+Таблица соответствия старых токенов новым (для поиска и замены по CSS):
+
+| Старый | Новый | | Старый | Новый |
+|---|---|---|---|---|
+| `--bg`, `--bg-tint` | `--c-bg` (градиент фона убрать) | | `--accent` | `--c-primary` |
+| `--surface` | `--c-surface` | | `--accent-fg` | `--c-on-primary` |
+| `--surface-subtle`, `--surface-glass` | `--c-surface-2` (стекло убрать) | | `--accent-soft`, `--hover-soft` | `--c-primary-soft` / `--c-surface-2` |
+| `--fg` | `--c-ink` | | `--ok`, `--ok-soft` | `--c-ok`, `--c-ok-soft` |
+| `--mute` | `--c-ink-2` | | `--warn`, `--warn-soft` | `--c-warn`, `--c-warn-soft` |
+| `--line` | `--c-line` | | `--danger`, `--danger-soft` | `--c-danger`, `--c-danger-soft` |
+| `--line-strong` | `--c-line-strong` | | `--r-sm` 6 / `--r-md` 10 | `--r-sm` 8 / `--r-md` 12 / `--r-lg` 16 |
+| `--shadow-sm`, `--shadow` | `--sh-1`, `--sh-2` | | `--ease` | `--ease-out` |
+| `--mono` | `--font-mono` (только в «Подробнее») | | `--scrim` (веб) | `--c-scrim` |
+
+## 7. Шрифт Inter: подключение и сабсет
+
+**Шрифт: Inter** (Rasmus Andersson, лицензия **SIL Open Font License 1.1**, можно встраивать в коммерческое приложение). Нужен один файл `InterVariable.woff2` (вес 100–900, около 340 КБ). Если подмножество ограничить латиницей, кириллицей и Cyrillic Extended, файл займёт примерно 120 КБ.
+- **Проверено по cmap шрифта:** в Inter есть все казахские буквы: Ә ә, Ғ ғ, Қ қ, Ң ң, Ө ө, Ұ ұ, Ү ү, Һ һ, І і. **Manrope не подходит:** в нём нет Ә, Ғ, Қ, Ң, Ө, Ұ, Ү, Һ (проверено на Manrope-VariableFont).
+- **Подключение только локально.** CSP десктопа `font-src 'self'` (`apps/desktop/ui/index.html:6`), CDN запрещены. Десктоп: `apps/desktop/ui/fonts/InterVariable.woff2`. Веб: `apps/web/public/fonts/InterVariable.woff2` через `next/font/local`. Рядом положить `OFL.txt`.
+- Для чисел используется `font-variant-numeric: tabular-nums` в Inter. Моноширинный шрифт остаётся только внутри «Подробнее» (отпечаток файла).
+
+**Как подключить (одинаково в двух приложениях):**
+1. Скачать официальный релиз Inter 4.x (github.com/rsms/inter, файл `InterVariable.woff2` и `LICENSE.txt` → положить как `OFL.txt`). Шрифт кладётся в репозиторий, из сети в рантайме ничего не грузится.
+2. Сделать подмножество (Latin, Latin-1, Cyrillic, Cyrillic Extended, знаки ₸ № ³ и типографика), чтобы файл весил около 120 КБ:
+```bash
+pip install fonttools brotli
+pyftsubset InterVariable.woff2 --flavor=woff2 --output-file=InterVariable.woff2.subset \
+  --unicodes="U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0400-04FF,U+0500-052F,U+2000-206F,U+20B8,U+2116,U+2190-2193,U+2212,U+2215" \
+  --layout-features="kern,liga,calt,tnum,case,ccmp,locl,mark,mkmk" --drop-tables+=DSIG
+mv InterVariable.woff2.subset InterVariable.woff2
+```
+   Проверить, что в подмножестве есть `Ә ә Ғ ғ Қ қ Ң ң Ө ө Ұ ұ Ү ү Һ һ І і` (например, `fc-query` или открыть тестовую страницу). Фича `tnum` обязательна: на ней держатся `tabular-nums`.
+3. Десктоп: `apps/desktop/ui/fonts/InterVariable.woff2` + `OFL.txt`; `@font-face` в начале `apps/desktop/ui/styles.css` (блок в разделе 6). CSP `font-src 'self'` в `apps/desktop/ui/index.html` не трогать — локальный файл ему соответствует.
+4. Веб: `apps/web/public/fonts/InterVariable.woff2` + `OFL.txt`; в `apps/web/app/layout.tsx` — `next/font/local` (шаг 1.3 плана), `@font-face` из блока токенов в вебе не нужен.
+5. Запасной стек на случай, если шрифт не загрузился: `"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif` (уже в `--font`).
+
+## 8. Логотип
+
+### 8.1. Идея
+**Знак «Лист и след».** IZDAR созвучно казахскому «іздер» («следы»). Знак — белый лист на хвойном скруглённом квадрате. Прожилка листа — ровная линия: это и жилка, и график учёта. Голубая капля в углу — воздух и вода. Знак читается и в 16px (иконка вкладки), и в 512px (иконка установщика).
+
+- **Знак:** квадрат 64×64, радиус 16, цвет `#0B6B57`. Белый лист по диагонали, прожилка того же хвойного цвета 3.5px со скруглёнными концами, капля `#8EC3EC` r = 4.5.
+- **Словесный знак:** «IZDAR», Inter Bold 700, межбуквенный интервал +0.02em, цвет `--c-ink`. Под ним дескриптор «Экологическая отчётность» (KK «Экологиялық есептілік», EN «Environmental reporting»), Inter Medium 500, 13–15px, цвет `--c-ink-2`.
+- **Охранное поле:** не меньше 1/4 ширины знака со всех сторон. **Минимальный размер:** 16px (знак), 120px (знак со словом).
+- **Нельзя:** перекрашивать лист, добавлять тени и градиенты, вращать знак, ставить его на насыщенный фон, кроме белого и `--c-bg`.
+- **Тёмная тема:** знак не меняется (квадрат остаётся `#0B6B57`), слово «IZDAR» становится `--c-ink` тёмной темы.
+
+### 8.2. SVG знака (сохранить как `apps/desktop/build/icon.svg` и `apps/web/app/icon.svg`)
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="izdar-logo-title">
+  <title id="izdar-logo-title">IZDAR — экологическая отчётность</title>
+  <rect width="64" height="64" rx="16" fill="#0B6B57"/>
+  <path d="M15 49C15 30 28 15 49 15c0 19-13 34-34 34z" fill="#FFFFFF"/>
+  <path d="M19.5 44.5C26 38 33 31 41.5 22.5" fill="none" stroke="#0B6B57" stroke-width="3.5" stroke-linecap="round"/>
+  <circle cx="47.5" cy="47.5" r="4.5" fill="#8EC3EC"/>
+</svg>
+```
+
+### 8.3. Горизонтальный логотип для боковой панели и входа
+Текст набран шрифтом Inter. Шрифт подключён локально, поэтому текст в SVG рендерится правильно. Для печати и иконок установщика текст нужно перевести в кривые.
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 56" width="248" height="56" role="img" aria-label="IZDAR — экологическая отчётность">
+  <g transform="scale(.875)">
+    <rect width="64" height="64" rx="16" fill="#0B6B57"/>
+    <path d="M15 49C15 30 28 15 49 15c0 19-13 34-34 34z" fill="#FFFFFF"/>
+    <path d="M19.5 44.5C26 38 33 31 41.5 22.5" fill="none" stroke="#0B6B57" stroke-width="3.5" stroke-linecap="round"/>
+    <circle cx="47.5" cy="47.5" r="4.5" fill="#8EC3EC"/>
+  </g>
+  <text x="68" y="27" font-family="Inter, Segoe UI, sans-serif" font-size="24" font-weight="700" letter-spacing=".5" fill="currentColor">IZDAR</text>
+  <text x="68" y="47" font-family="Inter, Segoe UI, sans-serif" font-size="13" font-weight="500" fill="#4D5C58">Экологическая отчётность</text>
+</svg>
+```
+**Старый синий `#2475FE` удаляется из проекта полностью**: из `apps/desktop/ui/index.html:16`, `apps/desktop/build/icon.svg`, `apps/desktop/src/demo-splash.cjs:22` и генератора иконок `scripts/make-desktop-icons.py:14,27`. В новой палитре синего акцента нет.
+
+Где заменить: `apps/desktop/build/icon.svg` (из него пересобрать `icon.png` 512, `icon.ico` 16–256, `icon.icns`, `build/appx/*`), инлайн-SVG `.brand-mark` в `apps/desktop/ui/index.html:16`, `apps/web/components/Wordmark.tsx` (сейчас квадрат с текстом «IZ»), favicon веба `apps/web/app/icon.svg` (новый файл), цвет полоски загрузки в `apps/desktop/src/demo-splash.cjs:22` (`#2475FE` → `#0B6B57`).
+
+## 9. Палитра и контраст
+
+Принцип: **один акцент — хвойный зелёный**, нейтральные серые и **три цвета статуса** (ok, warn, danger). **Синего второго акцента нет**: ни в баннерах, ни в подсказках, ни в плашках, ни в фокусе. Статусные цвета используются только в плашках, баннерах и иконках статуса, никогда как украшение. Цвет никогда не единственный носитель смысла: у статуса всегда есть иконка и слово.
+
+### 9.1. Светлая тема (основная)
+| Токен | HEX | Назначение |
+|---|---|---|
+| `--c-bg` | `#F7F6F2` | Фон окна, тёплая бумага |
+| `--c-surface` | `#FFFFFF` | Карточки, таблицы, поля |
+| `--c-surface-2` | `#EFEEE8` | Шапка таблицы, вторичные блоки, неактивные вкладки |
+| `--c-ink` | `#1B2B28` | Основной текст и заголовки |
+| `--c-ink-2` | `#4D5C58` | Подписи, подсказки |
+| `--c-line` | `#DCDAD2` | Разделители (декоративные, не единственная граница поля) |
+| `--c-line-strong` | `#7E8A86` | Рамки полей, чекбоксов, радиокнопок |
+| `--c-primary` | `#0B6B57` | Главная кнопка, ссылки, активный пункт меню |
+| `--c-primary-hover` | `#085244` | Наведение и нажатие |
+| `--c-primary-soft` | `#E4F2EC` | Фон активного пункта меню, выбранной строки |
+| `--c-sky` | `#8EC3EC` | **Только капля в знаке логотипа.** В интерфейсе не используется. Вторая серия на графиках — `--c-primary-soft` с обводкой `--c-primary` |
+| `--c-ok` / `--c-ok-soft` | `#1E6E3E` / `#E6F4EA` | «В порядке», «Готово», «Согласовано» |
+| `--c-warn` / `--c-warn-soft` | `#7A4F00` / `#FFF2D3` | «Нужно исправить», «Проверьте», «Близко к лимиту», «Скоро срок», ошибки в полях |
+| `--c-danger` / `--c-danger-soft` | `#A8261B` / `#FDECEA` | **Только** «Превышен лимит», «Срок истекает», «Данные файла изменились», удаление. Строки с ошибками и ошибки ввода красным не красятся |
+| `--c-neutral` / `--c-neutral-soft` | `#4D5C58` / `#EFEEE8` | «Черновик», «На проверке», подсказки, лимит загрузки, дедлайн > 7 дней |
+| `--c-focus` | `#085244` | Кольцо фокуса клавиатуры 3px (тёмный хвойный) |
+
+### 9.2. Тёмная тема (выбирается в «Настройках», по умолчанию — как в системе)
+| Токен | HEX | | Токен | HEX |
+|---|---|---|---|---|
+| `--c-bg` | `#141B19` | | `--c-primary` | `#5FD0B0` |
+| `--c-surface` | `#1C2522` | | `--c-primary-hover` | `#7FE0C4` |
+| `--c-surface-2` | `#222D29` | | `--c-primary-soft` | `#17342D` |
+| `--c-ink` | `#E8EEEA` | | `--c-on-primary` | `#0B1F1A` |
+| `--c-ink-2` | `#A9B6B1` | | `--c-ok` / soft | `#7FD99A` / `#173322` |
+| `--c-line` | `#2E3A36` | | `--c-warn` / soft | `#F2C46B` / `#3A2E12` |
+| `--c-line-strong` | `#6F7D78` | | `--c-danger` / soft | `#FF9B8F` / `#3D1F1C` |
+| `--c-focus` | `#7FE0C4` | | `--c-neutral` / soft | `#A9B6B1` / `#222D29` |
+
+### 9.3. Контраст WCAG 2.2 (посчитано по формуле относительной яркости)
+Порог: обычный текст AA ≥ 4.5:1, AAA ≥ 7:1; крупный текст и элементы интерфейса ≥ 3:1.
+
+| Пара | Цвет текста | Фон | Контраст | Уровень |
+|---|---|---|---|---|
+| Основной текст | `--c-ink` #1B2B28 | `--c-bg` #F7F6F2 | 13.65:1 | AAA |
+| Основной текст на карточке | `--c-ink` #1B2B28 | `--c-surface` #FFFFFF | 14.76:1 | AAA |
+| Текст в шапке таблицы | `--c-ink` #1B2B28 | `--c-surface-2` #EFEEE8 | 12.70:1 | AAA |
+| Вторичный текст | `--c-ink-2` #4D5C58 | `--c-bg` #F7F6F2 | 6.50:1 | AA |
+| Вторичный текст на карточке | `--c-ink-2` #4D5C58 | `--c-surface` #FFFFFF | 7.03:1 | AAA |
+| Белый текст на главной кнопке | `#FFFFFF` #FFFFFF | `--c-primary` #0B6B57 | 6.45:1 | AA |
+| Белый текст на кнопке при наведении | `#FFFFFF` #FFFFFF | `--c-primary-hover` #085244 | 9.13:1 | AAA |
+| Ссылка, активный пункт меню | `--c-primary` #0B6B57 | `--c-surface` #FFFFFF | 6.45:1 | AA |
+| Активный пункт меню на мягком фоне | `--c-primary-hover` #085244 | `--c-primary-soft` #E4F2EC | 7.92:1 | AAA |
+| Плашка «В порядке» | `--c-ok` #1E6E3E | `--c-ok-soft` #E6F4EA | 5.51:1 | AA |
+| Плашка «Нужно исправить» / «Проверьте» | `--c-warn` #7A4F00 | `--c-warn-soft` #FFF2D3 | 6.41:1 | AA |
+| Плашка «Превышен лимит» | `--c-danger` #A8261B | `--c-danger-soft` #FDECEA | 6.21:1 | AA |
+| Плашка «Черновик» / нейтральная | `--c-neutral` #4D5C58 | `--c-neutral-soft` #EFEEE8 | 6.05:1 | AA |
+| Плашка доверия (зелёная) | `--c-primary-hover` #085244 | `--c-primary-soft` #E4F2EC | 7.92:1 | AAA |
+| Белый текст на кнопке «Удалить» | `#FFFFFF` #FFFFFF | `--c-danger` #A8261B | 7.10:1 | AAA |
+| Рамка поля ввода (не текст, нужно ≥ 3:1) | `--c-line-strong` #7E8A86 | `--c-surface` #FFFFFF | 3.58:1 | AA для крупного текста и элементов (≥3:1) |
+| Кольцо фокуса (не текст, нужно ≥ 3:1) | `--c-focus` #085244 | `--c-bg` #F7F6F2 | 8.44:1 | AAA |
+| Тёмная тема: основной текст | `--c-ink` #E8EEEA | `--c-bg` #141B19 | 14.87:1 | AAA |
+| Тёмная тема: текст на карточке | `--c-ink` #E8EEEA | `--c-surface` #1C2522 | 13.35:1 | AAA |
+| Тёмная тема: вторичный текст | `--c-ink-2` #A9B6B1 | `--c-surface` #1C2522 | 7.49:1 | AAA |
+| Тёмная тема: текст на главной кнопке | `--c-on-primary` #0B1F1A | `--c-primary` #5FD0B0 | 9.09:1 | AAA |
+| Тёмная тема: «В порядке» | `--c-ok` #7FD99A | `--c-surface` #1C2522 | 9.19:1 | AAA |
+| Тёмная тема: «Нужно исправить» / «Проверьте» | `--c-warn` #F2C46B | `--c-surface` #1C2522 | 9.64:1 | AAA |
+| Тёмная тема: «Превышен лимит» | `--c-danger` #FF9B8F | `--c-surface` #1C2522 | 7.73:1 | AAA |
+| Тёмная тема: нейтральная плашка | `--c-neutral` #A9B6B1 | `--c-neutral-soft` #222D29 | 6.79:1 | AA |
+| Тёмная тема: кольцо фокуса | `--c-focus` #7FE0C4 | `--c-bg` #141B19 | 11.13:1 | AAA |
+
+Вывод: весь основной текст проходит AAA. Вторичный текст, кнопки и плашки проходят как минимум AA. Правило для агентов: **текст цветом `--c-sky`, `--c-line` или `--c-line-strong` запрещён**. Плейсхолдер в поле пишется цветом `--c-ink-2`, а не светло-серым.
+
+## 10. Типографика
+
+| Роль | Размер / интервал | Вес | Где |
+|---|---|---|---|
+| Заголовок экрана h1 | 30px / 1.25, −0.01em | 700 | Один на экран |
+| Раздел h2 | 24px / 1.3 | 600 | Заголовки карточек-разделов |
+| Подраздел h3 | 20px / 1.35 | 600 | Заголовок карточки, шага мастера |
+| **Основной текст** | **17px / 1.6** | 400 | Текст, поля, таблицы, меню |
+| Кнопка | 17px / 1.2 | 600 | Все кнопки; главная кнопка экрана 18px |
+| Подпись поля | 16px / 1.4 | 600 | Над полем, никогда внутри него |
+| Подсказка, мета | 15px / 1.5 | 400, `--c-ink-2` | Под полем, даты в списках. **Меньше 15px нельзя** |
+| Крупное число | 36px / 1.1, tabular-nums | 700 | Итоги на главной и в расчёте |
+
+Правила:
+- Длина строки не больше 68 символов (`--text-max`).
+- Без КАПСЛОКА. Исключение — аббревиатуры ПЭК, ФНО, БИН.
+- Без курсива для смысла.
+- Выравнивание по левому краю. Числа в таблицах — по правому, с пробелом между разрядами (`12 345,6`), десятичная запятая для RU и KK.
+- Пользователь может увеличить масштаб в «Настройках» («Размер текста»: Обычный 17 / Крупный 19 / Очень крупный 21). Это меняет `html { font-size }`. Все размеры задавать в `rem` от 17px, кроме рамок.
+
+## 11. Сетка 8pt, отступы, радиусы, тени, слои
+
+- **Сетка 8pt:** между секциями экрана 48px; padding внутри карточек 24px; между карточками 16–24px; от заголовка секции до контента 16px; строки списка файлов не ниже 64px (`--row-h`); список файлов на всю ширину контента; контент до 1120px и центрирован на широких экранах. Значения 4/12px — только для микро-зазоров (иконка и текст).
+- **Шаг 4px:** `--s-1` 4 · `--s-2` 8 · `--s-3` 12 · `--s-4` 16 · `--s-5` 24 · `--s-6` 32 · `--s-7` 48 · `--s-8` 64.
+  - Внутри карточки 24px.
+  - Между карточками 24px.
+  - Между полем и следующим полем 20–24px.
+  - Поля экрана: 32px по бокам, 48px на широких экранах.
+- **Размеры управления:**
+  - кнопки и поля 48px в высоту, главная кнопка экрана 56px;
+  - зона нажатия не меньше 44×44px;
+  - чекбокс и радио 24px;
+  - строка таблицы не ниже 52px.
+- **Ширина контента** не больше 1120px. Боковая панель 264px. На ширине меньше 960px боковая панель сворачивается в верхнюю полосу с кнопкой «Меню» (иконка вместе со словом).
+- **Радиусы:**
+  - `--r-sm` 8px: поля, мелкие плашки;
+  - `--r-md` 12px: кнопки, карточки;
+  - `--r-lg` 16px: диалоги, большая зона загрузки, знак логотипа;
+  - `--r-pill` 999px: плашки статуса.
+- **Тени (тёплые, не синие):**
+  - `--sh-1`: карточки в покое;
+  - `--sh-2`: наведённая карточка, выпадающий список, уведомление;
+  - `--sh-3`: диалог.
+  
+  Без размытия фона (`backdrop-filter` убрать): оно нагружает GPU на офисных ПК.
+
+**Слои (z-index):** используются только эти значения, через токены из раздела 6:
+
+| Токен | Значение | Что |
+|---|---|---|
+| `--z-base` | 0 | обычный поток |
+| `--z-raised` | 2 | полоска активного пункта меню |
+| `--z-sticky` | 5 | липкая панель инструментов «Исправить», шапки таблиц |
+| `--z-tooltip` | 20 | тултипы, выпадающие списки |
+| `--z-toast` | 30 | тост |
+| `--z-dialog` | 40 | подложка и диалог |
+| `--z-dropzone` | 50 | полноэкранная зона перетаскивания (поверх всего) |
+
+## 12. Компоненты
+
+Общее правило: **у каждого экрана одна главная кнопка** (`.btn-primary`). Остальные действия — вторичные кнопки или ссылки. Опасные действия всегда спрашивают подтверждение простым языком: «Удалить файл «март.xlsx»? Его можно будет загрузить снова».
+
+### 12.1. Кнопки
+| Вид | Вид в покое | Наведение / нажатие | Когда |
+|---|---|---|---|
+| `btn-primary` | Фон `--c-primary`, текст белый 600, высота 48 (главная 56), радиус 12, иконка слева 20px | Фон `--c-primary-hover`; нажатие `transform: scale(.98)` за 120мс | Одно главное действие экрана |
+| `btn-secondary` | Белый фон, рамка 1.5px `--c-line-strong`, текст `--c-ink` | Фон `--c-surface-2` | «Отмена», «Назад», второстепенное |
+| `btn-ghost` | Без рамки, текст `--c-primary`, подчёркивание при наведении | — | «Подробнее», «Показать все» |
+| `btn-danger` | Фон `--c-danger`, текст белый | Темнее на 8% | Только в диалоге подтверждения удаления |
+| Неактивная | `opacity:.5`, курсор `not-allowed`; **рядом текст, почему нельзя** («Сначала загрузите таблицу») **или сама кнопка называет, что осталось сделать** («Исправьте 2 строки», 18.5) | — | Не показывать неработающие функции вовсе (ЭЦП) |
+| Загрузка | Кнопка неактивна, текст «Сохраняем…», **без спиннера**; ширина кнопки не меняется | — | Любое действие дольше 300мс |
+
+Текст кнопки — глагол и объект: «Загрузить таблицу», «Сохранить», «Создать черновик отчёта». Не «ОК», «Применить», «Submit».
+
+### 12.2. Карточки
+- Фон `--c-surface`, рамка 1px `--c-line`, радиус 12, тень `--sh-1`, внутренний отступ 24px.
+- Заголовок h3 20px. Справа плашка статуса или одна ссылка-действие.
+- **Один способ поднятия над фоном для всех карточек:** рамка 1px `--c-line` и тень `--sh-1`. Одинаково везде: шаги, файлы, следующее действие, дедлайн, настройки, состояния загрузки. Карточки без рамки, «стеклянные», с цветным фоном вместо рамки или с усиленной тенью не используются. `--sh-2` остаётся только у плавающих элементов (тост, выпадающий список), `--sh-3` — у диалога.
+- **Карточка-действие** (вся кликабельна, например строка файла): при наведении меняется только фон на `--c-surface-2` (без подъёма и без смены тени), в конце строки стрелка `chevron-right`.
+
+### 12.3. Поля ввода
+- **Подпись** над полем (16px, 600), всегда видна. **Подсказка** под подписью (15px, `--c-ink-2`, до 12 слов). **Ошибка** под полем: иконка `triangle-alert` 16px и текст `--c-warn` (15px 500, с маленькой буквы, без точки), рамка 2px `--c-warn`, `aria-invalid` и `aria-describedby`. Красный для ошибок ввода не используется: ошибку человек исправляет сам, это не авария.
+- Поле высотой 48px, рамка 1.5px `--c-line-strong`, радиус 8. Фокус: рамка `--c-primary` и `--focus-ring`.
+- **Даты:** только выбор из календаря (`<input type="date">` / `datetime-local`) и формат дд.мм.гггг. Часовой пояс — список с понятными названиями («Алматы, Астана (UTC+5)», «Актобе, Атырау (UTC+5)»), по умолчанию пояс площадки. Ввод ISO запрещён.
+- **Числа:** принимается и запятая, и точка. Единица измерения стоит справа внутри поля серым («кг»).
+- **Список из 2–4 вариантов** — радиокнопки-карточки, а не `<select>`.
+- Обязательность: в подписи «(необязательно)» у необязательных, у обязательных ничего. Звёздочки не используем.
+
+### 12.4. Таблицы
+- Шапка `--c-surface-2`, 16px 600, **обычный регистр** (без `text-transform` и разрядки). Строка не ниже 52px, текст 17px. Зебры нет, разделитель 1px `--c-line`. Наведение на строку: фон `--c-surface-2`.
+- Не больше **6 столбцов** на экране. Остальное в «Подробнее» по строке или в карточке.
+- Время в местном поясе, столбец «Время» без «(UTC)».
+- Первая колонка — то, что человек ищет (имя файла, вещество). Последняя — статус плашкой и действие «Исправить».
+- Пагинация по 25 строк: «Показаны 1–25 из 340» и кнопки «Назад» / «Дальше». Бесконечную прокрутку не используем.
+- Сохраняется доступность из текущих smoke-тестов: `<caption>`, `th scope="col"`, `.table-wrap` с `tabindex="0"` и `aria-label` при горизонтальной прокрутке.
+
+### 12.5. Плашки статуса
+**Статус всегда показывается иконкой и словом, никогда только цветом.** Это касается плашек, строк таблиц, шагов мастера, светофора в расчёте и столбцов графика (у них подпись или легенда со словом). Цвет только дополняет смысл.
+
+Пилюля высотой 32px, padding 0 12px, gap 8px: иконка 16px и слово 15px 600, `white-space: nowrap`, фон `*-soft`, текст основного цвета статуса.
+
+| Статус | Цвет | Иконка Lucide | Текст RU / KK / EN |
+|---|---|---|---|
+| В порядке | ok | `circle-check` | В порядке / Дұрыс / OK |
+| Нужно исправить | warn | `triangle-alert` | Нужно исправить / Түзету керек / Fix needed |
+| Проверьте | warn | `info` | Проверьте / Тексеріңіз / Check |
+| Близко к лимиту | warn | `triangle-alert` | Близко к лимиту / Лимитке жақын / Close to limit |
+| Превышен лимит | danger | `triangle-alert` | Превышен лимит / Лимиттен асты / Over limit |
+| Черновик | neutral | `file-pen` | Черновик / Жоба / Draft |
+| На проверке | neutral | `clock` | На проверке у коллеги / Әріптесте тексеруде / With a colleague |
+| Согласовано | ok | `badge-check` | Согласовано в компании / Компанияда келісілді / Approved in company |
+
+**Смысл цвета один на всё приложение.** Строки с ошибками, «Нужно исправить» и ошибки в полях всегда янтарные (warn): человек их исправляет сам. Красный (danger) только для того, что исправлением строки не лечится: «Превышен лимит», «Срок истекает», «Данные файла изменились», удаление. Статусы лимита («В порядке» / «Близко к лимиту» / «Превышен лимит») не смешиваются со статусами строк: превышение лимита не называется «Нужно исправить».
+
+**Общая плашка доверия** (одна на всё приложение, вместо `core/report/finance/approval/forecast.disclaimer`):
+- узкая **зелёная** полоса `--c-primary-soft`, текст `--c-primary-hover`, под заголовком экрана на Главной, в «Расчёте» и «Отчётах»;
+- справа в полосе ссылка **«Как проверяются файлы»**. Она открывает диалог: что программа проверяет сама (формат, даты, единицы, повторы строк), и что в Настройках есть переключатель «Дополнительная ИИ-проверка подозрительных файлов»;
+- **Риск про ИИ.** Пока неизвестно, уходят ли файлы во внешнюю ИИ-модель. Поэтому плашка **не обещает, что данные никуда не уходят**: она говорит только про госорганы. Формулировки «данные не покидают компьютер», «всё хранится локально» запрещены. Точный текст про ИИ и хранение (ZDR — отказ провайдера хранить данные) владелец утверждает после подтверждения ZDR;
+- иконка `shield-check` и текст: «Расчёт для вашей проверки. В госорганы ничего не отправляется.»;
+- закрыть нельзя, но она одна. На остальных экранах её нет.
+
+**Пробный режим** (вместо оранжевого «ДЕМО»): нейтральная плашка в шапке «Пробные данные» с иконкой `flask-conical` и ссылкой «Выйти из пробного режима».
+
+### 12.6. Пустые состояния
+Каждое пустое состояние отвечает на вопрос «что сделать». Структура: иконка Lucide 48px в круге `--c-primary-soft` → заголовок h3 («Здесь будут ваши файлы») → одна строка пояснения → **одна** главная кнопка.
+
+| Экран | Заголовок | Пояснение | Кнопка |
+|---|---|---|---|
+| Главная, нет предприятия | Начнём с вашего предприятия | Это нужно один раз. | Добавить предприятие |
+| Мои файлы | Здесь будут ваши файлы | Загрузите таблицу Excel или CSV с замерами. | Загрузить таблицу |
+| Нужно исправить | Исправлять нечего | Все строки файла в порядке. | — (иконка `circle-check`) |
+| Расчёт | Расчётов пока нет | Настройте расчёт за 4 шага. | Настроить расчёт |
+| Отчёты | Отчётов пока нет | Сначала сделайте расчёт за период. | Перейти к расчёту |
+| История | Изменений пока нет | Здесь появятся исправления строк. | — |
+
+### 12.7. Пошаговый мастер
+Используется для загрузки таблицы (4 шага), настройки расчёта (4 шага) и отчёта (4 шага).
+- **Индикатор шагов сверху** — полоса шагов из 12.8 с названиями шагов мастера («1 Площадка — 2 Оборудование — 3 Вещества и нормативы — 4 Период»).
+  - Пройденный шаг: только галочка `--c-primary-hover` в светло-зелёном кружке `--c-primary-soft`, без чипа.
+  - Текущий шаг: светло-зелёный фон `--c-primary-soft` и рамка 1.5px `--c-primary`, номер в белом кружке с зелёной обводкой, название жирным. Слова «Сейчас» нет.
+  - Все будущие шаги одинаковые: серый номер в кружке `--c-surface-2`, без отличий.
+  - **Сплошная зелёная заливка `--c-primary` — только у главной кнопки (CTA).** Ни шаг, ни карточка, ни плашка не заливаются сплошным акцентом.
+  
+  Линия между шагами заполняется через `transform: scaleX()` за 280мс.
+- **На шаге:** заголовок «Шаг 2 из 4. Оборудование», 1–3 поля, внизу закреплённая панель: «Назад» (secondary, слева) и «Дальше» (primary, справа). На последнем шаге кнопка называется по результату: «Посчитать», «Создать черновик».
+- Шаги можно пройти только по порядку. По пройденным шагам можно вернуться кликом по кружку.
+- **Черновик мастера сохраняется** при уходе со страницы и смене языка. Это уже проверяет `smoke-ux.cjs` («Language lost typed draft»).
+- **Переход между шагами:** старый шаг `opacity 1→0` и `translateX(0→-16px)` за 160мс (`--ease-in`), новый шаг `opacity 0→1` и `translateX(16px→0)` за 200мс (`--ease-out`). Фокус ставится на заголовок шага.
+
+### 12.7а. Загрузка данных: скелетоны вместо спиннеров
+- Пока данные загружаются, на месте контента стоят **скелетоны**: серые плашки `--c-surface-2` той же формы, что и будущий контент (строки таблицы 52px, карточки, заголовок). Опираясь на них, человек заранее видит, где что появится.
+- Скелетон появляется только если ожидание дольше 300мс, чтобы не мигал. Пульсация через opacity .55↔1 за 1.2с, не больше 8 циклов, `aria-busy="true"` на контейнере.
+- **Спиннеров в интерфейсе нет**: ни в кнопках (там текст «Сохраняем…»), ни в списках. Для загрузки файла остаётся определённая полоса прогресса с процентом.
+
+### 12.7б. Ограничения загрузки (найдено стресс-тестом)
+Сейчас за один раз принимается **до 5000 строк и до 2 МиБ**. Файл больше лимита (например, годовой почасовой журнал на 8760–10 000 строк) отклоняется целиком. Дизайн показывает лимит заранее и предлагает выход.
+- **Загрузка на Главной — компактная вторичная кнопка в шапке экрана** (справа от приветствия), а не большая зона. Кнопка `btn-secondary` «Загрузить таблицу» (иконка `upload`) **без подписи под ней**. Лимит «Excel или CSV · до 5000 строк, 2 МБ» показан в тултипе кнопки (тёмная плашка `--c-ink`, появляется при наведении и при фокусе с клавиатуры, связан через `aria-describedby`, opacity + translateY за 120мс) и в полноэкранной зоне перетаскивания. Никаких «Перетащите файл сюда или нажмите на эту область» и цветных подсказок: одна кнопка и перетаскивание.
+- **Полноэкранная зона перетаскивания** появляется только пока файл тянут над окном (`dragenter` с типом `Files` на `window`, счётчик enter/leave, скрытие на `drop`, `dragleave` за окно и `Esc`). Это слой поверх всего: подложка `--c-bg` с opacity .96, внутри пунктирная рамка 2px `--c-primary`, иконка `upload` 48px, текст «Отпустите файл, чтобы загрузить» и та же подпись про лимит. Появление opacity за 200мс.
+- В шаге 1 мастера загрузки та же подпись: «До 5000 строк и 2 МБ за раз. Большой журнал загрузите частями».
+- **Если файл больше лимита**, это не красная ошибка, а дружелюбная карточка в стиле warn. Точный состав, тексты и кнопки — в 17.6 («Слишком большой»).
+- Ничего не сохраняется, выбранный файл можно сразу заменить.
+- Поднять лимит или делить файл автоматически — это решение по логике для владельца продукта, в редизайн оно не входит.
+
+### 12.7в. Уведомления и диалоги (общие правила)
+- **Тост** справа снизу (размеры в 12.11): появляется за 200мс (`translateY(8px)→0`, opacity), висит 5с, закрывается крестиком. У ошибок нет автоскрытия, и есть действие («Повторить»).
+- **Диалог:**
+  - ширина 560px, радиус 16, тень `--sh-3`, подложка `--c-scrim` (подробно в 12.9);
+  - появление: `scale(.96)→1` и opacity за 280мс;
+  - кнопки справа: «Отмена» и главная;
+  - Esc закрывает, фокус заперт внутри диалога.
+- **«Подробнее»** (`<details>`): в свёрнутом виде видна ссылка «Подробнее» с иконкой `chevron-down`, которая поворачивается на 180° через `transform`. Внутри спрятана вся техника: отпечаток файла (SHA-256 моноширинным), время по UTC, номера опросов и каналов, режим округления.
+
+### 12.8. Полоса шагов 1 — 2 — 3 — 4 (Главная и мастера)
+- Одна горизонтальная строка высотой 48px, `<nav aria-label="Этапы работы за период"><ol>`, **без заголовка** и без слова «Сейчас».
+- Шаг: кружок 32px (16px 700) + название 17px, gap 12px; элемент высотой 48px, padding 0 16px 0 8px, рамка 1.5px прозрачная, радиус `--r-pill`. Между шагами линия 2px (`flex: 1`, min-width 24px, радиус 1px).
+- **Готовый:** кружок `--c-primary-soft` с `check` 16px `--c-primary-hover`, название `--c-ink`, в `sr-only` «— выполнено». Линия после него `--c-primary`. Чипа «Готово» нет.
+- **Текущий:** фон `--c-primary-soft`, рамка 1.5px `--c-primary`, текст `--c-primary-hover` 600, кружок `--c-surface` с обводкой `inset 0 0 0 1.5px --c-primary` и номером; `aria-current="step"`.
+- **Все будущие одинаковые:** кружок `--c-surface-2` с номером `--c-ink-2`, название `--c-ink-2`, линия `--c-line`. Без пояснений («Ещё не сделано», «После расчёта» не пишутся) и без ссылок.
+- Названия на Главной: «Загрузить», «Проверить», «Посчитать», «Отчёт». В мастерах — названия шагов мастера.
+- Уже 1180px названия прячутся, остаются кружки (название в `aria-label`).
+- **Сплошная заливка `--c-primary` у шагов запрещена.** Сплошной зелёный фон есть только у главной кнопки (CTA); кроме неё — только тонкие элементы: полоска активного пункта меню, линии пройденных шагов, полоса прогресса загрузки.
+
+### 12.9. Диалог
+- Подложка `--c-scrim`, `z-index: var(--z-dialog)`, padding 24px, по центру окно `min(560px, 100%)`, фон `--c-surface`, радиус 16px, `--sh-3`, padding 32px, gap 16px. Списки внутри с отступом 24px.
+- `role="dialog" aria-modal="true" aria-labelledby` на h2. Кнопки справа, gap 16px: «Отмена» (secondary) слева, главная справа.
+- Фокус на первое поле или главную кнопку; фокус заперт; `Esc` и клик по подложке закрывают; фокус возвращается туда, откуда открыли.
+- Появление: подложка opacity 200мс, окно `scale(.96)→1` + opacity 280мс.
+- Диалог «Как проверяются файлы»: «Программа сама проверяет каждую таблицу:» + список «формат и столбцы; даты, время и часовой пояс; единицы измерения и числа; повторы строк.» + «Подозрительные файлы можно дополнительно проверить с помощью ИИ. Эта проверка включается и выключается в Настройках.» Кнопки «Открыть Настройки» и «Понятно». Текст про ИИ — черновик до решения владельца (раздел 26).
+
+### 12.10. Тултип
+- Только для коротких фактов (лимит загрузки, точное значение и дата на графике). Не заменяет подписи полей и не содержит ссылок. Тултип графиков — общий плавающий элемент, его правила в 13.3.
+- Обёртка `position: relative; display: inline-flex`; тултип `position: absolute; top: calc(100% + 8px); right: 0; z-index: var(--z-tooltip)`, `white-space: nowrap`, фон `--c-ink`, текст `--c-surface` 15px 500, padding 8px 12px, радиус 8px, `--sh-2`.
+- Показ на `:hover` **и** `:focus-within` (клавиатура). Появление opacity + `translateY(-4px)→0` за 120мс. `role="tooltip"`, кнопка связана через `aria-describedby`. Атрибут `title` для этого не используется (у `title` долгая задержка и нет показа с клавиатуры); `title` остаётся только для полного текста обрезанных имён.
+
+### 12.11. Тост
+- `position: fixed; right: 24px; bottom: 24px; z-index: var(--z-toast)`, max-width 480px, фон `--c-surface`, рамка 1px `--c-line`, слева полоса 4px `--c-ok` (warn — `--c-warn`), радиус 12px, `--sh-2`, padding 16px 16px 16px 24px, gap 16px, 17px 500. Иконка статуса 20px, текст, крестик 40×40 с `aria-label="Закрыть"`.
+- `role="status"`. Один тост за раз, уходит через 5с. Появление `rise` 200мс, уход opacity 160мс `--ease-in`.
+
+### 12.12. Флажок и переключатель
+- Нативный `checkbox` 24×24, `accent-color: var(--c-primary)`, подпись справа 17px, вся строка — `<label>` с min-height 44px, gap 16px (в панели инструментов gap 8px).
+- В «Настройках» флажок с двумя строками: заголовок 600 и пояснение 15px `--c-ink-2`.
+
+## 13. Графики
+
+### 13.1. Общее правило
+1. **Каждый график отвечает на один вопрос пользователя.** Если вопроса нет, графика нет. Заголовок графика — это сам вопрос, h3 20px 600: «Все ли данные на месте?», «Где проблемы?», «Укладываемся в нормы?».
+2. **Цифры остаются, но как подпись к визуалу, а не вместо него.** Число стоит рядом со своей полосой или в легенде: «2 из 107 — нужно исправить», «62% · 0,81 из 1,30 т», «Есть замеры — 16 дней». Отдельных «итоговых» плиток с числами нет.
+3. **Запрещено:** круговые и кольцевые диаграммы, 3D, «спидометры», градиенты, декоративная статистика (числа ради чисел, «всего строк за всё время» и т. п.).
+4. **Цвета только из палитры и только по смыслу:**
+   - зелёный `--c-ok` / `--c-ok-soft` — норма, «в порядке»;
+   - янтарный `--c-warn` / `--c-warn-soft` — нужно исправить, близко к лимиту;
+   - красный `--c-danger` — превышение (больше 100% лимита);
+   - нейтральные `--c-surface-2`, `--c-line`, `--c-line-strong`, `--c-ink-2` — дорожки, линии, будущие дни, пропуски.
+   `--c-primary` в графиках не используется (он только для действий), `--c-sky` запрещён.
+5. **Не только цвет.** У янтарного и красного всегда есть иконка `triangle-alert` и слово или число рядом. Пропуск отличается штриховкой и пунктирной рамкой, а не только цветом.
+6. **Чистый SVG/CSS без библиотек.** Никаких Chart.js, D3, Recharts и т. п. Всё работает офлайн. Полосы — HTML-элементы с шириной через CSSOM (`el.style.width = …`; инлайн-атрибут `style=""` запрещён CSP), мини-график — инлайн `<svg>`, который собирается строкой в JS.
+7. **Тултип на каждой точке, дне и полосе** — при наведении мышью **и** при фокусе с клавиатуры. В тултипе точное значение и дата. Формат и поведение — 13.3.
+8. **Клик по визуалу ведёт к связанным строкам** (что именно открывается — в описании каждого графика).
+9. **Анимация только при первом появлении**, не дольше 300мс: календарная полоска — `opacity 0→1` за 200мс одним блоком; полосы — `transform: scaleX(0→1)`, `transform-origin: left`, 280мс `--ease-out`. При переключении фильтров, состояний и при повторной отрисовке анимации нет. При `prefers-reduced-motion: reduce` и «Анимации: Выключены» анимации нет вообще (правило в токенах).
+10. **Доступность:** у каждого графика заголовок h3 со связью `aria-labelledby`; у каждой интерактивной метки `aria-label` с тем же текстом, что в тултипе; группа точек — один Tab-стоп со стрелками (13.3).
+
+### 13.2. Какие графики где
+| Экран | График | Вопрос | Описание |
+|---|---|---|---|
+| Главная | Календарная полоска месяца | «Все ли данные на месте?» | 17.8 |
+| Главная | Полосы по оборудованию | «Где проблемы?» | 17.9 |
+| Главная | Полосы «выброшено X% от лимита» по веществам | «Укладываемся в нормы?» | 17.10, только если лимиты есть в данных |
+| Главная | Полоса прогресса периода в карточке срока | (часть карточки срока) | 17.4 |
+| «Исправить» | Мини-график 30 последних замеров у проблемной строки | «Это показание похоже на обычные?» | 18.4 |
+
+**На Главной не больше 3 визуализаций** (полоса срока — часть карточки срока, отдельной визуализацией не считается). Других графиков на Главной нет. Раздел «Графики» в вебе (`apps/web/app/analytics/page.tsx`) и графики в «Расчёте» (`.trend-bar`, `.bar`) подчиняются правилам 13.1: только столбцы или линия, у каждого вопрос-заголовок, норматив — линия 2px `--c-ink` с подписью «лимит», значение выше лимита — `--c-danger` с иконкой и числом.
+
+### 13.3. Тултип графика и клавиатура (общие для всех графиков)
+- Один общий элемент `<div class="vtip" id="vtip" role="tooltip">` в конце `<body>`: `position: fixed; left: 0; top: 0; z-index: var(--z-tooltip)`, max-width 360px, фон `--c-ink`, текст `--c-surface` 15px 500, line-height 1.4, padding 8px 12px, радиус 8px, `--sh-2`, `pointer-events: none`.
+- Позиция: по центру над меткой с зазором 8px, `transform: translate(x, y)` через CSSOM; если сверху меньше 8px до края окна — под меткой; по горизонтали прижимается к окну с отступом 8px. Появление opacity 0→1 за 120мс.
+- Источник текста — атрибут `data-tip` у метки. Показ на `mouseover` и `focusin`, скрытие на уход мыши (если метка не в фокусе), `focusout`, `Esc`. На время показа у метки `aria-describedby="vtip"`.
+- Текст тултипа: «{дата} · {значение}». Примеры: «5 октября · 36 замеров, всё в порядке», «14 октября · нет данных: Котёл №2», «Котёл №1: в порядке 105 из 107, нужно исправить 2 · 1–18 октября», «Диоксид серы (SO₂): 1,00 т из 1,10 т (91%) · 1–18 октября · близко к лимиту», «01.10.2026 12:00 · 0,0141 г/с · строка 8».
+- **Клавиатура:** группа меток (дни календаря, точки мини-графика) — контейнер с `data-rove`; Tab попадает только в одну метку (`tabindex="0"`, остальные `-1`), стрелки ←/→ (и ↑/↓) переводят фокус на соседнюю, Home/End — на первую/последнюю; Enter или Space делают то же, что клик. Полосы оборудования и веществ — обычные кнопки/ссылки, по ним ходит Tab.
+- Фокус: у HTML-меток — общее кольцо `--focus-ring`; у SVG-точек — `stroke: var(--c-focus); stroke-width: 3`.
+
+## 14. Иконки — один набор: Lucide
+
+- **Lucide** (лицензия ISC). Один набор на десктопе и в вебе. Самописные SVG (`index.html:21-41`) и текстовые глифы `▦ ↑ ▤ ⌁ ≡` (`apps/web/components/Shell.tsx:13-17`) удаляются.
+- Размеры: 20px в меню и кнопках, 16px в плашках, 48px в пустых состояниях. `stroke-width: 2` (1.75 при 24px и больше), `stroke: currentColor`, без заливки.
+- **Иконка всегда с текстом.** Исключения: крестик «Закрыть» (у него `aria-label`) и стрелка в карточке-действии. Декоративные иконки получают `aria-hidden="true"`.
+- **Без npm-зависимости в рантайме.** Нужные ~24 иконки копируются как SVG-строки:
+  - десктоп: в `apps/desktop/ui/icons.js` (объект `ICONS`, подключение до `app.js`; CSP `script-src 'self'` это разрешает);
+  - веб: в `apps/web/components/Icon.tsx`.
+  
+  Список иконок в обоих файлах один.
+
+| Смысл | Lucide | | Смысл | Lucide |
+|---|---|---|---|---|
+| Главная | `house` | | Загрузить | `upload` |
+| Мои файлы | `folder-open` | | Файл таблицы | `file-spreadsheet` |
+| Расчёт | `calculator` | | Отчёт | `file-text` |
+| Настройки | `settings` | | Графики (веб) | `chart-column` |
+| История изменений | `history` | | Исправить | `pencil` |
+| В порядке | `circle-check` | | Нужно исправить, близко к лимиту, превышен лимит | `triangle-alert` |
+| Проверьте | `info` | | Подсказка, инфо | `info` |
+| Плашка доверия | `shield-check` | | Черновик | `file-pen` |
+| Согласовано | `badge-check` | | На проверке | `clock` |
+| Дальше | `chevron-right` | | Подробнее | `chevron-down` |
+| Предприятие | `factory` | | Площадка | `map-pin` |
+| Резервная копия | `hard-drive-download` | | Пробный режим | `flask-conical` |
+
+## 15. Анимации
+
+**Цель:** интерфейс ощущается плавным и «живым», но ничего не дёргается и не отвлекает. Пользователь старшего возраста не должен ждать анимацию: всё, кроме прогресса, короче 300мс.
+
+### 15.1. Токены движения
+| Токен | Значение | Применение |
+|---|---|---|
+| `--d-fast` | 120ms | Нажатие кнопки (`scale(.98)`), поворот шеврона |
+| `--d-base` | 200ms | Появление экрана, смена вкладки, тост, плашка, раскрытие строки |
+| `--d-slow` | 280ms | Диалог, мобильное меню, линия мастера, раскрытие «Подробнее» |
+| `--d-draw` | 400ms | Галочка успеха после импорта «рисуется» линией |
+| `--d-reveal` | 480ms | **Только** полоса прогресса загрузки файла. Полосы и столбцы графиков растут за `--d-slow` (280мс), см. 13.1 п. 9 |
+| `--stagger` | 40ms | Задержка между карточками на главной и в списке, **максимум 4 элемента** (до 160мс) |
+| `--ease-out` | `cubic-bezier(.22, 1, .36, 1)` | Всё, что появляется |
+| `--ease-in` | `cubic-bezier(.4, 0, 1, 1)` | Всё, что исчезает (на 20–40мс короче появления) |
+| `--ease-inout` | `cubic-bezier(.65, 0, .35, 1)` | Перемещение индикатора меню, линия мастера |
+
+### 15.2. Каталог анимаций
+| Где | Что происходит | Свойства |
+|---|---|---|
+| Смена раздела | Контент: opacity 0→1, `translateY(8px)→0`, 200мс; карточки со stagger 40мс | transform, opacity |
+| Активный пункт меню | Полоска слева переезжает к новому пункту: `translateY` на высоту пунктов, 280мс `--ease-inout` | transform |
+| Кнопка | Нажатие сжимает кнопку до `scale(.98)` за 120мс; цвет фона при наведении меняется без перехода (мгновенно) | transform |
+| Карточка-действие | Наведение меняет только фон, без анимации (единый способ поднятия: рамка и `--sh-1`) | — |
+| Зона перетаскивания | Полноэкранный слой при `dragenter`: opacity 0→1 200мс, рамка `scale(.98)→1` | transform, opacity |
+| Загрузка файла | Полоса прогресса `transform: scaleX(p)` с `transform-origin: left`, 480мс на шаг. После успешного импорта круг появляется через `scale(.6)→1` и opacity за 200мс, затем **галочка рисуется линией за 400мс** (`--d-draw`, `--ease-out`). Как это сделать: над галочкой лежит маска цвета фона, она уходит через `transform: scaleX(1→0)` с `transform-origin: right`, и линия открывается слева направо. `stroke-dashoffset` не используем, потому что анимируем только transform и opacity | transform, opacity |
+| Результат проверки | Плашки «Принято / Проверьте / Исправить» появляются по очереди со stagger 40мс | transform, opacity |
+| Мастер | Шаг уходит влево, новый приходит справа (см. 12.7) | transform, opacity |
+| Тост | `translateY(8px)→0` и opacity, 200мс; уход opacity 160мс | transform, opacity |
+| Диалог | Подложка opacity 0→1 200мс; окно `scale(.96)→1` и opacity 280мс | transform, opacity |
+| Исправленная строка | Строка подсвечивается: псевдоэлемент `::before` с фоном `--c-ok-soft`, opacity 1→0 за 1.2с | opacity |
+| Графики Главной | Только при первом появлении: календарь opacity 0→1 200мс одним блоком; полосы `scaleX(0→1)`, `transform-origin: left`, 280мс. Не дольше 300мс, при reduced-motion выключено | transform, opacity |
+| День календаря | Наведение: `translateY(-2px)` за 120мс | transform |
+| Загрузка данных | Скелетон вместо спиннера: opacity .55↔1, 1.2с, **останавливается через 10с** (`animation-iteration-count: 8`) | opacity |
+
+### 15.3. Правила производительности
+1. Анимируются **только `transform` и `opacity`**. Запрещено анимировать `width`, `height`, `top/left`, `margin`, `box-shadow`, `background-color`, `color`, `filter`, `backdrop-filter`. Сейчас это нарушают `factPulse` (color), `flash` (background) и `confirm` в вебе, а также `width` у полосы в `demo-splash.cjs:22`.
+2. Тема переключается **без** глобального перехода цвета. Класс `.theme-fade` с `transition !important` на всех узлах удаляется (`styles.css`, `globals.css`).
+3. `will-change` не ставится заранее. Его можно добавить только на время анимации (через JS: `will-change: transform` на `animationstart`, снять на `animationend`).
+4. Бесконечных анимаций нет. Спиннеры не используются; скелетон ограничен 8 циклами.
+5. Анимация появления экрана запускается только при смене раздела, а не при каждом обновлении данных. Это уже так устроено в `render()` (`app.js:364-396`); логику оставить.
+6. Не больше 4 одновременно анимируемых групп (график целиком считается одной группой).
+
+### 15.4. prefers-reduced-motion
+- `@media (prefers-reduced-motion: reduce)`: все длительности становятся 0, `--lift` и `--press` — `none`, `animation: none !important; transition: none !important`. Это уже проверяет `apps/desktop/scripts/smoke-ux.cjs:66`: `transitionDuration === '0s'` у `.nav-item`. Проверка должна остаться зелёной.
+- В «Настройках» добавляется переключатель «Анимации интерфейса: Включены / Выключены». Он ставит `data-motion="off"` на `<html>`, и действует то же правило.
+- `forced-colors: active`: у активного пункта меню видимый `outline` (тоже проверяется smoke-ux).
+
+## 20. Единый словарь терминов (веб = десктоп)
+
+Правило: одно понятие — одно слово на всех экранах, в кнопках, ошибках и справке. KK-варианты нужно сверить с носителем (носитель-эколог), прежде чем фиксировать.
+
+| Понятие (в коде) | RU | KK | EN | Не писать |
+|---|---|---|---|---|
+| overview / workspace | Главная | Басты бет | Home | Обзор, Дашборд |
+| imports / files | Мои файлы | Менің файлдарым | My files | Файлы, Импорты, Загрузки |
+| import action | Загрузить таблицу | Кестені жүктеу | Upload a table | Загрузить файл, Импорт |
+| dataset | Файл | Файл | File | Датасет, Набор данных |
+| row | Строка | Жол | Row | Запись, Наблюдение |
+| issue (общее) | Нужно исправить (счётчик: «Нужно исправить: 2 строки»; фильтр: «Только строки с ошибками») | Түзету керек | Needs fixing | Замечание, Finding, Проблема, Ошибка валидации |
+| severity error | Нужно исправить | Түзету керек | Fix needed | Ошибка |
+| severity warning | Проверьте | Тексеріңіз | Check | Предупр., Warning |
+| limit status | В порядке / Близко к лимиту / Превышен лимит | Дұрыс / Лимитке жақын / Лимиттен асты | OK / Close to limit / Over limit | «Нужно исправить» для лимита |
+| valid | В порядке | Дұрыс | OK | Валидно, Принято |
+| remediation | Исправить строку | Жолды түзету | Fix row | Ремедиация, Коррекция |
+| audit log | История изменений | Өзгерістер тарихы | Change history | Аудит, Исправления, Журнал |
+| integrity check | Проверка файла | Файлды тексеру | File check | Целостность, Верификация |
+| hash / SHA-256 / check code | Отпечаток файла | Файл ізі | File fingerprint | Хеш, Контрольный код, Печать |
+| organization | Предприятие | Кәсіпорын | Company | Организация |
+| facility | Площадка; на экране — её название («Цементный завод, Актобе») | Алаң | Site | Facility, Объект, ЗАВОД_1 и другие коды |
+| source_id | Оборудование («Котёл №1») | Жабдық | Equipment | Источник, Источник выброса, source_id, Код источника |
+| indicator / substance | Вещество: «Диоксид азота (NO₂)» — существительное первым, формула в скобках | Зат: «Азот диоксиді (NO₂)» | Substance: «Nitrogen dioxide (NO₂)» | Индикатор, Показатель, «Азота диоксид» |
+| value (замер) | Показание | Көрсеткіш | Reading | Значение, Величина |
+| permit (г/с) | Норматив | Норматив | Standard | Предел |
+| limit (масса за период) | Лимит («выброшено 62% от лимита») | Лимит | Limit | Разрешённый объём, Квота |
+| threshold | Порог | Шек | Threshold | Предел |
+| period | Период | Кезең | Period | Интервал, Окно |
+| core run | Расчёт | Есептеу | Calculation | Прогон, Run, Ревизия |
+| catalog / справочники | Настройка расчёта | Есептеуді баптау | Calculation setup | Каталог, Справочники, Ревизия |
+| forecast | Прогноз | Болжам | Forecast | Оценка интенсивности |
+| finance scenario | Затраты (оценка) | Шығындар (бағалау) | Costs (estimate) | Сценарии затрат |
+| gateway | Файл с прибора | Құрылғы файлы | Device file | Шлюз, Gateway («Оборудование» — это источник выброса) |
+| report draft | Черновик отчёта | Есеп жобасы | Report draft | Ревизия отчёта |
+| approval packet | Проверка коллегой | Әріптестің тексеруі | Colleague review | Пакет согласования |
+| REVIEWED_INTERNALLY | Согласовано в компании | Компанияда келісілді | Approved in company | Согласован внутри организации (без ЭЦП) |
+| analytics (веб) | Графики | Графиктер | Charts | Аналитика |
+| backup | Резервная копия | Резервтік көшірме | Backup | Бэкап |
+| demo | Пробный режим | Сынақ режимі | Trial mode | ДЕМО, Синтетика |
+| time (UTC) | Дата и время (пояс завода в заголовке столбца) | Күні мен уақыты | Date and time | Время (UTC) |
+| general banner | Расчёт для вашей проверки. В госорганы ничего не отправляется. | Есеп сіздің тексеруіңізге арналған. Мемлекеттік органдарға ештеңе жіберілмейді. | For your own review. Nothing is sent to the authorities. | «Не является…», «Не подпись…» |
+
+## 21. Правила языка
+
+0. **Не повторять сказанное.** Если подпись повторяет то, что уже передают название, статус или стиль элемента, её удаляют. Примеры: «Готово» у шага с галочкой, «Ещё не сделано» у серого шага, «нажмите на эту область» у кнопки, отдельный счётчик ошибок рядом с карточкой текущего шага.
+1. **Без жаргона и аббревиатур разработчика:** нет `UTC` в тексте (кроме подписи пояса «UTC+5»), `ISO 8601`, `SHA-256`, `ID`, `source_id`, `facility_id`, «канонический», «цепочка», «интервальная семантика», «ревизия», «пакет». Если без термина нельзя, его место — в «Подробнее».
+2. **Одна плашка вместо множества оговорок.** Пять оговорок `*.disclaimer` и `approval.osAttribution` заменяются одной позитивной плашкой (12.5) и статусом «Черновик». Фразы с «Не является…», «Не подпись…», «Не факт…», «Не налог…» удаляются.
+3. **Одна мысль — одно предложение.** Подсказка не длиннее 12 слов, сообщение об ошибке не длиннее 2 предложений.
+4. **Каждая ошибка говорит, что сделать**, а где можно — сразу предлагает исправление: «12,5 мг/с = 0,0125 г/с. Верно?» [Да] [Исправить вручную]. Не «введите число», если программа может понять, что записано.
+5. **Успокаивать, а не пугать:** «Не удалось сохранить. Перезапустите программу — ваши данные не потеряны».
+6. **Даты** в формате дд.мм.гггг, время чч:мм по поясу завода; пояс подписан в заголовке столбца времени («Дата и время (UTC+5)»), в ячейках не повторяется. Числа с пробелом между разрядами и запятой: `12 345,6 кг`, `0,0125 г/с`.
+7. **Кнопки — глаголы:** «Загрузить таблицу», «Исправить», «Создать черновик». Кнопка, которая пока недоступна, называет то, что осталось сделать: «Исправьте 2 строки». Ссылки без «нажмите здесь».
+8. **На «вы», но без канцелярита:** «Выберите площадку», а не «Необходимо осуществить выбор площадки».
+9. **Не показывать неработающее.** Если функции нет (ЭЦП через NCALayer), нет и кнопки.
+10. **Маркетинг в README и на экране «О программе»** без buzzwords: «Учёт выбросов предприятия: загрузите таблицу, проверьте, получите черновик отчёта».
+11. **KK и EN** переводятся с упрощённого RU, ключи совпадают. Тест `apps/desktop/test/i18n.test.cjs` должен проходить.
+12. **Никаких подписей-пересказов под кнопками и графиками.** Под кнопкой нет «Нажмите, чтобы выбрать файл»; под графиком нет «На графике показано…», «Зелёный — норма» (это делает легенда), «Данные за период»; у счётчика «Нужно исправить: 2 строки» нет «В файле есть ошибки»; у файла «В порядке» нет «Файл проверен успешно». Допустимы только числа-подписи к визуалу (13.1 п. 2) и строка «Обычно 0,01–0,02 г/с» под мини-графиком.
+13. **Без eyebrow.** Над заголовком карточки не ставится мелкая надпись-ярлык («Следующий шаг», «Что дальше», «Статус», «Обзор», «Сейчас»). Заголовок сам говорит, что это: «Нужно исправить 2 строки», «Нет данных за 3 дня», «Данные готовы к расчёту». Заголовок графика — вопрос пользователя.
+14. **Заголовок карточки — факт с числом, объект — отдельной строкой:** «Нужно исправить 2 строки» / «котельная_октябрь.csv». Не «2 строки в котельная_октябрь.csv».
+15. **Ошибка в ячейке и под полем** — короткая форма с маленькой буквы и без точки: «показание меньше нуля», «нет показания». Полные формы из таблицы замен — для сообщений вне таблицы.
+16. **Никаких обещаний, которые не проверены:** «данные не покидают компьютер», «всё хранится локально», «полностью безопасно» не пишутся (раздел 26, п. 7).
+17. **Обязательные замены слов** (во всех текстах интерфейса, RU; KK и EN — по словарю раздела 20):
+
+| Было | Стало | Пример |
+|---|---|---|
+| Значение (замера) | **Показание** | столбец «Показание», «Показание, г/с», «показание меньше нуля» |
+| Источник, Источник выброса (в интерфейсе) | **Оборудование** | столбец «Оборудование», «Котёл №1» |
+| Азота диоксид, Углерода оксид, Серы диоксид… | **Диоксид азота (NO₂)**, **Оксид углерода (CO)**, **Диоксид серы (SO₂)** — сначала существительное, формула в скобках с подстрочными цифрами (₂, ₃) | так же для всех веществ справочника; без формулы, если её нет («Пыль цементная») |
+| Замечание, замечания, «2 замечания» | **Нужно исправить** | «Нужно исправить 2 строки», «Нужно исправить: 2», «Только строки с ошибками» |
+| ЗАВОД_1, PLANT_A и другие коды площадок | **Название площадки** из Настроек | «Цементный завод, Актобе»; код показывается только в поле «Короткое имя площадки, как в таблице» |
+| Норматив (для массы за период) | **Лимит** | «Превышен лимит выброса», «лимит» в ключе графика. «Норматив» остаётся для г/с |
+
+   **Не трогать:** «г/с», «ПЭК», «ФНО 870» (и «2-ТП») — пишутся как сейчас.
+
+## 22. Доступность
+
+- WCAG 2.2 AA для всего текста и элементов в обеих темах (пары в разделе 9). Текст цветом `--c-sky`, `--c-line`, `--c-line-strong` запрещён; плейсхолдер — `--c-ink-2`.
+- Всё работает с клавиатуры: Tab, Shift+Tab, Enter, Space, Esc, стрелки во вкладках и списках; порядок фокуса совпадает с визуальным. Кольцо фокуса видно всегда: `:focus-visible { outline: none; box-shadow: var(--focus-ring) }` — 3px `--c-focus` с просветом 3px.
+- Статус никогда не передаётся только цветом: иконка + слово (плашки, строки таблиц, шаги, дедлайн, графики).
+- Зоны нажатия не меньше 44×44px, кнопки и поля 48px.
+- Поля: подпись над полем, ошибки через `aria-invalid` + `aria-describedby`; живые изменения (счётчик «Нужно исправить», смена раздела, прогресс загрузки) объявляются через `aria-live="polite"`; ошибки загрузки — `role="alert"`.
+- Таблицы: `<caption>`, `th scope="col"`, `.table-wrap` с `tabindex="0"` и `aria-label` при горизонтальной прокрутке.
+- Диалоги: `role="dialog"`, `aria-modal`, ловушка фокуса, `Esc`, возврат фокуса.
+- Декоративные иконки `aria-hidden="true"`; иконка без текста только у крестика «Закрыть» (с `aria-label`) и стрелки в строке-кнопке.
+- `prefers-reduced-motion: reduce` и переключатель «Анимации: Выключены» → все длительности 0, нет плавной прокрутки, вспышек, pop и stagger (блок есть в токенах).
+- `forced-colors: active`: у кнопок и плашек рамка `CanvasText`, у активного пункта меню `outline: 2px solid Highlight`.
+- Масштаб Windows 200% на 1366×768 (и «Очень крупный» размер текста): текст нигде не обрезается в RU/KK/EN, длинные казахские слова переносятся. Исключение — имена файлов (многоточие + полное имя в `title` и на экране файла).

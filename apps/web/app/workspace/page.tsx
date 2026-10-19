@@ -1,64 +1,189 @@
 "use client";
 
+// Главная (SCREENS.md 17): built from the newest files of the site and their stored reports (existing API, read-only).
 import Link from "next/link";
-import { HistoryTable } from "@/components/HistoryTable";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CalendarChart, ChartTip, EquipmentChart, LimitsChart, ScaleFill, usePlural } from "@/components/charts/HomeCharts";
+import { dayList, homeCoverage, homeModel, pluralForm, shortDate, tonnes, type HomeModel } from "@/components/charts/home-model";
+import { Icon, type IconName } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
-import { EmptyState, ErrorBanner, RowsSkeleton, StatsSkeleton } from "@/components/ui";
+import { EmptyState, ErrorBanner, StatsSkeleton, StatusPill, TrustBanner } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
-import { dateTime, number } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { number } from "@/lib/format";
+import { useI18n, type Lang } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { useRequest } from "@/lib/use-request";
 
+// «Исправить» and «ещё N» open the file on «Исправить» with «Только строки с ошибками» on (18.1); the demo file keeps its flag.
+// Files whose reports the Главная reads. When the month holds more files than this, the calendar and «Где проблемы?» are
+// not drawn: a file that was not read would look like a gap (homeCoverage).
+const HOME_FILES = 12;
+const fileHref = (id: string | null, fix = false) => (id ? `/imports/${id}?from=overview${fix ? "&filter=errors" : ""}${id === "demo" ? "&demo=1" : ""}` : "/imports");
+
+function StepCard({ m, canImport }: { m: HomeModel; canImport: boolean }) {
+  const { lang, t } = useI18n(), plural = usePlural();
+  const main = (href: string, icon: IconName, label: string) => <Link href={href} className="btn primary btn-lg"><Icon name={icon} /><span>{label}</span></Link>;
+  const card = (tone: string, icon: IconName, title: string, object: string, details: ReactNode, button: ReactNode) => (
+    <section className={"card now-card " + tone} aria-labelledby="now-title">
+      <div className="now-text"><h2 id="now-title"><Icon name={icon} size={28} /><span>{title}</span></h2><p className="now-object">{object}</p>{details}</div>
+      {button}
+    </section>
+  );
+  if (m.scene === "over" && m.over) {
+    const o = m.over;
+    return card("danger", "triangle-alert", t("home.over.title"), o.substance,
+      <ul className="now-details"><li>{t("home.over.detail", { emitted: tonnes(lang, o.emitted), limit: tonnes(lang, o.limit), period: o.period })}</li></ul>,
+      main("/analytics", "calculator", t("home.action.openCalc")));
+  }
+  if (m.scene === "issues" && m.issues) {
+    const i = m.issues, shown = i.lines.slice(0, 2), rest = i.rows - shown.length;
+    return card("warn", "triangle-alert", plural("home.issues.title", i.rows), i.file,
+      shown.length > 0 && <ul className="now-details">{shown.map(line => <li key={line}>{line}</li>)}
+        {rest > 0 && <li className="now-more"><Link className="link-button" href={fileHref(i.fileId, true)}>{t("home.issues.more", { n: number(rest) })}</Link></li>}</ul>,
+      main(fileHref(i.fileId, true), "pencil", t("home.action.fix")));
+  }
+  if (m.scene === "gaps" && m.gaps) {
+    const g = m.gaps;
+    return card("warn", "triangle-alert", plural("home.gaps.title", g.days.length), g.equipment,
+      <ul className="now-details"><li>{dayList(lang, g.year, g.month, g.days)}</li></ul>, main("/imports/new", "upload", t("home.action.uploadMissing")));
+  }
+  if (m.scene === "empty") return card("neutral", "folder-open", t("empty.files.title"), t("empty.files.text"), null, canImport ? main("/imports/new", "upload", t("home.upload")) : null);
+  return card("ok", "circle-check", t("home.ok.title"), [m.ok.period, plural("home.files", m.ok.files), plural("home.rows", m.ok.rows)].filter(Boolean).join(" · "), null,
+    main("/analytics", "chart-column", t("home.action.charts")));
+}
+
+function DeadlineCard({ m }: { m: HomeModel }) {
+  const { lang, t } = useI18n(), plural = usePlural();
+  const d = m.deadline;
+  if (!d) return null;
+  const tone = d.left > 7 ? "ok" : d.left >= 3 ? "warn" : "danger";
+  const tip = t("home.deadline.tip", { period: d.period, passed: number(d.passed), total: plural("home.daysOf", d.total), left: plural("home.days", d.left) });
+  return (
+    <section className={"card deadline " + tone} aria-label={t("home.deadline.aria", { days: plural("home.days", d.left) })}>
+      {tone !== "ok" && <p className="deadline-warning"><Icon name={tone === "warn" ? "clock" : "triangle-alert"} size={16} /><span>{t(tone === "warn" ? "home.deadline.soon" : "home.deadline.urgent")}</span></p>}
+      <p className="deadline-days">{number(d.left)}</p>
+      <p className="deadline-label">{t(`home.deadline.label.${pluralForm(lang, d.left)}`)}</p>
+      <span className="dl-bar" role="img" tabIndex={0} aria-label={tip} data-tip={tip}><ScaleFill scale={d.total ? d.passed / d.total : 0} /></span>
+      <p className="deadline-due">{t("home.deadline.due", { date: shortDate(d.due) })}</p>
+    </section>
+  );
+}
+
+function Steps({ m }: { m: HomeModel }) {
+  const { t } = useI18n();
+  const current = m.scene === "empty" || m.scene === "gaps" ? 0 : m.scene === "issues" ? 1 : 2;
+  const names = ["home.step.upload", "home.step.check", "home.step.calculate", "home.step.report"] as const;
+  return (
+    <nav className="home-steps" aria-label={t("home.steps.label")}>
+      <ol className="steps">
+        {names.map((key, i) => {
+          const kind = i < current ? "done" : i === current ? "current" : "next";
+          return (
+            <li key={key} className={"step " + kind} aria-current={kind === "current" ? "step" : undefined}>
+              <span className="step-pill"><span className="step-dot">{kind === "done" ? <Icon name="check" size={16} /> : i + 1}</span>
+                <span className="step-name">{t(key)}{kind === "done" && <span className="sr-only"> {t("home.step.done")}</span>}</span></span>
+              {i < names.length - 1 && <span className="step-line" aria-hidden="true" />}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
+
+function Files({ m, chosen, onClear }: { m: HomeModel; chosen: string | null; onClear: () => void }) {
+  const { t } = useI18n(), plural = usePlural();
+  const heading = useRef<HTMLHeadingElement>(null);
+  if (!m.files.length) return null;
+  const equipment = m.equipment?.find(e => e.id === chosen);
+  const files = equipment ? m.files.filter(f => f.equipment.includes(equipment.id)) : m.files.slice(0, 4);
+  return (
+    <section className="home-files" id="home-files" aria-labelledby="home-files-title">
+      <div className="files-head">
+        <h2 id="home-files-title" tabIndex={-1} ref={heading}>{t("home.files.title")}</h2>
+        {equipment && <button type="button" className="filter-chip" aria-label={t("home.files.clear", { name: equipment.name })} onClick={() => { onClear(); heading.current?.focus(); }}>{equipment.name}<Icon name="x" size={16} /></button>}
+        <Link href="/imports" className="btn ghost">{t("home.files.all")}<Icon name="chevron-right" size={16} /></Link>
+      </div>
+      <div className="card file-list">
+        {files.map(f => (
+          <Link key={f.name + f.date} href={fileHref(f.id)} className="file-row">
+            <Icon name="file-spreadsheet" />
+            <span className="file-name" title={f.name}>{f.name}</span>
+            <span className="file-date">{shortDate(f.date)}</span>
+            <span className="file-rows">{plural("home.rows", f.rows)}</span>
+            {f.bad ? <StatusPill tone="warn" icon="triangle-alert">{t("status.fixCount", { n: number(f.bad) })}</StatusPill> : <StatusPill tone="ok" icon="circle-check">{t("status.ok")}</StatusPill>}
+            <Icon name="chevron-right" size={16} />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export default function WorkspacePage() {
   const { facility, facilities, facilitiesState, withToken, user } = useSession();
-  const { t } = useI18n();
+  const { lang, t, issueText } = useI18n();
   const facilityId = facility?.id || null;
   const canImport = user?.role !== "auditor";
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [demo, setDemo] = useState<((lang: Lang) => HomeModel) | null>(null);
+  // Development demo scenes (00-RULES.md 23): the production build drops this import.
+  useEffect(() => {
+    if (process.env.NODE_ENV !== "production") void import("@/components/charts/home-demo").then(mod => { if (mod.demoEnabled()) setDemo(() => mod.demoModel); });
+  }, []);
 
   const list = useRequest(async () => {
     if (!facilityId) return null;
-    return withToken(tk => dataSource.listImports(tk, 5, 0, facilityId));
+    return withToken(tk => dataSource.listImports(tk, HOME_FILES, 0, facilityId));
   }, [facilityId]);
+  // The stored reports of the newest files: rows per day and per equipment for the calendar and «Где проблемы?».
+  const ids = list.status === "ready" && list.data ? list.data.items.map(item => item.id).join(",") : "";
+  const latest = useRequest(async () => (ids ? withToken(tk => Promise.all(ids.split(",").map(id => dataSource.getImport(tk, id)))) : null), [ids]);
+  const reports = latest.status === "ready" ? latest.data : null;
 
-  const latestId = list.status === "ready" && list.data?.items.length ? list.data.items[0].id : null;
-  const latest = useRequest(async () => (latestId ? withToken(tk => dataSource.getImport(tk, latestId)) : null), [latestId]);
-  const upload = canImport ? <Link href="/imports/new" className="btn primary">{t("nav.upload")}</Link> : null;
+  const ready = list.status === "ready" && latest.status !== "loading";
+  const coverage = reports && list.status === "ready" && list.data ? homeCoverage(reports, list.data.total) : null;
+  const m: HomeModel | null = demo ? demo(lang) : facilityId && ready && list.data
+    ? homeModel(list.data.items, reports?.find(r => (r.summary.invalid_rows ?? r.summary.errors) > 0) || null, (row, code, message) => t("home.issues.line", { row: number(row), text: issueText(code, message) }), { coverage, lang }) : null;
+  useEffect(() => { if (chosen && !m?.equipment?.some(e => e.id === chosen)) setChosen(null); }, [chosen, m]);
+  const choose = (id: string | null) => {
+    setChosen(id);
+    if (id) window.setTimeout(() => document.getElementById("home-files")?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), 0);
+  };
+
+  const siteName = demo ? "Цементный завод, Актобе" : facility?.name || "";
+  const site = siteName ? (facilities.length > 1 || demo
+    ? <button type="button" className="site-button" aria-label={t("home.site", { name: siteName })} onClick={() => document.getElementById("facility-select")?.focus()}><Icon name="map-pin" size={16} /><span>{siteName}</span><Icon name="chevron-down" size={16} /></button>
+    : <span className="site-name"><Icon name="map-pin" size={16} /><span>{siteName}</span></span>) : null;
+  const upload = canImport ? (
+    <span className="tip"><Link href="/imports/new" className="btn" aria-describedby="import-limit"><Icon name="upload" /><span>{t("home.upload")}</span></Link>
+      <span className="tip-text" id="import-limit" role="tooltip">{t("upload.limitShort")}</span></span>) : null;
+  const pair = m && (m.equipment?.length || 0) + (m.limits?.length ? 1 : 0) > 0;
+  const single = m && (!m.equipment?.length || !m.limits?.length);
 
   return (
-    <Shell title={t("workspace.title")} actions={upload}>
-      {facilitiesState === "ready" && facilities.length === 0 && <EmptyState title={t("nav.noFacilities")} text={t("workspace.askAdmin")} />}
+    <Shell title={m?.name ? t("home.greetingName", { name: m.name }) : t("home.greeting")} subtitle={site} actions={upload}>
+      <TrustBanner />
+      {facilitiesState === "ready" && facilities.length === 0 && !demo && <EmptyState icon="factory" title={t("nav.noFacilities")} text={t("workspace.askAdmin")} />}
       {facilitiesState === "error" && <ErrorBanner message={t("workspace.facilitiesFailed")} />}
-      {facilityId && (
+      {list.status === "error" && !demo && <ErrorBanner message={list.message} onRetry={list.reload} />}
+      {latest.status === "error" && !demo && <ErrorBanner message={latest.message} onRetry={latest.reload} />}
+      {facilityId && !m && list.status === "loading" && <StatsSkeleton />}
+      {m && (
         <>
-          {list.status === "error" && <ErrorBanner message={list.message} onRetry={list.reload} />}
-          {(list.status === "loading" || (latestId && latest.status === "loading")) && <StatsSkeleton />}
-          {list.status === "ready" && list.data?.items.length === 0 && (
-            <section className="panel"><EmptyState title={t("workspace.noFiles")} action={upload ?? undefined} /></section>
-          )}
-          {latest.status === "error" && <ErrorBanner message={latest.message} onRetry={latest.reload} />}
-          {latest.status === "ready" && latest.data && (
-            <section className="panel latest">
-              <div className="section-head">
-                <div><h3>{latest.data.dataset.filename}</h3><span className="note">{dateTime(latest.data.created_at)}</span></div>
-                <Link href={`/imports/${latest.data.id}`} className="btn small">{t("common.open")}</Link>
-              </div>
-              <dl className="facts">
-                <div><dt>{t("stat.accepted")}</dt><dd>{number(latest.data.summary.accepted_rows)} / {number(latest.data.summary.rows)}</dd></div>
-                <div><dt>{t("stat.errors")}</dt><dd className={latest.data.summary.errors ? "danger" : ""}>
-                  {latest.data.summary.errors ? <Link href={`/imports/${latest.data.id}?tab=issues`}>{number(latest.data.summary.errors)}</Link> : "0"}</dd></div>
-                <div><dt>{t("stat.warnings")}</dt><dd>{number(latest.data.summary.warnings)}</dd></div>
-              </dl>
+          <div className={"now-row" + (m.deadline ? "" : " single")}><StepCard m={m} canImport={canImport} /><DeadlineCard m={m} /></div>
+          <Steps m={m} />
+          {(m.calendar || pair) && (
+            <section className="home-charts reveal" aria-labelledby="home-charts-title">
+              <h2 className="sr-only" id="home-charts-title">{m.month}</h2>
+              <CalendarChart m={m} />
+              {pair && <div className={"chart-pair" + (single ? " single" : "")}><EquipmentChart m={m} chosen={chosen} onChoose={choose} /><LimitsChart m={m} /></div>}
             </section>
           )}
-          {list.status === "ready" && list.data && list.data.items.length > 0 && (
-            <section className="panel">
-              <div className="section-head"><h3>{t("workspace.recent")}</h3><Link href="/imports" className="link-button">{t("workspace.allFiles")}</Link></div>
-              {latest.status === "loading" ? <RowsSkeleton rows={3} /> : <HistoryTable items={list.data.items.slice(0, 5)} codeOf={() => facility?.code || ""} showFacility={false} />}
-            </section>
-          )}
+          <Files m={m} chosen={chosen} onClear={() => setChosen(null)} />
         </>
       )}
+      <ChartTip />
     </Shell>
   );
 }

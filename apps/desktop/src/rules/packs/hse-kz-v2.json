@@ -1,0 +1,1372 @@
+{
+ "schema": "izdar.rule-pack/1",
+ "id": "hse-kz-v2",
+ "version": "2.0.0",
+ "title": {
+  "ru": "Охрана труда: медосмотры, инструктажи, СИЗ",
+  "kk": "Еңбекті қорғау: медициналық қарап-тексеру, нұсқамалар, ЖҚҚ",
+  "en": "Labor safety: checkups, briefings, PPE"
+ },
+ "description": {
+  "ru": "Проверка журналов охраны труда. Сроки в правилах взяты как примеры из нормативных документов: настройте их под ваш завод.",
+  "kk": "Еңбекті қорғау журналдарын тексеру. Ережелердегі мерзімдер нормативтік құжаттардан алынған мысалдар: оларды зауытыңызға бейімдеңіз.",
+  "en": "Checks of labor-safety registers. The intervals are examples taken from regulations: adjust them to your plant."
+ },
+ "parameters": {
+  "checkup_months": {
+   "default": 12,
+   "configure": true,
+   "unit": "months",
+   "title": {
+    "ru": "Периодический медосмотр",
+    "kk": "Мерзімдік медициналық қарап-тексеру",
+    "en": "Periodic checkup"
+   }
+  },
+  "briefing_months": {
+   "default": 6,
+   "configure": true,
+   "unit": "months",
+   "title": {
+    "ru": "Повторный инструктаж",
+    "kk": "Қайталама нұсқама",
+    "en": "Repeat briefing"
+   }
+  },
+  "knowledge_months": {
+   "default": 12,
+   "configure": true,
+   "unit": "months",
+   "title": {
+    "ru": "Проверка знаний",
+    "kk": "Білімді тексеру",
+    "en": "Knowledge check"
+   }
+  },
+  "new_hire_months": {
+   "default": 1,
+   "configure": true,
+   "unit": "months",
+   "title": {
+    "ru": "Первая проверка знаний после приёма",
+    "kk": "Қабылдаудан кейінгі алғашқы білім тексеруі",
+    "en": "First knowledge check after hiring"
+   }
+  },
+  "warn_days": {
+   "default": 30,
+   "configure": true,
+   "unit": "days",
+   "title": {
+    "ru": "За сколько дней предупреждать",
+    "kk": "Неше күн бұрын ескерту",
+    "en": "Warn this many days ahead"
+   }
+  }
+ },
+ "datasets": [
+  {
+   "id": "employees",
+   "title": {
+    "ru": "Сотрудники",
+    "kk": "Қызметкерлер",
+    "en": "Employees"
+   },
+   "key": [
+    "tab_no"
+   ],
+   "columns": [
+    {
+     "id": "tab_no",
+     "title": {
+      "ru": "Табельный номер",
+      "kk": "Табель нөмірі",
+      "en": "Employee number"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "full_name",
+     "title": {
+      "ru": "ФИО",
+      "kk": "Аты-жөні",
+      "en": "Full name"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "department",
+     "title": {
+      "ru": "Подразделение",
+      "kk": "Бөлімше",
+      "en": "Department"
+     },
+     "type": "string"
+    },
+    {
+     "id": "position",
+     "title": {
+      "ru": "Должность",
+      "kk": "Лауазым",
+      "en": "Position"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "hired",
+     "title": {
+      "ru": "Дата приёма",
+      "kk": "Қабылдау күні",
+      "en": "Hire date"
+     },
+     "type": "date",
+     "required": true
+    },
+    {
+     "id": "hazards",
+     "title": {
+      "ru": "Вредные факторы",
+      "kk": "Зиянды факторлар",
+      "en": "Hazard factors"
+     },
+     "type": "string"
+    },
+    {
+     "id": "active",
+     "title": {
+      "ru": "Активен",
+      "kk": "Қызметте",
+      "en": "Active"
+     },
+     "type": "bool",
+     "required": true
+    }
+   ]
+  },
+  {
+   "id": "medical_checkups",
+   "title": {
+    "ru": "Медосмотры",
+    "kk": "Медициналық қарап-тексерулер",
+    "en": "Medical checkups"
+   },
+   "key": [
+    "tab_no"
+   ],
+   "columns": [
+    {
+     "id": "tab_no",
+     "title": {
+      "ru": "Табельный номер",
+      "kk": "Табель нөмірі",
+      "en": "Employee number"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "checkup_date",
+     "title": {
+      "ru": "Дата осмотра",
+      "kk": "Қарап-тексеру күні",
+      "en": "Checkup date"
+     },
+     "type": "date",
+     "required": true
+    },
+    {
+     "id": "result",
+     "title": {
+      "ru": "Результат",
+      "kk": "Нәтиже",
+      "en": "Result"
+     },
+     "type": "enum",
+     "required": true,
+     "enum": [
+      "годен",
+      "не годен",
+      "ограничения"
+     ]
+    },
+    {
+     "id": "next_due",
+     "title": {
+      "ru": "Следующий срок",
+      "kk": "Келесі мерзім",
+      "en": "Next due date"
+     },
+     "type": "date"
+    }
+   ]
+  },
+  {
+   "id": "briefings",
+   "title": {
+    "ru": "Инструктажи",
+    "kk": "Нұсқамалар",
+    "en": "Briefings"
+   },
+   "key": [
+    "tab_no"
+   ],
+   "columns": [
+    {
+     "id": "tab_no",
+     "title": {
+      "ru": "Табельный номер",
+      "kk": "Табель нөмірі",
+      "en": "Employee number"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "kind",
+     "title": {
+      "ru": "Вид инструктажа",
+      "kk": "Нұсқама түрі",
+      "en": "Briefing type"
+     },
+     "type": "enum",
+     "required": true,
+     "enum": [
+      "вводный",
+      "первичный",
+      "повторный",
+      "внеплановый",
+      "целевой"
+     ]
+    },
+    {
+     "id": "briefing_date",
+     "title": {
+      "ru": "Дата инструктажа",
+      "kk": "Нұсқама күні",
+      "en": "Briefing date"
+     },
+     "type": "date",
+     "required": true
+    }
+   ]
+  },
+  {
+   "id": "knowledge_checks",
+   "title": {
+    "ru": "Проверки знаний",
+    "kk": "Білім тексерулері",
+    "en": "Knowledge checks"
+   },
+   "key": [
+    "tab_no"
+   ],
+   "columns": [
+    {
+     "id": "tab_no",
+     "title": {
+      "ru": "Табельный номер",
+      "kk": "Табель нөмірі",
+      "en": "Employee number"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "check_date",
+     "title": {
+      "ru": "Дата проверки",
+      "kk": "Тексеру күні",
+      "en": "Check date"
+     },
+     "type": "date",
+     "required": true
+    },
+    {
+     "id": "result",
+     "title": {
+      "ru": "Результат",
+      "kk": "Нәтиже",
+      "en": "Result"
+     },
+     "type": "enum",
+     "required": true,
+     "enum": [
+      "сдал",
+      "не сдал"
+     ]
+    },
+    {
+     "id": "next_due",
+     "title": {
+      "ru": "Следующая дата",
+      "kk": "Келесі күн",
+      "en": "Next date"
+     },
+     "type": "date"
+    }
+   ]
+  },
+  {
+   "id": "ppe_issues",
+   "title": {
+    "ru": "Выдача СИЗ",
+    "kk": "ЖҚҚ беру",
+    "en": "PPE issued"
+   },
+   "key": [
+    "tab_no"
+   ],
+   "columns": [
+    {
+     "id": "tab_no",
+     "title": {
+      "ru": "Табельный номер",
+      "kk": "Табель нөмірі",
+      "en": "Employee number"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "ppe_kind",
+     "title": {
+      "ru": "Вид СИЗ",
+      "kk": "ЖҚҚ түрі",
+      "en": "PPE type"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "qty",
+     "title": {
+      "ru": "Кол-во",
+      "kk": "Саны",
+      "en": "Quantity"
+     },
+     "type": "integer",
+     "required": true
+    },
+    {
+     "id": "issue_date",
+     "title": {
+      "ru": "Дата выдачи",
+      "kk": "Берілген күні",
+      "en": "Issue date"
+     },
+     "type": "date",
+     "required": true
+    },
+    {
+     "id": "wear_months",
+     "title": {
+      "ru": "Срок носки, мес.",
+      "kk": "Тозу мерзімі, ай",
+      "en": "Wear life, months"
+     },
+     "type": "integer"
+    }
+   ]
+  },
+  {
+   "id": "ppe_norms",
+   "title": {
+    "ru": "Нормы выдачи СИЗ",
+    "kk": "ЖҚҚ беру нормалары",
+    "en": "PPE norms"
+   },
+   "key": [
+    "position",
+    "ppe_kind"
+   ],
+   "columns": [
+    {
+     "id": "position",
+     "title": {
+      "ru": "Должность",
+      "kk": "Лауазым",
+      "en": "Position"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "ppe_kind",
+     "title": {
+      "ru": "Вид СИЗ",
+      "kk": "ЖҚҚ түрі",
+      "en": "PPE type"
+     },
+     "type": "string",
+     "required": true
+    },
+    {
+     "id": "qty",
+     "title": {
+      "ru": "Кол-во",
+      "kk": "Саны",
+      "en": "Quantity"
+     },
+     "type": "integer",
+     "required": true
+    }
+   ]
+  }
+ ],
+ "rules": [
+  {
+   "id": "R1",
+   "block": "latest_due",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "medical_checkups",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "checkup_date",
+    "interval": {
+     "value": {
+      "$param": "checkup_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "all": [
+      {
+       "column": "active",
+       "op": "eq",
+       "value": true
+      },
+      {
+       "column": "hazards",
+       "op": "not_empty"
+      },
+      {
+       "column": "hazards",
+       "op": "ne",
+       "value": "нет"
+      }
+     ]
+    },
+    "report": "overdue",
+    "exclude_future": true,
+    "due_column": "next_due"
+   },
+   "message": {
+    "ru": "Медосмотр просрочен: последний {latest}, нужен был до {due}",
+    "kk": "Медициналық қарап-тексеру мерзімі өткен: соңғысы {latest}, {due} дейін қажет еді",
+    "en": "Checkup is overdue: last on {latest}, was due by {due}"
+   },
+   "source": {
+    "citation": "ТК РК ст. 185 п. 1; приказ МЗ РК № ҚР ДСМ-131/2020, приложение 2 п. 11: периодический осмотр 1 раз в год. Это общий срок: для отдельных групп работ он другой, проверьте для вашего завода",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2000021443"
+   }
+  },
+  {
+   "id": "R1M",
+   "block": "latest_due",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "medical_checkups",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "checkup_date",
+    "interval": {
+     "value": {
+      "$param": "checkup_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "all": [
+      {
+       "column": "active",
+       "op": "eq",
+       "value": true
+      },
+      {
+       "column": "hazards",
+       "op": "not_empty"
+      },
+      {
+       "column": "hazards",
+       "op": "ne",
+       "value": "нет"
+      }
+     ]
+    },
+    "report": "missing",
+    "exclude_future": true,
+    "due_column": "next_due"
+   },
+   "message": {
+    "ru": "Нет записей о медосмотре",
+    "kk": "Медициналық қарап-тексеру туралы жазба жоқ",
+    "en": "No checkup on record"
+   },
+   "source": {
+    "citation": "ТК РК ст. 185 п. 1; приказ МЗ РК № ҚР ДСМ-131/2020, приложение 2 п. 11: периодический осмотр 1 раз в год. Это общий срок: для отдельных групп работ он другой, проверьте для вашего завода",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2000021443"
+   }
+  },
+  {
+   "id": "W1",
+   "block": "latest_due",
+   "severity": "warning",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "medical_checkups",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "checkup_date",
+    "interval": {
+     "value": {
+      "$param": "checkup_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "all": [
+      {
+       "column": "active",
+       "op": "eq",
+       "value": true
+      },
+      {
+       "column": "hazards",
+       "op": "not_empty"
+      },
+      {
+       "column": "hazards",
+       "op": "ne",
+       "value": "нет"
+      }
+     ]
+    },
+    "window": {
+     "value": {
+      "$param": "warn_days"
+     },
+     "unit": "days"
+    },
+    "exclude_future": true,
+    "due_column": "next_due"
+   },
+   "message": {
+    "ru": "Медосмотр скоро потребуется: до {due}, осталось дней: {days_left}",
+    "kk": "Медициналық қарап-тексеру жақында қажет: {due} дейін, қалған күн: {days_left}",
+    "en": "Checkup due soon: by {due}, days left: {days_left}"
+   },
+   "source": {
+    "citation": "ТК РК ст. 185 п. 1; приказ МЗ РК № ҚР ДСМ-131/2020, приложение 2 п. 11: периодический осмотр 1 раз в год. Это общий срок: для отдельных групп работ он другой, проверьте для вашего завода",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2000021443"
+   }
+  },
+  {
+   "id": "R2",
+   "block": "latest_due",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "briefings",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "briefing_date",
+    "interval": {
+     "value": {
+      "$param": "briefing_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "kind",
+     "op": "in",
+     "values": [
+      "первичный",
+      "повторный"
+     ]
+    },
+    "report": "overdue",
+    "exclude_future": true
+   },
+   "message": {
+    "ru": "Повторный инструктаж просрочен: последний {latest}, нужен был до {due}",
+    "kk": "Қайталама нұсқама мерзімі өткен: соңғысы {latest}, {due} дейін қажет еді",
+    "en": "Repeat briefing is overdue: last on {latest}, was due by {due}"
+   },
+   "source": {
+    "citation": "Правила, утверждённые приказом № 1019 от 25.12.2015 (в редакции приказа № 223 от 30.05.2026, действует с 12.07.2026), п. 62: повторный инструктаж не реже одного раза в полугодие. Для более ранних периодов редакция не проверялась",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2600038850"
+   }
+  },
+  {
+   "id": "R2M",
+   "block": "latest_due",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "briefings",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "briefing_date",
+    "interval": {
+     "value": {
+      "$param": "briefing_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "kind",
+     "op": "in",
+     "values": [
+      "первичный",
+      "повторный"
+     ]
+    },
+    "report": "missing",
+    "start": "hired",
+    "grace": {
+     "value": {
+      "$param": "briefing_months"
+     },
+     "unit": "months"
+    },
+    "exclude_future": true
+   },
+   "message": {
+    "ru": "Нет записей о первичном или повторном инструктаже",
+    "kk": "Алғашқы немесе қайталама нұсқама туралы жазба жоқ",
+    "en": "No primary or repeat briefing on record"
+   },
+   "source": {
+    "citation": "Правила, утверждённые приказом № 1019 от 25.12.2015 (в редакции приказа № 223 от 30.05.2026, действует с 12.07.2026), п. 62: повторный инструктаж не реже одного раза в полугодие. Для более ранних периодов редакция не проверялась",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2600038850"
+   }
+  },
+  {
+   "id": "W2",
+   "block": "latest_due",
+   "severity": "warning",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "briefings",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "briefing_date",
+    "interval": {
+     "value": {
+      "$param": "briefing_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "kind",
+     "op": "in",
+     "values": [
+      "первичный",
+      "повторный"
+     ]
+    },
+    "window": {
+     "value": {
+      "$param": "warn_days"
+     },
+     "unit": "days"
+    },
+    "exclude_future": true
+   },
+   "message": {
+    "ru": "Повторный инструктаж скоро потребуется: до {due}, осталось дней: {days_left}",
+    "kk": "Қайталама нұсқама жақында қажет: {due} дейін, қалған күн: {days_left}",
+    "en": "Repeat briefing due soon: by {due}, days left: {days_left}"
+   },
+   "source": {
+    "citation": "Правила, утверждённые приказом № 1019 от 25.12.2015 (в редакции приказа № 223 от 30.05.2026, действует с 12.07.2026), п. 62: повторный инструктаж не реже одного раза в полугодие. Для более ранних периодов редакция не проверялась",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2600038850"
+   }
+  },
+  {
+   "id": "R3",
+   "block": "latest_due",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "knowledge_checks",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "check_date",
+    "interval": {
+     "value": {
+      "$param": "knowledge_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "result",
+     "op": "eq",
+     "value": "сдал"
+    },
+    "report": "overdue",
+    "exclude_future": true,
+    "due_column": "next_due"
+   },
+   "message": {
+    "ru": "Проверка знаний просрочена: последняя {latest}, нужна была до {due}",
+    "kk": "Білімді тексеру мерзімі өткен: соңғысы {latest}, {due} дейін қажет еді",
+    "en": "Knowledge check is overdue: last on {latest}, was due by {due}"
+   },
+   "source": {
+    "citation": "Правила, утверждённые приказом № 1019 от 25.12.2015 (в редакции приказа № 223 от 30.05.2026), пп. 4 и 5: проверка знаний не реже одного раза в год; принятым работникам не позднее 1 месяца после заключения договора",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2600038850"
+   }
+  },
+  {
+   "id": "R3M",
+   "block": "latest_due",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "knowledge_checks",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "check_date",
+    "interval": {
+     "value": {
+      "$param": "knowledge_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "result",
+     "op": "eq",
+     "value": "сдал"
+    },
+    "report": "missing",
+    "start": "hired",
+    "grace": {
+     "value": {
+      "$param": "new_hire_months"
+     },
+     "unit": "months"
+    },
+    "exclude_future": true,
+    "due_column": "next_due"
+   },
+   "message": {
+    "ru": "Нет записи о сданной проверке знаний",
+    "kk": "Тапсырылған білім тексеруі туралы жазба жоқ",
+    "en": "No passed knowledge check on record"
+   },
+   "source": {
+    "citation": "Правила, утверждённые приказом № 1019 от 25.12.2015 (в редакции приказа № 223 от 30.05.2026), пп. 4 и 5: проверка знаний не реже одного раза в год; принятым работникам не позднее 1 месяца после заключения договора",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2600038850"
+   }
+  },
+  {
+   "id": "W3",
+   "block": "latest_due",
+   "severity": "warning",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "knowledge_checks",
+    "with_key": [
+     "tab_no"
+    ],
+    "date": "check_date",
+    "interval": {
+     "value": {
+      "$param": "knowledge_months"
+     },
+     "unit": "months"
+    },
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "result",
+     "op": "eq",
+     "value": "сдал"
+    },
+    "window": {
+     "value": {
+      "$param": "warn_days"
+     },
+     "unit": "days"
+    },
+    "exclude_future": true,
+    "due_column": "next_due"
+   },
+   "message": {
+    "ru": "Проверка знаний скоро потребуется: до {due}, осталось дней: {days_left}",
+    "kk": "Білімді тексеру жақында қажет: {due} дейін, қалған күн: {days_left}",
+    "en": "Knowledge check due soon: by {due}, days left: {days_left}"
+   },
+   "source": {
+    "citation": "Правила, утверждённые приказом № 1019 от 25.12.2015 (в редакции приказа № 223 от 30.05.2026), пп. 4 и 5: проверка знаний не реже одного раза в год; принятым работникам не позднее 1 месяца после заключения договора",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/V2600038850"
+   }
+  },
+  {
+   "id": "R4",
+   "block": "entitlement_coverage",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "match": [
+     "position"
+    ],
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "requirements": {
+     "dataset": "ppe_norms",
+     "match": [
+      "position"
+     ],
+     "item": [
+      "ppe_kind"
+     ],
+     "amount": "qty"
+    },
+    "supplies": {
+     "dataset": "ppe_issues",
+     "key": [
+      "tab_no"
+     ],
+     "item": [
+      "ppe_kind"
+     ],
+     "amount": "qty",
+     "date": "issue_date",
+     "valid_for": {
+      "column": "wear_months",
+      "unit": "months"
+     },
+     "exclude_future": true
+    }
+   },
+   "message": {
+    "ru": "СИЗ «{item}»: по норме {required}, в сроке носки {valid}, с истёкшим сроком {expired}",
+    "kk": "ЖҚҚ «{item}»: норма бойынша {required}, тозу мерзімінде {valid}, мерзімі өткені {expired}",
+    "en": "PPE “{item}”: norm {required}, within wear life {valid}, expired {expired}"
+   },
+   "source": {
+    "citation": "ТК РК ст. 182 п. 2 пп. 4: СИЗ выдаются по нормам, установленным уполномоченным органом. Нормы для вашего завода берутся из вашей таблицы; нормы приказа № 943 по профессиям не сверялись",
+    "verified": true,
+    "url": "https://old.adilet.zan.kz/rus/docs/K1500000414"
+   }
+  },
+  {
+   "id": "R5",
+   "block": "lookup_pick",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "briefings",
+    "with_key": [
+     "tab_no"
+    ],
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "kind",
+     "op": "eq",
+     "value": "вводный"
+    },
+    "pick": {
+     "column": "briefing_date",
+     "which": "earliest"
+    },
+    "compare": {
+     "with_column": "briefing_date",
+     "op": "lte",
+     "column": "hired"
+    }
+   },
+   "message": {
+    "ru": "Вводный инструктаж {b_value} проведён позже приёма на работу {a_value}",
+    "kk": "Кіріспе нұсқама {b_value} жұмысқа қабылдаудан ({a_value}) кейін өткізілген",
+    "en": "Introductory briefing on {b_value} is after the hire date {a_value}"
+   },
+   "source": {
+    "citation": "Пример правила: срок вводного инструктажа настройте по документам вашего завода. В проверку нормативных фактов не входил",
+    "verified": false
+   }
+  },
+  {
+   "id": "R5M",
+   "block": "lookup_exists",
+   "severity": "warning",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "briefings",
+    "with_key": [
+     "tab_no"
+    ],
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "with_where": {
+     "column": "kind",
+     "op": "eq",
+     "value": "вводный"
+    }
+   },
+   "message": {
+    "ru": "Нет записи о вводном инструктаже",
+    "kk": "Кіріспе нұсқама туралы жазба жоқ",
+    "en": "No introductory briefing on record"
+   },
+   "source": {
+    "citation": "Пример правила: срок вводного инструктажа настройте по документам вашего завода. В проверку нормативных фактов не входил",
+    "verified": false
+   }
+  },
+  {
+   "id": "R6",
+   "block": "lookup_pick",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "medical_checkups",
+    "with_key": [
+     "tab_no"
+    ],
+    "where": {
+     "column": "active",
+     "op": "eq",
+     "value": true
+    },
+    "pick": {
+     "column": "checkup_date",
+     "which": "latest"
+    },
+    "then": {
+     "column": "result",
+     "op": "ne",
+     "value": "не годен"
+    },
+    "exclude_future": true
+   },
+   "message": {
+    "ru": "По последнему осмотру ({picked}) «не годен», но сотрудник числится работающим",
+    "kk": "Соңғы қарап-тексеру ({picked}) бойынша «жарамсыз», бірақ қызметкер жұмыс істеп жүр деп есептеледі",
+    "en": "Latest checkup ({picked}) says “unfit”, but the employee is listed as working"
+   },
+   "source": {
+    "citation": "Проверка данных: сотрудник с результатом «не годен» числится работающим. Правовая норма в проверку фактов не входила",
+    "verified": false
+   }
+  },
+  {
+   "id": "Q_EMP_REQ",
+   "block": "required",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {},
+   "message": {
+    "ru": "Не заполнено: {column}",
+    "kk": "Толтырылмаған: {column}",
+    "en": "Missing: {column}"
+   }
+  },
+  {
+   "id": "Q_EMP_TYPE",
+   "block": "type",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {},
+   "message": {
+    "ru": "Не удалось прочитать «{value}» в поле {column}",
+    "kk": "{column} өрісіндегі «{value}» оқылмады",
+    "en": "Could not read “{value}” in {column}"
+   }
+  },
+  {
+   "id": "Q_CHK_REQ",
+   "block": "required",
+   "severity": "error",
+   "dataset": "medical_checkups",
+   "params": {},
+   "message": {
+    "ru": "Не заполнено: {column}",
+    "kk": "Толтырылмаған: {column}",
+    "en": "Missing: {column}"
+   }
+  },
+  {
+   "id": "Q_CHK_TYPE",
+   "block": "type",
+   "severity": "error",
+   "dataset": "medical_checkups",
+   "params": {},
+   "message": {
+    "ru": "Не удалось прочитать «{value}» в поле {column}",
+    "kk": "{column} өрісіндегі «{value}» оқылмады",
+    "en": "Could not read “{value}” in {column}"
+   }
+  },
+  {
+   "id": "Q_BRF_REQ",
+   "block": "required",
+   "severity": "error",
+   "dataset": "briefings",
+   "params": {},
+   "message": {
+    "ru": "Не заполнено: {column}",
+    "kk": "Толтырылмаған: {column}",
+    "en": "Missing: {column}"
+   }
+  },
+  {
+   "id": "Q_BRF_TYPE",
+   "block": "type",
+   "severity": "error",
+   "dataset": "briefings",
+   "params": {},
+   "message": {
+    "ru": "Не удалось прочитать «{value}» в поле {column}",
+    "kk": "{column} өрісіндегі «{value}» оқылмады",
+    "en": "Could not read “{value}” in {column}"
+   }
+  },
+  {
+   "id": "Q_KNW_REQ",
+   "block": "required",
+   "severity": "error",
+   "dataset": "knowledge_checks",
+   "params": {},
+   "message": {
+    "ru": "Не заполнено: {column}",
+    "kk": "Толтырылмаған: {column}",
+    "en": "Missing: {column}"
+   }
+  },
+  {
+   "id": "Q_KNW_TYPE",
+   "block": "type",
+   "severity": "error",
+   "dataset": "knowledge_checks",
+   "params": {},
+   "message": {
+    "ru": "Не удалось прочитать «{value}» в поле {column}",
+    "kk": "{column} өрісіндегі «{value}» оқылмады",
+    "en": "Could not read “{value}” in {column}"
+   }
+  },
+  {
+   "id": "Q_PPE_REQ",
+   "block": "required",
+   "severity": "error",
+   "dataset": "ppe_issues",
+   "params": {},
+   "message": {
+    "ru": "Не заполнено: {column}",
+    "kk": "Толтырылмаған: {column}",
+    "en": "Missing: {column}"
+   }
+  },
+  {
+   "id": "Q_PPE_TYPE",
+   "block": "type",
+   "severity": "error",
+   "dataset": "ppe_issues",
+   "params": {},
+   "message": {
+    "ru": "Не удалось прочитать «{value}» в поле {column}",
+    "kk": "{column} өрісіндегі «{value}» оқылмады",
+    "en": "Could not read “{value}” in {column}"
+   }
+  },
+  {
+   "id": "Q_NRM_REQ",
+   "block": "required",
+   "severity": "error",
+   "dataset": "ppe_norms",
+   "params": {},
+   "message": {
+    "ru": "Не заполнено: {column}",
+    "kk": "Толтырылмаған: {column}",
+    "en": "Missing: {column}"
+   }
+  },
+  {
+   "id": "Q_NRM_TYPE",
+   "block": "type",
+   "severity": "error",
+   "dataset": "ppe_norms",
+   "params": {},
+   "message": {
+    "ru": "Не удалось прочитать «{value}» в поле {column}",
+    "kk": "{column} өрісіндегі «{value}» оқылмады",
+    "en": "Could not read “{value}” in {column}"
+   }
+  },
+  {
+   "id": "Q_EMP_UNIQ",
+   "block": "unique",
+   "severity": "error",
+   "dataset": "employees",
+   "params": {
+    "columns": [
+     "tab_no"
+    ]
+   },
+   "message": {
+    "ru": "Табельный номер {value} встречается несколько раз",
+    "kk": "{value} табель нөмірі бірнеше рет кездеседі",
+    "en": "Employee number {value} appears more than once"
+   }
+  },
+  {
+   "id": "Q_CHK_EMP",
+   "block": "lookup_exists",
+   "severity": "error",
+   "dataset": "medical_checkups",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "employees",
+    "with_key": [
+     "tab_no"
+    ]
+   },
+   "message": {
+    "ru": "Табельного номера {value} нет в списке сотрудников",
+    "kk": "{value} табель нөмірі қызметкерлер тізімінде жоқ",
+    "en": "Employee number {value} is not in the employee list"
+   }
+  },
+  {
+   "id": "Q_BRF_EMP",
+   "block": "lookup_exists",
+   "severity": "error",
+   "dataset": "briefings",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "employees",
+    "with_key": [
+     "tab_no"
+    ]
+   },
+   "message": {
+    "ru": "Табельного номера {value} нет в списке сотрудников",
+    "kk": "{value} табель нөмірі қызметкерлер тізімінде жоқ",
+    "en": "Employee number {value} is not in the employee list"
+   }
+  },
+  {
+   "id": "Q_KNW_EMP",
+   "block": "lookup_exists",
+   "severity": "error",
+   "dataset": "knowledge_checks",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "employees",
+    "with_key": [
+     "tab_no"
+    ]
+   },
+   "message": {
+    "ru": "Табельного номера {value} нет в списке сотрудников",
+    "kk": "{value} табель нөмірі қызметкерлер тізімінде жоқ",
+    "en": "Employee number {value} is not in the employee list"
+   }
+  },
+  {
+   "id": "Q_PPE_EMP",
+   "block": "lookup_exists",
+   "severity": "error",
+   "dataset": "ppe_issues",
+   "params": {
+    "key": [
+     "tab_no"
+    ],
+    "with": "employees",
+    "with_key": [
+     "tab_no"
+    ]
+   },
+   "message": {
+    "ru": "Табельного номера {value} нет в списке сотрудников",
+    "kk": "{value} табель нөмірі қызметкерлер тізімінде жоқ",
+    "en": "Employee number {value} is not in the employee list"
+   }
+  },
+  {
+   "id": "Q_CHK_ORDER",
+   "block": "date_order",
+   "severity": "error",
+   "dataset": "medical_checkups",
+   "params": {
+    "first": "checkup_date",
+    "second": "next_due"
+   },
+   "message": {
+    "ru": "Следующий срок раньше даты осмотра",
+    "kk": "Келесі мерзім қарап-тексеру күнінен ертерек",
+    "en": "Next due date is before the checkup date"
+   }
+  },
+  {
+   "id": "Q_KNW_ORDER",
+   "block": "date_order",
+   "severity": "error",
+   "dataset": "knowledge_checks",
+   "params": {
+    "first": "check_date",
+    "second": "next_due"
+   },
+   "message": {
+    "ru": "Следующая дата раньше даты проверки",
+    "kk": "Келесі күн тексеру күнінен ертерек",
+    "en": "Next date is before the check date"
+   }
+  },
+  {
+   "id": "Q_PPE_QTY",
+   "block": "range",
+   "severity": "error",
+   "dataset": "ppe_issues",
+   "params": {
+    "column": "qty",
+    "min": 1
+   },
+   "message": {
+    "ru": "Количество должно быть не меньше 1",
+    "kk": "Саны кемінде 1 болуы керек",
+    "en": "Quantity must be at least 1"
+   }
+  },
+  {
+   "id": "Q_PPE_WEAR",
+   "block": "range",
+   "severity": "error",
+   "dataset": "ppe_issues",
+   "params": {
+    "column": "wear_months",
+    "min": 1,
+    "max": 120
+   },
+   "message": {
+    "ru": "Срок носки: от 1 до 120 месяцев",
+    "kk": "Тозу мерзімі: 1 айдан 120 айға дейін",
+    "en": "Wear life: 1 to 120 months"
+   }
+  },
+  {
+   "id": "Q_NRM_QTY",
+   "block": "range",
+   "severity": "error",
+   "dataset": "ppe_norms",
+   "params": {
+    "column": "qty",
+    "min": 1
+   },
+   "message": {
+    "ru": "Количество должно быть не меньше 1",
+    "kk": "Саны кемінде 1 болуы керек",
+    "en": "Quantity must be at least 1"
+   }
+  }
+ ]
+}

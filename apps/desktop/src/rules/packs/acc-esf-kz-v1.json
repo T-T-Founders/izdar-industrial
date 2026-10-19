@@ -1,0 +1,510 @@
+{
+  "schema": "izdar.rule-pack/1",
+  "id": "acc-esf-kz-v1",
+  "version": "1.0.0",
+  "title": {
+    "ru": "Бухгалтерия: сверка ЭСФ и книги покупок",
+    "kk": "Бухгалтерия: ЭШФ мен сатып алу кітабын салыстыру",
+    "en": "Accounting: e-invoice (ESF) and purchase ledger reconciliation"
+  },
+  "description": {
+    "ru": "Сверка реестра ЭСФ с книгой покупок и проверка данных. Это проверка данных, а не налоговое заключение. Равенство «итого = без НДС + НДС» в этом пакете не проверяется: для него нет подходящего блока.",
+    "kk": "ЭШФ тізілімін сатып алу кітабымен салыстыру және деректерді тексеру. Бұл деректерді тексеру, салықтық қорытынды емес. «Жиыны = ҚҚС-сыз + ҚҚС» теңдігі бұл пакетте тексерілмейді: оған лайықты блок жоқ.",
+    "en": "Reconciles the e-invoice (ESF) register with the purchase ledger and checks the data. This is a data check, not a tax conclusion. The \"total = net + VAT\" equality is not checked in this pack: no suitable block exists."
+  },
+  "parameters": {
+    "amount_tolerance": {
+      "default": 1,
+      "configure": true,
+      "unit": "KZT",
+      "title": {
+        "ru": "Допуск расхождения сумм",
+        "kk": "Сома айырмасының рұқсат шегі",
+        "en": "Amount difference tolerance"
+      }
+    },
+    "esf_days": {
+      "default": 15,
+      "configure": true,
+      "unit": "days",
+      "title": {
+        "ru": "Срок выписки ЭСФ после оборота",
+        "kk": "Айналымнан кейін ЭШФ шығару мерзімі",
+        "en": "ESF issue term after the turnover date"
+      }
+    }
+  },
+  "datasets": [
+    {
+      "id": "esf_register",
+      "title": {
+        "ru": "Реестр ЭСФ",
+        "kk": "ЭШФ тізілімі",
+        "en": "ESF register"
+      },
+      "key": [
+        "reg_no"
+      ],
+      "columns": [
+        {
+          "id": "reg_no",
+          "title": {
+            "ru": "Регистрационный номер ЭСФ",
+            "kk": "ЭШФ тіркеу нөмірі",
+            "en": "ESF registration number"
+          },
+          "type": "string",
+          "required": true
+        },
+        {
+          "id": "esf_date",
+          "title": {
+            "ru": "Дата выписки ЭСФ",
+            "kk": "ЭШФ шығару күні",
+            "en": "ESF issue date"
+          },
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "turnover_date",
+          "title": {
+            "ru": "Дата оборота",
+            "kk": "Айналым күні",
+            "en": "Turnover date"
+          },
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "supplier_bin",
+          "title": {
+            "ru": "БИН поставщика",
+            "kk": "Жеткізушінің БСН",
+            "en": "Supplier BIN"
+          },
+          "type": "string",
+          "required": true
+        },
+        {
+          "id": "supplier_name",
+          "title": {
+            "ru": "Поставщик",
+            "kk": "Жеткізуші",
+            "en": "Supplier"
+          },
+          "type": "string",
+          "required": true
+        },
+        {
+          "id": "net",
+          "title": {
+            "ru": "Сумма без НДС",
+            "kk": "ҚҚС-сыз сома",
+            "en": "Amount without VAT"
+          },
+          "type": "number",
+          "required": true
+        },
+        {
+          "id": "vat",
+          "title": {
+            "ru": "НДС",
+            "kk": "ҚҚС",
+            "en": "VAT"
+          },
+          "type": "number",
+          "required": true
+        },
+        {
+          "id": "total",
+          "title": {
+            "ru": "Всего с НДС",
+            "kk": "ҚҚС-пен жиыны",
+            "en": "Total with VAT"
+          },
+          "type": "number",
+          "required": true
+        },
+        {
+          "id": "status",
+          "title": {
+            "ru": "Статус",
+            "kk": "Мәртебе",
+            "en": "Status"
+          },
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "purchase_ledger",
+      "title": {
+        "ru": "Книга покупок",
+        "kk": "Сатып алу кітабы",
+        "en": "Purchase ledger"
+      },
+      "key": [
+        "doc_no"
+      ],
+      "columns": [
+        {
+          "id": "doc_no",
+          "title": {
+            "ru": "Номер документа",
+            "kk": "Құжат нөмірі",
+            "en": "Document number"
+          },
+          "type": "string",
+          "required": true
+        },
+        {
+          "id": "doc_date",
+          "title": {
+            "ru": "Дата документа",
+            "kk": "Құжат күні",
+            "en": "Document date"
+          },
+          "type": "date",
+          "required": true
+        },
+        {
+          "id": "supplier_bin",
+          "title": {
+            "ru": "БИН поставщика",
+            "kk": "Жеткізушінің БСН",
+            "en": "Supplier BIN"
+          },
+          "type": "string",
+          "required": true
+        },
+        {
+          "id": "esf_reg_no",
+          "title": {
+            "ru": "Регистрационный номер ЭСФ",
+            "kk": "ЭШФ тіркеу нөмірі",
+            "en": "ESF registration number"
+          },
+          "type": "string"
+        },
+        {
+          "id": "net",
+          "title": {
+            "ru": "Сумма без НДС",
+            "kk": "ҚҚС-сыз сома",
+            "en": "Amount without VAT"
+          },
+          "type": "number",
+          "required": true
+        },
+        {
+          "id": "vat",
+          "title": {
+            "ru": "НДС",
+            "kk": "ҚҚС",
+            "en": "VAT"
+          },
+          "type": "number",
+          "required": true
+        },
+        {
+          "id": "total",
+          "title": {
+            "ru": "Всего с НДС",
+            "kk": "ҚҚС-пен жиыны",
+            "en": "Total with VAT"
+          },
+          "type": "number",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "Q_ESF_REQ",
+      "block": "required",
+      "severity": "error",
+      "dataset": "esf_register",
+      "params": {},
+      "message": {
+        "ru": "Не заполнено: {column}",
+        "kk": "Толтырылмаған: {column}",
+        "en": "Missing: {column}"
+      }
+    },
+    {
+      "id": "Q_ESF_TYPE",
+      "block": "type",
+      "severity": "error",
+      "dataset": "esf_register",
+      "params": {},
+      "message": {
+        "ru": "Не удалось прочитать «{value}» в поле {column}",
+        "kk": "{column} өрісіндегі «{value}» оқылмады",
+        "en": "Could not read “{value}” in {column}"
+      }
+    },
+    {
+      "id": "Q_ESF_BIN",
+      "block": "pattern",
+      "severity": "error",
+      "dataset": "esf_register",
+      "params": {
+        "column": "supplier_bin",
+        "regex": "^\\d{12}$"
+      },
+      "message": {
+        "ru": "БИН «{value}» должен состоять ровно из 12 цифр",
+        "kk": "БСН «{value}» дәл 12 саннан тұруы керек",
+        "en": "BIN “{value}” must be exactly 12 digits"
+      }
+    },
+    {
+      "id": "Q_ESF_UNIQ",
+      "block": "unique",
+      "severity": "error",
+      "dataset": "esf_register",
+      "params": {
+        "columns": [
+          "reg_no"
+        ]
+      },
+      "message": {
+        "ru": "Номер ЭСФ {value} встречается в реестре несколько раз",
+        "kk": "ЭШФ {value} нөмірі тізілімде бірнеше рет кездеседі",
+        "en": "ESF number {value} appears more than once in the register"
+      }
+    },
+    {
+      "id": "Q_LED_REQ",
+      "block": "required",
+      "severity": "error",
+      "dataset": "purchase_ledger",
+      "params": {},
+      "message": {
+        "ru": "Не заполнено: {column}",
+        "kk": "Толтырылмаған: {column}",
+        "en": "Missing: {column}"
+      }
+    },
+    {
+      "id": "Q_LED_TYPE",
+      "block": "type",
+      "severity": "error",
+      "dataset": "purchase_ledger",
+      "params": {},
+      "message": {
+        "ru": "Не удалось прочитать «{value}» в поле {column}",
+        "kk": "{column} өрісіндегі «{value}» оқылмады",
+        "en": "Could not read “{value}” in {column}"
+      }
+    },
+    {
+      "id": "Q_LED_BIN",
+      "block": "pattern",
+      "severity": "error",
+      "dataset": "purchase_ledger",
+      "params": {
+        "column": "supplier_bin",
+        "regex": "^\\d{12}$"
+      },
+      "message": {
+        "ru": "БИН «{value}» должен состоять ровно из 12 цифр",
+        "kk": "БСН «{value}» дәл 12 саннан тұруы керек",
+        "en": "BIN “{value}” must be exactly 12 digits"
+      }
+    },
+    {
+      "id": "W_LED_NOREG",
+      "block": "required",
+      "severity": "warning",
+      "dataset": "purchase_ledger",
+      "params": {
+        "columns": [
+          "esf_reg_no"
+        ]
+      },
+      "message": {
+        "ru": "В книге покупок не указан номер ЭСФ",
+        "kk": "Сатып алу кітабында ЭШФ нөмірі көрсетілмеген",
+        "en": "The purchase ledger row has no ESF number"
+      }
+    },
+    {
+      "id": "R_LED_NO_ESF",
+      "block": "lookup_exists",
+      "severity": "error",
+      "dataset": "purchase_ledger",
+      "params": {
+        "key": [
+          "esf_reg_no"
+        ],
+        "with": "esf_register",
+        "with_key": [
+          "reg_no"
+        ]
+      },
+      "message": {
+        "ru": "ЭСФ {value} из книги покупок не найден в реестре ЭСФ",
+        "kk": "Сатып алу кітабындағы {value} ЭШФ ЭШФ тізілімінде табылмады",
+        "en": "ESF {value} from the purchase ledger is not in the ESF register"
+      }
+    },
+    {
+      "id": "R_ESF_NO_LED",
+      "block": "lookup_exists",
+      "severity": "warning",
+      "dataset": "esf_register",
+      "params": {
+        "key": [
+          "reg_no"
+        ],
+        "with": "purchase_ledger",
+        "with_key": [
+          "esf_reg_no"
+        ]
+      },
+      "message": {
+        "ru": "ЭСФ {value} есть в реестре, но не отражён в книге покупок",
+        "kk": "{value} ЭШФ тізілімде бар, бірақ сатып алу кітабында көрсетілмеген",
+        "en": "ESF {value} is in the register but not in the purchase ledger"
+      }
+    },
+    {
+      "id": "R_BIN_DIFF",
+      "block": "lookup_pick",
+      "severity": "error",
+      "dataset": "purchase_ledger",
+      "params": {
+        "key": [
+          "esf_reg_no"
+        ],
+        "with": "esf_register",
+        "with_key": [
+          "reg_no"
+        ],
+        "pick": {
+          "column": "esf_date",
+          "which": "earliest"
+        },
+        "compare": {
+          "with_column": "supplier_bin",
+          "op": "eq",
+          "column": "supplier_bin"
+        }
+      },
+      "message": {
+        "ru": "ЭСФ {value}: БИН поставщика в книге покупок ({a_value}) не совпадает с БИН в ЭСФ ({b_value})",
+        "kk": "{value} ЭШФ: сатып алу кітабындағы жеткізуші БСН ({a_value}) ЭШФ-тегі БСН ({b_value}) мәнімен сәйкес келмейді",
+        "en": "ESF {value}: the supplier BIN in the purchase ledger ({a_value}) differs from the BIN in the ESF ({b_value})"
+      }
+    },
+    {
+      "id": "R_AMT_DIFF",
+      "block": "reconcile",
+      "severity": "error",
+      "dataset": "purchase_ledger",
+      "params": {
+        "key": [
+          "esf_reg_no"
+        ],
+        "with": "esf_register",
+        "with_key": [
+          "reg_no"
+        ],
+        "unmatched": "none",
+        "compare": [
+          {
+            "column": "net",
+            "with_column": "net",
+            "abs_tolerance": {
+              "$param": "amount_tolerance"
+            }
+          },
+          {
+            "column": "vat",
+            "with_column": "vat",
+            "abs_tolerance": {
+              "$param": "amount_tolerance"
+            }
+          },
+          {
+            "column": "total",
+            "with_column": "total",
+            "abs_tolerance": {
+              "$param": "amount_tolerance"
+            }
+          }
+        ]
+      },
+      "message": {
+        "ru": "ЭСФ {value}, {column}: суммы в книге покупок и в ЭСФ расходятся больше допуска, либо значение не удалось прочитать (значения и разница — в подробностях замечания)",
+        "kk": "{value} ЭШФ, {column}: сатып алу кітабы мен ЭШФ сомалары рұқсат шегінен артық айырмашылықта немесе мән оқылмады (мәндер мен айырма — ескертудің егжей-тегжейінде)",
+        "en": "ESF {value}, {column}: the purchase ledger and the ESF amounts differ by more than the tolerance, or a value could not be read (values and difference are in the finding details)"
+      }
+    },
+    {
+      "id": "W_LED_DUP",
+      "block": "unique",
+      "severity": "warning",
+      "dataset": "purchase_ledger",
+      "params": {
+        "columns": [
+          "supplier_bin",
+          "doc_no"
+        ]
+      },
+      "message": {
+        "ru": "Возможный дубль в книге покупок: документ {value} внесён несколько раз",
+        "kk": "Сатып алу кітабында қайталану мүмкін: {value} құжаты бірнеше рет енгізілген",
+        "en": "Possible duplicate in the purchase ledger: document {value} is entered more than once"
+      }
+    },
+    {
+      "id": "W_LED_DUP_ESF",
+      "block": "unique",
+      "severity": "warning",
+      "dataset": "purchase_ledger",
+      "params": {
+        "columns": [
+          "esf_reg_no"
+        ]
+      },
+      "message": {
+        "ru": "ЭСФ {value} отражён в книге покупок несколько раз",
+        "kk": "{value} ЭШФ сатып алу кітабында бірнеше рет көрсетілген",
+        "en": "ESF {value} is booked in the purchase ledger more than once"
+      }
+    },
+    {
+      "id": "W_ESF_LATE",
+      "block": "within_interval",
+      "severity": "warning",
+      "dataset": "esf_register",
+      "params": {
+        "date": "turnover_date",
+        "interval": {
+          "value": {
+            "$param": "esf_days"
+          },
+          "unit": "days"
+        },
+        "reference": {
+          "column": "esf_date"
+        }
+      },
+      "message": {
+        "ru": "ЭСФ выписан {reference}, дата оборота {date}: срок {due} превышен на {days_overdue} дн. Общее правило — не позднее 15 календарных дней после оборота (НК РК, ст. 493), для ряда операций сроки другие. Первая выписка с опозданием — предупреждение (КоАП РК, ст. 280-1), штраф только при повторе",
+        "kk": "ЭШФ {reference} күні шығарылған, айналым күні {date}: {due} мерзімі {days_overdue} күнге асып кетті. Жалпы ереже — айналымнан кейін 15 күнтізбелік күннен кешіктірмей (ҚР СК, 493-бап), кейбір операциялар үшін мерзімдер басқа. Кешіктіріп шығарудың бірінші рет болуы — ескерту (ҚР ӘҚБтК, 280-1-бап), айыппұл тек қайталанғанда салынады",
+        "en": "The ESF was issued on {reference}, turnover date {date}: the term {due} was exceeded by {days_overdue} days. The general rule is no later than 15 calendar days after the turnover (Tax Code, art. 493); some operations have other terms. A first late issue is a warning (Administrative Offences Code, art. 280-1); fines apply only on repeat"
+      },
+      "source": {
+        "citation": "Налоговый кодекс РК от 18.07.2025 № 214-VIII, ст. 493 п. 1: ЭСФ выписывается не ранее даты оборота и не позднее 15 календарных дней после неё (исключения: п. 2, 3, 5, 7, 8, 9 — энергия, вода, газ, связь, коммунальные услуги, перевозки, экспорт, периодические издания, дополнительный СФ, по требованию получателя, импорт услуг). КоАП РК ст. 280-1 ч. 3 и 4: выписка с нарушением срока — первый раз предупреждение, при повторе штраф. Для периодов до 2026 г. срок нужно подтверждать отдельно",
+        "verified": true,
+        "url": "https://old.adilet.zan.kz/rus/docs/K2500000214"
+      }
+    }
+  ]
+}

@@ -11,6 +11,8 @@ const { readPreferences, writePreferences } = require("./preferences.cjs");
 
 let mainWindow = null;
 let localStore = null;
+// Imports, corrections, previews and full verification (import-worker.cjs); created with the store.
+let importWorker = null;
 // `--demo` opens a separate synthetic demo database; plant data is never touched.
 const DEMO = process.argv.includes("--demo");
 const { isMicrosoftStore, storeProfile } = require("./distribution.cjs");
@@ -89,12 +91,60 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
-  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, localStore, async () => {
+  const { ImportWorker } = require("./import-worker.cjs");
+  importWorker = new ImportWorker(localStore, { username: DEMO ? require("node:os").userInfo().username : null });
+  // The import in progress, as the renderer polls it (the preload never subscribes to pushed messages).
+  let progress = { running: false, stage: null, rows: null };
+  const tracked = async (operation, args) => {
+    progress = { running: true, stage: "reading", rows: null };
+    try { return await importWorker.run(operation, args, step => { progress = { running: true, stage: step.stage, rows: step.rows }; }); }
+    finally { progress = { running: false, stage: null, rows: null }; }
+  };
+  ipcMain.handle("izdar:importProgress", guarded(() => ({ ...progress })));
+  ipcMain.handle("izdar:stopImport", guarded(() => progress.running ? importWorker.cancelImport() : false));
+  // Gateway packages: the review and the import run in the import worker too.
+  const gatewayStore = {
+    _facilityForIntake: facilityId => localStore._facilityForIntake(facilityId),
+    previewGateway: (facilityId, bytes) => importWorker.run("previewGateway", [facilityId, bytes]),
+    importGateway: (...args) => tracked("importGateway", args),
+  };
+  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, gatewayStore, async () => {
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "IZDAR — Gateway evidence / Пакет шлюза",
       properties: ["openFile"], filters: [{ name: "IZDAR gateway JSON", extensions: ["json"] }],
     });
     return selected.canceled ? null : selected.filePaths[0] || null;
+  });
+  // Rule-pack engine: cheap reads on the main connection, everything that parses, evaluates or writes in the import worker.
+  const rules = localStore.rules, inWorker = (operation, args) => importWorker.run("rules." + operation, args);
+  require("./rules-ipc.cjs").bindRulesIpc(ipcMain, guardedVariadic, {
+    facility: facilityId => localStore._facilityForIntake(facilityId),
+    listPacks: () => rules.listPacks(), getPack: hash => rules.getPack(hash), installPack: pack => inWorker("installPack", [pack]),
+    listDatasets: facilityId => rules.listDatasets(facilityId), getDataset: id => rules.getDataset(id), getDatasetRows: (id, rowNumbers) => inWorker("getDatasetRows", [id, rowNumbers]),
+    previewDataset: (...args) => inWorker("previewDataset", args), addDataset: (...args) => tracked("rules.addDataset", args),
+    run: (...args) => tracked("rules.run", args), listRuns: facilityId => rules.listRuns(facilityId),
+    getRun: id => inWorker("getRun", [id]), replayRun: id => inWorker("replayRun", [id]),
+    addCorrections: (...args) => inWorker("addCorrections", args), exportRunXlsx: (id, lang) => inWorker("exportRunXlsx", [id, lang]),
+  }, {
+    pick: async () => {
+      const selected = await dialog.showOpenDialog(mainWindow, {
+        title: "IZDAR — таблица для проверки / table to check", ...(DEMO ? { defaultPath: demoFolder() } : {}),
+        properties: ["openFile"], filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
+      });
+      return selected.canceled ? null : selected.filePaths[0] || null;
+    },
+    droppedPath: dropped => require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate)),
+    save: async (runId, lang, bytes) => {
+      const choice = await dialog.showSaveDialog(mainWindow, {
+        title: "IZDAR — Rule check report / Отчёт проверки",
+        defaultPath: path.join(app.getPath("documents"), "IZDAR-RULES-" + runId + "-" + lang + ".xlsx"),
+        filters: [{ name: "IZDAR report", extensions: ["xlsx"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+      });
+      if (choice.canceled || !choice.filePath) return null;
+      const selected = assertNotProtected(choice.filePath, "rules.protectedDestination"), data = Buffer.from(bytes);
+      await require("./storage.cjs").atomicWrite(selected, data);
+      return { success: true, sha256: require("node:crypto").createHash("sha256").update(data).digest("hex") };
+    },
   });
   require("./forecast-ipc.cjs").bindForecastIpc(ipcMain, guardedVariadic, localStore.forecasts, async (revision, format, bytes) => {
     const choice = await dialog.showSaveDialog(mainWindow, {
@@ -174,14 +224,16 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:setFacilityLimits", guarded((id, limits) => localStore.setFacilityLimits(id, limits)));
   ipcMain.handle("izdar:setReportingOffset", guarded((id, minutes) => localStore.setReportingOffset(id, minutes)));
   ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
-  ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
-  ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
-  ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => localStore.remediateRow(id,row,action,value,reason)));
+  ipcMain.handle("izdar:importDetails", guarded(id => importWorker.run("getImport", [id])));
+  ipcMain.handle("izdar:verifyImport", guarded(id => importWorker.run("verifyImport", [id])));
+  ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => importWorker.run("remediateRow", [id, row, action, value, reason])));
   ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
   ipcMain.handle("izdar:importIndex", guarded(facilityId => localStore.importIndex(facilityId)));
+  ipcMain.handle("izdar:homeSummary", guarded((facilityId, periodId) => localStore.homeSummary(facilityId, periodId)));
+  ipcMain.handle("izdar:readingHistory", guarded((importId, rows) => localStore.readingHistory(importId, rows)));
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
-  const reviewOf = (token, entry, sheet = null) => ({ token, ...localStore.previewIntake(entry.facilityId, entry.filename, entry.bytes, sheet) });
+  const reviewOf = async (token, entry, sheet = null) => ({ token, ...await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, sheet]) });
   let picking = false;
   ipcMain.handle("izdar:pickImport", guarded(async facilityId => {
     localStore._facilityForIntake(facilityId);
@@ -198,13 +250,24 @@ function bindDesktopApi() {
       });
     } finally { picking = false; }
     if (selected.canceled || !selected.filePaths[0]) return null;
+    return intakeFile(facilityId, selected.filePaths[0]);
+  }));
+  // The file dialog and a dropped file share one import path: read, review when the layout needs it, import.
+  async function intakeFile(facilityId, file) {
     pending.clear();
-    const file = selected.filePaths[0];
     const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
-    const review = reviewOf(randomUUID(), entry);
-    if (!review.needsReview) return { imported: await localStore.importMapped(facilityId, entry.filename, entry.bytes, review.mapping) };
+    const review = await reviewOf(randomUUID(), entry);
+    if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping]) };
     pending.clear(); pending.set(review.token, entry);
     return { review };
+  }
+  // A dropped file: the preload sends the path Electron gives for the dropped File; it is checked again here
+  // (local absolute path, .csv/.xlsx, regular file, size, not the application data) before the same import.
+  ipcMain.handle("izdar:importDropped", guarded(async (facilityId, dropped) => {
+    localStore._facilityForIntake(facilityId);
+    if (picking) return null;
+    const file = await require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate));
+    return intakeFile(facilityId, file);
   }));
   const pendingEntry = token => {
     if (typeof token !== "string" || !/^[0-9a-f-]{36}$/.test(token)) throw new Error("intake.invalidMapping");
@@ -218,11 +281,11 @@ function bindDesktopApi() {
   }));
   ipcMain.handle("izdar:previewMapping", guarded((token, mapping) => {
     const entry = pendingEntry(token);
-    return localStore.previewMapping(entry.facilityId, entry.filename, entry.bytes, mapping);
+    return importWorker.run("previewMapping", [entry.facilityId, entry.filename, entry.bytes, mapping]);
   }));
   ipcMain.handle("izdar:commitImport", guarded(async (token, mapping) => {
     const entry = pendingEntry(token);
-    const imported = await localStore.importMapped(entry.facilityId, entry.filename, entry.bytes, mapping);
+    const imported = await tracked("importMapped", [entry.facilityId, entry.filename, entry.bytes, mapping]);
     pending.delete(token);
     return imported;
   }));
@@ -275,7 +338,7 @@ async function createWindow(config) {
   const win = new BrowserWindow({
     title: windowTitle(preferences.language),
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#141B19" : "#F7F6F2", autoHideMenuBar: true, show: false,
     webPreferences: rendererWebPreferences(rendererPaths.preload, { devTools: !app.isPackaged }),
   });
   mainWindow = win;
@@ -350,7 +413,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", event => {
     if (closing || !localStore) return;
     closing = true; event.preventDefault();
-    localStore.close().catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
+    Promise.resolve(importWorker?.close()).catch(() => {}).then(() => localStore.close()).catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
   });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }

@@ -51,6 +51,9 @@ from app.models import (
 )
 from test_persistence import PASSWORD
 
+# Races, locks and migrations share one PostgreSQL server: one xdist worker runs them in order.
+pytestmark = pytest.mark.xdist_group("pg-serial")
+
 ADMIN = "admin-a@test.invalid"
 ENGINEER = "engineer-a@test.invalid"
 WAIT = 15.0  # upper bound for every wait below; a correct run never gets close

@@ -2,6 +2,8 @@
 // Tests simulate tampering and old databases with raw SQL. Schema 16 refuses such edits, so the
 // guards are lifted first: exactly what a person editing the file outside the application has to do.
 const { createGuards, dropGuards, inputSeal } = require("../../src/import-integrity-schema-v16.cjs");
+const { dropIndex } = require("../../src/import-index-schema-v17.cjs");
+const { dropRules } = require("../../src/rules-schema-v18.cjs");
 
 /** Lifts the schema-16 guards of an open store; returns the store's db for chaining. */
 function unguard(store) {
@@ -38,6 +40,9 @@ function legacyEdit(store, sql, params = []) {
 }
 /** Turns the open database into what a release before schema 16 left on disk (call before close). */
 function downgradeToV15(store) {
+  // Schema 18 (rule-pack storage) and schema 17 (the import source index) did not exist either.
+  dropRules(store.db);
+  dropIndex(store.db);
   dropGuards(store.db);
   store.db.run("DROP TABLE IF EXISTS import_legacy_seals");
   store.db.run("PRAGMA user_version=15");

@@ -1,5 +1,5 @@
 "use strict";
-// Every released Desktop schema (1-15) upgrades on open without changing what its imports mean.
+// Every released Desktop schema (1-16) upgrades on open without changing what its imports mean.
 // The fixtures were written by the storage code of each schema (scripts/historical-fixtures.cjs);
 // "before" is read from the old file with plain SQL and node:crypto, never through LocalStore.
 const test = require("node:test");
@@ -71,14 +71,16 @@ function before(db) {
     if (row.canonical_csv) assert.equal(sha(Buffer.from(row.canonical_csv)), row.canonical_sha256);
     return { row, events, code: facilities.get(row.facility_id), original, canonical: row.canonical_csv ? Buffer.from(row.canonical_csv) : null };
   });
-  return { imports, state: state(db) };
+  const legacy = tables(db).includes("import_legacy_seals")
+    ? new Map(db.prepare("SELECT import_id, seal, origin FROM import_legacy_seals").all().map(r => [r.import_id, { ...r }])) : new Map();
+  return { imports, legacy, state: state(db) };
 }
 /** PEK groups this import must show, from the synthetic rows of the fixture generator. */
 function expected(item) {
   const { filename, conversion_version: conversion } = item.row;
   if (filename === "lab.xlsx") return data.expectedGroups(item.code, data.ROWS_XLSX);
   // Cyrillic source codes (ИЗА-1) are identifiers since intake-v3; earlier converters made every row an error.
-  if (filename === "journal.csv") return conversion === "intake-v3" ? data.JOURNAL_GROUPS : new Map();
+  if (filename === "journal.csv") return ["intake-v3", "intake-v4"].includes(conversion) ? data.JOURNAL_GROUPS : new Map();
   if (item.code === "PLANTB") return data.expectedGroups(item.code, data.ROWS_B);
   const replaced = item.events.find(e => e.kind === "replace");
   if (replaced) assert.deepEqual([replaced.row_number, replaced.new_value], [data.BROKEN_ROW, data.CORRECTED]);
@@ -128,7 +130,11 @@ for (const version of versions) test(`schema ${version} written by its own relea
     assert.deepEqual(ledger(db, item.row.id), item.events);
     // 2. Sealed imports keep their seal ("existing"); older ones are sealed once by the upgrade ("migration").
     const record = legacy.get(item.row.id);
-    if (item.row.input_seal) {
+    if (version >= 16) {
+      // Schema 16 files already hold their upgrade records; imports made at schema 16 have none.
+      assert.deepEqual(record ? { ...record } : null, facts.legacy.get(item.row.id) ?? null, item.row.filename + " upgrade record");
+      assert.equal(now.input_seal, item.row.input_seal);
+    } else if (item.row.input_seal) {
       assert.deepEqual([record?.origin, record?.seal, now.input_seal], ["existing", item.row.input_seal, item.row.input_seal]);
     } else {
       assert.equal(record?.origin, "migration", item.row.filename + " has no upgrade record");
@@ -136,7 +142,13 @@ for (const version of versions) test(`schema ${version} written by its own relea
       assert.equal(record.seal, now.input_seal);
     }
   }
-  assert.equal(legacy.size, facts.imports.length);
+  assert.equal(legacy.size, version >= 16 ? facts.legacy.size : facts.imports.length);
+  // Schema 17: every import is in the source index, and the index answers for each intact one.
+  const scans = new Set(db.prepare("SELECT import_id FROM import_source_scans").all().map(r => r.import_id));
+  for (const item of facts.imports) {
+    assert.ok(scans.has(item.row.id), item.row.filename + " is indexed");
+    assert.ok(store._indexedSources(item.row.id), item.row.filename + " is answered by the index");
+  }
 
   // 3. Each import replays to the findings and totals the old file stored; PEK exports carry the
   //    totals of the synthetic rows.

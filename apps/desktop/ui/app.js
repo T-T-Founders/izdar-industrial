@@ -3,8 +3,8 @@
 const api = window.izdar;
 const { t, formatNumber: fmt, formatDecimal, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
-  view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], importIndex: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
+  view: "overview", module: "ecology", orgId: "", facilityId: "", organizations: [], facilities: [],
+  imports: [], importIndex: [], home: null, detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false, gatewayReview: null, gatewayBusy: false,
   forecastRuns: [], forecastDraft: null, forecastBusy: false, forecastCoreId: "",
@@ -58,7 +58,7 @@ function gatewayView() {
     ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
     r.blockers.map(k => '<li>' + html(t(k)) + '</li>').join('') + '</ul>' +
     techDetails([[t('gateway.sourceHash'), r.source_sha256], [t('gateway.packageHash'), r.package_sha256], [t('gateway.profileHash'), r.profile_sha256], [t('gateway.declaredChain'), r.chain_snapshot.chain_head_sha256 || '—']],
-      '<p>' + html(t('gateway.verification')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p>') +
+      '<p>' + html(t('gateway.verification')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p>') +
     (r.synthetic ? '<label><input type="checkbox" id="gateway-synthetic" /> ' + html(t('gateway.acknowledge')) + '</label>' : '') +
     (chainNeedsAck(r.chain) ? '<label><input type="checkbox" id="gateway-links" /> ' + html(t('gateway.acknowledgeLinks', { n: r.chain.links.unverified + r.chain.collisions })) + '</label>' : '') +
     '<div class="inline-form"><button class="btn primary" type="button" id="gateway-commit"' + (r.blockers.length ? ' disabled' : '') + '>' + html(t('gateway.commit')) + '</button><button class="btn secondary" type="button" id="gateway-cancel">' + html(t('fix.cancel')) + '</button></div></section>';
@@ -106,7 +106,7 @@ const note = text => '<p class="note">' + html(text) + "</p>";
 /** Check codes, versions and authors: collapsed, for an auditor; the worker does not need them to do the job. */
 function techDetails(rows, extra = "") {
   const items = rows.filter(([, value]) => value !== undefined && value !== null && value !== "");
-  return items.length || extra ? '<details class="tech"><summary>' + html(t("ui.techDetails")) + "</summary>" +
+  return items.length || extra ? '<details class="tech more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
     (items.length ? "<dl>" + items.map(([label, value]) => "<dt>" + html(label) + "</dt><dd" + (/^[0-9a-f]{16,}$/i.test(value) ? ' class="mono"' : "") + ">" + html(value) + "</dd>").join("") + "</dl>" : "") + extra + "</details>" : "";
 }
 // Electron prefixes rejected IPC calls with "Error invoking remote method '…': Error: ".
@@ -114,7 +114,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -186,19 +186,21 @@ function revisionLabel(revision, depth = 0) {
 }
 
 let noticeTimer = 0;
-// The notice sticks to the top of the window, so it is seen however far the page is scrolled.
+// One toast at a time, bottom right (DESIGN.md 12.11): a status icon, the text and a close button.
+// Problems are amber and stay until closed; a saved file gets the drawn success mark (15.2).
 function notify(message, error = false) {
   const el = $("#notice");
   window.clearTimeout(noticeTimer);
   el.setAttribute("role", error ? "alert" : "status");
   el.setAttribute("aria-live", error ? "assertive" : "polite");
   $("#notice-text").textContent = String(message || "");
+  $("#notice-icon").innerHTML = error ? icon("triangle-alert") : String(message) === t("msg.imported") ? '<span class="success-mark">' + icon("check", 24) + "</span>" : icon("circle-check");
   // Re-trigger the arrival animation unless an identical-severity notice is already steady on screen.
   const steady = !el.classList.contains("hidden") && !el.classList.contains("leaving") && el.classList.contains("error") === Boolean(error);
   if (!steady) { el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden"); }
   el.classList.toggle("error", error);
   el.classList.remove("leaving");
-  if (!error) noticeTimer = window.setTimeout(dismissNotice, 6500);
+  if (!error) noticeTimer = window.setTimeout(dismissNotice, 5000);
 }
 function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.remove("leaving"); $("#notice").classList.add("hidden"); }
 // A closed or expired notice slides out the way it came, then hides.
@@ -257,13 +259,6 @@ function applyPreferences() {
     button.setAttribute("aria-pressed", String(button.dataset.themeChoice === state.preferences.theme));
   }
 }
-let themeFadeTimer = 0;
-function fadeTheme() {
-  const root = document.documentElement;
-  window.clearTimeout(themeFadeTimer);
-  root.classList.add("theme-fade");
-  themeFadeTimer = window.setTimeout(() => root.classList.remove("theme-fade"), 250);
-}
 let preferenceSequence = 0;
 async function savePreferences(change) {
   state.preferences = { ...state.preferences, ...change };
@@ -278,6 +273,8 @@ async function savePreferences(change) {
 
 let reloadSequence=0;
 function setContentBusy(busy) {
+  // The first load has nothing to show yet: placeholders of the coming layout instead of a spinner.
+  if (busy && !$("#content").childElementCount) $("#content").innerHTML = skeletonScreen();
   $("#content").setAttribute("aria-busy", String(busy));
   $("#screen-status").textContent = busy ? t("ux.loading") : "";
 }
@@ -290,7 +287,7 @@ async function reload() {
     const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
     const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
     const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
-    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId)]):[[],[],{limits:[]},[],[],[],[],[]];
+    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex,home]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId),api.homeSummary(facilityId,null).catch(()=>null)]):[[],[],{limits:[]},[],[],[],[],[],null];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     // Without a choice yet, open the most recently finished period: that is where the work is.
     const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
@@ -300,7 +297,7 @@ async function reload() {
     // Until a substance is chosen, the coverage check starts with one the site's files contain.
     const siteIndicators=new Set(importIndex.flatMap(item=>item.indicators));
     const coverageIndicator=state.coverageChosen||!siteIndicators.size||siteIndicators.has(state.coverageIndicator)?state.coverageIndicator:indicators.find(i=>siteIndicators.has(i))||state.coverageIndicator;
-    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
+    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,home,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
       coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
@@ -322,7 +319,7 @@ function selectControls() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId);
   const site = $("#facility-picker");
   site.innerHTML = sites.length ?
-    sites.map(f => '<option value="' + html(f.id) + '">' + html(f.code) + " · " + html(f.name) + "</option>").join("") :
+    sites.map(f => '<option value="' + html(f.id) + '">' + html(f.name || f.code) + "</option>").join("") :
     '<option value="">' + html(t("scope.noFacilities")) + "</option>";
   site.value = state.facilityId;
   $("#import-button").disabled = !state.facilityId;
@@ -362,34 +359,64 @@ async function openForecastScreen() {
   }
 }
 function render(animate = false) {
+  window.HSE?.beforeRender();
   const focus = captureContentFocus();
+  const section = NAV_PARENT[state.view] || state.view;
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
-    const active = node.dataset.nav === state.view || (["details", "intake"].includes(state.view) && node.dataset.nav === "imports");
+    const active = node.dataset.nav === section;
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
   }
-  $("#page-title").textContent = t("title." + state.view);
+  placeNavIndicator();
+  userBlock();
+  const home = state.view === "overview" && homeActive(), homeModelNow = home ? homeData() : null;
+  // «Исправить» (18.2): the file name is the heading, its facts under it, the way back above it and the save button beside it.
+  const fixing = state.view === "details" && Boolean(state.detail);
+  $("#page-title").textContent = home ? (homeModelNow.name ? t("home.greetingName", { name: homeModelNow.name }) : t("home.greeting")) : fixing ? state.detail.dataset.filename : TABS[section] && state.view !== "intake" ? t("nav." + section) : t("title." + state.view);
+  // Главная: the site under the greeting, the pickers only on request, and «Загрузить таблицу» as the secondary button.
+  $("#page-sub").innerHTML = home ? homeSite(homeModelNow) : fixing ? html(fixMeta(state.detail)) : "";
+  $("#page-back").innerHTML = fixing ? '<button type="button" class="link back-link" data-nav="' + fixState.from + '">' + icon("chevron-left", 16) + "<span>" + html(t(fixState.from === "overview" ? "fix.back.overview" : "fix.back.imports")) + "</span></button>" : "";
+  $(".page-head").classList.toggle("home-head", home);
+  $(".page-head").classList.toggle("fix-head", fixing);
+  if (!home) $(".page-head").classList.remove("scope-open");
+  $("#import-button").classList.toggle("primary", !home && state.view !== "intake");
+  hideChartTip();
   $(".page-actions").classList.toggle("hidden", !["overview", "imports", "details", "intake", "audit"].includes(state.view));
+  scopeHeader();
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
   setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
+  // A new screen or site whose data is still loading shows placeholders of the coming layout;
+  // the screen itself is drawn (and announced) when the data arrives.
+  if (state.scopeLoading && viewKey !== renderedView) { content.innerHTML = skeletonScreen(); return; }
+  if (state.uploadCard && state.uploadCard.view !== state.view) state.uploadCard = null;
   // A section the user opened stays open when the same screen is drawn again.
   const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
   animatingView = Boolean(animate || viewKey !== renderedView);
-  content.innerHTML = views[state.view]();
+  // The Главная places the upload slot under its steps (17.2); other screens show it on top.
+  content.innerHTML = (home ? "" : sectionTabs() + uploadCard()) + views[state.view]();
   animatingView = false;
+  const saveFocused = ["fix-save", "fix-next"].includes(document.activeElement?.id);
+  $("#page-action").innerHTML = fixing ? fixSaveButton(fixView(state.detail)) : "";
+  if (saveFocused) $("#fix-save, #fix-next")?.focus();
   for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
   const changed = renderedView !== null && viewKey !== renderedView;
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
+  // A redraw of the same screen (a corrected row, a filter) does not replay the entrance.
+  else content.classList.remove("enter");
   renderedView = viewKey;
   accessibleContent();
   if (changed) $("#page-title").focus();
   else restoreContentFocus(focus);
   // CSP style-src 'self' blocks inline style attributes; CSSOM assignment is allowed.
-  for (const bar of document.querySelectorAll(".trend-bar[data-pct]")) bar.style.height = bar.dataset.pct + "%";
+  for (const part of content.querySelectorAll("[data-w]")) part.style.width = part.dataset.w + "%";
+  for (const mark of content.querySelectorAll("[data-left]")) mark.style.left = mark.dataset.left + "%";
+  for (const fill of content.querySelectorAll("[data-scale]")) fill.style.transform = "scaleX(" + fill.dataset.scale + ")";
+  for (const group of content.querySelectorAll("[data-rove]")) { const items = group.querySelectorAll("[data-rove-item]"); if (items.length && !group.querySelector('[data-rove-item][tabindex="0"]')) items[0].tabIndex = 0; }
+  if (fixing) updateFixSteps();
 }
 
 const detailsKey = node => node.id || node.querySelector("summary")?.textContent || "";
@@ -446,25 +473,239 @@ function updateTableScrolling() {
 }
 window.addEventListener("resize", updateTableScrolling);
 
-function empty(message, action = "") {
-  return '<div class="empty"><strong>' + html(message) + "</strong>" + action + "</div>";
+/** Empty state (DESIGN.md 12.6): a 48px icon in a soft circle, a heading, one line and at most one button. */
+function empty(message, action = "", { icon: name = "info", text = "" } = {}) {
+  return '<div class="empty"><span class="empty-icon">' + icon(name, 48) + "</span><h3>" + html(message) + "</h3>" +
+    (text ? "<p>" + html(text) + "</p>" : "") + action + "</div>";
 }
+/** A status is always an icon and a word, never a colour alone (12.5). */
+const statusPill = (tone, name, text, title = "") => '<span class="status ' + tone + '"' + (title ? ' title="' + html(title) + '"' : "") + ">" + icon(name, 16) + "<span>" + html(text) + "</span></span>";
 const importAction = () => state.facilityId ? '<button type="button" class="btn primary" data-action="import">' + html(t("action.import")) + "</button>" : "";
 const th = (key, cls = "") => "<th" + (cls ? ' class="' + cls + '"' : "") + ">" + html(t(key)) + "</th>";
+
+// ---- Shared components (DESIGN.md 12, SCREENS.md 17.1 and 17.6). Display only: no data or API calls here. ----
+// The intake limits as the main process enforces them (src/intake-v*.cjs); shown in advance, never changed here.
+const UPLOAD_LIMIT_ROWS = 5000, UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024, UPLOAD_HEADER_SCAN = 16;
+/** The one trust banner: on Главная, Расчёт and Отчёты only; it promises nothing about where data goes. */
+function trustBanner() {
+  return '<div class="trust">' + icon("shield-check") + "<span>" + html(t("ui.trustBanner")) +
+    '</span><button type="button" class="link" data-dialog="checks">' + html(t("ui.howFilesChecked")) + "</button></div>";
+}
+const filesEmpty = action => empty(t("empty.files.title"), action, { icon: "folder-open", text: t("empty.files.text") });
+/** Placeholders in the shape of a screen; they fade in only after 300 ms and pulse at most 8 times (CSS). */
+const skeletonScreen = () => '<div class="skeleton-screen" aria-hidden="true"><span class="skeleton title"></span><div class="panel skeleton-card">' +
+  '<span class="skeleton row"></span>'.repeat(5) + "</div></div>";
+/** «Too big to load at once»: a friendly amber card instead of a red error; nothing was saved. */
+function uploadCard() {
+  const c = state.uploadCard;
+  if (!c) return "";
+  const text = c.kind === "size" ? (c.bytes ? t("upload.tooBig.size", { size: formatDecimal((c.bytes / 1048576).toFixed(1)) }) : t("upload.tooBig.sizeUnknown")) :
+    c.rows ? t("upload.tooBig.rows", { n: fmt(c.rows) }) : t("upload.tooBig.rowsUnknown");
+  return '<section class="panel upload-card" id="upload-too-big" role="alert"><span class="upload-icon">' + icon("triangle-alert", 24) + "</span><h2>" +
+    html(t("upload.tooBig.title")) + "</h2>" + (c.name ? '<p class="muted" title="' + html(c.name) + '">' + html(c.name) + "</p>" : "") + "<p>" + html(text) + "</p>" +
+    '<details class="more"><summary>' + icon("chevron-down", 16) + html(t("upload.split.title")) + "</summary><ol><li>" + html(t("upload.split.rows")) +
+    "</li><li>" + html(t("upload.split.copy")) + "</li><li>" + html(t("upload.split.save")) + "</li></ol></details>" +
+    '<div class="actions"><button type="button" class="btn primary" data-action="import">' + html(t("upload.another")) +
+    '</button><button type="button" class="btn secondary" data-upload-dismiss>' + html(t("fix.cancel")) + "</button></div></section>";
+}
+/** A limit refusal from the import becomes the card above; any other error stays a message. */
+function showUploadLimit(error, name = "") {
+  const raw = String(error?.message || error || "").replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
+  const kind = window.I18N.serverLimit(raw);
+  if (!kind) return false;
+  state.uploadCard = { view: state.view, kind, name };
+  clearNotice(); render();
+  return true;
+}
+// ---- Five sections (SCREENS.md 16, PLAN.md 4.1–4.2): the screens keep their state.view; the menu marks their section. ----
+const NAV_PARENT = { details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
+/** Tabs inside a section carry the same data-nav as the screens they open; «Расчёт» keeps two more under «Дополнительно». */
+const TABS = {
+  imports: [["imports", "tab.files"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
+  core: [["core", "tab.result"], ["accounting", "nav.accounting"]],
+  reports: [["reports", "tab.drafts"], ["approvals", "nav.approvals"]],
+};
+const TAB_MORE = { core: [["forecast", "nav.forecast"], ["finance", "nav.finance"]] };
+function sectionTabs() {
+  const section = NAV_PARENT[state.view] || state.view, items = TABS[section];
+  if (!items || ["details", "intake"].includes(state.view)) return "";
+  const tab = ([view, key]) => '<button type="button" role="tab" class="tab" data-nav="' + view + '" aria-selected="' + String(view === state.view) + '" tabindex="' + (view === state.view ? "0" : "-1") + '">' + html(t(key)) + "</button>";
+  const more = TAB_MORE[section], extra = more?.some(([view]) => view === state.view);
+  return '<div class="tab-row"><div class="tabs" role="tablist" aria-label="' + html(t("nav." + section)) + '">' + items.map(tab).join("") + "</div>" +
+    (more ? '<details class="more tab-more" id="' + section + '-more"' + (extra ? " open" : "") + "><summary>" + icon("chevron-down", 16) + html(t("tab.more")) + '</summary><div class="tab-links">' +
+      more.map(([view, key]) => '<button type="button" class="tab-link" data-nav="' + view + '"' + (view === state.view ? ' aria-current="true"' : "") + ">" + html(t(key)) + "</button>").join("") + "</div></details>" : "") + "</div>";
+}
+// Arrow keys move between the tabs of a row; Enter or Space opens one (22).
+document.addEventListener("keydown", event => {
+  const tab = event.target.closest?.('[role="tab"]');
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const items = [...tab.parentElement.querySelectorAll('[role="tab"]')], index = items.indexOf(tab);
+  const next = items[{ ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: items.length - 1 }[event.key]] || (event.key === "ArrowLeft" ? items[items.length - 1] : items[0]);
+  event.preventDefault(); next.focus();
+});
+// ---- Step-by-step wizard (DESIGN.md 12.7, PLAN.md 6.8): the existing fields regrouped by steps. ----
+// Display state only: every field keeps its id, its form, its checks and its api call; hidden steps stay in the DOM.
+const wizards = new Map();
+/** The step shown for a wizard; a new `key` (another file, site or draft) starts again at step 1. */
+function wizardState(name, key) {
+  let w = wizards.get(name);
+  if (!w || w.key !== key) { w = { key, step: 1, entered: false }; wizards.set(name, w); }
+  return w;
+}
+/**
+ * steps: [{ title, body }]; `skip` holds step numbers that are passed over (a time zone the file already has).
+ * `finish` is the last step's main button: named by its result («Загрузить», «Создать черновик»).
+ */
+function wizard(name, w, steps, { finish, skip = [], cancel = "" }) {
+  const n = steps.length, at = Math.min(Math.max(1, w.step), n);
+  const near = (i, d) => { let j = i + d; while (skip.includes(j)) j += d; return j; };
+  const dots = steps.map((step, i) => {
+    const k = i + 1, kind = k < at ? "done" : k === at ? "current" : "next", label = step.title + (kind === "done" ? " — " + t("home.step.done") : "");
+    const pill = '<span class="step-dot">' + (kind === "done" ? icon("check", 16) : k) + '</span><span class="step-name">' + html(step.title) + "</span>";
+    return '<li class="step ' + kind + '"' + (kind === "current" ? ' aria-current="step"' : "") + ">" +
+      (kind === "done" ? '<button type="button" class="step-pill" data-wizard-go="' + name + ":" + k + '" aria-label="' + html(label) + '">' + pill + "</button>" : '<span class="step-pill" aria-label="' + html(label) + '">' + pill + "</span>") +
+      (k < n ? '<span class="step-line" aria-hidden="true"></span>' : "") + "</li>";
+  }).join("");
+  const panels = steps.map((step, i) => '<div class="wizard-step' + (i + 1 === at && w.entered ? " entering" : "") + '" data-step="' + (i + 1) + '"' + (i + 1 === at ? "" : " hidden") + '><h3 class="wizard-title" tabindex="-1">' +
+    html(t("wizard.step", { n: i + 1, total: n }) + ". " + step.title) + "</h3>" + step.body + "</div>").join("");
+  w.entered = false;
+  const back = at > 1 ? '<button type="button" class="btn secondary" data-wizard-go="' + name + ":" + near(at, -1) + '">' + icon("chevron-left", 16) + "<span>" + html(t("wizard.back")) + "</span></button>" : "";
+  const next = at < n ? '<button type="button" class="btn primary" data-wizard-go="' + name + ":" + near(at, 1) + '"><span>' + html(t("wizard.next")) + "</span>" + icon("chevron-right", 16) + "</button>" : finish;
+  return '<div class="wizard" data-wizard="' + name + '"><nav aria-label="' + html(t("wizard.label")) + '"><ol class="steps wizard-steps">' + dots + "</ol></nav>" + panels +
+    '<div class="wizard-actions">' + back + '<span class="wizard-spacer"></span>' + cancel + next + "</div></div>";
+}
+/** Moving between steps keeps what was typed; focus goes to the new step's heading (12.7). */
+document.addEventListener("click", event => {
+  const go = event.target.closest("[data-wizard-go]");
+  if (!go) return;
+  const [name, step] = go.dataset.wizardGo.split(":"), w = wizards.get(name);
+  if (!w) return;
+  w.step = Number(step); w.entered = true;
+  wizardMoved(name, w);
+  const kept = keepInputs(); render(); restoreInputs(kept);
+  document.querySelector('[data-wizard="' + name + '"] .wizard-step:not([hidden]) .wizard-title')?.focus();
+});
+/** Header (4.5): one enterprise or one site is shown as text; the select stays in the DOM, hidden. The site code is never shown. */
+function scopeHeader() {
+  const sites = state.facilities.filter(f => f.organization_id === state.orgId), site = sites.find(f => f.id === state.facilityId);
+  const one = (id, hidden) => { const select = $(id); select.hidden = hidden; select.closest(".scope-field").hidden = hidden; };
+  one("#org-picker", state.organizations.length < 2);
+  one("#facility-picker", sites.length < 2);
+  $("#scope-site").innerHTML = sites.length < 2 && site ? icon("map-pin", 16) + "<span>" + html(site.name || "") + "</span>" : "";
+}
+// The sidebar: one bar slides to the active item (transform only, 280 ms), and the user block below.
+function placeNavIndicator() {
+  const active = $(".nav:not([hidden]) .nav-item.active"), bar = (active?.closest(".nav") || $("#nav-ecology"))?.querySelector(".nav-indicator");
+  if (!bar) return;
+  if (!active || !active.offsetParent) { bar.classList.remove("placed"); return; }
+  bar.classList.toggle("moving", bar.classList.contains("placed"));
+  bar.style.transform = "translateY(" + Math.round(active.offsetTop + (active.offsetHeight - 48) / 2) + "px)";
+  bar.classList.add("placed");
+}
+window.addEventListener("resize", placeNavIndicator);
+document.fonts?.ready.then(placeNavIndicator).catch(() => {});
+// Desktop has no user accounts: the block names the role and the company (no personal data is stored).
+function userBlock() {
+  const org = state.organizations.find(o => o.id === state.orgId)?.name || "", role = t(state.module === "hse" ? "hse.userRole" : "ui.userRole");
+  const words = org.replace(/[«»"“”']/g, " ").split(/\s+/).filter(w => /^\p{L}/u.test(w) && !/^(ТОО|АО|ИП|ЖШС|АҚ|LLP|JSC|LLC)$/i.test(w));
+  $("#user-avatar").textContent = (words.slice(0, 2).map(w => w[0]).join("") || role[0]).toUpperCase();
+  $("#user-name").textContent = role; $("#user-name").title = role;
+  $("#user-role").textContent = org; $("#user-role").title = org;
+}
+
+// Dialog «Как проверяются файлы» (12.9): focus moves in and is kept inside; Esc or the scrim closes it; focus goes back.
+let dialogReturn = null;
+function openChecksDialog() {
+  closeDialog(false);
+  dialogReturn = document.activeElement;
+  const scrim = document.createElement("div");
+  scrim.className = "scrim"; scrim.id = "dialog-scrim";
+  scrim.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">' + html(t("ui.howFilesChecked")) +
+    "</h2><p>" + html(t("dialog.checks.intro")) + "</p><ul><li>" + html(t("dialog.checks.format")) + "</li><li>" + html(t("dialog.checks.dates")) + "</li><li>" +
+    html(t("dialog.checks.units")) + "</li><li>" + html(t("dialog.checks.duplicates")) + "</li></ul>" +
+    '<div class="dialog-actions"><button type="button" class="btn primary" data-dialog-close>' + html(t("dialog.checks.ok")) + "</button></div></div>";
+  document.body.append(scrim);
+  $(".layout").inert = true;
+  scrim.querySelector("[data-dialog-close]").focus();
+}
+function closeDialog(restore = true) {
+  const scrim = $("#dialog-scrim");
+  if (!scrim) return;
+  scrim.remove(); $(".layout").inert = false;
+  if (restore && dialogReturn?.isConnected) dialogReturn.focus();
+  dialogReturn = null;
+}
+document.addEventListener("click", event => {
+  if (event.target.closest('[data-dialog="checks"]')) { openChecksDialog(); return; }
+  if (event.target.closest("[data-dialog-close]") || event.target.id === "dialog-scrim") { closeDialog(); return; }
+  if (event.target.closest("[data-upload-dismiss]")) { state.uploadCard = null; render(); return; }
+  if (state.uploadCard && (event.target.closest('[data-action="import"]') || event.target.closest("#import-button"))) { state.uploadCard = null; render(); }
+});
+document.addEventListener("keydown", event => {
+  const scrim = $("#dialog-scrim");
+  if (event.key === "Escape" && scrim) { event.preventDefault(); closeDialog(); return; }
+  if (event.key === "Escape" && $("#dropzone").classList.contains("open")) { showDropzone(false); return; }
+  if (event.key !== "Tab" || !scrim) return;
+  const items = [...scrim.querySelectorAll("button, [href], input, select, textarea")].filter(el => !el.disabled);
+  const first = items[0], last = items[items.length - 1];
+  if (!scrim.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+  else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+});
+
+// Full-window drop zone (17.6): only while a file is dragged over the window; hidden on drop, on leaving the window and on Esc.
+let dragDepth = 0;
+const draggingFiles = event => [...(event.dataTransfer?.types || [])].includes("Files");
+function showDropzone(open) {
+  const zone = $("#dropzone");
+  zone.classList.toggle("open", open);
+  zone.setAttribute("aria-hidden", String(!open));
+  if (!open) dragDepth = 0;
+}
+window.addEventListener("dragenter", event => {
+  if (!draggingFiles(event)) return;
+  event.preventDefault();
+  if (state.module === "hse") return; // the registers of «Охрана труда» have their own drop targets
+  if (++dragDepth === 1 && !$("#dialog-scrim")) showDropzone(true);
+});
+window.addEventListener("dragover", event => { if (draggingFiles(event)) event.preventDefault(); });
+window.addEventListener("dragleave", event => {
+  if (!draggingFiles(event)) return;
+  if (--dragDepth <= 0 || event.relatedTarget === null) showDropzone(false);
+});
+window.addEventListener("drop", event => {
+  event.preventDefault();
+  const open = $("#dropzone").classList.contains("open");
+  showDropzone(false);
+  if (open) droppedFile(event.dataTransfer?.files?.[0]).catch(error => notify(errorText(error, t("msg.openFailed")), true));
+});
+/** A dropped file: the limits are shown first (17.6), then it is imported as if chosen in the dialog; the main process checks it again. */
+async function droppedFile(file) {
+  if (!file || importing) return;
+  if (!/\.(csv|xlsx)$/i.test(file.name)) { notify(t("upload.wrongType"), true); return; }
+  if (file.size > UPLOAD_LIMIT_BYTES) { state.uploadCard = { view: state.view, kind: "size", name: file.name, bytes: file.size }; render(); return; }
+  if (/\.(csv|txt)$/i.test(file.name)) {
+    const lines = (await file.text()).split(/\r\n|\n|\r/).filter(line => line.trim()).length;
+    if (lines > UPLOAD_LIMIT_ROWS + UPLOAD_HEADER_SCAN) { state.uploadCard = { view: state.view, kind: "rows", name: file.name, rows: lines - 1 }; render(); return; }
+  }
+  state.uploadCard = null;
+  await importFile(file);
+}
 
 // A failed integrity check is shown above the numbers it concerns, not behind a button.
 function integrityBanner(r) {
   if (r.integrity?.status !== "mismatch") return "";
   const names = (r.integrity.failed || []).map(name => t(`integrity.check.${name}`));
-  return '<div class="integrity-banner" role="alert"><strong>' + html(t("integrity.title")) + "</strong><p>" + html(t("integrity.body")) + "</p>" +
-    (names.length ? "<p>" + html(t("integrity.failedChecks") + " " + names.join(", ")) + "</p>" : "") + "</div>";
+  return '<div class="integrity-banner" role="alert"><p>' + icon("triangle-alert") + "<span>" + html(t("integrity.title")) + "</span></p><p>" + html(t("integrity.body")) + "</p>" +
+    (names.length ? '<details class="more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary><p>" + html(t("integrity.failedChecks") + " " + names.join(", ")) + "</p></details>" : "") + "</div>";
 }
 const listIntegrityBanner = imports => imports.some(r => r.integrity?.status === "mismatch") ?
-  '<div class="integrity-banner" role="alert"><strong>' + html(t("integrity.title")) + "</strong><p>" + html(t("integrity.list")) + "</p></div>" : "";
+  '<div class="integrity-banner" role="alert"><p>' + icon("triangle-alert") + "<span>" + html(t("integrity.title")) + "</span></p><p>" + html(t("integrity.list")) + "</p></div>" : "";
 // The list carries the quick check only: "unchecked" numbers have not been recomputed from the file yet.
 function integrityBadge(r) {
-  if (r.integrity?.status === "mismatch") return ' <span class="badge error">' + html(t("integrity.badge")) + "</span>";
-  if (r.integrity?.status === "unchecked") return ' <span class="badge plain" title="' + html(t("integrity.uncheckedTitle")) + '">' + html(t("integrity.unchecked")) + "</span>";
+  if (r.integrity?.status === "mismatch") return " " + statusPill("danger", "triangle-alert", t("integrity.badge"));
+  // Same pill as statusPill("neutral", …); the markup is pinned by test/review-n1-n4-n5.test.cjs.
+  if (r.integrity?.status === "unchecked") return ' <span class="badge plain" title="' + html(t("integrity.uncheckedTitle")) + '">' + icon("clock", 16) + "<span>" + html(t("integrity.unchecked")) + "</span></span>";
   return "";
 }
 function reportTable(imports) {
@@ -473,37 +714,312 @@ function reportTable(imports) {
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
     "</button>" + integrityBadge(r) + "</td><td>" + html(date(r.created_at)) +
     '</td><td class="num">' + fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) +
-    '</td><td class="num">' + (r.summary.errors ? '<span class="badge error">' + fmt(r.summary.errors) + "</span>" : "0") +
+    '</td><td class="num">' + (r.summary.errors ? statusPill("warn", "triangle-alert", fmt(r.summary.errors)) : "0") +
     '</td><td class="num">' + fmt(r.summary.warnings) + "</td></tr>"
     ).join("") + "</tbody></table></div>";
 }
 
-function overviewView() {
-  const imports = state.imports;
-  const trend = [...imports].reverse().slice(-12);
-  return workflowView() + '<section class="two-column"><div class="panel"><h2>' + html(t("overview.recent")) + "</h2>" +
-    (imports.length ? reportTable(imports.slice(0, 5)) : empty(t(state.facilityId ? "overview.noImports" : "overview.setup"),
-      state.facilityId ? importAction() : '<button type="button" class="btn primary" data-nav="organizations">' + html(t("action.add")) + "</button>")) +
-    '</div><div class="panel"><h2>' + html(t("overview.share")) + "</h2>" +
-    (trend.length ? '<div class="trend">' + trend.map(r => {
-      const pct = r.summary.rows ? Math.round(r.summary.accepted_rows / r.summary.rows * 100) : 0;
-      return '<div class="trend-item" title="' + html(r.dataset.filename) + " · " + pct + '%"><div class="trend-track"><div class="trend-bar" data-pct="' + pct +
-        '"></div></div><span>' + pct + "%</span></div>";
-    }).join("") + "</div>" : empty(t("overview.noData"))) + "</div></section>";
+// ---- Главная (SCREENS.md 17) and its charts (DESIGN.md 13). Display only: built from the loaded `state` (incl. the read-only `state.home`). ----
+/** «Близко к лимиту» starts at 90% of the period limit (owner decision, 00-RULES.md 26, item 6в): change it only here. */
+const NEAR_LIMIT = 0.9;
+const MASS_TO_KG = { kg: 1, g: 0.001, t: 1000 };
+const DAY_MS = 86400000;
+const homeLocale = () => ({ kk: "kk-KZ", en: "en-GB" })[window.I18N.language] || "ru-RU";
+const tn = (key, n) => window.I18N.tn(key, n, fmt);
+/** A day of the site's reporting calendar: the instant shifted by the site offset, read as UTC. */
+const siteDay = (ms, offset) => { const d = new Date(ms + offset * 60000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+const dayMonth = (year, month, day) => new Intl.DateTimeFormat(homeLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, day));
+const monthWord = (year, month) => dayMonth(year, month, 1).replace(/^\d+\.?\s*/, "").replace(/\s*\d+$/, "");
+const dayList = (year, month, days) => new Intl.ListFormat(homeLocale(), { type: "conjunction" }).format(days.map(String)) + " " + monthWord(year, month);
+const dayRange = (year, month, from, to) => (from === to ? from : from + "–" + to) + " " + monthWord(year, month);
+const shortDate = ms => new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(ms);
+const tonnes = value => new Intl.NumberFormat(window.I18N.language === "en" ? "en-GB" : "ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+const ratio = q => { try { return Number(BigInt(q.numerator)) / Number(BigInt(q.denominator)); } catch { return NaN; } };
+const badRows = summary => Number(summary?.invalid_rows ?? summary?.errors ?? 0) || 0;
+
+/** Days left in the current reporting period (00-RULES.md 26, item 6б: counted to its end, the form's own due date is an owner question). */
+function homeDeadline(now = Date.now()) {
+  const offset = state.reportingOffset ?? 300, iso = new Date(now).toISOString();
+  const period = state.periods.find(p => p.start_utc && p.end_utc && p.start_utc <= iso && iso < p.end_utc);
+  if (!period) return null;
+  const first = siteDay(Date.parse(period.start_utc), offset), last = siteDay(Date.parse(period.end_utc) - 1, offset), today = siteDay(now, offset);
+  const total = Math.round((last - first) / DAY_MS) + 1;
+  return { period: period.name, total, passed: Math.min(total, Math.max(0, Math.round((today - first) / DAY_MS) + 1)), left: Math.max(0, Math.round((last - today) / DAY_MS)), due: last };
+}
+/**
+ * Period-mass limits of the Главная: the comparisons of calculations already stored for the period (state.home, read-only
+ * from the main process), else those of a calculation opened on «Расчёт» (state.coreResult). Nothing is calculated here.
+ */
+function homeLimits(home = homeSummary()) {
+  const stored = home?.limits || [];
+  if (stored.length) {
+    const sources = new Set(stored.map(l => l.source));
+    return stored.map(l => ({ id: l.id, name: (n => sources.size > 1 && l.source ? n + " · " + l.source : n)(substanceName(l.catalog_code, l.name)), emitted: l.emitted_kg / 1000, limit: l.limit_kg / 1000 }));
+  }
+  const run = state.coreResult, result = run?.result;
+  if (!result || ![state.periodId, home?.period?.id].includes(result.input_manifest?.period?.id)) return null;
+  const substance = substanceName(result.input_manifest.catalog?.code, result.input_manifest.catalog?.payload?.name || "");
+  const rows = (result.limit_status || []).map(status => {
+    const limit = state.coreRevisions.find(r => r.id === status.revision_id)?.payload;
+    if (!limit || limit.basis !== "period_mass" || !status.compared_value || !MASS_TO_KG[limit.unit]) return null;
+    const emitted = ratio(status.compared_value) / 1000, allowed = Number(limit.value) * MASS_TO_KG[limit.unit] / 1000;
+    return Number.isFinite(emitted) && allowed > 0 ? { id: status.revision_id, name: substance, emitted, limit: allowed } : null;
+  }).filter(Boolean);
+  return rows.length ? rows : null;
+}
+/** The read-only summary of the chosen site (days, equipment, rows to fix, stored limits), when it belongs to that site. */
+const homeSummary = () => state.home && state.home.facility_id === state.facilityId ? state.home : null;
+/** «Строка 14 — показание в мг, нужно в г/с»: the row as the plant file numbers it and the short text of its first finding (as on «Исправить»). */
+function homeProblemLine(p) {
+  const value = String(p.value ?? ""), unit = String(p.unit ?? ""), read = p.field === "value" ? readUnitValue(value, unit) : null;
+  const text = read ? t("fix.what.unit", { from: fixUnit(read.partial ? read.from.replace("/s", "") : read.from), to: fixUnit(unit) }) :
+    p.field === "value" && !value.trim() ? cellText("empty") : p.field === "unit" && !unit.trim() ? cellText("no_unit") : cellText(p.code, value);
+  return t("issues.row", { n: fmt(p.file_row) }) + " — " + text;
+}
+const capitalized = text => text.charAt(0).toLocaleUpperCase(homeLocale()) + text.slice(1);
+/** «1–18 октября», or «28 сентября – 3 октября» across months. */
+function homeRange(range) {
+  if (!range) return "";
+  const [y1, m1, d1] = range.from.split("-").map(Number), [y2, m2, d2] = range.to.split("-").map(Number);
+  return y1 === y2 && m1 === m2 ? dayRange(y1, m1 - 1, d1, d2) : dayMonth(y1, m1 - 1, d1) + " – " + dayMonth(y2, m2 - 1, d2);
+}
+/**
+ * Everything the Главная shows. Files come from the loaded list; days, equipment, the rows to fix and the stored limit
+ * results from the read-only summary of the main process (state.home). A part without data is null and its block is not drawn.
+ */
+function homeModel() {
+  const sites = state.facilities.filter(f => f.organization_id === state.orgId), site = sites.find(f => f.id === state.facilityId);
+  const h = homeSummary(), equipmentOf = new Map((h?.files || []).map(f => [f.id, f.sources]));
+  const c = h?.calendar || null, monthLabel = c ? capitalized(new Intl.DateTimeFormat(homeLocale(), { month: "long", timeZone: "UTC" }).format(Date.UTC(c.year, c.month, 1))) + " " + c.year : "";
+  const periodName = h?.period?.name || monthLabel || state.periods.find(p => p.id === state.periodId)?.name || "";
+  const files = state.imports.map(r => ({ id: r.id, name: r.dataset.filename, date: siteDay(Date.parse(r.created_at), state.reportingOffset ?? 300), rows: Number(r.summary?.rows) || 0, bad: badRows(r.summary), equipment: equipmentOf.get(r.id) || [] }));
+  const limits = homeLimits(h), over = limits?.find(l => l.emitted > l.limit);
+  // Stored limit results may belong to the latest finished period (the running one is not fully covered yet): named then.
+  const limitsPeriod = h?.limits?.length && h.limits_period && h.limits_period.id !== h.period?.id ? h.limits_period.name || "" : "";
+  const withIssues = files.find(f => f.bad > 0);
+  const issues = h?.issues ? { fileId: h.issues.fileId, file: h.issues.file, rows: h.issues.rows, lines: h.issues.lines.map(homeProblemLine) } :
+    withIssues ? { fileId: withIssues.id, file: withIssues.name, rows: withIssues.bad, lines: [] } : null;
+  const gapDays = c ? c.days.filter(d => d.state === "gap") : [];
+  const missing = [...new Set(gapDays.flatMap(d => d.missing || []))];
+  const gaps = gapDays.length ? { equipment: missing.slice(0, 3).join(", ") + (missing.length > 3 ? " …" : ""), days: gapDays.map(d => d.d), year: c.year, month: c.month } : null;
+  // A period without a single reading yet is «no files yet», not a row of gaps (the calendar still shows its days).
+  const scene = !files.length ? "empty" : over ? "over" : issues ? "issues" : gaps ? (h && !h.range ? "empty" : "gaps") : "ok";
+  return {
+    name: "", site: site?.name || "", sites: sites.length + (state.organizations.length > 1 ? 1 : 0), scene, issues, gaps,
+    over: over ? { substance: over.name, emitted: over.emitted, limit: over.limit, period: limitsPeriod || periodName } : null, limitsPeriod,
+    ok: { period: periodName, files: files.length, rows: files.reduce((sum, f) => sum + f.rows, 0) },
+    deadline: homeDeadline(), month: monthLabel || periodName, range: homeRange(h?.range) || periodName,
+    calendar: c ? { year: c.year, month: c.month, days: c.days.map(d => ({ ...d, missing: (d.missing || []).join(", ") })) } : null,
+    equipment: h?.equipment?.length ? h.equipment : null, limits, files,
+  };
+}
+// A development demo (scripts/home-demo.js, never packaged) may replace the model; production has none.
+const homeData = () => window.izdarHomeDemo?.model() || homeModel();
+const homeActive = () => Boolean(state.facilityId || window.izdarHomeDemo);
+// The chosen equipment of «Где проблемы?» filters «Последние файлы»; display state only.
+let homeEquipment = null;
+
+/** The site under the greeting: a button that opens the site pickers, plain text when there is nothing to switch. */
+function homeSite(m) {
+  if (!m.site) return "";
+  if (m.sites < 2) return '<span class="site-name">' + icon("map-pin", 16) + "<span>" + html(m.site) + "</span></span>";
+  return '<button type="button" class="site-button" id="site-button" aria-expanded="' + String($(".page-head")?.classList.contains("scope-open") || false) + '" aria-label="' +
+    html(t("home.site", { name: m.site })) + '">' + icon("map-pin", 16) + "<span>" + html(m.site) + "</span>" + icon("chevron-down", 16) + "</button>";
+}
+/** The «now» card (17.3): one of four states, a fact as the heading, the object on its own line, one main button. */
+function homeStepCard(m) {
+  const card = (tone, iconName, title, object, details, button) => '<section class="card now-card ' + tone + '" aria-labelledby="now-title"><div class="now-text"><h2 id="now-title">' +
+    icon(iconName, 28) + "<span>" + html(title) + '</span></h2><p class="now-object">' + html(object) + "</p>" + details + "</div>" + button + "</section>";
+  const main = (attrs, iconName, label) => '<button type="button" class="btn primary btn-lg" ' + attrs + ">" + icon(iconName) + "<span>" + html(label) + "</span></button>";
+  const lines = items => items.length ? '<ul class="now-details">' + items.join("") + "</ul>" : "";
+  // «Исправить» and «ещё N» open the file on «Исправить» with «Только строки с ошибками» on (18.1).
+  const fixAttrs = id => id ? 'data-open="' + html(id) + '" data-fix-filter="errors"' : 'data-nav="imports"';
+  if (m.scene === "over") {
+    const o = m.over;
+    return card("danger", "triangle-alert", t("home.over.title"), o.substance,
+      lines(["<li>" + html(t("home.over.detail", { emitted: tonnes(o.emitted), limit: tonnes(o.limit), period: o.period })) + "</li>"]), main('data-nav="core"', "calculator", t("home.action.openCalc")));
+  }
+  if (m.scene === "issues") {
+    const i = m.issues, shown = i.lines.slice(0, 2), rest = i.rows - shown.length;
+    return card("warn", "triangle-alert", tn("home.issues.title", i.rows), i.file,
+      lines([...shown.map(line => "<li>" + html(line) + "</li>"), ...(shown.length && rest > 0 ? ['<li class="now-more"><button type="button" class="link" ' + fixAttrs(i.fileId) + ">" + html(t("home.issues.more", { n: fmt(rest) })) + "</button></li>"] : [])]),
+      main(fixAttrs(i.fileId), "pencil", t("home.action.fix")));
+  }
+  if (m.scene === "gaps") {
+    const g = m.gaps;
+    return card("warn", "triangle-alert", tn("home.gaps.title", g.days.length), g.equipment, lines(["<li>" + html(dayList(g.year, g.month, g.days)) + "</li>"]),
+      main('data-action="import"', "upload", t("home.action.uploadMissing")));
+  }
+  if (m.scene === "empty") return card("neutral", "folder-open", t("empty.files.title"), t("empty.files.text"), "", main('data-action="import"', "upload", t("action.import")));
+  return card("ok", "circle-check", t("home.ok.title"), [m.ok.period, tn("plural.files", m.ok.files), tn("home.rows", m.ok.rows)].filter(Boolean).join(" · "), "",
+    main('data-nav="core"', "calculator", t("home.action.calculate")));
+}
+/** Deadline card (17.4): days left, the period progress bar and the date; amber at 3–7 days, red under 3. */
+function homeDeadlineCard(m) {
+  const d = m.deadline;
+  if (!d) return "";
+  const tone = d.left > 7 ? "ok" : d.left >= 3 ? "warn" : "danger";
+  const tip = t("home.deadline.tip", { period: d.period, passed: fmt(d.passed), total: tn("home.daysOf", d.total), left: tn("home.days", d.left) });
+  const warning = tone === "ok" ? "" : '<p class="deadline-warning">' + icon(tone === "warn" ? "clock" : "triangle-alert", 16) + "<span>" + html(t(tone === "warn" ? "home.deadline.soon" : "home.deadline.urgent")) + "</span></p>";
+  return '<section class="card deadline ' + tone + '" aria-label="' + html(t("home.deadline.aria", { days: tn("home.days", d.left) })) + '">' + warning +
+    '<p class="deadline-days">' + fmt(d.left) + '</p><p class="deadline-label">' + html(tn("home.deadline.label", d.left)) + "</p>" +
+    '<span class="dl-bar" role="img" tabindex="0" aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><i data-scale="' + (d.total ? d.passed / d.total : 0) + '"></i></span>' +
+    '<p class="deadline-due">' + html(t("home.deadline.due", { date: shortDate(d.due) })) + "</p></section>";
+}
+/** Calendar strip of the month (17.8): one Tab stop, arrows move between past days. */
+function homeCalendar(m) {
+  const c = m.calendar;
+  if (!c) return "";
+  const counts = { ok: 0, warn: 0, gap: 0 };
+  const cells = c.days.map(day => {
+    if (day.state === "future" || day.state === "today") return '<span class="cal-day ' + day.state + '" aria-hidden="true">' + day.d + "</span>";
+    counts[day.state]++;
+    const label = dayMonth(c.year, c.month, day.d), measures = tn("chart.measures", day.n);
+    const tip = day.state === "gap" ? t("chart.cal.gapTip", { day: label, equipment: day.missing }) : day.state === "warn" ? t("chart.cal.warnTip", { day: label, measures, k: fmt(day.k) }) : t("chart.cal.okTip", { day: label, measures });
+    // A day opens «Исправить» with every row of that day (18.1).
+    const iso = c.year + "-" + String(c.month + 1).padStart(2, "0") + "-" + String(day.d).padStart(2, "0");
+    const target = day.state === "gap" ? 'data-action="import"' : day.fileId ? 'data-open="' + html(day.fileId) + '" data-fix-date="' + iso + '"' : 'data-nav="imports"';
+    return '<button type="button" class="cal-day ' + day.state + '" data-day="' + day.d + '" ' + target + ' data-rove-item tabindex="-1" aria-label="' + html(tip) + '" data-tip="' + html(tip) + '">' +
+      (day.state === "warn" ? icon("triangle-alert", 14) : "") + "<span>" + day.d + "</span></button>";
+  });
+  const legend = [["ok", "chart.legend.ok"], ["warn", "chart.legend.warn"], ["gap", "chart.legend.gap"]].map(([key, text]) => '<li><span class="key ' + key + '" aria-hidden="true"></span>' + html(t(text, { days: tn("home.days", counts[key]) })) + "</li>").join("");
+  return '<section class="card chart" aria-labelledby="chart-cal-title"><h3 id="chart-cal-title">' + html(t("chart.cal.title")) + "</h3>" +
+    '<div class="cal-grid d' + c.days.length + '" role="group" data-rove aria-label="' + html(t("chart.cal.label", { month: m.month })) + '">' + cells.join("") + "</div>" +
+    '<ul class="legend">' + legend + "</ul></section>";
+}
+/** «Где проблемы?» (17.9): rows per equipment, amber part never thinner than 2.5% so one row stays visible. */
+function homeEquipmentChart(m) {
+  if (!m.equipment?.length) return "";
+  const bars = m.equipment.map(e => {
+    const good = e.total - e.bad, tip = t("chart.eq.tip", { name: e.name, x: fmt(good), n: fmt(e.total), k: fmt(e.bad), range: m.range });
+    const badWidth = e.bad ? Math.max(2.5, e.bad / e.total * 100) : 0;
+    const note = e.bad ? '<span class="hbar-note warn">' + icon("triangle-alert", 16) + html(t("chart.eq.bad", { k: fmt(e.bad), n: fmt(e.total) })) + "</span>" : '<span class="hbar-note">' + html(t("chart.eq.good", { rows: tn("home.rows", e.total) })) + "</span>";
+    return '<li><button type="button" class="hbar" data-equipment="' + html(e.id) + '" aria-pressed="' + String(homeEquipment === e.id) + '" aria-label="' + html(tip + ". " + t("chart.eq.show")) + '" data-tip="' + html(tip) + '">' +
+      '<span class="hbar-top"><span class="hbar-name">' + html(e.name) + "</span>" + note + '</span><span class="hbar-track">' +
+      (good ? '<i class="seg ok" data-w="' + (100 - badWidth) + '"></i>' : "") + (e.bad ? '<i class="seg warn" data-w="' + badWidth + '"></i>' : "") + "</span></button></li>";
+  }).join("");
+  return '<section class="card chart" aria-labelledby="chart-eq-title"><h3 id="chart-eq-title">' + html(t("chart.eq.title")) + '</h3><ul class="hbars">' + bars + "</ul></section>";
+}
+/** «Укладываемся в нормы?» (17.10): only when the data holds period limits; the 2px mark is the limit. */
+function homeLimitsChart(m) {
+  if (!m.limits?.length) return "";
+  const max = Math.max(1.25, ...m.limits.map(l => l.emitted / l.limit));
+  const bars = m.limits.map(l => {
+    const p = l.emitted / l.limit, percent = Math.round(p * 100), tone = p > 1 ? "danger" : p >= NEAR_LIMIT ? "warn" : "ok";
+    const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.limitsPeriod || m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
+    // A substance with a file opens «Исправить» with every row of that substance (18.1).
+    const target = l.fileId && l.indicator ? 'data-open="' + html(l.fileId) + '" data-fix-sub="' + html(l.indicator) + '" data-fix-sub-name="' + html(l.name) + '"' : l.substance ? 'data-nav="imports"' : 'data-nav="core"';
+    return '<li><button type="button" class="hbar lbar ' + tone + '" data-limit="' + html(l.id) + '" ' + target + ' aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><span class="hbar-top"><span class="hbar-name">' + html(l.name) + '</span><span class="hbar-note">' +
+      (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + fmt(percent) + "%</b> · " + html(t("chart.lim.amount", { x: tonnes(l.emitted), limit: tonnes(l.limit) })) + "</span></span>" +
+      '<span class="hbar-track"><i class="seg ' + tone + '" data-w="' + Math.min(p, max) / max * 100 + '"></i><span class="lbar-mark" data-left="' + 100 / max + '"></span></span></button></li>';
+  }).join("");
+  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title") + (m.limitsPeriod ? " · " + m.limitsPeriod : "")) + '</h3><span class="lim-key" aria-hidden="true"><i></i>' +
+    html(t("chart.lim.key")) + '</span></div><ul class="hbars">' + bars + "</ul></section>";
+}
+/** «Последние файлы» (17.5): four newest, or every file with the chosen equipment. */
+function homeFiles(m) {
+  if (!m.files.length) return "";
+  const chosen = m.equipment?.find(e => e.id === homeEquipment);
+  const files = chosen ? m.files.filter(f => f.equipment.includes(chosen.id)) : m.files.slice(0, 4);
+  const rows = files.map(f => '<button type="button" class="file-row" ' + (f.id ? 'data-open="' + html(f.id) + '"' : 'data-nav="imports"') + ">" + icon("file-spreadsheet") +
+    '<span class="file-name" title="' + html(f.name) + '">' + html(f.name) + '</span><span class="file-date">' + html(shortDate(f.date)) + '</span><span class="file-rows">' + html(tn("home.rows", f.rows)) + "</span>" +
+    (f.bad ? statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(f.bad) })) : statusPill("ok", "circle-check", t("status.ok"))) + icon("chevron-right", 16) + "</button>").join("");
+  return '<section class="home-files" aria-labelledby="home-files-title"><div class="files-head"><h2 id="home-files-title" tabindex="-1">' + html(t("home.files.title")) + "</h2>" +
+    (chosen ? '<button type="button" class="filter-chip" data-equipment-clear aria-label="' + html(t("home.files.clear", { name: chosen.name })) + '">' + html(chosen.name) + icon("x", 16) + "</button>" : "") +
+    '<button type="button" class="btn ghost" data-nav="imports">' + html(t("home.files.all")) + icon("chevron-right", 16) + '</button></div><div class="card file-list">' + rows + "</div></section>";
 }
 
-function workflowView() {
-  if (!state.facilityId) return "";
-  const steps = [
+function overviewView() {
+  if (!homeActive()) return trustBanner() + '<section class="panel">' +
+    empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") }) + "</section>";
+  const m = homeData();
+  if (homeEquipment && !m.equipment?.some(e => e.id === homeEquipment)) homeEquipment = null;
+  const pair = [homeEquipmentChart(m), homeLimitsChart(m)].filter(Boolean);
+  const charts = homeCalendar(m) + (pair.length ? '<div class="chart-pair' + (pair.length === 1 ? " single" : "") + '">' + pair.join("") + "</div>" : "");
+  return trustBanner() + '<div class="now-row' + (m.deadline ? "" : " single") + '">' + homeStepCard(m) + homeDeadlineCard(m) + "</div>" + workflowView(m) + uploadCard() +
+    (charts ? '<section class="home-charts' + (animatingView ? " reveal" : "") + '" aria-labelledby="home-charts-title"><h2 class="sr-only" id="home-charts-title">' + html(m.month) + "</h2>" + charts + "</section>" : "") + homeFiles(m);
+}
+
+/** Steps 1—2—3—4 (12.8) without links; the period and every section stay reachable inside «Подробнее». */
+function workflowView(m = homeData()) {
+  if (!homeActive()) return "";
+  const current = { empty: 0, gaps: 0, issues: 1 }[m.scene] ?? 2;
+  const names = ["home.step.upload", "home.step.check", "home.step.calculate", "home.step.report"];
+  const steps = names.map((key, i) => {
+    const kind = i < current ? "done" : i === current ? "current" : "next";
+    return '<li class="step ' + kind + '"' + (kind === "current" ? ' aria-current="step"' : "") + '><span class="step-pill"><span class="step-dot">' + (kind === "done" ? icon("check", 16) : i + 1) +
+      '</span><span class="step-name">' + html(t(key)) + (kind === "done" ? '<span class="sr-only"> ' + html(t("home.step.done")) + "</span>" : "") + "</span></span>" +
+      (i < names.length - 1 ? '<span class="step-line" aria-hidden="true"></span>' : "") + "</li>";
+  }).join("");
+  const sections = [
     ["imports", "workflow.files", state.imports.length],
     ["accounting", "workflow.periods", state.periods.length],
     ["core", "workflow.core", state.coreRuns.length],
     ["reports", "workflow.reports", state.reportRevisions.length],
     ["approvals", "workflow.approvals", state.approvalPackets.length],
   ];
-  return '<section class="panel" id="workflow"><h2>' + html(t("workflow.title")) + '</h2><label class="input-field">' + html(t("workflow.period")) + coreSelect("workflow-period", state.periods.length ? coreRefs("periods") : [["", t("workflow.noPeriod")]], state.periodId) + '</label><ol class="workflow-list">' +
-    steps.map(([view, label, count]) => '<li><button class="link" type="button" data-nav="' + view + '">' + html(t(label)) + '</button><small>' + html(t("workflow.count", { n: fmt(count) })) + '</small></li>').join("") + "</ol></section>";
+  return '<section id="workflow" class="home-steps"><nav aria-label="' + html(t("home.steps.label")) + '"><ol class="steps">' + steps + "</ol></nav>" +
+    '<details class="more" id="workflow-more"><summary>' + icon("chevron-down", 16) + html(t("home.more")) + '</summary><label class="input-field">' + html(t("workflow.period")) +
+    coreSelect("workflow-period", state.periods.length ? coreRefs("periods") : [["", t("workflow.noPeriod")]], state.periodId) + '</label><ol class="workflow-list">' +
+    sections.map(([view, label, count]) => '<li><button class="link" type="button" data-nav="' + view + '">' + html(t(label)) + '</button><small>' + html(t("workflow.count", { n: fmt(count) })) + '</small></li>').join("") + "</ol></details></section>";
 }
+// One chart tooltip for the app (13.3): text from data-tip, shown on hover and on keyboard focus, hidden on leave, blur and Esc.
+let chartTipFor = null;
+function showChartTip(mark) {
+  const tip = $("#vtip");
+  if (!tip || !mark?.isConnected) return;
+  chartTipFor?.removeAttribute("aria-describedby");
+  chartTipFor = mark;
+  tip.textContent = mark.dataset.tip;
+  mark.setAttribute("aria-describedby", "vtip");
+  tip.classList.add("open");
+  const box = mark.getBoundingClientRect(), width = tip.offsetWidth, height = tip.offsetHeight, gap = 8;
+  const x = Math.min(Math.max(gap, box.left + box.width / 2 - width / 2), window.innerWidth - width - gap);
+  const y = box.top - height - gap < gap ? box.bottom + gap : box.top - height - gap;
+  tip.style.transform = "translate(" + Math.round(x) + "px, " + Math.round(y) + "px)";
+}
+function hideChartTip() {
+  chartTipFor?.removeAttribute("aria-describedby");
+  chartTipFor = null;
+  $("#vtip")?.classList.remove("open");
+}
+document.addEventListener("mouseover", event => { const mark = event.target.closest?.("[data-tip]"); if (mark && mark !== chartTipFor) showChartTip(mark); });
+document.addEventListener("mouseout", event => {
+  const mark = event.target.closest?.("[data-tip]");
+  if (mark && mark === chartTipFor && !mark.contains(event.relatedTarget) && document.activeElement !== mark) hideChartTip();
+});
+document.addEventListener("focusin", event => { const mark = event.target.closest?.("[data-tip]"); if (mark) showChartTip(mark); });
+document.addEventListener("focusout", event => { if (event.target === chartTipFor) hideChartTip(); });
+window.addEventListener("scroll", () => { if (chartTipFor) hideChartTip(); }, { passive: true, capture: true });
+// One arrow-key handler for every group of marks (13.3): one Tab stop, arrows and Home/End move, Enter/Space click.
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && chartTipFor) { hideChartTip(); return; }
+  const group = event.target.closest?.("[data-rove]");
+  if (!group || !event.target.hasAttribute("data-rove-item")) return;
+  const items = [...group.querySelectorAll("[data-rove-item]")], index = items.indexOf(event.target);
+  const next = { ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const target = items[Math.max(0, Math.min(items.length - 1, next))];
+  for (const item of items) item.tabIndex = item === target ? 0 : -1;
+  target.focus();
+});
+// Главная: equipment bars filter the file list; the chip clears it; the site button opens the pickers.
+document.addEventListener("click", event => {
+  const bar = event.target.closest("[data-equipment]");
+  if (bar) {
+    homeEquipment = homeEquipment === bar.dataset.equipment ? null : bar.dataset.equipment;
+    render();
+    if (homeEquipment) $("#home-files-title")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    return;
+  }
+  if (event.target.closest("[data-equipment-clear]")) { homeEquipment = null; render(); $("#home-files-title")?.focus(); return; }
+  if (event.target.closest("#site-button")) {
+    const open = $(".page-head").classList.toggle("scope-open");
+    $("#site-button").setAttribute("aria-expanded", String(open));
+    if (open) { $("#facility-picker").focus(); try { $("#facility-picker").showPicker?.(); } catch { /* the focused list is enough */ } }
+  }
+});
 document.addEventListener("change", async event => {
   if (event.target.id !== "workflow-period") return;
   state.periodId = event.target.value; state.periodBeforeForecast = null;
@@ -532,7 +1048,7 @@ function noteTexts(n, list) {
 }
 function intakeView() {
   const r = state.intake;
-  if (!r) return empty(t("intake.empty"), importAction());
+  if (!r) return empty(t("empty.files.title"), importAction(), { icon: "folder-open", text: t("upload.limitWizard") });
   const m = r.mapping;
   const option = (value, label, selected) => '<option value="' + html(value) + '"' + (selected ? " selected" : "") + ">" + html(label) + "</option>";
   const columnOptions = field => r.headers.map((label, i) => option(i, label, m.columns[field] === i)).join("");
@@ -575,16 +1091,17 @@ function intakeView() {
         (mode === "custom" ? '<input class="form-input" data-source-code="' + html(c.key) + '" maxlength="64" aria-label="' + html(t("intake.sourceCode")) + '" value="' + html(chosen ?? "") + '" />' : "") + "</div>";
     }).join("") + "</div>" : "",
   ].join("");
-  return '<form id="intake-form" class="panel"><div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' +
-    fmt(r.rows) + "</span></div>" +
-    (notes.length ? '<ul class="intake-notes">' + notes.map(text => "<li>" + html(text) + "</li>").join("") + "</ul>" : "") +
-    (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
+  // Wizard (19.1): 1 Файл → 2 Лист и столбцы → 3 Часовой пояс (only when the file needs one) → 4 Проверка; the same fields and the same form.
+  const w = wizardState("intake", state.facilityId + "|" + r.filename);
+  const kind = '<div class="choice-row" role="group" aria-label="' + html(t("upload.kind")) + '"><button type="button" class="choice" aria-pressed="true">' + icon("file-spreadsheet") + "<span>" + html(t("upload.kind.table")) + "</span></button>" +
+    '<button type="button" class="choice" aria-pressed="false" data-nav="gateway">' + icon("hard-drive-download") + "<span>" + html(t("nav.gateway")) + "</span></button></div>";
+  const file = '<div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' + fmt(r.rows) + "</span></div>" + kind + '<p class="muted">' + html(t("upload.limitWizard")) + "</p>";
+  const columns = (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
       r.sheets.map((name, i) => option(i, name + ((r.hiddenSheets || []).includes(i) ? " (" + t("intake.hidden") + ")" : ""), m.sheet === i)).join("") + "</select></div></div>" : "") +
+    '<p class="muted">' + html(t("intake.checkColumns")) + "</p>" +
     '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") +
     '<div class="input-field"><label for="map-time">' + html(t("intake.timeColumn")) + '</label><select class="form-input" id="map-time">' +
       option("", t("intake.noTimeColumn"), m.time_column == null) + r.headers.map((label, i) => option(i, label, m.time_column === i)).join("") + "</select></div></div>" +
-    (showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
-      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : "") +
     decisions +
     (indicators.length ? '<h3 class="subhead">' + html(t("intake.indicators")) + '</h3><div class="mapping-grid">' + indicators.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-indicator="' + html(s.key) + '">' +
@@ -592,11 +1109,18 @@ function intakeView() {
       "</select></div>").join("") + "</div>" : "") +
     (statuses.length ? '<h3 class="subhead">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
-      STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
-    '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
+      STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "");
+  const zone = showZone ? '<div class="mapping-grid"><div class="input-field"><label for="map-zone">' + html(t("intake.time")) + '</label><select class="form-input" id="map-zone">' +
+      option("", t("intake.chooseZone"), m.utc_offset_minutes === null) + zones.map(([v, l]) => option(v, l, m.utc_offset_minutes === v)).join("") + "</select></div></div>" : '<p class="muted">' + html(t("intake.zoneKnown")) + "</p>";
+  const check = (notes.length ? '<ul class="intake-notes">' + notes.map(text => "<li>" + html(text) + "</li>").join("") + "</ul>" : "") +
+    '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + icon("triangle-alert", 16) + "<span>" + html(errorText(preview.error, t("intake.previewFailed"))) + "</span></p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
-      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
-    '<div class="actions subhead"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
+      preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
+  return '<form id="intake-form" class="panel">' + wizard("intake", w, [
+    { title: t("wizard.intake.file"), body: file }, { title: t("wizard.intake.columns"), body: columns },
+    { title: t("wizard.intake.zone"), body: zone }, { title: t("wizard.intake.check"), body: check },
+  ], { skip: showZone ? [] : [3], cancel: '<button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + "</button>",
+    finish: '<button class="btn primary" type="submit">' + html(t("intake.load")) + "</button>" }) + "</form>";
 }
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
@@ -607,60 +1131,91 @@ async function refreshIntakePreview() {
   if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
 }
 
+/** Настройки (19.4): company and sites, thresholds, backup, appearance and the trial mode, each in its own card. */
 function organizationsView() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId);
   const orgName = state.organizations.find(o => o.id === state.orgId)?.name;
   const label = (key, control, hint = "") => '<label class="input-field">' + html(t(key)) + control + hint + "</label>";
-  return '<div class="panel"><h2>' + html(t("org.new")) + "</h2>" +
-    '<form id="org-form" class="inline-form">' +
-    label("org.name", '<input class="form-input" id="org-name" maxlength="160" required />') +
-    '<button class="btn primary" type="submit">' + html(t("org.add")) + "</button></form></div>" +
-    '<div class="panel"><div class="panel-head"><h2>' + html(t("org.facilities")) + (orgName ? " · " + html(orgName) : "") + "</h2>" +
-    (sites.length ? '<span class="count">' + fmt(sites.length) + "</span>" : "") + "</div>" +
-    (state.orgId ? '<form id="facility-form" class="inline-form">' +
-    label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />',
-      "<small>" + html(t("org.codeHint")) + "</small>") +
-    label("org.name", '<input class="form-input" id="facility-name" required maxlength="160" />', "<small>&nbsp;</small>") +
-    '<button type="submit" class="btn primary">' + html(t("org.addFacility")) + "</button></form>" +
-    (sites.length ? '<div class="table-wrap"><table><thead><tr>' + th("org.code") + th("org.facility") + th("org.created") + "</tr></thead><tbody>" +
-      sites.map(site => '<tr><td class="mono">' + html(site.code) + "</td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") +
-      "</tbody></table></div>" : "") :
-    empty(t("org.first"))) + "</div>" +
-    (state.facilityId ? '<div class="panel"><form id="reporting-form" class="inline-form">' +
-    label("limits.reportingDay", '<select class="form-input" id="reporting-offset">' +
-      TIME_ZONES.filter(([v]) => v >= -720).map(([v, l]) => '<option value="' + v + '"' + (v === state.reportingOffset ? " selected" : "") + ">" + html(l) + "</option>").join("") + "</select>") +
-    "</form></div>" : "") +
-    (state.facilityId ? '<div class="panel"><h2>' + html(t("limits.title")) + "</h2>" +
-    '<form id="limit-form" class="inline-form">' +
-    label("limits.indicator", '<select class="form-input" id="limit-indicator">' +
-      state.indicators.map(x => '<option value="' + html(x) + '">' + html(x) + "</option>").join("") + "</select>") +
-    label("limits.source", '<input class="form-input mono" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="' + html(t("limits.allSources")) + '" />') +
-    label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
-    '<button class="btn primary" type="submit">' + html(t("limits.save")) + "</button></form>" +
+  const fold = (id, key, body, open = false) => '<details class="more" id="' + id + '"' + (open ? " open" : "") + "><summary>" + icon("chevron-down", 16) + html(t(key)) + "</summary>" + body + "</details>";
+  const orgForm = '<form id="org-form" class="inline-form">' + label("org.name", '<input class="form-input" id="org-name" maxlength="160" required />') +
+    '<button class="btn secondary" type="submit">' + html(t("org.add")) + "</button></form>";
+  const facilityForm = '<form id="facility-form" class="inline-form">' +
+    label("org.facilityName", '<input class="form-input" id="facility-name" required maxlength="160" />', "<small>" + html(t("org.facilityNameHint")) + "</small>") +
+    label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />', "<small>" + html(t("org.codeHint")) + "</small>") +
+    '<button type="submit" class="btn primary">' + html(t("org.addFacility")) + "</button></form>";
+  const zoneOf = minutes => Number.isInteger(minutes) ? zoneLabel(minutes) : "";
+  const company = '<section class="panel settings-card"><h2>' + html(t("org.card")) + "</h2>" + (state.orgId ?
+    '<p class="settings-org">' + icon("factory") + "<span>" + html(orgName || "") + "</span></p>" +
+    (sites.length ? '<ul class="plain-list site-list">' + sites.map(site => "<li>" + icon("map-pin", 16) + "<span>" + html([site.name, zoneOf(site.reporting_utc_offset_minutes)].filter(Boolean).join(" · ")) + "</span></li>").join("") + "</ul>" : "") +
+    (state.facilityId ? '<form id="reporting-form" class="inline-form">' + label("limits.reportingDay", '<select class="form-input" id="reporting-offset">' +
+      TIME_ZONES.filter(([v]) => v >= -720).map(([v, l]) => '<option value="' + v + '"' + (v === state.reportingOffset ? " selected" : "") + ">" + html(l) + "</option>").join("") + "</select>") + "</form>" : "") +
+    fold("add-facility", "org.addFacility", facilityForm, !sites.length) + fold("add-org", "org.new", orgForm) :
+    empty(t("org.first")) + orgForm) + "</section>";
+  const limits = state.facilityId ? '<section class="panel settings-card"><h2>' + html(t("limits.title")) + "</h2>" +
     (state.limits.length ? '<div class="table-wrap"><table><thead><tr>' + th("limits.indicator") + th("limits.source") + th("limits.threshold", "num") + "<th></th></tr></thead><tbody>" +
-      state.limits.map((l, i) => "<tr><td>" + html(l.indicator) + '</td><td class="mono">' + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
+      state.limits.map((l, i) => "<tr><td>" + html(substanceName(l.indicator, l.indicator)) + "</td><td>" + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
       '</td><td class="num"><button type="button" class="link" data-limit-remove="' + i + '">' + html(t("limits.remove")) + "</button></td></tr>").join("") +
       "</tbody></table></div>" : "") +
-    "</div>" : "");
+    fold("add-limit", "settings.addLimit", '<form id="limit-form" class="inline-form">' +
+      label("limits.indicator", '<select class="form-input" id="limit-indicator">' + state.indicators.map(x => '<option value="' + html(x) + '">' + html(x) + "</option>").join("") + "</select>") +
+      label("limits.source", '<input class="form-input mono" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="' + html(t("limits.allSources")) + '" />') +
+      label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
+      '<button class="btn secondary" type="submit">' + html(t("limits.save")) + "</button></form>", !state.limits.length) + "</section>" : "";
+  const backup = '<section class="panel settings-card"><h2>' + html(t("ui.backup")) + '</h2><p class="muted">' + html(t("settings.backupText")) + "</p>" +
+    '<div class="actions"><button id="backup-button" type="button" class="btn secondary">' + icon("hard-drive-download") + "<span>" + html(t("settings.backupNow")) + "</span></button></div></section>";
+  const choice = (attr, value, text, pressed, extra = "") => '<button type="button" ' + attr + '="' + value + '" aria-pressed="' + String(pressed) + '"' + extra + ">" + html(text) + "</button>";
+  const row = (key, buttons) => '<div class="pref-row"><span class="pref-label" id="pref-' + key.replace(/\./g, "-") + '">' + html(t(key)) + '</span><div class="segmented" role="group" aria-labelledby="pref-' + key.replace(/\./g, "-") + '">' + buttons + "</div></div>";
+  const ui = uiPreferences();
+  const appearance = '<section class="panel settings-card"><h2>' + html(t("settings.appearance")) + "</h2>" +
+    row("ui.language", [["ru", "Русский"], ["kk", "Қазақша"], ["en", "English"]].map(([v, l]) => choice("data-lang", v, l, state.preferences.language === v, ' lang="' + v + '"')).join("")) +
+    row("ui.theme", [["system", "theme.system"], ["light", "theme.light"], ["dark", "theme.dark"]].map(([v, key]) => choice("data-theme-choice", v, t(key), state.preferences.theme === v)).join("")) +
+    row("settings.textSize", [["normal", "settings.textSize.normal"], ["large", "settings.textSize.large"], ["xlarge", "settings.textSize.xlarge"]].map(([v, key]) => choice("data-text-size", v, t(key), ui.textSize === v)).join("")) +
+    row("settings.motion", [["on", "settings.motion.on"], ["off", "settings.motion.off"]].map(([v, key]) => choice("data-motion-choice", v, t(key), ui.motion === v)).join("")) + "</section>";
+  const trial = state.status?.demo ? '<section class="panel settings-card"><h2>' + html(t("settings.trial")) + '</h2><p class="settings-org">' + icon("flask-conical") + "<span>" + html(t("settings.trialOn")) + "</span></p></section>" : "";
+  return company + limits + '<div class="settings-pair">' + backup + trial + "</div>" + appearance;
 }
+// Text size and animations are preferences of this computer's interface (4.3): kept in localStorage, applied through CSSOM.
+const TEXT_SIZES = { normal: 17, large: 19, xlarge: 21 };
+function uiPreferences() {
+  let textSize = "normal", motion = "on";
+  try { textSize = localStorage.getItem("izdar.textSize") || textSize; motion = localStorage.getItem("izdar.motion") || motion; } catch { /* defaults */ }
+  return { textSize: TEXT_SIZES[textSize] ? textSize : "normal", motion: motion === "off" ? "off" : "on" };
+}
+function applyUiPreferences() {
+  const { textSize, motion } = uiPreferences(), root = document.documentElement, step = TEXT_SIZES[textSize] - 17;
+  root.style.fontSize = TEXT_SIZES[textSize] + "px";
+  for (const [token, px] of [["--fs-sm", 15], ["--fs-base", 17], ["--fs-lg", 20], ["--fs-xl", 24], ["--fs-2xl", 30]]) {
+    if (step) root.style.setProperty(token, px + step + "px"); else root.style.removeProperty(token);
+  }
+  if (motion === "off") root.dataset.motion = "off"; else delete root.dataset.motion;
+}
+document.addEventListener("click", event => {
+  const size = event.target.closest("[data-text-size]"), motion = event.target.closest("[data-motion-choice]");
+  if (!size && !motion) return;
+  try { localStorage.setItem(size ? "izdar.textSize" : "izdar.motion", size ? size.dataset.textSize : motion.dataset.motionChoice); } catch { /* applies for this session only */ }
+  applyUiPreferences(); render(); placeNavIndicator();
+});
+applyUiPreferences();
 
-const templateAction = () => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
+const templateAction =() => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
 function importsView() {
   return '<div class="panel">' + (state.imports.length ? '<div class="panel-head"><h2>' + html(t("title.imports")) + '</h2><span class="count">' + fmt(state.imports.length) + "</span>" + templateAction() + "</div>" + reportTable(state.imports) :
-    empty(t("overview.noImports"), '<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
+    filesEmpty('<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
 }
 
+function auditTable(entries) {
+  return '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
+    th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
+    entries.map(e => '<tr><td class="nowrap">' + html(date(e.timestamp)) + '</td><td class="nowrap">' + html(e.actor) +
+    '</td><td class="file"><button type="button" class="link" data-open="' + html(e.import_id) + '">' + html(e.filename ?? importName(e.import_id)) + "</button>" +
+    '</td><td class="num">' + fmt(e.file_row ?? e.row_number) + "</td><td>" +
+    // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
+    (e.kind === "confirm" ? html(t("audit.confirmed", { value: e.old_value })) : html(e.old_value) + " → " + html(e.new_value)) + "</td><td>" + html(e.reason) +
+    "</td></tr>").join("") + "</tbody></table></div>";
+}
 function auditView() {
-  return '<section class="panel">' +
-    (state.audit.length ? '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
-      th("audit.change") + th("audit.reason") + "</tr></thead><tbody>" +
-      state.audit.map(e => '<tr><td class="nowrap">' + html(date(e.timestamp)) + '</td><td class="nowrap">' + html(e.actor) +
-      '</td><td class="file"><button type="button" class="link" data-open="' + html(e.import_id) + '">' + html(e.filename ?? importName(e.import_id)) + "</button>" +
-      '</td><td class="num">' + fmt(e.file_row ?? e.row_number) + "</td><td>" +
-      // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
-      (e.kind === "confirm" ? html(t("audit.confirmed", { value: e.old_value })) : html(e.old_value) + " → " + html(e.new_value)) + "</td><td>" + html(e.reason) +
-      "</td></tr>").join("") + "</tbody></table></div>" :
-      empty(t("audit.empty"))) + "</section>";
+  return '<section class="panel">' + (state.audit.length ? auditTable(state.audit) :
+      empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>";
 }
 
 function accountingView() {
@@ -676,14 +1231,14 @@ function accountingView() {
     field("accounting.period", '<select class="form-input" id="accounting-period">' + periodOptions + "</select>") +
     field("accounting.indicator", '<select class="form-input" id="accounting-indicator">' + state.indicators.map(i => '<option' +
       (i === state.coverageIndicator ? " selected" : "") + ">" + html(i) + "</option>").join("") + "</select>") +
-    '<button class="btn primary" type="button" data-action="coverage"' +
+    '<button class="btn secondary" type="button" data-action="coverage"' +
       (!state.sourceId || !state.periodId || state.coverageLoading ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
     note(t("accounting.noMass")) + "</div>";
-  const create = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
+  const sourceForm = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
     field("accounting.code", input("source-code", 'maxlength="64" pattern="[A-Za-z0-9_\\-]+"')) +
     field("accounting.name", input("source-name", 'maxlength="160"')) +
-    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>" +
-    '<div class="panel"><h2>' + html(t("accounting.newPeriod")) + '</h2><form id="period-form" class="inline-form">' +
+    '<button type="submit" class="btn secondary">' + html(t("accounting.save")) + "</button></form></div>";
+  const periodForm = '<div class="panel"><h2>' + html(t("accounting.newPeriod")) + '</h2><form id="period-form" class="inline-form">' +
     field("accounting.name", input("period-name", 'maxlength="160"')) +
     field("accounting.start", input("period-start", 'maxlength="35" placeholder="2026-10-01T00:00:00Z"')) +
     field("accounting.end", input("period-end", 'maxlength="35" placeholder="2026-10-02T00:00:00Z"')) +
@@ -718,13 +1273,44 @@ function accountingView() {
       "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
         "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
       (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) || result.input_manifest.facts.length > 100 ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
-      '<details><summary>' + html(t("accounting.trace")) + "</summary><ul>" +
+      '<details><summary>' + icon("chevron-down", 16) + html(t("accounting.trace")) + "</summary><ul>" +
       result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
         " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
       techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
   } else revealOnce("coverage", null);
-  return controls + report + mapping + create;
+  // «Настройка расчёта» (19.2, 27): 1 Площадка → 2 Оборудование → 3 Вещества и нормативы → 4 Период. The accounting forms and the
+  // typed reference forms of «Расчёт» are placed by step; #core-kind picks the reference and with it the step.
+  const core = coreParts(), w = wizardState("setup", state.facilityId);
+  if (w.kind === undefined) Object.assign(w, { kind: state.coreKind, edit: state.coreEdit });
+  else if (w.kind !== state.coreKind || (state.coreEdit && w.edit !== state.coreEdit)) Object.assign(w, { kind: state.coreKind, edit: state.coreEdit, step: kindStep(state.coreKind), entered: true });
+  const here = n => kindStep(state.coreKind) === n ? core.configuration : "";
+  const site = state.facilities.find(f => f.id === state.facilityId), org = state.organizations.find(o => o.id === state.orgId);
+  const zone = TIME_ZONES.find(([v]) => v === state.reportingOffset)?.[1] || "";
+  const siteStep = '<dl class="facts"><div><dt>' + html(t("org.facilityName")) + "</dt><dd>" + html(site?.name || "") + "</dd></div>" + (org ? "<div><dt>" + html(t("org.name")) + "</dt><dd>" + html(org.name) + "</dd></div>" : "") +
+    (zone ? "<div><dt>" + html(t("limits.reportingDay")) + "</dt><dd>" + html(zone) + "</dd></div>" : "") + "</dl>" +
+    '<p class="muted">' + html(t("setup.counts", { sources: fmt(state.sources.length), periods: fmt(state.periods.length) })) + '</p><button type="button" class="link" data-nav="organizations">' + html(t("setup.editSite")) + "</button>";
+  const sourceList = state.sources.length ? '<ul class="plain-list">' + state.sources.map(src => "<li>" + html(src.name || src.code) + "</li>").join("") + "</ul>" : "";
+  const manual = mapping || core.bind ? '<details class="more" id="setup-binding"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" + mapping + core.bind + "</details>" : "";
+  const finish = '<button type="button" class="btn primary" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
+  return '<section class="panel setup-wizard"><h2>' + html(t("nav.accounting")) + "</h2>" + wizard("setup", w, [
+    { title: t(SETUP_TITLES[0]), body: siteStep },
+    { title: t(SETUP_TITLES[1]), body: sourceList + sourceForm + here(2) + manual },
+    { title: t(SETUP_TITLES[2]), body: here(3) },
+    { title: t(SETUP_TITLES[3]), body: periodForm + here(4) + controls + report },
+  ], { finish }) + "</section>" + core.revisions;
 }
+/** The reference kinds of #core-kind by wizard step (Оборудование: source; Вещества и нормативы: catalog, permit, method, limit; Период: period, review). */
+const SETUP_TITLES = ["wizard.setup.site", "wizard.setup.equipment", "wizard.setup.substances", "wizard.setup.period"];
+const SETUP_KINDS = [[], ["source"], ["catalog", "permit", "method", "limit"], ["period", "review"]];
+const kindStep = kind => SETUP_KINDS.findIndex(list => list.includes(kind)) + 1 || 3;
+/** A step of «Настройка расчёта» with references opens its first one, the way choosing it in #core-kind does. */
+function wizardMoved(name, w) {
+  if (name !== "setup") return;
+  const kinds = SETUP_KINDS[w.step - 1] || [];
+  if (kinds.length && !kinds.includes(state.coreKind)) { state.coreKind = kinds[0]; state.coreEdit = ""; }
+  Object.assign(w, { kind: state.coreKind, edit: state.coreEdit });
+}
+
 
 async function checkCoverage() {
   if(state.scopeLoading)return;
@@ -742,8 +1328,11 @@ async function checkCoverage() {
 function seal(digest, settled = true) {
   if (!state.seal) return "";
   const groups = String(digest || "").match(/.{1,8}/g) || [], mark = settled ? " " + state.seal : "";
-  return '<div class="seal-result' + mark + '" id="seal-result"><p>' + html(t(state.seal === "verified" ? "msg.verified" : "msg.mismatch")) + "</p>" +
-    '<p class="seal' + mark + '" id="seal" aria-label="' + html(t("ui.checkCode")) + '">' + groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p></div>";
+  // One line with the verdict; the check code itself is inside «Подробнее» (DESIGN.md 6.9).
+  return '<div class="seal-result' + mark + '" id="seal-result"><p class="seal-line">' + icon(state.seal === "verified" ? "circle-check" : "triangle-alert") +
+    "<span>" + html(t(state.seal === "verified" ? "ui.fileChecked" : "msg.mismatch")) + "</span></p>" +
+    '<details class="tech more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
+    '<p class="seal' + mark + '" id="seal" aria-label="' + html(t("ui.checkCode")) + '">' + groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p></details></div>";
 }
 
 // Rows the converter left out of the import (totals, a repeated header, a text line), as the file had them.
@@ -755,54 +1344,546 @@ function skippedPanel(r) {
     skipped.rows.map(s => "<tr><td>" + fmt(s.row) + "</td><td>" + html(t("skip." + s.reason)) + "</td><td>" + html(s.cells.filter(Boolean).join(" · ")) + "</td></tr>").join("") + "</tbody></table></div>" +
     (skipped.count > skipped.rows.length ? '<p class="muted">' + html(t("details.skippedMore", { n: fmt(skipped.count - skipped.rows.length) })) + "</p>" : "") + "</div>";
 }
+// ---- «Исправить» (SCREENS.md 18): the file's rows with a correction line under each row that has an error. ----
+// Display state of this screen only. Corrections are kept here until «Сохранить» sends each of them through the
+// existing api.remediateRow (18.8); a recalculated unit is a suggestion of the interface, «Да» sends the number.
+const FIX_PAGE = 25;
+const fixState = {
+  id: null, seen: new Set(), pending: new Map(), manual: new Set(), typed: new Map(), draft: new Map(), errors: new Map(),
+  filter: { errors: false, date: null, sub: null, subName: "" }, from: "imports", dialog: false, saved: 0, last: null, zone: { choice: "", error: false, applied: false },
+};
+// The filter asked for by the link that opens a file (Главная: «Исправить», «ещё N», a day, a substance).
+let fixNext = null;
+const FIX_RATE = { "mg/s": 0.001, "g/s": 1, "kg/h": 1 / 3.6, "kg/s": 1000 };
+const FIX_MASS = { mg: 0.000001, g: 0.001, kg: 1, t: 1000 };
+const FIX_TOKENS = { "мг/с": "mg/s", "mg/s": "mg/s", "г/с": "g/s", "g/s": "g/s", "кг/ч": "kg/h", "kg/h": "kg/h", "кг/с": "kg/s", "kg/s": "kg/s",
+  "мг": "mg", "mg": "mg", "г": "g", "g": "g", "кг": "kg", "kg": "kg", "т": "t", "t": "t" };
+const FIX_ZONES = [300, 360, 240, 180];
+const plainNumber = text => /^\s*[+-]?\d+(?:[.,]\d+)?\s*$/.test(String(text ?? "")) ? Number(String(text).trim().replace(",", ".")) : null;
+/** «12.5 мг» in a г/с column: the number, the unit it was written in and the value in the column unit. «мг» alone is read as мг/с. */
+function readUnitValue(text, column) {
+  const match = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*([^\d\s.,+-][^\d]*?)\s*$/u.exec(String(text ?? ""));
+  const code = match && FIX_TOKENS[match[2].toLowerCase().replace(/\s+/g, "")];
+  if (!code) return null;
+  const literal = match[1].replace(",", "."), number = Number(literal);
+  if (FIX_RATE[column] !== undefined) {
+    const rate = FIX_RATE[code] !== undefined ? code : FIX_RATE[code + "/s"] !== undefined ? code + "/s" : null;
+    return rate ? { number, from: rate, partial: rate !== code, ...fixConverted(literal, FIX_RATE[rate], FIX_RATE[column]) } : null;
+  }
+  return FIX_MASS[column] !== undefined && FIX_MASS[code] !== undefined ? { number, from: code, partial: false, ...fixConverted(literal, FIX_MASS[code], FIX_MASS[column]) } : null;
+}
+/**
+ * The recalculated value, once: `text` (a plain decimal, "." separator) is both what the question shows and what «Да»
+ * saves, `result` its number. A factor that is a power of ten moves the decimal point of the cell's own digits (exact);
+ * any other (кг/ч ↔ г/с) is rounded once by fixValueText's rule.
+ */
+function fixConverted(literal, from, to) {
+  const ratio = from / to, power = Math.round(Math.log10(ratio));
+  let text;
+  if (Number(ratio.toPrecision(12)) === Number((10 ** power).toPrecision(12))) {
+    const [, sign, whole, fraction = ""] = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(literal);
+    const digits = whole + fraction, point = whole.length + power;
+    const padded = point <= 0 ? "0".repeat(1 - point) + digits : point > digits.length ? digits + "0".repeat(point - digits.length) : digits;
+    const at = Math.max(point, 1), head = padded.slice(0, at).replace(/^0+(?=\d)/, ""), tail = padded.slice(at).replace(/0+$/, "");
+    text = (sign === "-" && /[1-9]/.test(head + tail) ? "-" : "") + head + (tail ? "." + tail : "");
+  } else {
+    text = fixValueText(Number(literal) * ratio).replace(",", ".").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    if (/^-0$/.test(text)) text = "0";
+  }
+  return { result: Number(text), text };
+}
+/** The recalculated value as the question shows it (locale separator); the same digits «Да» saves. */
+const fixConvertedShown = read => formatDecimal(read.text).replace(/^-/, "−");
+/** The recalculated value «Да» saves: the digits the question showed, with a decimal comma. */
+const fixConvertedSaved = read => read.text.replace(".", ",");
+/** A number as people read it: locale separator, no trailing zeros. */
+function fixNumber(value) {
+  const text = String(Number(Number(value).toPrecision(6)));
+  return formatDecimal(/e/i.test(text) ? Number(value).toFixed(12).replace(/\.?0+$/, "") : text).replace(/^-/, "−");
+}
+/** The value «Да» writes: four decimals («0,0125»), more only when four would round a small value away. */
+function fixValueText(value) {
+  let digits = 4;
+  while (digits < 12 && value !== 0 && Math.abs(value) < 10 ** -(digits - 1)) digits++;
+  return value.toFixed(digits).replace(".", ",");
+}
+const zoneLabel = minutes => "UTC" + (minutes < 0 ? "−" : "+") + Math.floor(Math.abs(minutes) / 60) + (Math.abs(minutes) % 60 ? ":" + String(Math.abs(minutes) % 60).padStart(2, "0") : "");
+const formula = text => String(text ?? "").replace(/\d/g, d => "₀₁₂₃₄₅₆₇₈₉"[d]);
+/** «Диоксид азота (NO₂)» for a known substance code, else the name as stored (DESIGN.md 20). */
+const substanceName = (code, fallback) => { const key = "substance." + String(code || "").toUpperCase(), text = t(key); return text === key ? fallback : text; };
+const fixUnit = code => { const key = "unit." + code, text = t(key); return text === key ? unitLabel(code) : text; };
+/** Date and time on the plant's clock: «01.10.2026 12:00». */
+function fixTime(iso, zone) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return String(iso ?? "");
+  const d = new Date(ms + zone * 60000), two = n => String(n).padStart(2, "0");
+  return two(d.getUTCDate()) + "." + two(d.getUTCMonth() + 1) + "." + d.getUTCFullYear() + " " + two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
+}
+const fixDay = (iso, zone) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms + zone * 60000).toISOString().slice(0, 10) : ""; };
+/** Short form of a finding for the cell and under a field (21, rule 15). */
+function cellText(code, value = "") {
+  const key = "issue.cell." + code, text = t(key, { value });
+  return text === key ? issueText(code, code) : text;
+}
+
+/** What each row needs: an error row is fixed here (a value or a unit), or only by uploading a corrected file. */
+function fixModel(r) {
+  const site = r.site || state.facilities.find(f => f.id === r.facility_id) || null;
+  const zoneSet = Number.isInteger(site?.reporting_utc_offset_minutes);
+  const zone = zoneSet ? site.reporting_utc_offset_minutes : 0;
+  const remediated = new Set((r.remediations || []).map(e => e.row_number));
+  const byRow = new Map();
+  for (const issue of r.issues) { if (!byRow.has(issue.row)) byRow.set(issue.row, []); byRow.get(issue.row).push(issue); }
+  const rows = (r.records || []).map(rec => {
+    const issues = byRow.get(rec.row) || [];
+    const noZone = !zoneSet && issues.some(i => i.code === "excel_date_assumed_utc");
+    const errors = issues.filter(i => i.severity === "error");
+    const other = errors.find(i => i.field !== "value"), value = errors.find(i => i.field === "value");
+    let kind = null, field = null, code = null;
+    if (other) { kind = "upload"; field = other.field; code = other.field === "unit" && !String(rec.unit ?? "").trim() ? "no_unit" : other.code; }
+    else if (value) {
+      field = "value"; code = value.code;
+      kind = readUnitValue(rec.value, rec.unit) ? "unit" : "value";
+      if (kind === "value" && !String(rec.value ?? "").trim()) code = "empty";
+    } else if (noZone) { kind = "upload"; field = "observed_at_utc"; code = "excel_date_assumed_utc"; }
+    return { rec, issues, kind, field, code, noZone, error: Boolean(kind), remediated: remediated.has(rec.row), outlier: hasOutlier(r, rec.row) };
+  });
+  return { site, zoneSet, zone, rows, byRow: new Map(rows.map(row => [row.rec.row, row])) };
+}
+// Rows on screen with their open/fixed state for this visit of the file.
+function fixView(r) {
+  const m = fixModel(r);
+  if (fixState.id !== r.id || fixNext) {
+    const next = fixNext || {};
+    Object.assign(fixState, { id: r.id, seen: new Set(), pending: new Map(), manual: new Set(), typed: new Map(), draft: new Map(), errors: new Map(), dialog: false, saved: 0, last: null,
+      zone: { choice: "", error: false, applied: false }, from: next.from || "imports",
+      filter: { errors: Boolean(next.errors), date: next.date || null, sub: next.sub || null, subName: next.subName || "" } });
+    fixNext = null;
+  }
+  for (const row of m.rows) if (row.error) fixState.seen.add(row.rec.row);
+  const f = fixState.filter;
+  const open = row => row.error && !fixState.pending.has(row.rec.row);
+  const list = m.rows.filter(row => (!f.errors || fixState.seen.has(row.rec.row)) && (!f.date || fixDay(row.rec.observed_at_utc, m.zone) === f.date) && (!f.sub || row.rec.indicator === f.sub));
+  const left = m.rows.filter(open), fixable = left.filter(row => row.kind !== "upload");
+  return { ...m, list, open, left, fixable, everError: fixState.seen.size > 0 };
+}
+
+/** «212 строк · загружен 10.10.2026 · Цементный завод, Актобе». */
+function fixMeta(r) {
+  const site = r.site || state.facilities.find(f => f.id === r.facility_id);
+  return [tn("home.rows", Number(r.summary?.rows) || (r.records || []).length), t("fix.meta.loaded", { date: fixTime(r.created_at, Number.isInteger(site?.reporting_utc_offset_minutes) ? site.reporting_utc_offset_minutes : 0).slice(0, 10) }), site?.name].filter(Boolean).join(" · ");
+}
+/** Header button (18.5): «Исправьте N строк» while rows are open, then «Сохранить»; after saving, «Перейти к расчёту». */
+function fixSaveButton(v) {
+  if (fixState.saved || (!fixState.pending.size && !v.fixable.length)) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
+  if (v.fixable.length) return '<button type="button" class="btn primary" id="fix-save" aria-disabled="true">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.fixable.length)) + "</span></button>";
+  return '<button type="button" class="btn primary" id="fix-save">' + icon("check") + "<span>" + html(t("fix.saveNow")) + "</span></button>";
+}
+function fixToolbar(v) {
+  const f = fixState.filter, chips = [];
+  if (f.date) { const [y, mo, d] = f.date.split("-").map(Number), label = dayMonth(y, mo - 1, d); chips.push('<button type="button" class="filter-chip" data-fix-chip="date" aria-label="' + html(t("fix.chipClear", { name: label })) + '">' + html(label) + icon("x", 16) + "</button>"); }
+  if (f.sub) { const label = f.subName || formula(f.sub); chips.push('<button type="button" class="filter-chip" data-fix-chip="sub" aria-label="' + html(t("fix.chipClear", { name: label })) + '">' + html(label) + icon("x", 16) + "</button>"); }
+  const check = '<label class="fix-only"><input type="checkbox" id="fix-only-errors"' + (f.errors ? " checked" : "") + "><span>" + html(t("fix.onlyErrors")) + "</span></label>";
+  if (!v.left.length) return '<div class="card fix-tools done" role="group" aria-label="' + html(t("fix.onlyErrors")) + '"><span class="fix-done-mark">' + icon("check", 24) + '</span><p class="fix-done" aria-live="polite">' +
+    html(t(v.everError ? "fix.allFixed" : "fix.allOk")) + "</p>" + chips.join("") + '<span class="fix-spacer"></span>' + check + "</div>";
+  return '<div class="card fix-tools" role="group" aria-label="' + html(t("fix.onlyErrors")) + '"><span class="fix-counter" aria-live="polite">' + icon("triangle-alert", 16) + "<span>" + html(tn("fix.count", v.left.length)) + "</span></span>" +
+    '<button type="button" class="btn secondary fix-step" data-fix-step="prev" hidden>' + icon("chevron-left", 16) + "<span>" + html(t("fix.prev")) + "</span></button>" +
+    '<button type="button" class="btn secondary fix-step" data-fix-step="next" hidden><span>' + html(t("fix.next")) + "</span>" + icon("chevron-right", 16) + "</button>" +
+    chips.join("") + '<span class="fix-spacer"></span>' + check + "</div>";
+}
+/** «Какой часовой пояс у завода?» (18.6): only when the site has none and rows carry no zone. Saving it is an owner decision (26, item 3). */
+function fixZoneCard(v, fileRow) {
+  const rows = v.rows.filter(row => row.noZone);
+  if (v.zoneSet || !rows.length) return "";
+  const z = fixState.zone, list = rows.slice(0, 6).map(row => fmt(fileRow(row.rec.row))).join(", ") + (rows.length > 6 ? "…" : "");
+  return '<section class="fix-zone" aria-labelledby="fix-zone-title"><div class="fix-zone-text"><h2 id="fix-zone-title">' + html(t("fix.zone.title")) + "</h2><p>" +
+    html(t("fix.zone.rows", { site: v.site?.name || "", rows: list })) + '</p></div><div class="fix-zone-pick"><label class="sr-only" for="fix-zone">' + html(t("fix.zone.label")) + '</label><select class="form-input" id="fix-zone"' +
+    (z.error ? ' aria-invalid="true" aria-describedby="fix-zone-error"' : "") + '><option value="">' + html(t("fix.zone.choose")) + "</option>" +
+    FIX_ZONES.map(o => '<option value="' + o + '"' + (String(o) === z.choice ? " selected" : "") + ">" + html(t(["fix", "zone", "o" + o].join("."))) + "</option>").join("") +
+    '</select><button type="button" class="btn secondary" data-fix-zone>' + html(t("fix.zone.apply")) + "</button></div>" +
+    (z.error ? '<p class="field-error" id="fix-zone-error">' + icon("triangle-alert", 16) + "<span>" + html(t("fix.zone.error")) + "</span></p>" : "") +
+    (z.applied ? '<div class="fix-zone-after"><p>' + html(t("fix.reupload")) + '</p><button type="button" class="btn secondary" data-action="import">' + icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button></div>" : "") + "</section>";
+}
+/** The cell as it was written, in an amber plate (18.3). */
+const fixPlate = text => '<span class="fix-plate">' + icon("triangle-alert", 16) + "<span>" + html(text) + "</span></span>";
+function fixCells(row, v) {
+  const rec = row.rec, pending = fixState.pending.get(rec.row), open = v.open(row), fixed = pending || (row.remediated && !row.error);
+  const time = fixTime(rec.observed_at_utc, v.zone);
+  const timeCell = row.noZone && open ? html(time) + '<span class="fix-plate fix-zone-plate">' + icon("triangle-alert", 16) + "<span>" + html(t("fix.noZone")) + "</span></span>" :
+    open && row.field === "observed_at_utc" ? fixPlate(rec.observed_at_utc) : html(time);
+  let value = html(fileNumber(rec.value));
+  if (pending) value = '<span class="fix-ok">' + icon("check", 16) + "<span>" + html(pending.action === "confirm" ? fileNumber(rec.value) : pending.value) + "</span></span>";
+  else if (fixed) value = '<span class="fix-ok">' + icon("check", 16) + "<span>" + html(fileNumber(rec.value)) + "</span></span>";
+  else if (open && row.field === "value") value = fixPlate(String(rec.value ?? "").trim() ? rec.value : t("fix.cell.empty"));
+  const unit = open && row.field === "unit" ? fixPlate(String(rec.unit ?? "").trim() || t("fix.cell.empty")) : html(fixUnit(rec.unit));
+  return { timeCell, value, unit, fixed };
+}
+/** The correction panel by kind of error (18.4). Field ids follow the existing contract: `fix-value` for the active row. */
+function fixPanel(row, v) {
+  const rec = row.rec, r = rec.row, id = r === state.fixRow ? "fix-value" : "fix-value-" + r;
+  const confirm = row.outlier ? '<button type="button" class="btn ghost" data-fix-confirm="' + r + '">' + html(t("fix.correct")) + "</button>" : "";
+  if (row.kind === "upload") {
+    return '<div class="fix-panel"><p class="fix-why">' + icon("triangle-alert", 16) + "<span>" + html(cellText(row.code)) + "</span></p><p>" + html(t("fix.reupload")) + "</p>" +
+      '<div class="fix-actions"><button type="button" class="btn secondary" data-action="import" data-fix-focus="' + r + '">' + icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button>" + confirm + "</div></div>";
+  }
+  const typed = fixState.typed.get(r), read = typed ? readUnitValue(typed, rec.unit) : row.kind === "unit" && !fixState.manual.has(r) ? readUnitValue(rec.value, rec.unit) : null;
+  if (read && !fixState.manual.has(r)) {
+    const raw = typed || rec.value;
+    return '<div class="fix-panel">' + (read.partial ? '<p class="fix-note">' + html(t("fix.unitNote", { raw, unit: fixUnit(read.from) })) + "</p>" : "") +
+      '<p class="fix-ask" id="fix-ask-' + r + '">' + html(t("fix.unitAsk", { from: fixNumber(read.number) + " " + fixUnit(read.from), to: fixConvertedShown(read) + " " + fixUnit(rec.unit) })) + "</p>" +
+      '<div class="fix-actions"><button type="button" class="btn secondary" data-fix-yes="' + r + '" data-fix-focus="' + r + '" aria-describedby="fix-ask-' + r + '">' + icon("check") + "<span>" + html(t("fix.yes")) + "</span></button>" +
+      '<button type="button" class="btn ghost" data-fix-manual="' + r + '">' + html(t("fix.manual")) + "</button>" + confirm + "</div></div>";
+  }
+  const shown = fixState.errors.get(r), base = row.error && !fixState.manual.has(r) && !typed ? cellText(row.code, rec.value) : "";
+  const message = shown || base, invalid = Boolean(shown);
+  const initial = row.error ? "" : rec.value, current = fixState.draft.get(r) ?? initial;
+  return '<div class="fix-panel"><label class="fix-label" for="' + id + '">' + html(t("fix.valueLabel", { unit: fixUnit(rec.unit) })) + '</label><div class="fix-field">' +
+    '<input id="' + id + '" class="form-input fix-input' + (row.error ? " warn" : "") + '" inputmode="decimal" maxlength="128" autocomplete="off" data-fix-input="' + r + '" data-fix-focus="' + r + '" data-initial="' + html(initial) + '" value="' + html(current) + '"' +
+    (invalid ? ' aria-invalid="true" aria-describedby="fix-err-' + r + '"' : "") + ' /><button type="button" class="btn secondary" data-fix-done="' + r + '">' + html(t("fix.done")) + "</button>" +
+    (!row.error ? '<button type="button" class="btn ghost" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button>" : "") + confirm + "</div>" +
+    (message ? '<p class="field-error" id="fix-err-' + r + '">' + icon("triangle-alert", 16) + "<span>" + html(message) + "</span></p>" : "") + "</div>";
+}
+// Readings of the site's earlier files for the mini charts: asked from the main process (read-only) for the rows on screen.
+const fixHistory = { id: null, rows: new Map(), asked: new Set() };
+function fixHistoryReset(id = null) { Object.assign(fixHistory, { id, rows: new Map(), asked: new Set() }); }
+function fixHistoryFor(r, row) {
+  if (r.history) return r.history; // the development demo carries its own
+  return fixHistory.id === r.id ? fixHistory.rows.get(row) || [] : [];
+}
+function loadFixHistory(r, rows) {
+  if (r.demo || r.history || typeof api?.readingHistory !== "function") return;
+  if (fixHistory.id !== r.id) fixHistoryReset(r.id);
+  const wanted = rows.filter(row => !fixHistory.asked.has(row)).slice(0, 200);
+  if (!wanted.length) return;
+  for (const row of wanted) fixHistory.asked.add(row);
+  const id = r.id;
+  api.readingHistory(id, wanted).then(found => {
+    if (fixHistory.id !== id) return;
+    for (const row of wanted) fixHistory.rows.set(row, Array.isArray(found?.[row]) ? found[row] : []);
+    if (state.view !== "details" || state.detail?.id !== id || !wanted.some(row => fixHistory.rows.get(row).length)) return;
+    // Redraw with the charts; the field being typed in keeps focus and caret.
+    const active = document.activeElement, focus = active?.dataset?.fixFocus, caret = active?.selectionStart ?? null;
+    render();
+    const again = focus ? document.querySelector('[data-fix-focus="' + focus + '"]') : null;
+    if (again && active !== document.body) { again.focus({ preventScroll: true }); if (caret !== null && again.setSelectionRange) again.setSelectionRange(caret, caret); }
+  }).catch(() => { for (const row of wanted) fixHistory.asked.delete(row); });
+}
+/** Mini chart (18.4): the readings before this one for the same equipment and substance, the usual range and the suspect point. */
+function fixMini(row, v, r, fileRow) {
+  const rec = row.rec, column = rec.unit, at = Date.parse(rec.observed_at_utc);
+  const convert = (value, unit) => unit === column ? value : FIX_MASS[unit] !== undefined && FIX_MASS[column] !== undefined ? value * FIX_MASS[unit] / FIX_MASS[column] :
+    FIX_RATE[unit] !== undefined && FIX_RATE[column] !== undefined ? value * FIX_RATE[unit] / FIX_RATE[column] : null;
+  // This file first, then readings of the site's earlier files (readingHistory, up to 30 before this row's time).
+  const own = v.rows.filter(o => o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !v.open(o))
+    .map(o => { const pending = fixState.pending.get(o.rec.row), number = plainNumber(pending?.action === "replace" ? pending.value : o.rec.value);
+      return { at: Date.parse(o.rec.observed_at_utc), row: o.rec.row, value: number === null ? null : convert(number, o.rec.unit), file: null }; });
+  const earlier = fixHistoryFor(r, rec.row).filter(h => h.source_id === rec.source_id && h.indicator === rec.indicator)
+    .map(h => { const number = plainNumber(h.value); return { at: Date.parse(h.observed_at_utc), row: null, value: number === null ? null : convert(number, h.unit), file: h.file }; });
+  const history = [...earlier, ...own].filter(p => Number.isFinite(p.value) && (!Number.isFinite(at) || p.at <= at) && (Number.isFinite(at) || p.row < rec.row))
+    .sort((a, b) => a.at - b.at || (a.row ?? 0) - (b.row ?? 0)).slice(-29);
+  if (history.length < 5) return "";
+  const read = row.kind === "unit" ? readUnitValue(rec.value, column) : null, bad = read ? read.number : plainNumber(rec.value);
+  const values = history.map(p => p.value), low = Math.min(...values), high = Math.max(...values);
+  const step = 10 ** Math.floor(Math.log10(Math.max(Math.abs(high), Math.abs(low)) || 1)), round = x => Number(x.toPrecision(12));
+  const from = round(Math.floor(low / step) * step); let to = round(Math.ceil(high / step) * step);
+  if (to <= from) to = round(from + step);
+  const top = to * 1.5, bottom = Math.min(0, bad !== null && bad < 0 ? bad * 1.25 : 0), y = value => 14 + (top - value) / (top - bottom || 1) * 64;
+  const n = history.length + 1, x = i => 8 + i * 304 / (n - 1), unit = fixUnit(column), zone = v.zone;
+  const range = fixNumber(from) + "–" + fixNumber(to) + " " + unit;
+  const points = history.map((p, i) => {
+    const when = fixTime(new Date(p.at).toISOString(), zone), value = fixNumber(p.value) + " " + unit;
+    const tip = p.row === null ? t("fix.mini.tipFile", { date: when, value, file: p.file }) : t("fix.mini.tip", { date: when, value, n: fmt(fileRow(p.row)) });
+    return '<circle class="mini-dot" cx="' + x(i).toFixed(1) + '" cy="' + y(p.value).toFixed(1) + '" r="3.5" ' + (p.row === null ? 'role="img"' : 'role="button" data-mini-row="' + p.row + '"') +
+      ' tabindex="-1" data-rove-item aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"></circle>';
+  });
+  const bx = x(n - 1), when = fixTime(rec.observed_at_utc, zone), number = fmt(fileRow(rec.row)), label = (text, ty) => '<text class="mini-label" x="' + (bx - 12).toFixed(1) + '" y="' + ty.toFixed(1) + '" text-anchor="end">' + html(text) + "</text>";
+  let mark, tip;
+  if (bad === null) {
+    tip = t("fix.mini.tipNone", { n: number, date: when });
+    mark = '<circle class="mini-bad empty" cx="' + bx.toFixed(1) + '" cy="' + y(0).toFixed(1) + '" r="7"></circle>' + label(t("fix.mini.none"), y(0) + 5);
+  } else if (bad > top) {
+    tip = t("fix.mini.tipUnit", { n: number, date: when, raw: rec.value, unit, value: fixNumber(bad) + " " + unit });
+    mark = '<path class="mini-bad" d="M' + (bx - 7).toFixed(1) + " 16 L" + (bx + 7).toFixed(1) + " 16 L" + bx.toFixed(1) + ' 3 Z"></path>' + label(fixNumber(bad) + " " + unit + " ↑", 16);
+  } else {
+    tip = read ? t("fix.mini.tipUnit", { n: number, date: when, raw: rec.value, unit, value: fixNumber(bad) + " " + unit }) : t("fix.mini.tipRaw", { n: number, date: when, raw: rec.value });
+    mark = '<circle class="mini-bad" cx="' + bx.toFixed(1) + '" cy="' + y(bad).toFixed(1) + '" r="7"></circle>' + label(fixNumber(bad) + " " + unit, y(bad) + 5);
+  }
+  const target = '<g class="mini-mark" role="button" tabindex="0" data-rove-item data-mini-row="' + rec.row + '" data-mini-bad aria-label="' + html(tip) + '" data-tip="' + html(tip) + '">' + mark + "</g>";
+  const last = tn("fix.mini.last", n), substance = formula(rec.indicator);
+  const aria = t("fix.mini.aria", { equipment: rec.source_id, substance, last, range, n: number });
+  return '<figure class="mini"><figcaption>' + html(rec.source_id + " · " + substance + " · " + last) + '</figcaption><svg viewBox="0 0 320 88" width="320" height="88" role="group" data-rove aria-label="' + html(aria) + '">' +
+    '<rect class="mini-range" x="8" y="' + y(to).toFixed(1) + '" width="304" height="' + Math.max(2, y(from) - y(to)).toFixed(1) + '" rx="4"></rect>' +
+    (bottom < 0 ? '<line class="mini-zero" x1="8" x2="312" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '"></line>' : "") +
+    '<polyline class="mini-line" points="' + history.map((p, i) => x(i).toFixed(1) + "," + y(p.value).toFixed(1)).join(" ") + '"></polyline>' + points.join("") + target +
+    '</svg><p class="mini-usual">' + html(t("fix.mini.usual", { range })) + "</p></figure>";
+}
+/** The reason dialog (18.5). It holds the existing form#remediation-form with #fix-reason; drawn while a row is active or the dialog is open. */
+function fixDialog(v) {
+  if (state.fixRow === null && !fixState.dialog) return "";
+  return '<div class="scrim fix-scrim" id="fix-scrim"' + (fixState.dialog ? "" : " hidden") + '><form id="remediation-form" class="dialog" role="dialog" aria-modal="true" aria-labelledby="fix-dialog-title" novalidate>' +
+    '<h2 id="fix-dialog-title">' + html(t("fix.dialog.title")) + "</h2><p>" + html(t("fix.dialog.text", { n: fmt(fixState.pending.size || 1) })) + "</p>" +
+    '<input type="hidden" id="fix-action" value="replace" /><div class="input-field"><label for="fix-reason">' + html(t("fix.reason")) + '</label>' +
+    '<input id="fix-reason" class="form-input" required maxlength="1000" autocomplete="off" placeholder="' + html(t("fix.reasonPlaceholder")) + '" />' +
+    '<p class="field-error" id="fix-reason-error" hidden>' + icon("triangle-alert", 16) + "<span>" + html(t("fix.reasonEmpty")) + "</span></p></div>" +
+    '<div class="dialog-actions"><button type="button" class="btn secondary" data-fix-dialog-close>' + html(t("fix.cancel")) + '</button><button type="submit" class="btn primary">' + html(t("fix.saveNow")) + "</button></div></form></div>";
+}
 function detailsView() {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
-  const recs = r.records || [], limit = 75, maxPage = Math.max(0, Math.ceil(recs.length / limit) - 1);
-  if (state.recordPage > maxPage) state.recordPage = maxPage;
-  const paged = recs.slice(state.recordPage * limit, (state.recordPage + 1) * limit);
-  const fixed = new Set((r.remediations || []).map(e => e.row_number));
   // Rows are shown with their number in the plant file (title rows and blank lines included).
   const fileRow = row => r.source_rows?.[row - 2] ?? row;
-  const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
-  return '<div><button class="link" data-nav="imports" type="button">' + html(t("details.backLink")) + "</button></div>" + integrityBanner(r) +
-    '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) + "</span></div>" +
-    '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
-    '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
-    html(t("details.pekCsv")) + "</button></div></div>" +
+  const v = fixView(r), list = v.list, maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1);
+  if (state.recordPage > maxPage) state.recordPage = maxPage;
+  const start = state.recordPage * FIX_PAGE, paged = list.slice(start, start + FIX_PAGE);
+  loadFixHistory(r, paged.filter(row => v.open(row) && (row.kind === "unit" || row.kind === "value")).map(row => row.rec.row));
+  const th = (key, cls, vars) => '<th scope="col" class="' + cls + '">' + html(t(key, vars)) + "</th>";
+  const body = paged.map(row => {
+    const rec = row.rec, c = fixCells(row, v), panel = (v.open(row) && !(row.kind === "upload" && row.field === "observed_at_utc")) || (rec.row === state.fixRow && !row.error && !fixState.pending.has(rec.row));
+    const cls = [panel ? "fix-row" : "", v.open(row) ? "open" : "", v.open(row) && !panel ? "warn-row" : "", c.fixed ? "fixed" : "", rec.row === state.flashRow ? "flash" : ""].filter(Boolean).join(" ");
+    const line = "<tr" + (cls ? ' class="' + cls + '"' : "") + ' data-fix-line="' + rec.row + '"><td class="c-row"><button type="button" class="row-link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '">' +
+      fmt(fileRow(rec.row)) + '</button></td><td class="c-time">' + c.timeCell + '</td><td class="c-eq">' + (openField(row, v, "source_id") ? fixPlate(rec.source_id) : html(rec.source_id)) + '</td><td class="c-sub">' +
+      (openField(row, v, "indicator") ? fixPlate(rec.indicator) : html(formula(rec.indicator))) + '</td><td class="c-val">' + c.value + '</td><td class="c-unit">' + c.unit + "</td></tr>";
+    if (!panel) return line;
+    const mini = row.kind === "unit" || row.kind === "value" ? fixMini(row, v, r, fileRow) : "";
+    return line + '<tr class="detail" data-fix-detail="' + rec.row + '"' + (rec.row === state.fixRow ? ' id="remediation-panel"' : "") + '><td colspan="6"><div class="fix-detail' + (mini ? "" : " single") + '">' + fixPanel(row, v) + mini + "</div></td></tr>";
+  }).join("");
+  const pager = list.length > FIX_PAGE ? '<div class="fix-pager"><span>' + html(t("fix.shown", { a: fmt(start + 1), b: fmt(start + paged.length), n: fmt(list.length) })) + "</span>" +
+    '<button type="button" class="btn secondary" data-record="prev"' + (state.recordPage === 0 ? " disabled" : "") + ">" + icon("chevron-left", 16) + "<span>" + html(t("fix.pageBack")) + "</span></button>" +
+    '<button type="button" class="btn secondary" data-record="next"' + (state.recordPage === maxPage ? " disabled" : "") + "><span>" + html(t("fix.pageNext")) + "</span>" + icon("chevron-right", 16) + "</button></div>" : "";
+  const table = '<div class="card fix-table"><div class="table-wrap fix-wrap"><table><caption class="sr-only">' + html(t("fix.caption", { name: r.dataset.filename })) + "</caption><thead><tr>" +
+    th("fix.col.row", "c-row") + th("fix.col.time", "c-time", { zone: zoneLabel(v.zone) }) + th("fix.col.equipment", "c-eq") + th("fix.col.substance", "c-sub") + th("fix.col.value", "c-val") + th("fix.col.unit", "c-unit") +
+    "</tr></thead><tbody>" + (body || '<tr><td colspan="6" class="fix-none">' + html(t("fix.noRows")) + "</td></tr>") + "</tbody></table></div>" + pager + "</div>";
+  // «Мои файлы → файл» (19.1): the PEK statement to download; the check, its code and the findings list under «Подробнее».
+  const downloads = '<div class="file-downloads"><span>' + html(t("file.download")) + '</span><button type="button" class="btn secondary" data-pek="xlsx">' + icon("file-spreadsheet") + "<span>" + html(t("details.pekXlsx")) +
+    '</span></button><button type="button" class="btn ghost" data-pek="csv">' + html(t("details.pekCsv")) + "</button></div>";
+  const more = '<details class="more fix-more" id="file-more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
+    '<div class="panel"><div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button></div>" +
     '<div id="seal-slot" aria-live="polite">' + seal(r.dataset.sha256) + "</div>" +
     (r.gateway_evidence ? '<p class="note" id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p>' +
-      techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]], '<p>' + html(t('gateway.rowReference')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>') : '') +
-    '<dl class="facts' + (state.flashRow !== null ? " facts-updated" : "") + '">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
-    fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
-    (state.fixRow !== null ? '<div class="panel' + revealOnce("remediation", r.id + ":" + state.fixRow) + '" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
-      '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
-      (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
-      '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" value="' +
-      html(recs.find(rec => rec.row === state.fixRow)?.value ?? "") + '" /></label>' +
-      '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
-      '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : (revealOnce("remediation", null), "")) +
-    skippedPanel(r) +
-    '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count" title="' + html(t("issues.count")) + '">' + fmt(r.issues.length) + "</span></div>" +
-    // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
-    (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
+      techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]]) : '') +
+    '<dl class="facts">' + "<div><dt>" + html(t("details.accepted")) + "</dt><dd>" + html(fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) + "</dd></div>" +
+    "<div><dt>" + html(t("details.errors")) + "</dt><dd>" + html(fmt(r.summary.errors)) + "</dd></div><div><dt>" + html(t("details.warnings")) + "</dt><dd>" + html(fmt(r.summary.warnings)) + "</dd></div></dl></div>" +
+    skippedPanel(r) + (r.issues.length ? '<div class="panel"><h2>' + html(t("issues.title")) + '</h2><div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
-    }).join("") + "</div>" : empty(t("issues.none"))) +
-    (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
-    '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count" title="' + html(t("records.count")) + '">' + fmt(recs.length) + "</span>" +
-    (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="' + html(t("records.prev")) + '"' + (state.recordPage === 0 ? " disabled" : "") +
-    ">←</button><span>" + (state.recordPage + 1) + " / " + (maxPage + 1) +
-    '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">→</button></div>" : "") +
-    '</div><div class="table-wrap"><table><thead><tr>' + th("records.row", "num") + th("records.id") + th("records.source") + th("records.time") +
-    th("records.indicator") + th("records.value", "num") + th("records.quality") + "<th></th></tr></thead><tbody>" +
-    paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(fileRow(rec.row)) + '</td><td class="mono">' + html(rec.observation_id) +
-    '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono nowrap">' + html(utcTime(rec.observed_at_utc)) + "</td><td>" +
-    html(rec.indicator) + '</td><td class="num">' + html(fileNumber(rec.value)) + " " + html(unitLabel(rec.unit)) +
-    "</td><td>" + (rec.quality === "valid" ? "" : '<span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>") +
-    (fixed.has(rec.row) ? ' <span class="badge plain">' + html(t("fix.fixed")) + "</span>" : "") +
-    '</td><td class="num"><button class="link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
+      return '<div class="issue"><span class="issue-row ' + sev + '">' + icon(sev === "error" ? "triangle-alert" : "info", 16) + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
+    }).join("") + "</div>" + (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") + "</div>" : "") + "</details>";
+  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, history: false });
+  const stat = (key, n, tone) => '<div class="file-stat ' + tone + '"><span>' + html(t(key)) + "</span><b>" + html(fmt(n)) + "</b></div>";
+  const stats = '<div class="file-stats">' + stat("file.accepted", r.summary.accepted_rows, "ok") + stat("file.check", r.summary.warnings, r.summary.warnings ? "warn" : "") + stat("file.fix", v.left.length, v.left.length ? "warn" : "") + "</div>";
+  const tab = (key, label, selected) => '<button type="button" role="tab" class="tab" data-file-tab="' + key + '" aria-selected="' + String(selected) + '" tabindex="' + (selected ? "0" : "-1") + '">' + label + "</button>";
+  const tabs = '<div class="tabs" role="tablist" aria-label="' + html(r.dataset.filename) + '">' +
+    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), !fileTab.history && fixState.filter.errors) +
+    tab("data", html(t("file.dataTab")), !fileTab.history && !fixState.filter.errors) + tab("history", html(t("file.historyTab")), fileTab.history) + "</div>";
+  const history = state.audit.filter(e => e.import_id === r.id);
+  const content = fileTab.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
+    fixToolbar(v) + fixZoneCard(v, fileRow) + table;
+  return integrityBanner(r) + stats + tabs + content + downloads + more + fixDialog(v);
 }
+/** The tab of the open file (19.1): «Нужно исправить» and «Данные» are the rows filter of «Исправить», «История» the file's corrections. */
+const fileTab = { id: null, history: false };
+document.addEventListener("click", event => {
+  const tab = event.target.closest("[data-file-tab]");
+  if (!tab || state.view !== "details") return;
+  fileTab.history = tab.dataset.fileTab === "history";
+  if (!fileTab.history) fixState.filter.errors = tab.dataset.fileTab === "fix";
+  state.recordPage = 0; render();
+  $('[data-file-tab="' + tab.dataset.fileTab + '"]')?.focus();
+});
+// A cell other than the value with an open error shows what was written in a plate.
+const openField = (row, v, field) => v.open(row) && row.field === field;
+
+// ---- «Исправить»: behaviour (SCREENS.md 18.4–18.6). Display state only; saving stays in the remediation-form handler. ----
+const fixRecord = row => state.detail?.records?.find(rec => rec.row === row) || null;
+function fixAnnounce(text) {
+  const live = $("#screen-status");
+  if (!live) return;
+  live.textContent = "";
+  requestAnimationFrame(() => { live.textContent = text; });
+}
+/** Scrolls a row into the middle, focuses «Да» / the field / the upload button and lets the row flash once. */
+function focusFixRow(row, flash = false) {
+  const line = document.querySelector('[data-fix-line="' + row + '"]');
+  if (!line) return false;
+  const control = document.querySelector('[data-fix-focus="' + row + '"]') || line.querySelector("[data-fix]");
+  line.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+  control.focus({ preventScroll: true });
+  if (control.select) control.select();
+  if (flash) for (const tr of document.querySelectorAll('[data-fix-line="' + row + '"], [data-fix-detail="' + row + '"]')) { tr.classList.remove("fix-flash"); void tr.offsetWidth; tr.classList.add("fix-flash"); }
+  fixState.last = row;
+  return true;
+}
+/** Shows the page of the filtered list that holds the row, then focuses it. */
+function showFixRow(row, flash = false) {
+  if (!state.detail) return;
+  const v = fixView(state.detail), index = v.list.findIndex(item => item.rec.row === row);
+  if (index < 0) return;
+  const page = Math.floor(index / FIX_PAGE);
+  if (page !== state.recordPage) { state.recordPage = page; render(); }
+  focusFixRow(row, flash);
+}
+const fixWhat = (row, fileRowNumber) => {
+  const read = row.kind === "unit" ? readUnitValue(row.rec.value, row.rec.unit) : null;
+  return read ? t("fix.what.unit", { from: fixUnit(read.partial ? read.from.replace("/s", "") : read.from), to: fixUnit(row.rec.unit) }) : cellText(row.code, row.rec.value);
+};
+// «Предыдущее / Следующее»: to the nearest open row above or below the current one, round the list.
+function stepFixRow(direction) {
+  const r = state.detail;
+  if (!r) return;
+  const v = fixView(r), open = v.list.filter(v.open);
+  if (!open.length) return;
+  const here = Number(document.activeElement?.closest?.("[data-fix-line], [data-fix-detail]")?.dataset.fixLine || document.activeElement?.closest?.("[data-fix-detail]")?.dataset.fixDetail || fixState.last);
+  const at = open.findIndex(item => item.rec.row === here);
+  const index = at < 0 ? (direction > 0 ? 0 : open.length - 1) : (at + direction + open.length) % open.length, target = open[index];
+  showFixRow(target.rec.row, true);
+  const fileRowNumber = r.source_rows?.[target.rec.row - 2] ?? target.rec.row;
+  fixAnnounce(t("fix.live.step", { n: fmt(fileRowNumber), i: fmt(index + 1), total: fmt(open.length), text: fixWhat(target, fileRowNumber) }));
+}
+/** After a row is fixed: the counter and the button are redrawn, focus goes to the next open row or to «Сохранить». */
+function fixDone(row) {
+  fixState.errors.delete(row); fixState.manual.delete(row); fixState.typed.delete(row); fixState.draft.delete(row);
+  if (state.fixRow === row) state.fixRow = null;
+  render();
+  const v = fixView(state.detail), open = v.list.filter(v.open);
+  const position = v.list.findIndex(item => item.rec.row === row);
+  const next = open.find(item => v.list.indexOf(item) > position) || open[0];
+  if (next) { showFixRow(next.rec.row); fixAnnounce(t("fix.live.fixed", { rows: tn("home.rows", v.left.length) })); }
+  else { $("#fix-save, #fix-next")?.focus(); fixAnnounce(v.left.length ? t("fix.live.fixed", { rows: tn("home.rows", v.left.length) }) : t("fix.live.ready")); }
+}
+function fixFieldError(row, input, message) {
+  fixState.errors.set(row, message);
+  let note = document.getElementById("fix-err-" + row);
+  if (!note) { note = document.createElement("p"); note.className = "field-error"; note.id = "fix-err-" + row; input.closest(".fix-panel").append(note); }
+  note.innerHTML = icon("triangle-alert", 16) + "<span>" + html(message) + "</span>";
+  input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", note.id);
+  input.focus();
+}
+/** «Готово» / Enter: a number in the column unit is accepted; a number with a unit asks the recalculation question again. */
+function fixCheck(row) {
+  const input = document.querySelector('[data-fix-input="' + row + '"]'), rec = fixRecord(row);
+  if (!input || !rec) return;
+  const text = input.value.trim();
+  if (readUnitValue(text, rec.unit)) {
+    fixState.typed.set(row, text); fixState.manual.delete(row); fixState.errors.delete(row); fixState.draft.delete(row); render();
+    document.querySelector('[data-fix-yes="' + row + '"]')?.focus();
+    return;
+  }
+  const number = plainNumber(text), wasError = rec.quality === "error";
+  const message = number === null ? t("fix.err.number") : number < 0 ? cellText("negative_value") : !wasError && text === String(rec.value ?? "").trim() ? t("fix.err.same") : "";
+  if (message) { fixFieldError(row, input, message); return; }
+  fixState.pending.set(row, { action: "replace", value: text });
+  fixDone(row);
+}
+function closeFixDialog() {
+  fixState.dialog = false; render();
+  $("#fix-save")?.focus();
+}
+document.addEventListener("click", event => {
+  // A link that opens a file says which rows to show (18.1); the development demo file opens without IPC.
+  const link = event.target.closest("[data-open]");
+  if (link) {
+    fixNext = { from: state.view === "overview" ? "overview" : "imports", errors: link.dataset.fixFilter === "errors", date: link.dataset.fixDate || null, sub: link.dataset.fixSub || null, subName: link.dataset.fixSubName || "" };
+    const demo = window.izdarHomeDemo;
+    if (demo?.detail && link.dataset.open === demo.fileId) {
+      event.stopImmediatePropagation(); clearNotice(); navigationSequence++; detailRequest++;
+      state.detail = demo.detail(); state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null; render();
+    }
+    return;
+  }
+  if (state.view !== "details" || !state.detail) return;
+  const target = event.target;
+  const yes = target.closest("[data-fix-yes]");
+  if (yes) {
+    const row = Number(yes.dataset.fixYes), rec = fixRecord(row), read = rec && readUnitValue(fixState.typed.get(row) || rec.value, rec.unit);
+    if (read) { fixState.pending.set(row, { action: "replace", value: fixConvertedSaved(read) }); fixDone(row); }
+    return;
+  }
+  const manual = target.closest("[data-fix-manual]");
+  if (manual) {
+    const row = Number(manual.dataset.fixManual);
+    fixState.manual.add(row); fixState.typed.delete(row); fixState.errors.delete(row); render();
+    document.querySelector('[data-fix-input="' + row + '"]')?.focus();
+    return;
+  }
+  const done = target.closest("[data-fix-done]");
+  if (done) { fixCheck(Number(done.dataset.fixDone)); return; }
+  const confirm = target.closest("[data-fix-confirm]");
+  if (confirm) { const row = Number(confirm.dataset.fixConfirm); fixState.pending.set(row, { action: "confirm", value: "" }); fixDone(row); return; }
+  const step = target.closest("[data-fix-step]");
+  if (step) { stepFixRow(step.dataset.fixStep === "next" ? 1 : -1); return; }
+  const chip = target.closest("[data-fix-chip]");
+  if (chip) { fixState.filter[chip.dataset.fixChip] = null; state.recordPage = 0; render(); $("#fix-only-errors")?.focus(); return; }
+  if (target.closest("#fix-save")) {
+    const v = fixView(state.detail);
+    if (v.fixable.length) { const first = v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
+    fixState.dialog = true; render();
+    $("#fix-reason")?.focus();
+    return;
+  }
+  if (target.closest("[data-fix-dialog-close]") || target.id === "fix-scrim") { closeFixDialog(); return; }
+  if (target.closest("[data-fix-zone]")) {
+    if (!fixState.zone.choice) { fixState.zone.error = true; render(); $("#fix-zone")?.focus(); return; }
+    fixState.zone.applied = true; render();
+    $(".fix-zone-after .btn")?.focus();
+    return;
+  }
+  const point = target.closest("[data-mini-row]");
+  if (point) {
+    const row = Number(point.dataset.miniRow);
+    if (point.hasAttribute("data-mini-bad")) { focusFixRow(row); return; }
+    const v = fixView(state.detail);
+    if (!v.list.some(item => item.rec.row === row)) Object.assign(fixState.filter, { errors: false, date: null, sub: null });
+    showFixRow(row, true);
+    document.querySelector('[data-fix-line="' + row + '"] [data-fix]')?.focus({ preventScroll: true });
+  }
+});
+document.addEventListener("input", event => {
+  const input = event.target.closest?.("[data-fix-input]");
+  if (input) fixState.draft.set(Number(input.dataset.fixInput), input.value);
+});
+document.addEventListener("change", event => {
+  if (event.target.id === "fix-only-errors") { fixState.filter.errors = event.target.checked; state.recordPage = 0; render(); $("#fix-only-errors")?.focus(); }
+  else if (event.target.id === "fix-zone") { fixState.zone.choice = event.target.value; fixState.zone.error = false; render(); $("#fix-zone")?.focus(); }
+});
+document.addEventListener("keydown", event => {
+  if (fixState.dialog && $("#fix-scrim") && !$("#fix-scrim").hidden) {
+    if (event.key === "Escape") { event.preventDefault(); closeFixDialog(); return; }
+    if (event.key === "Tab") {
+      const items = [...$("#fix-scrim").querySelectorAll("button, input:not([type=hidden])")].filter(el => !el.disabled);
+      const first = items[0], last = items[items.length - 1];
+      if (!$("#fix-scrim").contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      return;
+    }
+  }
+  const input = event.target.closest?.("[data-fix-input]");
+  if (input && event.key === "Enter") { event.preventDefault(); fixCheck(Number(input.dataset.fixInput)); return; }
+  if (input && event.key === "Escape") {
+    const row = Number(input.dataset.fixInput);
+    input.value = input.dataset.initial || ""; fixState.draft.delete(row); fixState.errors.delete(row);
+    input.removeAttribute("aria-invalid"); input.removeAttribute("aria-describedby"); document.getElementById("fix-err-" + row)?.remove();
+    return;
+  }
+  const point = event.target.closest?.("[data-mini-row]");
+  if (point && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); point.dispatchEvent(new MouseEvent("click", { bubbles: true })); }
+});
+/** «Предыдущее / Следующее» only while the open rows do not fit in the window (18.4). */
+function updateFixSteps() {
+  const steps = document.querySelectorAll("[data-fix-step]");
+  if (!steps.length) return;
+  const lines = document.querySelectorAll("tr.open[data-fix-line]"), last = lines[lines.length - 1];
+  const v = state.detail ? fixView(state.detail) : null, total = v ? v.list.filter(v.open).length : 0;
+  let overflow = total > lines.length;
+  if (last && !overflow) {
+    const end = document.querySelector('[data-fix-detail="' + last.dataset.fixLine + '"]') || last;
+    // Layout position (offsetTop ignores the entrance transform), not the animated one.
+    let bottom = end.offsetHeight;
+    for (let node = end; node; node = node.offsetParent) bottom += node.offsetTop;
+    overflow = bottom > window.innerHeight;
+  }
+  for (const button of steps) button.hidden = !overflow;
+}
+window.addEventListener("resize", updateFixSteps);
 
 // Confirmable codes come from the import's own ruleset (v3: relative_outlier only).
 function hasOutlier(report, row) {
@@ -826,7 +1907,7 @@ function formError(form, message, field = null) {
   note.id = (form.id || "local-form") + "-error";
   note.tabIndex = -1;
   note.setAttribute("role", "alert");
-  note.textContent = message;
+  note.innerHTML = icon("triangle-alert", 16) + "<span>" + html(message) + "</span>";
   form.append(note);
   if (field) {
     field.closest("details:not([open])")?.setAttribute("open", "");
@@ -853,7 +1934,7 @@ async function openDetails(id) {
   try {
     const detail = await api.importDetails(id);
     if (!current() || detail.facility_id !== facility) return;
-    state.detail = detail;
+    state.detail = detail; fixHistoryReset(detail.id);
     // The full check ran with this read: the list shows the same verdict.
     const listed = state.imports.find(item => item.id === id);
     if (listed && detail.integrity) listed.integrity = detail.integrity;
@@ -889,8 +1970,41 @@ async function run(action, successKey, form = null) {
   } finally { inFlight.delete(key); for (const b of buttons) b.disabled = false; }
 }
 
+/**
+ * While an import runs (in the import worker), a status bar shows its stage and offers to cancel it; the
+ * renderer asks for the state (the preload never pushes messages). Cancelling stops it before anything is saved.
+ */
+const IMPORT_STAGES = { reading: "intake.progress.reading", checking: "intake.progress.checking", history: "intake.progress.history",
+  screening: "intake.progress.screening", saving: "intake.progress.saving", verifying: "intake.progress.verifying" };
+async function withImportProgress(work) {
+  const bar = document.createElement("div");
+  bar.id = "import-progress"; bar.className = "import-progress"; bar.setAttribute("role", "status");
+  bar.innerHTML = '<span class="import-progress-spinner" aria-hidden="true"></span><span class="import-progress-text"></span>' +
+    '<button class="btn" type="button" data-import-stop>' + html(t("intake.stop")) + "</button>";
+  const text = bar.querySelector(".import-progress-text"), stop = bar.querySelector("[data-import-stop]");
+  stop.addEventListener("click", () => { stop.disabled = true; api.stopImport().catch(() => {}); });
+  let shown = false, done = false;
+  const poll = async () => {
+    while (!done) {
+      let step = null;
+      try { step = await api.importProgress(); } catch { step = null; }
+      if (done) break;
+      if (step?.running) {
+        if (!shown) { document.body.append(bar); shown = true; }
+        text.textContent = (IMPORT_STAGES[step.stage] ? t(IMPORT_STAGES[step.stage]) : t("intake.progress.reading")) + (Number.isInteger(step.rows) ? " · " + t("intake.progress.rows", { n: fmt(step.rows) }) : "");
+        stop.hidden = step.stage === "verifying";
+      }
+      await new Promise(resolve => window.setTimeout(resolve, 250));
+    }
+  };
+  const polling = poll();
+  try { return await work(); }
+  finally { done = true; bar.remove(); await polling; }
+}
+
 let importing = false;
-async function importFile() {
+/** «Загрузить таблицу» opens the file dialog; a dropped `file` goes through the same import without it. */
+async function importFile(dropped = null) {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
   if (importing) return;
   importing = true;
@@ -899,7 +2013,7 @@ async function importFile() {
   const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
   const current = () => facility === state.facilityId && navigation === navigationSequence && sequence === reloadSequence;
   try {
-    const picked = await api.pickImport(facility);
+    const picked = await withImportProgress(() => dropped ? api.importDropped(facility, dropped) : api.pickImport(facility));
     if (!picked) return;
     if (!current()) { if (picked.review) await api.cancelImport(picked.review.token); return; }
     if (picked.imported) {
@@ -909,7 +2023,7 @@ async function importFile() {
     }
     state.intake = picked.review; state.view = "intake"; state.detail = null; render();
     window.scrollTo({ top: 0 });
-  } catch (error) { if (current()) notify(errorText(error, t("msg.openFailed")), true); }
+  } catch (error) { if (current() && !showUploadLimit(error)) notify(errorText(error, t("msg.openFailed")), true); }
   finally { importing = false; $("#import-button")?.classList.remove("is-busy"); }
 }
 
@@ -942,7 +2056,7 @@ document.addEventListener("click", async event => {
   const lang = event.target.closest("[data-lang]");
   if (lang) { const kept = keepInputs(); await savePreferences({ language: lang.dataset.lang }); restoreInputs(kept); return; }
   const theme = event.target.closest("[data-theme-choice]");
-  if (theme) { fadeTheme(); await savePreferences({ theme: theme.dataset.themeChoice }); return; }
+  if (theme) { await savePreferences({ theme: theme.dataset.themeChoice }); return; }
   const nav = event.target.closest("[data-nav]");
   if (nav) { setPage(nav.dataset.nav); return; }
   const open = event.target.closest("[data-open]");
@@ -958,15 +2072,17 @@ document.addEventListener("click", async event => {
   }
   const fix = event.target.closest("[data-fix]");
   if (fix) {
-    state.fixRow = Number(fix.dataset.fix); render();
-    $("#remediation-panel").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
-    $("#fix-value").focus({ preventScroll: true }); $("#fix-value").select();
+    // The row number opens the correction of that row (a fixed row opens again); focus goes into its panel.
+    state.fixRow = Number(fix.dataset.fix); fixState.pending.delete(state.fixRow); render();
+    $("#remediation-panel")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+    const control = document.querySelector('[data-fix-focus="' + state.fixRow + '"]');
+    control?.focus({ preventScroll: true }); control?.select?.();
     return;
   }
   if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "coverage") { await checkCoverage(); return; }
-  if (action === "cancel-fix") { state.fixRow = null; render(); return; }
+  if (action === "cancel-fix") { const row = state.fixRow; state.fixRow = null; fixState.draft.delete(row); fixState.errors.delete(row); render(); return; }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
     await run(() => api.backup(), "msg.backupSaved");
@@ -996,13 +2112,13 @@ document.addEventListener("submit", async event => {
     form.dataset.pending = "true";
     for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
     try {
-      const imported = await api.commitImport(r.token, r.mapping);
+      const imported = await withImportProgress(() => api.commitImport(r.token, r.mapping));
       if (!current()) return;
       state.intake = null;
       await reload();
       if (facility !== state.facilityId || navigation !== navigationSequence || reloadSequence !== sequence + 1) return;
       notify(t("msg.imported")); await openDetails(imported.id);
-    } catch (error) { if (sameContext()) { if (form.isConnected) formError(form, errorText(error, t("msg.openFailed"))); else notify(errorText(error, t("msg.openFailed")), true); } }
+    } catch (error) { if (sameContext() && !showUploadLimit(error, r.filename)) { if (form.isConnected) formError(form, errorText(error, t("msg.openFailed"))); else notify(errorText(error, t("msg.openFailed")), true); } }
     finally { delete form.dataset.pending; for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false; }
   } else if (event.target.id === "source-form") {
     event.preventDefault();
@@ -1038,28 +2154,57 @@ document.addEventListener("submit", async event => {
     const sameContext = contextGuard();
     const current = () => sameContext() && sequence === reloadSequence && request === detailRequest && id === state.detail?.id;
     clearFormError(form);
+    // The row field sits in the table, outside the dialog form: its old error relation is cleared here.
+    const valueField = $("#fix-value");
+    if (valueField?.getAttribute("aria-describedby")?.startsWith(form.id)) { valueField.removeAttribute("aria-describedby"); valueField.removeAttribute("aria-invalid"); }
+    $("#fix-reason").removeAttribute("aria-invalid"); $("#fix-reason").removeAttribute("aria-describedby"); $("#fix-reason-error").hidden = true;
     const reason = $("#fix-reason").value.trim();
     const action = $("#fix-action").value;
-    if (action === "replace" && !$("#fix-value").value.trim()) { formError(form, t("msg.valueRequired"), $("#fix-value")); return; }
+    // From the dialog: every row corrected on the screen, one reason (18.5). Otherwise the active row, as before.
+    const batch = fixState.dialog && fixState.pending.size ? [...fixState.pending].map(([row, change]) => ({ row, ...change })) : null;
+    if (batch && !reason) { $("#fix-reason-error").hidden = false; $("#fix-reason").setAttribute("aria-invalid", "true"); $("#fix-reason").setAttribute("aria-describedby", "fix-reason-error"); $("#fix-reason").focus(); return; }
+    if (!batch && action === "replace" && !$("#fix-value")?.value.trim()) { formError(form, t("msg.valueRequired"), $("#fix-value")); return; }
     if (!reason) { formError(form, t("msg.reasonRequired"), $("#fix-reason")); return; }
+    const items = batch || [{ row: state.fixRow, action, value: action === "confirm" ? "" : $("#fix-value").value }];
+    const submit = form.querySelector('button[type="submit"]'), label = submit?.textContent;
     form.dataset.pending = "true";
-    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
+    for (const button of form.querySelectorAll("button")) button.disabled = true;
+    if (submit) submit.textContent = t("fix.saving");
+    const fileRow = row => state.detail.source_rows?.[row - 2] ?? row;
+    let updated = null, failed = null;
     try {
-      const row = state.fixRow;
-      const updated = await api.remediateRow(state.detail.id, row, action, action === "confirm" ? "" : $("#fix-value").value, reason);
-      if (!current()) return;
-      state.detail = updated; state.fixRow = null; state.flashRow = row;
+      // The existing call for each corrected row in turn, with the same arguments as before (18.8).
+      for (const item of items) {
+        failed = item.row;
+        updated = state.detail.demo ? window.izdarHomeDemo.remediate(updated || state.detail, item.row, item.action, item.action === "confirm" ? "" : item.value, reason) :
+          await api.remediateRow(state.detail.id, item.row, item.action, item.action === "confirm" ? "" : item.value, reason);
+        if (!current()) return;
+        fixState.pending.delete(item.row);
+      }
+      const row = items.length === 1 ? items[0].row : null;
+      state.detail = updated; state.fixRow = null; state.flashRow = row; fixState.dialog = false; fixState.saved = items.length;
       // Return to the corrected row: its page, scrolled into view and highlighted.
-      state.recordPage = Math.max(0, Math.floor(updated.records.findIndex(r => r.row === row) / 75));
-      await reload();
-      if (facility !== state.facilityId || navigation !== navigationSequence || request !== detailRequest || reloadSequence !== sequence + 1) return;
+      if (row !== null) { const index = fixView(updated).list.findIndex(item => item.rec.row === row); if (index >= 0) state.recordPage = Math.floor(index / FIX_PAGE); }
+      if (!updated.demo) {
+        await reload();
+        if (facility !== state.facilityId || navigation !== navigationSequence || request !== detailRequest || reloadSequence !== sequence + 1) return;
+      }
       state.view = "details"; state.detail = updated; render();
       document.querySelector("tr.flash")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
-      document.querySelector('tr.flash [data-fix]')?.focus({ preventScroll: true });
+      $("#fix-next")?.focus({ preventScroll: true });
       state.flashRow = null;
-      notify(t("msg.fixSaved"));
-    } catch (error) { if (sameContext() && request === detailRequest) { if (form.isConnected) formError(form, errorText(error, t("msg.fixFailed"))); else notify(errorText(error, t("msg.fixFailed")), true); } }
-    finally { delete form.dataset.pending; for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false; }
+      notify(t("fix.savedToast", { n: fmt(items.length) }));
+    } catch (error) {
+      if (sameContext() && request === detailRequest) {
+        // Rows saved before the failure stay saved; the rest stay corrected on the screen.
+        const saved = batch ? items.length - fixState.pending.size : 0;
+        if (updated && batch) { state.detail = updated; render(); }
+        const message = (batch ? t("fix.rowFailed", { n: fmt(fileRow(failed)), text: errorText(error, t("msg.fixFailed")) }) : errorText(error, t("msg.fixFailed"))) + (batch && saved > 0 ? " " + t("fix.partial", { n: fmt(saved) }) : "");
+        const target = $("#remediation-form");
+        if (target) formError(target, message); else notify(message, true);
+      }
+    }
+    finally { delete form.dataset.pending; for (const button of form.querySelectorAll("button")) button.disabled = false; if (submit) submit.textContent = label; }
   } else if (event.target.id === "limit-form") {
     event.preventDefault();
     if (!state.facilityId) return;
@@ -1204,17 +2349,17 @@ function coreRefs(type) {
   return (type==='targets'?state.coreRevisions:currentRevisions()).filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
 }
 function coreScope() { return {source_id:state.sourceId,period_id:state.periodId,catalog_revision_id:state.coreCatalogId}; }
-function coreView() {
-  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+function coreParts() {
   const kind=state.coreKind,edit=state.coreRevisions.find(r=>r.id===state.coreEdit),p=edit?.payload||{};
   const fields=Object.entries(CORE_FORMS[kind]).map(([name,type])=>{
     let value=p[name]??(name==='source_id'?state.sourceId:name==='period_id'?state.periodId:'');
     if(Array.isArray(value))value=value.join('; ');
     return coreField(name,Array.isArray(type)?coreSelect('core-f-'+name,type.map(v=>[v,coreLabel(v)]),value):
       ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value,false,type==='time'?TIME_EXAMPLE:'')+
-      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':''));
+      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':'')+(name==='valid_to'?'<small>'+html(coreLabel('valid_toHint'))+'</small>':''));
   }).join('');
-  const configuration='<section class="panel"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',coreSelect('core-kind',Object.keys(CORE_FORMS).map(k=>[k,coreLabel(k)]),kind))+
+  const kinds='<select class="form-input" id="core-kind">'+SETUP_KINDS.map((list,i)=>list.length?'<optgroup label="'+html(t('wizard.step',{n:i+1,total:4})+'. '+t(SETUP_TITLES[i]))+'">'+list.map(k=>'<option value="'+k+'"'+(k===kind?' selected':'')+'>'+html(coreLabel(k))+'</option>').join('')+'</optgroup>':'').join('')+'</select>';
+  const configuration='<section class="panel" id="core-configuration"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',kinds)+
     '<form id="core-revision-form" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
     (kind==='catalog'?'':coreField('evidenceReference',coreInput('core-evidence-reference',p.evidence?.reference||''))+coreField('evidenceHash',coreInput('core-evidence-hash',p.evidence?.sha256||'')))+
     (edit?'<p>'+html(coreLabel('appendRevision')+' '+edit.code+' v'+edit.version)+'</p>':'')+'<button class="btn secondary" type="submit">'+html(coreLabel('save'))+'</button></form></section>';
@@ -1228,11 +2373,11 @@ function coreView() {
     coreField('method',coreSelect('core-method',coreRefs('method'),'',true))+
     coreField('uncertainty',coreInput('core-uncertainty'))+coreField('reason',coreInput('core-reason'))+
     // Gas flow is needed only for a concentration; it opens by itself when that type is chosen.
-    '<details class="more" id="core-flow"><summary>'+html(coreLabel('flowGroup'))+'</summary><div class="inline-form">'+
+    '<details class="more" id="core-flow"><summary>' + icon("chevron-down", 16)+html(coreLabel('flowGroup'))+'</summary><div class="inline-form">'+
     coreField('flowValue',coreInput('core-flow-value','',true))+coreField('flowUnit',coreSelect('core-flow-unit',['m3/s','m3/h'].map(u=>[u,unitLabel(u)])))+
     coreField('flowReference',coreInput('core-flow-reference','',true))+coreField('flowHash',coreInput('core-flow-hash','',true))+'</div></details>'+
     '<button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
-  const revisions=state.coreRevisions.length?'<section class="panel"><details><summary>'+html(coreLabel('revisions')+' · '+fmt(state.coreRevisions.length))+'</summary>'+(state.coreRevisions.length>100?'<p class="muted">'+html(coreLabel('limited'))+'</p>':'')+'<ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
+  const revisions=state.coreRevisions.length?'<section class="panel"><details><summary>' + icon("chevron-down", 16)+html(coreLabel('revisions')+' · '+fmt(state.coreRevisions.length))+'</summary>'+(state.coreRevisions.length>100?'<p class="muted">'+html(coreLabel('limited'))+'</p>':'')+'<ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
     '<li>'+html(revisionLabel(r))+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></details></section>':'';
   const run=state.coreResult, result=run?.result;
   // The result names its source and substance; a missing total carries no unit.
@@ -1242,13 +2387,37 @@ function coreView() {
     '<dl class="facts"><div><dt>'+html(coreLabel('mass'))+'</dt><dd>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</dd></div>'+
     '<div><dt>'+html(coreLabel('missing'))+'</dt><dd>'+fmt(result.coverage.missing_ms/3600000)+'</dd></div></dl><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
     '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
-    '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?'<ul>'+result.limit_status.map(l=>'<li>'+html(coreLabel(l.status)+' · '+limitName(l.revision_id))+'</li>').join('')+'</ul>':none('noLimit'))+
-    '<details><summary>'+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
-    techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+'</section>':(revealOnce("core",null),'');
+    '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?coreLimitTable(result):none('noLimit'))+
+    '<details><summary>' + icon("chevron-down", 16)+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
+    techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+
+    '<div class="actions"><button type="button" class="btn secondary" data-nav="reports"><span>'+html(t('core.toReport'))+'</span>'+icon('chevron-right',16)+'</button></div></section>':(revealOnce("core",null),'');
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li'+(run?.id===r.id?' class="active-item"':'')+'><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
     (state.corePeriodState.source_state?'<p>'+html(coreLabel(state.corePeriodState.source_state))+'</p>':'')+techDetails([[t('ui.checkCode'),state.corePeriodState.output_sha256]])+'</section>':'';
-  return note(coreLabel('disclaimer'))+closed+context+output+bind+history+configuration+revisions;
+  return {configuration,bind,revisions,view:trustBanner()+closed+context+output+history};
+}
+/**
+ * «Статус» of each limit of a result (19.2, 12.5): a period mass compared with its limit in percent — under 90% «В порядке», 90–100% «Близко
+ * к лимиту», over 100% «Превышен лимит». Display only, from the stored compared value; other limits keep the calculation's own wording.
+ */
+function coreLimitTable(result){
+  const substance=substanceName(result.input_manifest.catalog?.code,result.input_manifest.catalog?.payload?.name||result.input_manifest.catalog?.code||'');
+  const rows=result.limit_status.map(l=>{
+    const limit=state.coreRevisions.find(r=>r.id===l.revision_id),p=limit?.payload;
+    const name=limit?limit.code+' v'+limit.version:l.revision_id,allowed=p?formatDecimal(p.value)+' '+unitLabel(p.unit):'—';
+    const emitted=l.compared_value?ratio(l.compared_value):NaN,cap=p&&p.basis==='period_mass'&&MASS_TO_KG[p.unit]?Number(p.value)*MASS_TO_KG[p.unit]:NaN;
+    let status=statusPill('neutral','info',coreLabel(l.status));
+    if(Number.isFinite(emitted)&&cap>0){
+      const share=emitted/cap,percent=fmt(Math.round(share*100))+'%';
+      status=(share>1?statusPill('danger','triangle-alert',t('status.overLimit')):share>=NEAR_LIMIT?statusPill('warn','triangle-alert',t('status.nearLimit')):statusPill('ok','circle-check',t('status.ok')))+' <b class="pct">'+percent+'</b><small>'+html(coreLabel(l.status))+'</small>';
+    }
+    return '<tr><td>'+html(substance)+'<small>'+html(name)+'</small></td><td class="num">'+(l.compared_value&&p?.basis==='period_mass'?quantity(l.compared_value,'kg'):'—')+'</td><td class="num">'+html(allowed)+'</td><td>'+status+'</td></tr>';
+  }).join('');
+  return '<div class="table-wrap"><table><thead><tr>'+th('core.col.substance')+th('core.col.emitted','num')+th('core.col.limit','num')+th('core.col.status')+'</tr></thead><tbody>'+rows+'</tbody></table></div>';
+}
+function coreView() {
+  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
+  return coreParts().view;
 }
 // `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
 // `formId`: a failure is shown next to that form's button and the typed values are kept.
@@ -1432,7 +2601,7 @@ function financeView() {
             "</li>",
         )
         .join("") +
-      "</ul><details><summary>" +
+      "</ul><details><summary>" + icon("chevron-down", 16) +
       html(financeLabel("assumptions")) +
       "</summary><ul>" +
       result.input_manifest.items
@@ -1571,14 +2740,9 @@ function financeView() {
             result?.input_manifest.rounding.places ?? 2,
           ),
         ) +
-        financeField(
-          "mode",
-          coreSelect(
-            "finance-mode",
-            ["HALF_UP", "DOWN"].map((k) => [k, financeLabel(k)]),
-            result?.input_manifest.rounding.mode || "HALF_UP",
-          ),
-        ) +
+        '<input type="hidden" id="finance-mode" value="' +
+        html(result?.input_manifest.rounding.mode || "HALF_UP") +
+        '" />' +
         field("scenarioReason") +
         '<button type="submit" class="btn primary">' +
         html(financeLabel("saveScenario")) +
@@ -1662,7 +2826,6 @@ function financeView() {
       : "") +
     "</form></section>";
   return (
-    note(financeLabel("disclaimer")) +
     context +
     preview +
     scenarioForm +
@@ -1807,27 +2970,45 @@ function reportsView(){
  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
  const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),draft=state.reportDraft,m=draft?.manifest,r=m?.result;
  const entries=m?.result.input_manifest.manual_entries||[];
- const context='<section class="panel"><div class="inline-form">'+reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType))+
-  reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+'</div>'+note(reportLabel('periodHint'))+'</section>';
- if(!definition)return context;
+ // «Новый отчёт» (19.3): 1 Форма → 2 Период → 3 Реквизиты → 4 Что включить; the same selects, fields and form as before, placed by step.
+ const typeStep=reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType));
+ const periodStep=reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+note(reportLabel('periodHint'));
+ if(!definition)return trustBanner()+'<section class="panel">'+typeStep+periodStep+'</section>';
  const selected=new Set(m?.result.input_manifest.runs.map(r=>r.id)||[]);
  const savedRuns=m?.result.input_manifest.runs||[],availableRuns=[...state.coreRuns,...savedRuns.filter(r=>!state.coreRuns.some(current=>current.id===r.id))];
  const runOptions=availableRuns.map(run=>[run.id,(state.sources.find(s=>s.id===run.source_id)?.code||run.source_id)+' · '+(state.coreRevisions.find(c=>c.id===run.catalog_revision_id)?.code||'')+' · '+date(run.created_at)]);
  const runSelect=coreSelect('report-runs',runOptions,'',false,true).replace(/<option value="([^"]+)"/g,(match,id)=>match+(selected.has(id)?' selected':''));
  const latest=state.reportRevisions.filter(row=>row.report_type===state.reportType).sort((a,b)=>b.version-a.version)[0];
  const chooseLatest=latest&&(!m||m.version<latest.version)?'<section class="panel"><p>'+html(reportLabel('chooseLatest'))+'</p><button type="button" class="link" data-report-open="'+html(latest.id)+'">v'+latest.version+'</button></section>':'';
- const inputForm=chooseLatest|| (state.periodId?'<section class="panel"><h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2><form id="report-draft-form" class="inline-form">'+
-  reportField('runs',runSelect)+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+
-  reportField('reason',coreInput('report-reason'))+
+ const canDraft=!chooseLatest&&Boolean(state.periodId);
+ const details='<div class="inline-form">'+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+'</div>'+
   // Where the typed company details come from: optional, so kept folded.
-  '<details class="more"><summary>'+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
-  reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>'+
-  '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
- const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li><span class="badge '+(i.severity==='blocking'?'error':'plain')+'">'+html(reportLabel(i.severity))+'</span> '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>'+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
+  '<details class="more"><summary>' + icon("chevron-down", 16)+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
+  reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>';
+ const include='<div class="inline-form">'+reportField('runs',runSelect)+reportField('reason',coreInput('report-reason'))+'</div>';
+ const w=wizardState('report',[state.facilityId,state.reportType,state.periodId,m?.id||''].join('|'));
+ const steps=[{title:t('wizard.report.form'),body:typeStep},{title:t('wizard.report.period'),body:periodStep},
+  {title:t('wizard.report.details'),body:canDraft?details:chooseLatest||note(reportLabel('periodHint'))},{title:t('wizard.report.include'),body:canDraft?include:chooseLatest||note(reportLabel('periodHint'))}];
+ const finish=canDraft?'<button class="btn primary" type="submit">'+html(t('wizard.report.create'))+'</button>':'';
+ const inputForm=(canDraft?'<form id="report-draft-form" class="panel report-wizard">':'<section class="panel report-wizard">')+'<h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2>'+
+  wizard('report',w,steps,{finish})+(canDraft?'</form>':'</section>');
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+statusPill(i.severity==='blocking'?'warn':'neutral',i.severity==='blocking'?'triangle-alert':'info',reportLabel(i.severity))+' '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>' + icon("chevron-down", 16)+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
   techDetails([[t('ui.checkCode'),draft.output_sha256],[t('ui.author'),m.actor+' · '+date(m.created_at)]])+downloadButtons('data-report-export')+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><h3 class="subhead">'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</h3>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
- const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
- return note(reportLabel('disclaimer'))+context+preview+inputForm+history;
+ // Drafts of the chosen form and period, newest first: each with its status steps «Черновик → На проверке у коллеги → Согласовано в компании».
+ const period=state.periods.find(p=>p.id===state.periodId)?.name||'';
+ const rows=state.reportRevisions.filter(row=>row.report_type===state.reportType).sort((a,b)=>b.version-a.version);
+ const history='<section class="panel"><h2>'+html([reportLabel(state.reportType),period].filter(Boolean).join(' · '))+'</h2>'+(rows.length?'<ul class="drafts">'+rows.map(row=>{
+  const stage=REPORT_STAGE[row.approval_state]??0;
+  return '<li class="draft"><div class="draft-head"><span class="draft-name">v'+row.version+' · '+html(date(row.created_at))+'</span>'+reportStatus(stage)+'</div>'+reportStages(stage)+
+   '<div class="actions"><button type="button" class="btn secondary" data-report-open="'+html(row.id)+'">'+html(t('report.open'))+'</button>'+
+   (stage<2?'<button type="button" class="btn ghost" data-nav="approvals">'+html(t('report.toColleague'))+'</button>':'')+'</div></li>';
+ }).join('')+'</ul>':'<p class="muted">'+html(t('report.noDrafts'))+'</p>')+'</section>';
+ return trustBanner()+history+preview+inputForm;
 }
+/** Report states shown as three plain stages (12.5); the states themselves are unchanged. */
+const REPORT_STAGE={DRAFT:0,READY_FOR_SPECIALIST_REVIEW:1,REVIEWED_INTERNALLY:2};
+const reportStatus=stage=>stage===2?statusPill('ok','badge-check',t('status.approved')):stage===1?statusPill('neutral','clock',t('status.review')):statusPill('neutral','file-pen',t('status.draft'));
+const reportStages=stage=>'<ol class="stages" aria-label="'+html(t('report.stages'))+'">'+['status.draft','status.review','status.approved'].map((key,i)=>'<li class="'+(i<stage?'done':i===stage?'current':'next')+'"'+(i===stage?' aria-current="step"':'')+'><span class="stage-dot" aria-hidden="true">'+(i<stage?icon('check',16):'')+'</span>'+html(t(key))+'</li>').join('')+'</ol>';
 async function reportAction(action, quiet = false, formId = null){
   const sameContext = contextGuard();
  if(state.reportBusy || state.scopeLoading)return;
@@ -1883,9 +3064,9 @@ function approvalsView() {
   const field = (key, control) => '<label class="input-field">' + html(approvalLabel(key)) + control + '</label>';
   const latest = state.reportRevisions.filter(r => !state.reportRevisions.some(n => n.report_type === r.report_type && n.version > r.version));
   const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
-  const context = note(approvalLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
+  const context = '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
     // Electronic signature stays visibly unavailable; the connection check is there for the specialist.
-    '<details><summary>' + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
+    '<details><summary>' + icon("chevron-down", 16) + html(approvalLabel('signature')) + '</summary><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
     (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') + '</details></section>';
   const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><form id="approval-create-form">' +
     field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + date(r.created_at)]), choices[0].id)) +
@@ -1900,7 +3081,7 @@ function approvalsView() {
     '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button><ol>' +
     p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '</li>').join('') + '</ol>' + decision +
     techDetails([[approvalLabel('rootHash'), p.root_sha256], [approvalLabel('headHash'), p.head_sha256], [approvalLabel('reportData'), r.report_json_sha256], [approvalLabel('reportExcel'), r.report_xlsx_sha256],
-      [t('ui.author'), r.actor + ' · ' + date(r.created_at)], [t('ui.reason'), r.reason], ...p.decisions.map(d => [approvalLabel(d.payload.decision), d.output_sha256])], '<p>' + html(approvalLabel('osAttribution')) + '</p>') +
+      [t('ui.author'), r.actor + ' · ' + date(r.created_at)], [t('ui.reason'), r.reason], ...p.decisions.map(d => [approvalLabel(d.payload.decision), d.output_sha256])], '<p>' + html(t('approval.osAttribution', { name: r.actor })) + '</p>') +
     '<div class="actions"><button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></div></section>';
   return context + preview + create + history;
 }
@@ -1966,7 +3147,7 @@ function forecastView() {
   const catalogCode = state.coreRevisions.find(x => x.id === selected?.catalog_revision_id)?.code;
   const catalogIds = new Set(state.coreRevisions.filter(x => x.kind === 'catalog' && x.code === catalogCode).map(x => x.id));
   const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && catalogIds.has(x.payload.catalog_revision_id) && !state.coreRevisions.some(n => n.supersedes_id === x.id));
-  const context = note(forecastLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '</section>';
+  const context = '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '</section>';
   const form = runs.length ? '<section class="panel"><h2>' + html(forecastLabel('create')) + '</h2><form id="forecast-form">' +
     field('run', coreSelect('forecast-run', runs.map(x => [x.id, runLabel(x) + ' · ' + date(x.created_at)]), state.forecastCoreId)) +
     field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of.replace(/\.000Z$/, 'Z') : '', false, TIME_EXAMPLE)) +

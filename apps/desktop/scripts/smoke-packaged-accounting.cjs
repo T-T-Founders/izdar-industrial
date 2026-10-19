@@ -131,6 +131,18 @@ if (!process.versions.electron) {
       assert.equal(store.verifyImport(gatewayImport.id).status, "verified");
       assert.equal(store.getImport(gatewayImport.id).totals[0].total_kg, 32);
       console.log("Packaged app.asar: frozen gateway JSON converter, original evidence and remediation replay passed");
+      const { ImportWorker } = require(path.join(resources, "app.asar", "src/import-worker.cjs"));
+      const importWorker = new ImportWorker(store);
+      try {
+        const stages = [];
+        const workerImport = await importWorker.run("importCsv", [gatewaySite.id, "synthetic-worker.csv",
+          Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\nw,PLANT_A,W1,2026-10-02T01:00:00Z,CO2,1,kg,raw\n")],
+          step => stages.push(step.stage));
+        assert.equal(workerImport.integrity.status, "verified"); assert.ok(stages.includes("saving"));
+        assert.ok(store.imports(gatewaySite.id).some(item => item.id === workerImport.id), "the main connection sees the worker's import");
+        assert.equal((await importWorker.run("verifyImport", [workerImport.id])).status, "verified");
+      } finally { await importWorker.close(); }
+      console.log("Packaged app.asar: import worker thread (own connection, progress, main read after commit) passed");
       console.log("Packaged app.asar: Industrial Core rate calculation, historical worker replay and closure passed");
       console.log("Packaged app.asar: SQLite, frozen replay resources, worker coverage and original digest passed");
     } finally { await store.close(); }

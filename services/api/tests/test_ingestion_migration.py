@@ -5,6 +5,9 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
+# Races, locks and migrations share one PostgreSQL server: one xdist worker runs them in order.
+pytestmark = pytest.mark.xdist_group("pg-serial")
+
 
 def test_ingestion_migration_preserves_append_only_guards_and_nullable_history(
     migrated_postgresql,

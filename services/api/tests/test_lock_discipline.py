@@ -17,6 +17,9 @@ from app.models import Facility, ImportBatch, User
 from app.security import BEARER, auth_user
 from test_persistence import HEADER, PASSWORD, auth
 
+# Races, locks and migrations share one PostgreSQL server: one xdist worker runs them in order.
+pytestmark = pytest.mark.xdist_group("pg-serial")
+
 LONG_PASSWORD = "AnotherSyntheticPassword_777"
 
 

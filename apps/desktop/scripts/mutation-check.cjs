@@ -8,7 +8,7 @@
  *   node scripts/mutation-check.cjs            all mutations
  *   node scripts/mutation-check.cjs 3 7        only those numbers
  *
- * CI runs it in the integrity-acceptance job (.github/workflows/ci.yml); it runs the selected test files once per mutation.
+ * CI runs it in the nightly integrity job (.github/workflows/nightly-integrity.yml); it runs the selected test files once per mutation.
  */
 const fs = require("node:fs");
 const os = require("node:os");
@@ -36,10 +36,16 @@ const MUTATIONS = [
   ["sourceIds: never readable (substring fallback)", "src/value-literals.cjs",
     "return cells ? new Set(", "return null && new Set(", [T("history-candidates-property")]],
   ["_historyCandidates: stored records no longer make a candidate", "src/storage.cjs",
-    "if (recordKeys.some(key => records.includes(key))) { found.push(row); continue; }", "", [T("integrity-history"), T("history-candidates-property")]],
-  ["_historyCandidates: SQL pre-filter ignores records_json", "src/storage.cjs",
-    "instr(coalesce(canonical_csv, original_csv), ?) > 0 OR instr(records_json, ?) > 0", "instr(coalesce(canonical_csv, original_csv), ?) > 0 OR (? IS NULL)",
-    [T("integrity-history"), T("history-candidates-property")]],
+    "if (codes.some(code => records.includes('\"source_id\":' + JSON.stringify(code)))) return true;", "", [T("integrity-history"), T("history-candidates-property"), T("import-index")]],
+  ["_historyCandidates: every indexed import is a candidate", "src/storage.cjs",
+    "if (indexed ? codes.some(code => indexed.has(code)) : this._scanCandidate(item.id, codes)) found.push(item);",
+    "if (indexed ? true : this._scanCandidate(item.id, codes)) found.push(item);", [T("history-candidates-property"), T("import-index")]],
+  ["source index: answers for an import whose stored records changed", "src/storage.cjs",
+    "if (indexed.size !== current.size || [...current].some(code => !indexed.has(code))) return null;", "", [T("import-index")]],
+  ["source index: answers for an import whose input changed behind its hash", "src/storage.cjs",
+    "if (!this._indexReady() || !quick.inputs || !quick.file_sha256 || !quick.canonical_source) return null;", "if (!this._indexReady()) return null;", [T("import-index")]],
+  ["source index: index rows added behind the application are used", "src/storage.cjs",
+    "if (importIndex.rowsDigest(rows) !== scan.rows_sha256) return null;", "", [T("import-index")]],
   ["_quickIntegrity: a known replay failure is not shown in the list", "src/storage.cjs",
     "if (known?.key === key) for (const [name, ok] of Object.entries(known.value.checks)) if (!ok) checks[name] = false;", "", [T("integrity-history"), T("corruption-matrix")]],
   ["_quickIntegrity: passed quick checks read as verified", "src/storage.cjs",
@@ -90,7 +96,7 @@ const MUTATIONS = [
   ["remediation: a correction across a range bound is accepted", "src/storage.cjs",
     "if (ranged!==null) throw Error(rangeCorrectionMessage(ranged));", "", [T("review-n1-n4-n5")]],
   ["writes: a failed write is not rolled back", "src/storage.cjs",
-    "catch (error) { this._rollback(); throw error; }", "catch (error) { throw error; }", WRITE_FAILURES],
+    "catch (error) { this._rollback(changes); throw error; }", "catch (error) { throw error; }", WRITE_FAILURES],
   ["open: a failed open keeps the file handle", "src/storage.cjs",
     "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { db.close(); throw error; }",
     "try { return await LocalStore._prepare(db, folder, filename, existed); }\n    catch (error) { throw error; }", WRITE_FAILURES],
@@ -103,6 +109,18 @@ const MUTATIONS = [
     "if (localStore.isDatabasePath(resolved) || localStore.isInsideDataFolder(resolved)) throw new Error(code);", "", [T("ipc-surface")]],
   ["ipc: a call from a subframe counts as trusted", "src/security.cjs",
     "event.senderFrame === window.webContents.mainFrame &&", "", [T("ipc-surface")]],
+  ["rules: a run's stored findings are not compared with its digest on replay", "src/rules-store.cjs",
+    "if (stored !== row.result_digest) return bad(\"findings_tampered\");", "", [T("rules-storage")]],
+  ["rules: replay trusts dataset bytes without their SHA-256", "src/rules-store.cjs",
+    "if (sha256Hex(asBuffer(record.source_bytes)) !== record.sha256 || record.sha256 !== used.sha256) return bad(\"dataset_tampered\");", "", [T("rules-storage")]],
+  ["rules: the corrections chain is not verified", "src/rules-store.cjs",
+    "if (c.sequence !== i + 1 || c.previous_hash !== previous || correctionHash(c) !== c.hash) fail(\"correctionsTampered\");", "", [T("rules-storage")]],
+  ["rules: runs may be deleted", "src/rules-schema-v18.cjs",
+    "[table + \"_no_delete\"]:", "[table + \"_no_delete_off\"]:", [T("rules-storage")]],
+  ["rules: the rules schema is not verified on open", "src/storage.cjs",
+    "try { verifyRulesSchema(db); } catch (error) { db.close(); throw error; }", "", [T("rules-storage")]],
+  ["ipc: rules channels accept surplus arguments", "src/rules-ipc.cjs",
+    "need(args.length === arity);", "", [T("rules-ipc")]],
   ["open: an existing file without a SQLite header opens as an empty workspace", "src/storage.cjs",
     "if (existed && !(await LocalStore._hasHeader(filename)))", "if (false && existed && !(await LocalStore._hasHeader(filename)))", [T("backup-restore")]],
   ["open: a new database is not moved into place complete", "src/storage.cjs",
