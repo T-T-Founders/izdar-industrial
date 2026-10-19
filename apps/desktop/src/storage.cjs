@@ -545,6 +545,7 @@ class LocalStore {
   _changes() { return selectOne(this.db, "SELECT total_changes() AS c").c; }
   _forgetEpoch() {
     this._candidateMemo = null;
+    this._syncedEpoch = null;
     this._fingerprintCache?.clear();
     this._integrityCache?.clear();
     this.home?.answers?.clear();
@@ -763,7 +764,28 @@ class LocalStore {
     return { original, facility, events, legacy, ledgerOk, key };
   }
   /** A fresh fingerprint, remembered with the checks that need no replay until the database changes. */
-  _fingerprintFresh(id, epoch) {
+  /**
+   * Brings the per-import digests up to date the first time an epoch is seen. The schema-17 revision counters
+   * (raised by triggers for every connection) say which imports changed, so only those are hashed again. After
+   * a schema change (a trigger dropped or edited, by anyone) or without the counters every digest is dropped,
+   * as before them.
+   */
+  _sync(epoch = this._epoch()) {
+    if (this._syncedEpoch === epoch) return;
+    const cache = this._fingerprintCache ??= new Map();
+    const schema = selectOne(this.db, "PRAGMA schema_version").schema_version;
+    if (schema !== this._syncedSchema) { cache.clear(); this._syncedSchema = schema; }
+    if (this._indexReady()) {
+      const revisions = new Map(selectAll(this.db, "SELECT import_id, revision FROM import_revisions").map(r => [r.import_id, r.revision]));
+      for (const [id, hit] of cache) if (hit.revision === null || revisions.get(id) !== hit.revision) cache.delete(id);
+      this._revisions = revisions;
+    } else { cache.clear(); this._revisions = null; }
+    this._syncedEpoch = epoch;
+  }
+  _fingerprintFresh(id) {
+    this._sync();
+    // Read before the row: a commit in between can only make the entry look older than it is.
+    const revision = this._revisions?.get(id) ?? null;
     const fp = this._fingerprint(id), { original: row, events, legacy, ledgerOk } = fp;
     const quick = { inputs: false, file_sha256: false, canonical_source: false, remediation_chain: false, summary: false, totals: false };
     try {
@@ -777,25 +799,24 @@ class LocalStore {
     const sources = this._indexedFrom(row, quick), named = parsed(row.screening_options_json)?.history?.sources;
     this._fingerprintCache ??= new Map();
     // The earlier imports its screening snapshot names (verdicts depend on them), read with the row.
-    remember(this._fingerprintCache, id, { epoch, key: fp.key, quick, sources, facility_id: row.facility_id, created_at: row.created_at,
+    remember(this._fingerprintCache, id, { revision, key: fp.key, quick, sources, facility_id: row.facility_id, created_at: row.created_at,
       named: Array.isArray(named) ? named.map(s => typeof s?.id === "string" ? s.id : null) : null }, FINGERPRINT_CACHE_LIMIT);
     return fp;
   }
-  /** {key, quick} of an import; hashed again only after a write to the database (epoch). */
-  _fingerprintKey(id, epoch = this._epoch()) {
-    const hit = this._fingerprintCache?.get(id);
-    if (hit?.epoch === epoch) return hit;
-    this._fingerprintFresh(id, epoch);
+  /** {key, quick, ...} of an import; hashed again only after the import (or the schema) changed. */
+  _fingerprintKey(id) {
+    this._sync();
+    const hit = this._fingerprintCache.get(id);
+    if (hit) return hit;
+    this._fingerprintFresh(id);
     return this._fingerprintCache.get(id);
   }
   _local(id) {
-    const epoch = this._epoch(), cached = this._fingerprintCache?.get(id);
-    let fp = cached?.epoch === epoch ? null : this._fingerprintFresh(id, epoch);
-    const key = fp ? fp.key : cached.key;
+    const { key } = this._fingerprintKey(id);
     this._localCache ??= new Map();
     const hit = this._localCache.get(id);
     if (hit?.key === key) { remember(this._localCache, id, hit, LOCAL_CACHE_LIMIT); return hit.value; }
-    fp ??= this._fingerprintFresh(id, epoch);
+    const fp = this._fingerprintFresh(id);
     const value = this._verifyLocal(fp.original, fp.facility, fp.events, fp.legacy, fp.ledgerOk);
     value.key = fp.key;
     remember(this._localCache, id, { key: fp.key, value }, LOCAL_CACHE_LIMIT);

@@ -203,8 +203,8 @@ test("screening replays only earlier imports that share a source", async t => wi
   assert.ok(replayed.includes(first.id));
 }));
 
-test("the list hashes each import once per database state and replays nothing", async t => withStore(t, async (store, site) => {
-  await store.importCsv(site.id, "day1.csv", day(1));
+test("the list hashes each import once per state of that import and replays nothing", async t => withStore(t, async (store, site) => {
+  const first = await store.importCsv(site.id, "day1.csv", day(1));
   await store.importCsv(site.id, "day2.csv", day(2));
   let hashed = 0, replays = 0;
   const fingerprint = store._fingerprint, verify = store._verifyLocal;
@@ -217,7 +217,12 @@ test("the list hashes each import once per database state and replays nothing", 
   assert.equal(hashed, 2, "an unchanged database is not hashed again");
   await store.setReportingOffset(site.id, 360);
   store.imports(site.id);
-  assert.equal(hashed, 4, "after a write every import is hashed again (a raw edit is never missed)");
+  assert.equal(hashed, 2, "a write that changes no import (schema-17 revision counters) hashes nothing again");
+  // A raw edit of one import is never missed: that import alone is hashed again and shows the damage.
+  raw(store, db => db.run("UPDATE imports SET original_csv=? WHERE id=?", [day(1, 1000), first.id]));
+  const listed = store.imports(site.id);
+  assert.ok(hashed >= 3, "the edited import is hashed again");
+  assert.equal(listed.find(i => i.id === first.id).integrity.status, "mismatch");
   assert.equal(replays, 0);
 }));
 
