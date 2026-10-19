@@ -14,6 +14,8 @@
  * between stages, before anything is written (intake.cancelled); once saving started the import completes.
  */
 const { Worker, isMainThread, parentPort, workerData } = require("node:worker_threads");
+// Imports of at least this many rows are followed by a WAL checkpoint.
+const CHECKPOINT_ROWS = 1000;
 
 // Requests the worker serves: name -> whether it writes (and is queued behind the main process's writes).
 const OPERATIONS = Object.freeze({
@@ -109,6 +111,11 @@ if (!isMainThread) {
       const input = args.map(a => a instanceof Uint8Array && !Buffer.isBuffer(a) ? Buffer.from(a.buffer, a.byteOffset, a.byteLength) : a);
       const result = await store[operation](...input);
       reply = { id, ok: true, result };
+      // A 5000-row import adds about 1.4 MB to the WAL: after a large one it is written back and truncated.
+      // A reader holding an older snapshot only makes it partial; a failure here never fails the import.
+      if (/^import/.test(operation) && result?.summary?.rows >= CHECKPOINT_ROWS) {
+        try { db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { console.warn("IZDAR: WAL checkpoint skipped (checkpoint_failed)"); }
+      }
     } catch (error) { reply = { id, ok: false, error: String(error?.message || error) }; }
     current = null;
     reply.verdicts = store.exportVerdicts();
