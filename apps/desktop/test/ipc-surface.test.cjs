@@ -28,7 +28,7 @@ const CHANNELS = {
   indicators: ["R", 0], facilityLimits: ["R", 1], setFacilityLimits: ["W", 2], setReportingOffset: ["W", 2],
   imports: ["R", 1], importDetails: ["R", 1], verifyImport: ["R", 1], remediateRow: ["W", 5], auditTrail: ["R", 1],
   importIndex: ["R", 1], homeSummary: ["R", 2], readingHistory: ["R", 2], pickImport: ["P", 1], importDropped: ["W", 2], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
-  cancelImport: ["T", 1], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],
+  cancelImport: ["T", 1], importProgress: ["R", 0], stopImport: ["T", 0], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],
   backup: ["F", 0], template: ["F", 1], getPreferences: ["R", 0], setPreferences: ["T", 1],
   listEmissionSources: ["R", 1], createEmissionSource: ["W", 1], listReportingPeriods: ["R", 1], createReportingPeriod: ["W", 1],
   listPeriodMeasurements: ["R", 1], createPeriodMeasurement: ["W", 1], getPeriodCoverage: ["R", 1],

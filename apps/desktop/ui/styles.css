@@ -629,3 +629,18 @@ td .pct{margin-left:var(--s-2)}
 @media (forced-colors:active){
   .tab[aria-selected=true],.choice[aria-pressed=true],.tab-link[aria-current=true]{outline:2px solid Highlight}
 }
+
+/* Import in progress (import worker): stage, rows and cancel, above the content. */
+.import-progress {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 12px; max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 12px 10px 16px; border: 1px solid var(--c-line); border-radius: 12px;
+  background: var(--c-surface); color: var(--c-ink); box-shadow: 0 6px 24px rgb(0 0 0 / .14);
+}
+.import-progress-text { flex: 1; font-variant-numeric: tabular-nums; }
+.import-progress-spinner {
+  width: 16px; height: 16px; border-radius: 50%; flex: none;
+  border: 2px solid var(--c-primary-soft); border-top-color: var(--c-primary); animation: import-spin .8s linear infinite;
+}
+@keyframes import-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .import-progress-spinner { animation: none; } }

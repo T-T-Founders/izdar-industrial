@@ -11,6 +11,8 @@ const { readPreferences, writePreferences } = require("./preferences.cjs");
 
 let mainWindow = null;
 let localStore = null;
+// Imports, corrections, previews and full verification (import-worker.cjs); created with the store.
+let importWorker = null;
 // `--demo` opens a separate synthetic demo database; plant data is never touched.
 const DEMO = process.argv.includes("--demo");
 const { isMicrosoftStore, storeProfile } = require("./distribution.cjs");
@@ -89,7 +91,24 @@ function runtimeConfig() {
 }
 
 function bindDesktopApi() {
-  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, localStore, async () => {
+  const { ImportWorker } = require("./import-worker.cjs");
+  importWorker = new ImportWorker(localStore, { username: DEMO ? require("node:os").userInfo().username : null });
+  // The import in progress, as the renderer polls it (the preload never subscribes to pushed messages).
+  let progress = { running: false, stage: null, rows: null };
+  const tracked = async (operation, args) => {
+    progress = { running: true, stage: "reading", rows: null };
+    try { return await importWorker.run(operation, args, step => { progress = { running: true, stage: step.stage, rows: step.rows }; }); }
+    finally { progress = { running: false, stage: null, rows: null }; }
+  };
+  ipcMain.handle("izdar:importProgress", guarded(() => ({ ...progress })));
+  ipcMain.handle("izdar:stopImport", guarded(() => progress.running ? importWorker.cancelImport() : false));
+  // Gateway packages: the review and the import run in the import worker too.
+  const gatewayStore = {
+    _facilityForIntake: facilityId => localStore._facilityForIntake(facilityId),
+    previewGateway: (facilityId, bytes) => importWorker.run("previewGateway", [facilityId, bytes]),
+    importGateway: (...args) => tracked("importGateway", args),
+  };
+  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, gatewayStore, async () => {
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "IZDAR — Gateway evidence / Пакет шлюза",
       properties: ["openFile"], filters: [{ name: "IZDAR gateway JSON", extensions: ["json"] }],
@@ -174,16 +193,16 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:setFacilityLimits", guarded((id, limits) => localStore.setFacilityLimits(id, limits)));
   ipcMain.handle("izdar:setReportingOffset", guarded((id, minutes) => localStore.setReportingOffset(id, minutes)));
   ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
-  ipcMain.handle("izdar:importDetails", guarded(id => localStore.getImport(id)));
-  ipcMain.handle("izdar:verifyImport", guarded(id => localStore.verifyImport(id)));
-  ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => localStore.remediateRow(id,row,action,value,reason)));
+  ipcMain.handle("izdar:importDetails", guarded(id => importWorker.run("getImport", [id])));
+  ipcMain.handle("izdar:verifyImport", guarded(id => importWorker.run("verifyImport", [id])));
+  ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => importWorker.run("remediateRow", [id, row, action, value, reason])));
   ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
   ipcMain.handle("izdar:importIndex", guarded(facilityId => localStore.importIndex(facilityId)));
   ipcMain.handle("izdar:homeSummary", guarded((facilityId, periodId) => localStore.homeSummary(facilityId, periodId)));
   ipcMain.handle("izdar:readingHistory", guarded((importId, rows) => localStore.readingHistory(importId, rows)));
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
-  const reviewOf = (token, entry, sheet = null) => ({ token, ...localStore.previewIntake(entry.facilityId, entry.filename, entry.bytes, sheet) });
+  const reviewOf = async (token, entry, sheet = null) => ({ token, ...await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, sheet]) });
   let picking = false;
   ipcMain.handle("izdar:pickImport", guarded(async facilityId => {
     localStore._facilityForIntake(facilityId);
@@ -206,8 +225,8 @@ function bindDesktopApi() {
   async function intakeFile(facilityId, file) {
     pending.clear();
     const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
-    const review = reviewOf(randomUUID(), entry);
-    if (!review.needsReview) return { imported: await localStore.importMapped(facilityId, entry.filename, entry.bytes, review.mapping) };
+    const review = await reviewOf(randomUUID(), entry);
+    if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping]) };
     pending.clear(); pending.set(review.token, entry);
     return { review };
   }
@@ -231,11 +250,11 @@ function bindDesktopApi() {
   }));
   ipcMain.handle("izdar:previewMapping", guarded((token, mapping) => {
     const entry = pendingEntry(token);
-    return localStore.previewMapping(entry.facilityId, entry.filename, entry.bytes, mapping);
+    return importWorker.run("previewMapping", [entry.facilityId, entry.filename, entry.bytes, mapping]);
   }));
   ipcMain.handle("izdar:commitImport", guarded(async (token, mapping) => {
     const entry = pendingEntry(token);
-    const imported = await localStore.importMapped(entry.facilityId, entry.filename, entry.bytes, mapping);
+    const imported = await tracked("importMapped", [entry.facilityId, entry.filename, entry.bytes, mapping]);
     pending.delete(token);
     return imported;
   }));
@@ -363,7 +382,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", event => {
     if (closing || !localStore) return;
     closing = true; event.preventDefault();
-    localStore.close().catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
+    Promise.resolve(importWorker?.close()).catch(() => {}).then(() => localStore.close()).catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
   });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }

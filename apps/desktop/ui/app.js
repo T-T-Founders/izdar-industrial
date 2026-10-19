@@ -1944,6 +1944,38 @@ async function run(action, successKey, form = null) {
   } finally { inFlight.delete(key); for (const b of buttons) b.disabled = false; }
 }
 
+/**
+ * While an import runs (in the import worker), a status bar shows its stage and offers to cancel it; the
+ * renderer asks for the state (the preload never pushes messages). Cancelling stops it before anything is saved.
+ */
+const IMPORT_STAGES = { reading: "intake.progress.reading", checking: "intake.progress.checking", history: "intake.progress.history",
+  screening: "intake.progress.screening", saving: "intake.progress.saving", verifying: "intake.progress.verifying" };
+async function withImportProgress(work) {
+  const bar = document.createElement("div");
+  bar.id = "import-progress"; bar.className = "import-progress"; bar.setAttribute("role", "status");
+  bar.innerHTML = '<span class="import-progress-spinner" aria-hidden="true"></span><span class="import-progress-text"></span>' +
+    '<button class="btn" type="button" data-import-stop>' + html(t("intake.stop")) + "</button>";
+  const text = bar.querySelector(".import-progress-text"), stop = bar.querySelector("[data-import-stop]");
+  stop.addEventListener("click", () => { stop.disabled = true; api.stopImport().catch(() => {}); });
+  let shown = false, done = false;
+  const poll = async () => {
+    while (!done) {
+      let step = null;
+      try { step = await api.importProgress(); } catch { step = null; }
+      if (done) break;
+      if (step?.running) {
+        if (!shown) { document.body.append(bar); shown = true; }
+        text.textContent = (IMPORT_STAGES[step.stage] ? t(IMPORT_STAGES[step.stage]) : t("intake.progress.reading")) + (Number.isInteger(step.rows) ? " · " + t("intake.progress.rows", { n: fmt(step.rows) }) : "");
+        stop.hidden = step.stage === "verifying";
+      }
+      await new Promise(resolve => window.setTimeout(resolve, 250));
+    }
+  };
+  const polling = poll();
+  try { return await work(); }
+  finally { done = true; bar.remove(); await polling; }
+}
+
 let importing = false;
 /** «Загрузить таблицу» opens the file dialog; a dropped `file` goes through the same import without it. */
 async function importFile(dropped = null) {
@@ -1955,7 +1987,7 @@ async function importFile(dropped = null) {
   const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
   const current = () => facility === state.facilityId && navigation === navigationSequence && sequence === reloadSequence;
   try {
-    const picked = dropped ? await api.importDropped(facility, dropped) : await api.pickImport(facility);
+    const picked = await withImportProgress(() => dropped ? api.importDropped(facility, dropped) : api.pickImport(facility));
     if (!picked) return;
     if (!current()) { if (picked.review) await api.cancelImport(picked.review.token); return; }
     if (picked.imported) {
@@ -2054,7 +2086,7 @@ document.addEventListener("submit", async event => {
     form.dataset.pending = "true";
     for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
     try {
-      const imported = await api.commitImport(r.token, r.mapping);
+      const imported = await withImportProgress(() => api.commitImport(r.token, r.mapping));
       if (!current()) return;
       state.intake = null;
       await reload();

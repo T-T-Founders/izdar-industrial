@@ -25,15 +25,14 @@ if (!process.versions.electron) {
     await store.close();
     const context = { org: a.facility.organization_id, site: a.facility.id, otherOrg: b.facility.organization_id, other: b.facility.id, period: a.period.id, imported: a.importedReport.id, run: a.run.id, draft: draft.manifest.id, packet: packet.root.id };
     let heldMethod = "", release, reached = () => {};
-    for (const name of ["getImport", "remediateRow"]) {
-      const original = LocalStore.prototype[name];
-      LocalStore.prototype[name] = function (...args) {
-        const result = original.apply(this, args);
-        if (heldMethod !== name) return result;
-        heldMethod = "";
-        return Promise.resolve(result).then(value => new Promise(resolve => { release = () => resolve(value); reached(); }));
-      };
-    }
+    // Import details and corrections are answered by the import worker (import-worker.cjs): its replies are held.
+    const { ImportWorker } = require("../src/import-worker.cjs"), run = ImportWorker.prototype.run;
+    ImportWorker.prototype.run = function (operation, ...rest) {
+      const result = run.call(this, operation, ...rest);
+      if (heldMethod !== operation) return result;
+      heldMethod = "";
+      return Promise.resolve(result).then(value => new Promise(resolve => { release = () => resolve(value); reached(); }));
+    };
     const chosen = path.join(folder, "synthetic.csv");
     fs.writeFileSync(chosen, "Источник;Дата;Вещество;Значение;Единица\nS1;01.10.2026 08:00;SO2;1;kg\n");
     let holdPicker = false;

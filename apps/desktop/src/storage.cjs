@@ -270,6 +270,8 @@ class LocalStore {
     this.approvals = new ApprovalStore(this);
     this.forecasts = new ForecastStore(this);
     this.home = new HomeSummary(this);
+    // The import worker takes the write lock at BEGIN (its connection is not the one the main process writes on).
+    this.beginSql = "BEGIN TRANSACTION";
   }
   static async open(directory) {
     const folder = path.resolve(directory);
@@ -527,7 +529,7 @@ class LocalStore {
     const run = async () => {
       await this._dailyBackup();
       let result, changes = null;
-      try { this.db.run("BEGIN TRANSACTION"); changes = this._changes(); result = fn(); this.db.run("COMMIT"); }
+      try { this.db.run(this.beginSql); changes = this._changes(); result = fn(); this.db.run("COMMIT"); }
       catch (error) { this._rollback(changes); throw error; }
       return result;
     };
@@ -551,6 +553,36 @@ class LocalStore {
     this._fingerprintCache?.clear();
     this._integrityCache?.clear();
     this.home?.answers?.clear();
+  }
+  /** Runs `fn` (async) in the write queue: nothing else written through this store meanwhile (the import worker). */
+  _exclusive(fn) {
+    const pending = this.tail.then(fn);
+    this.tail = pending.catch(() => {});
+    return pending;
+  }
+  /** Import progress for the import worker; a cancel asked for stops the import before anything is written. */
+  _stage(stage, rows = null) {
+    this.onStage?.(stage, rows);
+    if (stage !== "verifying" && this.cancelRequested?.()) throw new Error("intake.cancelled");
+  }
+  /** Full verdicts reached during one worker request, for the main store ({id, key, value}). */
+  exportVerdicts() {
+    const out = [];
+    for (const id of this.verdictLog ?? []) {
+      const hit = this._integrityCache?.get(id);
+      if (hit?.key) out.push({ id, key: hit.key, value: hit.value });
+    }
+    this.verdictLog = null;
+    return out;
+  }
+  /**
+   * Verdicts reached by the import worker on the committed database. Each holds while the digest of what it
+   * read (its key) does; the main store checks that key again after its next write, as for its own verdicts.
+   */
+  adoptVerdicts(list) {
+    const epoch = this._epoch();
+    this._integrityCache ??= new Map();
+    for (const { id, key, value } of list) remember(this._integrityCache, id, { epoch, key, value }, FINGERPRINT_CACHE_LIMIT);
   }
   async flush() { await this.tail; }
   async close() { await this.flush(); this.db.close(); }
@@ -939,9 +971,12 @@ class LocalStore {
   }
   // Two passes: the first normalizes rows, the second screens them against the stored history.
   _screenedReport(bytes, filename, facility, profile, createdAt) {
+    this._stage("checking");
     const first = validateCsv(bytes, filename, facility.code, profile, createdAt, { reporting_utc_offset_minutes: reportingOffset(facility) });
     foreignFacilityCheck(first, facility.code);
+    this._stage("history", first.records.length);
     const screening = this._screening(facility, first);
+    this._stage("screening", first.records.length);
     // The engine reads only the offset, confirmed rows, baselines and measurements of the options: with no
     // baseline and no earlier measurement the second pass is the first one, so it is not run again.
     const empty = !Object.keys(screening.history.baselines).length && !Object.keys(screening.history.measurements).length;
@@ -1005,12 +1040,14 @@ class LocalStore {
       const stored = inputProfile.storageProblem(report.records, filename);
       if (stored) throw new Error(stored.message);
       const id = randomUUID();
+      this._stage("saving", report.records.length);
       this._insertImport({ id, facility_id: facilityId, filename, sha256: report.dataset.sha256, original_csv: originalBytes,
         summary_json: JSON.stringify(report.summary), records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues),
         totals_json: JSON.stringify(report.totals), timeline_json: JSON.stringify(report.timeline), created_at: createdAt,
         limit_profile_json: profile ? JSON.stringify(profile) : null, validation_ruleset: RULESET, canonical_csv: canonical, canonical_sha256: canonicalHash,
         source_format: canonical ? "xlsx" : null, conversion_version: canonical ? XLSX_CONVERSION : null,
         contract_snapshot_json: JSON.stringify(CONTRACT), contract_sha256: contractHash(CONTRACT), screening_options_json: JSON.stringify(screening) });
+      this._stage("verifying");
       return this.getImport(id);
     });
   }
@@ -1083,6 +1120,7 @@ class LocalStore {
         if (rows.some(r => ids.has(r.observation_id))) throw Error("gateway.duplicate");
       }
       const id = randomUUID();
+      this._stage("saving", report.records.length);
       this._insertImport({ id, facility_id: facilityId, filename, sha256, original_csv: bytes,
         summary_json: JSON.stringify(report.summary), records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues),
         totals_json: JSON.stringify(report.totals), timeline_json: JSON.stringify(report.timeline), created_at: createdAt,
@@ -1090,6 +1128,7 @@ class LocalStore {
         canonical_csv: canonical, canonical_sha256: createHash("sha256").update(canonical).digest("hex"),
         source_format: "gateway-json", conversion_version: gateway.VERSION, contract_snapshot_json: JSON.stringify(CONTRACT),
         contract_sha256: contractHash(CONTRACT), intake_mapping_json: JSON.stringify(mapping), screening_options_json: JSON.stringify(screening) });
+      this._stage("verifying");
       return this.getImport(id);
     });
   }
@@ -1196,6 +1235,7 @@ class LocalStore {
       if (prior) throw new Error(parsed(prior.intake_mapping_json)?.sheet !== undefined && parsed(prior.intake_mapping_json).sheet !== mapping.sheet
         ? "intake.otherSheet" : "Этот файл уже сохранён для выбранной площадки");
       const id = randomUUID();
+      this._stage("saving", report.records.length);
       this._insertImport({ id, facility_id: facilityId, filename, sha256, original_csv: originalBytes, summary_json: JSON.stringify(report.summary),
         records_json: JSON.stringify(report.records), issues_json: JSON.stringify(report.issues), totals_json: JSON.stringify(report.totals),
         timeline_json: JSON.stringify(report.timeline), created_at: createdAt, limit_profile_json: profile ? JSON.stringify(profile) : null,
@@ -1208,6 +1248,7 @@ class LocalStore {
       const same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
+      this._stage("verifying");
       return this.getImport(id);
     });
   }
@@ -1296,6 +1337,7 @@ class LocalStore {
     };
   }
   verifyImport(id) {
+    this.verdictLog?.add(id);
     const local = this._local(id);
     let history = false;
     try { history = this._historyReproducible(id); } catch { console.warn("IZDAR: screening history could not be rebuilt (history_failed)"); }

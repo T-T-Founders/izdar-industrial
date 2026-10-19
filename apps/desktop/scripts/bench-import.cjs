@@ -5,7 +5,10 @@
  * Per import: importCsv time, the longest 10 ms timer delay while it ran (event-loop block), verifyImport
  * and homeSummary time, database size (with WAL) and RSS of this process.
  *
- *   node scripts/bench-import.cjs [--imports 40] [--rows 5000] [--json out.json]
+ * With --worker the import and verifyImport run in the import worker (as the application does) and the lag is
+ * that of this (main) thread; home_ms then also includes the list the screens read after an import.
+ *
+ *   node scripts/bench-import.cjs [--imports 40] [--rows 5000] [--worker] [--json out.json]
  */
 const fs = require("node:fs");
 const os = require("node:os");
@@ -17,6 +20,7 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf("--" + name);
   return i > 0 && process.argv[i + 1] !== undefined ? process.argv[i + 1] : fallback;
 };
+const WORKER = process.argv.includes("--worker");
 const IMPORTS = Number(arg("imports", 40)), ROWS = Number(arg("rows", 5000)), JSON_OUT = arg("json", null);
 const SOURCES = ["S1", "S2", "S3", "S4"];
 const SITE = "BENCH-01";
@@ -43,6 +47,7 @@ const mb = bytes => (bytes / 1048576).toFixed(1);
 async function main() {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-bench-"));
   const store = await LocalStore.open(folder);
+  const worker = WORKER ? new (require("../src/import-worker.cjs").ImportWorker)(store) : null;
   try {
     const org = await store.addOrganization("Bench");
     const site = await store.addFacility(org.id, SITE, "Bench site");
@@ -53,17 +58,19 @@ async function main() {
       let lag = 0, last = performance.now();
       const timer = setInterval(() => { const t = performance.now(); lag = Math.max(lag, t - last - 10); last = t; }, 10);
       const t0 = performance.now();
-      const imported = await store.importCsv(site.id, "bench-" + String(i + 1).padStart(3, "0") + ".csv", bytes);
+      const name = "bench-" + String(i + 1).padStart(3, "0") + ".csv";
+      const imported = worker ? await worker.run("importCsv", [site.id, name, bytes]) : await store.importCsv(site.id, name, bytes);
       const importMs = performance.now() - t0;
       // One more tick so a block at the very end is measured too.
       await new Promise(resolve => setTimeout(resolve, 12));
       clearInterval(timer);
       lag = Math.max(lag, performance.now() - last - 10);
       const t1 = performance.now();
-      const verified = store.verifyImport(imported.id);
+      const verified = worker ? await worker.run("verifyImport", [imported.id]) : store.verifyImport(imported.id);
       const verifyMs = performance.now() - t1;
       const t2 = performance.now();
       store.homeSummary(site.id, null);
+      if (worker) store.imports(site.id);
       const homeMs = performance.now() - t2;
       const row = { n: i + 1, import_ms: Math.round(importMs), max_lag_ms: Math.round(lag), verify_ms: Math.round(verifyMs), home_ms: Math.round(homeMs),
         db_mb: Number(mb(size(store.path) + size(store.path + "-wal"))), rss_mb: Number(mb(process.memoryUsage().rss)), status: verified.status,
@@ -75,6 +82,7 @@ async function main() {
     }
     if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ imports: IMPORTS, rows: ROWS, node: process.version, results: rows }, null, 2));
   } finally {
+    await worker?.close();
     await store.close();
     fs.rmSync(folder, { recursive: true, force: true });
   }

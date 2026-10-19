@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   previewMapping: (token, mapping) => invoke("previewMapping", token, mapping),
   commitImport: (token, mapping) => invoke("commitImport", token, mapping),
   cancelImport: token => invoke("cancelImport", token),
+  importProgress: () => invoke("importProgress"),
+  stopImport: () => invoke("stopImport"),
   pickGateway: facilityId => invoke("pickGateway", facilityId),
   commitGateway: (token, facilityId, allowSynthetic, acceptUnverifiedLinks) => invoke("commitGateway", token, facilityId, allowSynthetic, acceptUnverifiedLinks),
   reviewGateway: (token, facilityId) => invoke("reviewGateway", token, facilityId),

@@ -12,7 +12,7 @@ function bindGatewayIpc(ipcMain, guarded, store, pick, read = require("./intake-
     pending = null; picking = true;
     try {
       const file = await pick(); if (!file) return null;
-      const bytes = await read(file), preview = store.previewGateway(facilityId, bytes);
+      const bytes = await read(file), preview = await store.previewGateway(facilityId, bytes);
       const token = randomUUID();
       pending = { token, facilityId, filename: path.basename(file), bytes, expires: clock() + 300000 };
       return { ...preview, token, filename: pending.filename };
@@ -37,7 +37,7 @@ function bindGatewayIpc(ipcMain, guarded, store, pick, read = require("./intake-
     if (args.length !== 2 || typeof args[0] !== "string" || typeof args[1] !== "string") throw Error("gateway.invalidRequest");
     const [token, facilityId] = args, entry = pending;
     if (!entry || entry.token !== token || entry.facilityId !== facilityId || entry.expires <= clock()) throw Error("gateway.expired");
-    return { ...store.previewGateway(facilityId, entry.bytes), token, filename: entry.filename };
+    return { ...await store.previewGateway(facilityId, entry.bytes), token, filename: entry.filename };
   }));
   ipcMain.handle("izdar:cancelGateway", guarded((...args) => {
     if (args.length !== 1 || typeof args[0] !== "string") throw Error("gateway.invalidRequest");
