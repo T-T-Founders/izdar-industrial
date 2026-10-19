@@ -89,3 +89,5 @@ jobs:
           test -f "release/win-unpacked/IZDAR Industrial.exe"
           test -f release/win-unpacked/resources/app.asar
           du -sh release/win-unpacked
+      - name: Verify fuses and workers inside the packaged app.asar (same-version Electron, Node mode)
+        run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"

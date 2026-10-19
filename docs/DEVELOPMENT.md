@@ -118,7 +118,10 @@ migrations and suite, the cross-engine differential, the API and Desktop
 mutation checks, dependency audits and the Windows gateway/Desktop tests;
 scheduled runs are skipped when nothing was committed, and release workflows
 call it before building. Windows install/upgrade/restore QA
-(`desktop-package-smoke.yml`) runs weekly and on demand. A CodeQL workflow
+(`desktop-package-smoke.yml`) runs weekly and on demand; an unsigned QA
+Setup.exe is built on `v*` tags or on demand by `desktop-build-win.yml`
+(Linux container with wine by default, Windows runner as fallback; pass
+`-c.compression=store` for faster QA builds). A CodeQL workflow
 is configured, but it is skipped while the repository is private (code
 scanning there requires GitHub Advanced Security); do not cite CodeQL
 results until it actually runs. Third-party GitHub Actions are pinned to
