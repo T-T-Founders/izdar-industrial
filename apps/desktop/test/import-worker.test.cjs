@@ -70,7 +70,12 @@ test("a correction made in the worker is seen by the main store; main writes are
 
 test("a cancelled import stores nothing; the next one works", async t => withWorker(t, async (store, worker, site) => {
   const count = () => store.db.native.prepare("SELECT count(*) c FROM imports").get().c;
-  await assert.rejects(worker.run("importCsv", [site.id, "day1.csv", day(1)], step => { if (step.stage === "history") worker.cancelImport(); }), /intake\.cancelled/);
+  // The cancel is raised through the shared flag as the request is sent, after run() has cleared it: setting it
+  // from a progress message raced the worker, which on a loaded machine could reach the save first.
+  const post = worker._post.bind(worker);
+  worker._post = (...request) => { worker.cancelImport(); return post(...request); };
+  await assert.rejects(worker.run("importCsv", [site.id, "day1.csv", day(1)]), /intake\.cancelled/);
+  worker._post = post;
   assert.equal(count(), 0);
   assert.equal(store.db.native.prepare("SELECT count(*) c FROM import_sources").get().c, 0);
   const imported = await worker.run("importCsv", [site.id, "day1.csv", day(1)]);
