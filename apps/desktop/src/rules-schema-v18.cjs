@@ -13,7 +13,7 @@
  * - rule_runs: one evaluation, immutable: pack hash, engine version, run date, parameters, input datasets (ids, digests,
  *   number of corrections applied and their chain head), findings, summary and the result digest of the engine.
  *
- * Nothing here is ever updated or deleted; triggers refuse it for every connection. A missing or edited object refuses
+ * Nothing here is ever updated, deleted or replaced (INSERT OR REPLACE); triggers refuse it for every connection. A missing or edited object refuses
  * the open (verifyRulesSchema), like the schema-16 and schema-17 guards.
  */
 const GENESIS = "0".repeat(64);
@@ -33,8 +33,17 @@ const frozen = (table, what) => ({
   [table + "_no_update"]: `CREATE TRIGGER ${table}_no_update BEFORE UPDATE ON ${table} BEGIN SELECT RAISE(ABORT,'${what} is immutable'); END`,
   [table + "_no_delete"]: `CREATE TRIGGER ${table}_no_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'${what} is immutable'); END`,
 });
+// INSERT OR REPLACE resolves a key conflict by deleting the stored row, which fires no DELETE trigger (recursive_triggers is off):
+// an insert that names an existing key is refused before conflict resolution, so a stored record can never be swapped.
+const noReplace = (table, what, keys) => ({
+  [table + "_no_replace"]: `CREATE TRIGGER ${table}_no_replace BEFORE INSERT ON ${table} WHEN EXISTS(SELECT 1 FROM ${table} WHERE ${keys}) BEGIN SELECT RAISE(ABORT,'${what}'); END`,
+});
 const TRIGGERS = {
   ...frozen("rule_packs", "rule pack"),
+  ...noReplace("rule_packs", "rule pack is immutable", "hash=NEW.hash OR (pack_id=NEW.pack_id AND version=NEW.version)"),
+  ...noReplace("rule_datasets", "rule dataset is immutable", "id=NEW.id"),
+  ...noReplace("rule_runs", "rule run is immutable", "id=NEW.id"),
+  ...noReplace("rule_corrections", "rule corrections are append-only", "id=NEW.id OR (dataset_id=NEW.dataset_id AND sequence=NEW.sequence)"),
   ...frozen("rule_datasets", "rule dataset"),
   ...frozen("rule_runs", "rule run"),
   rule_corrections_no_update: "CREATE TRIGGER rule_corrections_no_update BEFORE UPDATE ON rule_corrections BEGIN SELECT RAISE(ABORT,'rule corrections are append-only'); END",

@@ -336,7 +336,9 @@ function pickRow(rows, col, which) {
     const v = r.values[col];
     if (v === null || v === undefined) continue;
     if (!best) { best = { v, r }; continue; }
-    const later = which === "latest" ? v > best.v || (v === best.v && r.row > best.r.row) : v < best.v || (v === best.v && r.row < best.r.row);
+    // Numbers compare as exact decimals (r.dec), never as binary floats; dates/datetimes as ISO text.
+    const d = r.dec[col] !== undefined && best.r.dec[col] !== undefined ? dec.cmp(decOf(r, col), decOf(best.r, col)) : v < best.v ? -1 : v > best.v ? 1 : 0;
+    const later = which === "latest" ? d > 0 || (d === 0 && r.row > best.r.row) : d < 0 || (d === 0 && r.row < best.r.row);
     if (later) best = { v, r };
   }
   return best && best.r;

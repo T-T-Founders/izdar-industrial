@@ -331,6 +331,8 @@ class RulesStore {
       const record = this._one("SELECT * FROM rule_datasets WHERE id=?", [used.dataset_record_id]);
       if (!record) return bad("dataset_missing");
       if (sha256Hex(asBuffer(record.source_bytes)) !== record.sha256 || record.sha256 !== used.sha256) return bad("dataset_tampered");
+      // The record is the one the run used: same site, pack, dataset and file name (the provenance shown in the report).
+      if (record.facility_id !== row.facility_id || record.pack_hash !== row.pack_hash || record.dataset_id !== d.id || record.filename !== used.filename) return bad("dataset_tampered");
       let corrections;
       try { corrections = this._corrections(record.id); } catch { return bad("corrections_tampered"); }
       const head = used.corrections === 0 ? GENESIS : corrections[used.corrections - 1]?.hash;
