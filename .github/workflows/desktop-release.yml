@@ -22,6 +22,7 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     environment: desktop-release
     env:
       RELEASE_TAG: ${{ inputs.tag }}
@@ -75,6 +76,7 @@ jobs:
       matrix:
         runner: [windows-latest, macos-latest]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.runner == 'macos-latest' && 45 || 30 }}
     environment: desktop-release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -226,6 +228,7 @@ jobs:
       contents: write
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: desktop-release
     env:
       GH_TOKEN: ${{ github.token }}

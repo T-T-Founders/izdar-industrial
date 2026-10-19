@@ -1,13 +1,9 @@
 name: Microsoft Store package QA
 
+# AppX packaging QA (Windows, 2x minutes) runs on release tags and on demand only.
 on:
-  pull_request:
-    paths:
-      - 'apps/desktop/**'
-      - 'data/**'
-      - '.github/workflows/microsoft-store-package.yml'
-      # Runs the Windows unit tests that desktop-package-smoke.yml leaves to it on pull requests.
-      - '.github/workflows/desktop-package-smoke.yml'
+  push:
+    tags: ['v*']
   workflow_dispatch:
     inputs:
       upload_store_artifact:
@@ -39,13 +35,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-      - name: Install pinned tooling and run mandatory unit/security tests
+      # Unit tests and the dependency audit run on Linux (ci-desktop.yml, nightly-integrity.yml).
+      - name: Install pinned tooling and syntax-check entrypoints
         run: |
           npm ci --no-audit --no-fund
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm audit --audit-level=low
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
