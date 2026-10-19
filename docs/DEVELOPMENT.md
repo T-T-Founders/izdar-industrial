@@ -7,8 +7,9 @@ page can focus on the product. **Use synthetic datasets only.**
 
 ## Offline Desktop
 
-Requirements: Node.js **22.16+** and npm. No server, Python or PostgreSQL
-is required to run the desktop application.
+Requirements: Node.js **22.16+** and npm (CI uses the version in `.nvmrc`;
+`apps/desktop/.npmrc` sets `engine-strict`, so older Node fails `npm ci`).
+No server, Python or PostgreSQL is required to run the desktop application.
 
 ```bash
 cd apps/desktop
