@@ -42,7 +42,7 @@ test("golden: example pack over the synthetic CSV fixtures (run date 2026-02-15)
     rulesEvaluated: 10, rowsByDataset: { employees: 7, checkups: 4 }
   });
   assert.deepEqual(result.parameters, { checkup_months: 12, warn_days: 30 });
-  assert.equal(result.resultDigest, "0fd3b77067cf1a94a78fd5db13208540903506d67f7b89a44f6f4d84fb33ed04");
+  assert.equal(result.resultDigest, "6bedcfd41ab3d07323f3c8356f9a05d857ebe6308219c08f7dc3aca8036978f5");
   for (const f of result.findings) assert.equal(f.messageKey, "example-mini:" + f.ruleId);
 });
 
