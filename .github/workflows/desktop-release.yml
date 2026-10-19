@@ -68,9 +68,16 @@ jobs:
             exit 1
           fi
 
-  build:
+  # Unit, integrity, mutation, PostgreSQL and Windows Desktop tests run once on hosted Linux and
+  # Windows runners instead of inside every platform build job (after inputs are validated).
+  tests:
     if: ${{ !inputs.preflight_only }}
     needs: validate
+    uses: ./.github/workflows/nightly-integrity.yml
+
+  build:
+    if: ${{ !inputs.preflight_only }}
+    needs: [validate, tests]
     strategy:
       fail-fast: false
       matrix:
@@ -83,6 +90,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Cache Electron and electron-builder downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: eb-release-${{ runner.os }}-${{ hashFiles('apps/desktop/package-lock.json') }}
       - name: Install desktop dependencies
         working-directory: apps/desktop
         run: npm ci --no-audit --no-fund
@@ -91,9 +109,6 @@ jobs:
         env:
           IZDAR_DESKTOP_RELEASE: '1'
         run: node scripts/configure.cjs
-      - name: Verify desktop security unit tests
-        working-directory: apps/desktop
-        run: npm test
       - name: Test SQLite inside the bundled Electron runtime
         working-directory: apps/desktop
         run: node scripts/smoke-sqlite.cjs
