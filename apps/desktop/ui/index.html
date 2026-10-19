@@ -51,9 +51,9 @@
   </aside>
   <main class="main" aria-labelledby="page-title">
     <header class="page-head">
-      <h1 id="page-title" tabindex="-1"></h1>
+      <div class="page-heading"><h1 id="page-title" tabindex="-1"></h1><div id="page-sub" class="page-sub"></div></div>
       <div class="page-actions">
-        <span class="tip"><button class="btn primary" type="button" id="import-button" data-i18n="action.import" aria-describedby="import-limit"></button><span class="tip-text" id="import-limit" role="tooltip" data-i18n="upload.limitShort"></span></span>
+        <span class="tip"><button class="btn primary" type="button" id="import-button" aria-describedby="import-limit"><span data-icon="upload"></span><span data-i18n="action.import"></span></button><span class="tip-text" id="import-limit" role="tooltip" data-i18n="upload.limitShort"></span></span>
       </div>
       <div class="scope">
         <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
@@ -66,5 +66,6 @@
   </main>
 </div>
 <div id="dropzone" class="dropzone" aria-hidden="true"><div class="dropzone-frame"><span data-icon="upload" data-icon-size="48"></span><h2 data-i18n="upload.dropTitle"></h2><p data-i18n="upload.limitShort"></p></div></div>
+<div class="vtip" id="vtip" role="tooltip"></div>
 </body>
 </html>

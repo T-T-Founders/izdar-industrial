@@ -18,7 +18,7 @@ const NAV: { href: string; label: Key; icon: IconName; roles?: string[] }[] = [
   { href: "/audit", label: "nav.audit", icon: "history", roles: ["admin", "auditor"] }
 ];
 
-export function Shell({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+export function Shell({ title, subtitle, actions, children }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   const { user, facilities, facility, facilitiesState, selectFacility, logout, loadFacilities } = useSession();
   const { t } = useI18n();
   const router = useRouter();
@@ -87,7 +87,7 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
         </header>
         <div className="workarea" key={pathname}>
           <div className="page-title">
-            <h1>{title}</h1>
+            {subtitle ? <div className="page-heading"><h1>{title}</h1>{subtitle}</div> : <h1>{title}</h1>}
             {actions && <div className="header-actions">{actions}</div>}
           </div>
           {children}

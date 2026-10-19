@@ -367,7 +367,14 @@ function render(animate = false) {
   }
   placeNavIndicator();
   userBlock();
-  $("#page-title").textContent = t("title." + state.view);
+  const home = state.view === "overview" && homeActive(), homeModelNow = home ? homeData() : null;
+  $("#page-title").textContent = home ? (homeModelNow.name ? t("home.greetingName", { name: homeModelNow.name }) : t("home.greeting")) : t("title." + state.view);
+  // Главная: the site under the greeting, the pickers only on request, and «Загрузить таблицу» as the secondary button.
+  $("#page-sub").innerHTML = home ? homeSite(homeModelNow) : "";
+  $(".page-head").classList.toggle("home-head", home);
+  if (!home) $(".page-head").classList.remove("scope-open");
+  $("#import-button").classList.toggle("primary", !home);
+  hideChartTip();
   $(".page-actions").classList.toggle("hidden", !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   const content = $("#content");
   const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
@@ -380,7 +387,8 @@ function render(animate = false) {
   // A section the user opened stays open when the same screen is drawn again.
   const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
   animatingView = Boolean(animate || viewKey !== renderedView);
-  content.innerHTML = uploadCard() + views[state.view]();
+  // The Главная places the upload slot under its steps (17.2); other screens show it on top.
+  content.innerHTML = (home ? "" : uploadCard()) + views[state.view]();
   animatingView = false;
   for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
@@ -392,7 +400,10 @@ function render(animate = false) {
   if (changed) $("#page-title").focus();
   else restoreContentFocus(focus);
   // CSP style-src 'self' blocks inline style attributes; CSSOM assignment is allowed.
-  for (const bar of document.querySelectorAll(".trend-bar[data-pct]")) bar.style.height = bar.dataset.pct + "%";
+  for (const part of content.querySelectorAll("[data-w]")) part.style.width = part.dataset.w + "%";
+  for (const mark of content.querySelectorAll("[data-left]")) mark.style.left = mark.dataset.left + "%";
+  for (const fill of content.querySelectorAll("[data-scale]")) fill.style.transform = "scaleX(" + fill.dataset.scale + ")";
+  for (const group of content.querySelectorAll("[data-rove]")) { const items = group.querySelectorAll("[data-rove-item]"); if (items.length && !group.querySelector('[data-rove-item][tabindex="0"]')) items[0].tabIndex = 0; }
 }
 
 const detailsKey = node => node.id || node.querySelector("summary")?.textContent || "";
@@ -633,32 +644,269 @@ function reportTable(imports) {
     ).join("") + "</tbody></table></div>";
 }
 
-function overviewView() {
-  const imports = state.imports;
-  const trend = [...imports].reverse().slice(-12);
-  return trustBanner() + workflowView() + '<section class="two-column"><div class="panel"><h2>' + html(t("overview.recent")) + "</h2>" +
-    (imports.length ? reportTable(imports.slice(0, 5)) : state.facilityId ? filesEmpty(importAction()) :
-      empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") })) +
-    '</div><div class="panel"><h2>' + html(t("overview.share")) + "</h2>" +
-    (trend.length ? '<div class="trend">' + trend.map(r => {
-      const pct = r.summary.rows ? Math.round(r.summary.accepted_rows / r.summary.rows * 100) : 0;
-      return '<div class="trend-item" title="' + html(r.dataset.filename) + " · " + pct + '%"><div class="trend-track"><div class="trend-bar" data-pct="' + pct +
-        '"></div></div><span>' + pct + "%</span></div>";
-    }).join("") + "</div>" : empty(t("overview.noData"), "", { icon: "chart-column" })) + "</div></section>";
+// ---- Главная (SCREENS.md 17) and its charts (DESIGN.md 13). Display only: built from the loaded `state`, no new `api` calls. ----
+/** «Близко к лимиту» starts at 90% of the period limit. Owner decision pending (00-RULES.md 26, item 6в): change it only here. */
+const NEAR_LIMIT = 0.9;
+const MASS_TO_KG = { kg: 1, g: 0.001, t: 1000 };
+const DAY_MS = 86400000;
+const homeLocale = () => ({ kk: "kk-KZ", en: "en-GB" })[window.I18N.language] || "ru-RU";
+const tn = (key, n) => window.I18N.tn(key, n, fmt);
+/** A day of the site's reporting calendar: the instant shifted by the site offset, read as UTC. */
+const siteDay = (ms, offset) => { const d = new Date(ms + offset * 60000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+const dayMonth = (year, month, day) => new Intl.DateTimeFormat(homeLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, day));
+const monthWord = (year, month) => dayMonth(year, month, 1).replace(/^\d+\.?\s*/, "").replace(/\s*\d+$/, "");
+const dayList = (year, month, days) => new Intl.ListFormat(homeLocale(), { type: "conjunction" }).format(days.map(String)) + " " + monthWord(year, month);
+const dayRange = (year, month, from, to) => (from === to ? from : from + "–" + to) + " " + monthWord(year, month);
+const shortDate = ms => new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(ms);
+const tonnes = value => new Intl.NumberFormat(window.I18N.language === "en" ? "en-GB" : "ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+const ratio = q => { try { return Number(BigInt(q.numerator)) / Number(BigInt(q.denominator)); } catch { return NaN; } };
+const badRows = summary => Number(summary?.invalid_rows ?? summary?.errors ?? 0) || 0;
+
+/** Days left in the current reporting period (00-RULES.md 26, item 6б: counted to its end, the form's own due date is an owner question). */
+function homeDeadline(now = Date.now()) {
+  const offset = state.reportingOffset ?? 300, iso = new Date(now).toISOString();
+  const period = state.periods.find(p => p.start_utc && p.end_utc && p.start_utc <= iso && iso < p.end_utc);
+  if (!period) return null;
+  const first = siteDay(Date.parse(period.start_utc), offset), last = siteDay(Date.parse(period.end_utc) - 1, offset), today = siteDay(now, offset);
+  const total = Math.round((last - first) / DAY_MS) + 1;
+  return { period: period.name, total, passed: Math.min(total, Math.max(0, Math.round((today - first) / DAY_MS) + 1)), left: Math.max(0, Math.round((last - today) / DAY_MS)), due: last };
+}
+/** Period-mass limits compared by an already opened calculation of this period (state.coreResult); nothing is fetched for the Главная. */
+function homeLimits() {
+  const run = state.coreResult, result = run?.result;
+  if (!result || result.input_manifest?.period?.id !== state.periodId) return null;
+  const substance = result.input_manifest.catalog?.payload?.name || "";
+  const rows = (result.limit_status || []).map(status => {
+    const limit = state.coreRevisions.find(r => r.id === status.revision_id)?.payload;
+    if (!limit || limit.basis !== "period_mass" || !status.compared_value || !MASS_TO_KG[limit.unit]) return null;
+    const emitted = ratio(status.compared_value) / 1000, allowed = Number(limit.value) * MASS_TO_KG[limit.unit] / 1000;
+    return Number.isFinite(emitted) && allowed > 0 ? { id: status.revision_id, name: substance, emitted, limit: allowed } : null;
+  }).filter(Boolean);
+  return rows.length ? rows : null;
+}
+/**
+ * Everything the Главная shows, from the loaded state. A part whose data the state does not hold is null and
+ * its block is not drawn (00-RULES.md 26, items 3–6): row dates for the calendar and «gaps», rows per equipment.
+ */
+function homeModel() {
+  const sites = state.facilities.filter(f => f.organization_id === state.orgId), site = sites.find(f => f.id === state.facilityId);
+  const period = state.periods.find(p => p.id === state.periodId);
+  const files = state.imports.map(r => ({ id: r.id, name: r.dataset.filename, date: siteDay(Date.parse(r.created_at), state.reportingOffset ?? 300), rows: Number(r.summary?.rows) || 0, bad: badRows(r.summary), equipment: [] }));
+  const limits = homeLimits(), over = limits?.find(l => l.emitted > l.limit);
+  const withIssues = files.find(f => f.bad > 0);
+  const scene = !files.length ? "empty" : over ? "over" : withIssues ? "issues" : "ok";
+  return {
+    name: "", site: site?.name || "", sites: sites.length + (state.organizations.length > 1 ? 1 : 0), scene,
+    issues: withIssues ? { fileId: withIssues.id, file: withIssues.name, rows: withIssues.bad, lines: [] } : null,
+    over: over ? { substance: over.name, emitted: over.emitted, limit: over.limit, period: period?.name || "" } : null,
+    ok: { period: period?.name || "", files: files.length, rows: files.reduce((sum, f) => sum + f.rows, 0) },
+    deadline: homeDeadline(), month: period?.name || "", range: period?.name || "",
+    calendar: null, equipment: null, limits, files,
+  };
+}
+// A development demo (scripts/home-demo.js, never packaged) may replace the model; production has none.
+const homeData = () => window.izdarHomeDemo?.model() || homeModel();
+const homeActive = () => Boolean(state.facilityId || window.izdarHomeDemo);
+// The chosen equipment of «Где проблемы?» filters «Последние файлы»; display state only.
+let homeEquipment = null;
+
+/** The site under the greeting: a button that opens the site pickers, plain text when there is nothing to switch. */
+function homeSite(m) {
+  if (!m.site) return "";
+  if (m.sites < 2) return '<span class="site-name">' + icon("map-pin", 16) + "<span>" + html(m.site) + "</span></span>";
+  return '<button type="button" class="site-button" id="site-button" aria-expanded="' + String($(".page-head")?.classList.contains("scope-open") || false) + '" aria-label="' +
+    html(t("home.site", { name: m.site })) + '">' + icon("map-pin", 16) + "<span>" + html(m.site) + "</span>" + icon("chevron-down", 16) + "</button>";
+}
+/** The «now» card (17.3): one of four states, a fact as the heading, the object on its own line, one main button. */
+function homeStepCard(m) {
+  const card = (tone, iconName, title, object, details, button) => '<section class="card now-card ' + tone + '" aria-labelledby="now-title"><div class="now-text"><h2 id="now-title">' +
+    icon(iconName, 28) + "<span>" + html(title) + '</span></h2><p class="now-object">' + html(object) + "</p>" + details + "</div>" + button + "</section>";
+  const main = (attrs, iconName, label) => '<button type="button" class="btn primary btn-lg" ' + attrs + ">" + icon(iconName) + "<span>" + html(label) + "</span></button>";
+  const lines = items => items.length ? '<ul class="now-details">' + items.join("") + "</ul>" : "";
+  const fixAttrs = id => id ? 'data-open="' + html(id) + '"' : 'data-nav="imports"';
+  if (m.scene === "over") {
+    const o = m.over;
+    return card("danger", "triangle-alert", t("home.over.title"), o.substance,
+      lines(["<li>" + html(t("home.over.detail", { emitted: tonnes(o.emitted), limit: tonnes(o.limit), period: o.period })) + "</li>"]), main('data-nav="core"', "calculator", t("home.action.openCalc")));
+  }
+  if (m.scene === "issues") {
+    const i = m.issues, shown = i.lines.slice(0, 2), rest = i.rows - shown.length;
+    return card("warn", "triangle-alert", tn("home.issues.title", i.rows), i.file,
+      lines([...shown.map(line => "<li>" + html(line) + "</li>"), ...(shown.length && rest > 0 ? ['<li class="now-more"><button type="button" class="link" ' + fixAttrs(i.fileId) + ">" + html(t("home.issues.more", { n: fmt(rest) })) + "</button></li>"] : [])]),
+      main(fixAttrs(i.fileId), "pencil", t("home.action.fix")));
+  }
+  if (m.scene === "gaps") {
+    const g = m.gaps;
+    return card("warn", "triangle-alert", tn("home.gaps.title", g.days.length), g.equipment, lines(["<li>" + html(dayList(g.year, g.month, g.days)) + "</li>"]),
+      main('data-action="import"', "upload", t("home.action.uploadMissing")));
+  }
+  if (m.scene === "empty") return card("neutral", "folder-open", t("empty.files.title"), t("empty.files.text"), "", main('data-action="import"', "upload", t("action.import")));
+  return card("ok", "circle-check", t("home.ok.title"), [m.ok.period, tn("plural.files", m.ok.files), tn("home.rows", m.ok.rows)].filter(Boolean).join(" · "), "",
+    main('data-nav="core"', "calculator", t("home.action.calculate")));
+}
+/** Deadline card (17.4): days left, the period progress bar and the date; amber at 3–7 days, red under 3. */
+function homeDeadlineCard(m) {
+  const d = m.deadline;
+  if (!d) return "";
+  const tone = d.left > 7 ? "ok" : d.left >= 3 ? "warn" : "danger";
+  const tip = t("home.deadline.tip", { period: d.period, passed: fmt(d.passed), total: tn("home.daysOf", d.total), left: tn("home.days", d.left) });
+  const warning = tone === "ok" ? "" : '<p class="deadline-warning">' + icon(tone === "warn" ? "clock" : "triangle-alert", 16) + "<span>" + html(t(tone === "warn" ? "home.deadline.soon" : "home.deadline.urgent")) + "</span></p>";
+  return '<section class="card deadline ' + tone + '" aria-label="' + html(t("home.deadline.aria", { days: tn("home.days", d.left) })) + '">' + warning +
+    '<p class="deadline-days">' + fmt(d.left) + '</p><p class="deadline-label">' + html(tn("home.deadline.label", d.left)) + "</p>" +
+    '<span class="dl-bar" role="img" tabindex="0" aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><i data-scale="' + (d.total ? d.passed / d.total : 0) + '"></i></span>' +
+    '<p class="deadline-due">' + html(t("home.deadline.due", { date: shortDate(d.due) })) + "</p></section>";
+}
+/** Calendar strip of the month (17.8): one Tab stop, arrows move between past days. */
+function homeCalendar(m) {
+  const c = m.calendar;
+  if (!c) return "";
+  const counts = { ok: 0, warn: 0, gap: 0 };
+  const cells = c.days.map(day => {
+    if (day.state === "future" || day.state === "today") return '<span class="cal-day ' + day.state + '" aria-hidden="true">' + day.d + "</span>";
+    counts[day.state]++;
+    const label = dayMonth(c.year, c.month, day.d), measures = tn("chart.measures", day.n);
+    const tip = day.state === "gap" ? t("chart.cal.gapTip", { day: label, equipment: day.missing }) : day.state === "warn" ? t("chart.cal.warnTip", { day: label, measures, k: fmt(day.k) }) : t("chart.cal.okTip", { day: label, measures });
+    const target = day.state === "gap" ? 'data-action="import"' : day.fileId ? 'data-open="' + html(day.fileId) + '"' : 'data-nav="imports"';
+    return '<button type="button" class="cal-day ' + day.state + '" data-day="' + day.d + '" ' + target + ' data-rove-item tabindex="-1" aria-label="' + html(tip) + '" data-tip="' + html(tip) + '">' +
+      (day.state === "warn" ? icon("triangle-alert", 14) : "") + "<span>" + day.d + "</span></button>";
+  });
+  const legend = [["ok", "chart.legend.ok"], ["warn", "chart.legend.warn"], ["gap", "chart.legend.gap"]].map(([key, text]) => '<li><span class="key ' + key + '" aria-hidden="true"></span>' + html(t(text, { days: tn("home.days", counts[key]) })) + "</li>").join("");
+  return '<section class="card chart" aria-labelledby="chart-cal-title"><h3 id="chart-cal-title">' + html(t("chart.cal.title")) + "</h3>" +
+    '<div class="cal-grid d' + c.days.length + '" role="group" data-rove aria-label="' + html(t("chart.cal.label", { month: m.month })) + '">' + cells.join("") + "</div>" +
+    '<ul class="legend">' + legend + "</ul></section>";
+}
+/** «Где проблемы?» (17.9): rows per equipment, amber part never thinner than 2.5% so one row stays visible. */
+function homeEquipmentChart(m) {
+  if (!m.equipment?.length) return "";
+  const bars = m.equipment.map(e => {
+    const good = e.total - e.bad, tip = t("chart.eq.tip", { name: e.name, x: fmt(good), n: fmt(e.total), k: fmt(e.bad), range: m.range });
+    const badWidth = e.bad ? Math.max(2.5, e.bad / e.total * 100) : 0;
+    const note = e.bad ? '<span class="hbar-note warn">' + icon("triangle-alert", 16) + html(t("chart.eq.bad", { k: fmt(e.bad), n: fmt(e.total) })) + "</span>" : '<span class="hbar-note">' + html(t("chart.eq.good", { rows: tn("home.rows", e.total) })) + "</span>";
+    return '<li><button type="button" class="hbar" data-equipment="' + html(e.id) + '" aria-pressed="' + String(homeEquipment === e.id) + '" aria-label="' + html(tip + ". " + t("chart.eq.show")) + '" data-tip="' + html(tip) + '">' +
+      '<span class="hbar-top"><span class="hbar-name">' + html(e.name) + "</span>" + note + '</span><span class="hbar-track">' +
+      (good ? '<i class="seg ok" data-w="' + (100 - badWidth) + '"></i>' : "") + (e.bad ? '<i class="seg warn" data-w="' + badWidth + '"></i>' : "") + "</span></button></li>";
+  }).join("");
+  return '<section class="card chart" aria-labelledby="chart-eq-title"><h3 id="chart-eq-title">' + html(t("chart.eq.title")) + '</h3><ul class="hbars">' + bars + "</ul></section>";
+}
+/** «Укладываемся в нормы?» (17.10): only when the data holds period limits; the 2px mark is the limit. */
+function homeLimitsChart(m) {
+  if (!m.limits?.length) return "";
+  const max = Math.max(1.25, ...m.limits.map(l => l.emitted / l.limit));
+  const bars = m.limits.map(l => {
+    const p = l.emitted / l.limit, percent = Math.round(p * 100), tone = p > 1 ? "danger" : p >= NEAR_LIMIT ? "warn" : "ok";
+    const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
+    const target = l.substance ? 'data-nav="imports"' : 'data-nav="core"';
+    return '<li><button type="button" class="hbar lbar ' + tone + '" data-limit="' + html(l.id) + '" ' + target + ' aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><span class="hbar-top"><span class="hbar-name">' + html(l.name) + '</span><span class="hbar-note">' +
+      (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + fmt(percent) + "%</b> · " + html(t("chart.lim.amount", { x: tonnes(l.emitted), limit: tonnes(l.limit) })) + "</span></span>" +
+      '<span class="hbar-track"><i class="seg ' + tone + '" data-w="' + Math.min(p, max) / max * 100 + '"></i><span class="lbar-mark" data-left="' + 100 / max + '"></span></span></button></li>';
+  }).join("");
+  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title")) + '</h3><span class="lim-key" aria-hidden="true"><i></i>' +
+    html(t("chart.lim.key")) + '</span></div><ul class="hbars">' + bars + "</ul></section>";
+}
+/** «Последние файлы» (17.5): four newest, or every file with the chosen equipment. */
+function homeFiles(m) {
+  if (!m.files.length) return "";
+  const chosen = m.equipment?.find(e => e.id === homeEquipment);
+  const files = chosen ? m.files.filter(f => f.equipment.includes(chosen.id)) : m.files.slice(0, 4);
+  const rows = files.map(f => '<button type="button" class="file-row" ' + (f.id ? 'data-open="' + html(f.id) + '"' : 'data-nav="imports"') + ">" + icon("file-spreadsheet") +
+    '<span class="file-name" title="' + html(f.name) + '">' + html(f.name) + '</span><span class="file-date">' + html(shortDate(f.date)) + '</span><span class="file-rows">' + html(tn("home.rows", f.rows)) + "</span>" +
+    (f.bad ? statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(f.bad) })) : statusPill("ok", "circle-check", t("status.ok"))) + icon("chevron-right", 16) + "</button>").join("");
+  return '<section class="home-files" aria-labelledby="home-files-title"><div class="files-head"><h2 id="home-files-title" tabindex="-1">' + html(t("home.files.title")) + "</h2>" +
+    (chosen ? '<button type="button" class="filter-chip" data-equipment-clear aria-label="' + html(t("home.files.clear", { name: chosen.name })) + '">' + html(chosen.name) + icon("x", 16) + "</button>" : "") +
+    '<button type="button" class="btn ghost" data-nav="imports">' + html(t("home.files.all")) + icon("chevron-right", 16) + '</button></div><div class="card file-list">' + rows + "</div></section>";
 }
 
-function workflowView() {
-  if (!state.facilityId) return "";
-  const steps = [
+function overviewView() {
+  if (!homeActive()) return trustBanner() + '<section class="panel">' +
+    empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") }) + "</section>";
+  const m = homeData();
+  if (homeEquipment && !m.equipment?.some(e => e.id === homeEquipment)) homeEquipment = null;
+  const pair = [homeEquipmentChart(m), homeLimitsChart(m)].filter(Boolean);
+  const charts = homeCalendar(m) + (pair.length ? '<div class="chart-pair' + (pair.length === 1 ? " single" : "") + '">' + pair.join("") + "</div>" : "");
+  return trustBanner() + '<div class="now-row' + (m.deadline ? "" : " single") + '">' + homeStepCard(m) + homeDeadlineCard(m) + "</div>" + workflowView(m) + uploadCard() +
+    (charts ? '<section class="home-charts' + (animatingView ? " reveal" : "") + '" aria-labelledby="home-charts-title"><h2 class="sr-only" id="home-charts-title">' + html(m.month) + "</h2>" + charts + "</section>" : "") + homeFiles(m);
+}
+
+/** Steps 1—2—3—4 (12.8) without links; the period and every section stay reachable inside «Подробнее». */
+function workflowView(m = homeData()) {
+  if (!homeActive()) return "";
+  const current = { empty: 0, gaps: 0, issues: 1 }[m.scene] ?? 2;
+  const names = ["home.step.upload", "home.step.check", "home.step.calculate", "home.step.report"];
+  const steps = names.map((key, i) => {
+    const kind = i < current ? "done" : i === current ? "current" : "next";
+    return '<li class="step ' + kind + '"' + (kind === "current" ? ' aria-current="step"' : "") + '><span class="step-pill"><span class="step-dot">' + (kind === "done" ? icon("check", 16) : i + 1) +
+      '</span><span class="step-name">' + html(t(key)) + (kind === "done" ? '<span class="sr-only"> ' + html(t("home.step.done")) + "</span>" : "") + "</span></span>" +
+      (i < names.length - 1 ? '<span class="step-line" aria-hidden="true"></span>' : "") + "</li>";
+  }).join("");
+  const sections = [
     ["imports", "workflow.files", state.imports.length],
     ["accounting", "workflow.periods", state.periods.length],
     ["core", "workflow.core", state.coreRuns.length],
     ["reports", "workflow.reports", state.reportRevisions.length],
     ["approvals", "workflow.approvals", state.approvalPackets.length],
   ];
-  return '<section class="panel" id="workflow"><h2>' + html(t("workflow.title")) + '</h2><label class="input-field">' + html(t("workflow.period")) + coreSelect("workflow-period", state.periods.length ? coreRefs("periods") : [["", t("workflow.noPeriod")]], state.periodId) + '</label><ol class="workflow-list">' +
-    steps.map(([view, label, count]) => '<li><button class="link" type="button" data-nav="' + view + '">' + html(t(label)) + '</button><small>' + html(t("workflow.count", { n: fmt(count) })) + '</small></li>').join("") + "</ol></section>";
+  return '<section id="workflow" class="home-steps"><nav aria-label="' + html(t("home.steps.label")) + '"><ol class="steps">' + steps + "</ol></nav>" +
+    '<details class="more" id="workflow-more"><summary>' + icon("chevron-down", 16) + html(t("home.more")) + '</summary><label class="input-field">' + html(t("workflow.period")) +
+    coreSelect("workflow-period", state.periods.length ? coreRefs("periods") : [["", t("workflow.noPeriod")]], state.periodId) + '</label><ol class="workflow-list">' +
+    sections.map(([view, label, count]) => '<li><button class="link" type="button" data-nav="' + view + '">' + html(t(label)) + '</button><small>' + html(t("workflow.count", { n: fmt(count) })) + '</small></li>').join("") + "</ol></details></section>";
 }
+// One chart tooltip for the app (13.3): text from data-tip, shown on hover and on keyboard focus, hidden on leave, blur and Esc.
+let chartTipFor = null;
+function showChartTip(mark) {
+  const tip = $("#vtip");
+  if (!tip || !mark?.isConnected) return;
+  chartTipFor?.removeAttribute("aria-describedby");
+  chartTipFor = mark;
+  tip.textContent = mark.dataset.tip;
+  mark.setAttribute("aria-describedby", "vtip");
+  tip.classList.add("open");
+  const box = mark.getBoundingClientRect(), width = tip.offsetWidth, height = tip.offsetHeight, gap = 8;
+  const x = Math.min(Math.max(gap, box.left + box.width / 2 - width / 2), window.innerWidth - width - gap);
+  const y = box.top - height - gap < gap ? box.bottom + gap : box.top - height - gap;
+  tip.style.transform = "translate(" + Math.round(x) + "px, " + Math.round(y) + "px)";
+}
+function hideChartTip() {
+  chartTipFor?.removeAttribute("aria-describedby");
+  chartTipFor = null;
+  $("#vtip")?.classList.remove("open");
+}
+document.addEventListener("mouseover", event => { const mark = event.target.closest?.("[data-tip]"); if (mark && mark !== chartTipFor) showChartTip(mark); });
+document.addEventListener("mouseout", event => {
+  const mark = event.target.closest?.("[data-tip]");
+  if (mark && mark === chartTipFor && !mark.contains(event.relatedTarget) && document.activeElement !== mark) hideChartTip();
+});
+document.addEventListener("focusin", event => { const mark = event.target.closest?.("[data-tip]"); if (mark) showChartTip(mark); });
+document.addEventListener("focusout", event => { if (event.target === chartTipFor) hideChartTip(); });
+window.addEventListener("scroll", () => { if (chartTipFor) hideChartTip(); }, { passive: true, capture: true });
+// One arrow-key handler for every group of marks (13.3): one Tab stop, arrows and Home/End move, Enter/Space click.
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && chartTipFor) { hideChartTip(); return; }
+  const group = event.target.closest?.("[data-rove]");
+  if (!group || !event.target.hasAttribute("data-rove-item")) return;
+  const items = [...group.querySelectorAll("[data-rove-item]")], index = items.indexOf(event.target);
+  const next = { ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const target = items[Math.max(0, Math.min(items.length - 1, next))];
+  for (const item of items) item.tabIndex = item === target ? 0 : -1;
+  target.focus();
+});
+// Главная: equipment bars filter the file list; the chip clears it; the site button opens the pickers.
+document.addEventListener("click", event => {
+  const bar = event.target.closest("[data-equipment]");
+  if (bar) {
+    homeEquipment = homeEquipment === bar.dataset.equipment ? null : bar.dataset.equipment;
+    render();
+    if (homeEquipment) $("#home-files-title")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    return;
+  }
+  if (event.target.closest("[data-equipment-clear]")) { homeEquipment = null; render(); $("#home-files-title")?.focus(); return; }
+  if (event.target.closest("#site-button")) {
+    const open = $(".page-head").classList.toggle("scope-open");
+    $("#site-button").setAttribute("aria-expanded", String(open));
+    if (open) { $("#facility-picker").focus(); try { $("#facility-picker").showPicker?.(); } catch { /* the focused list is enough */ } }
+  }
+});
 document.addEventListener("change", async event => {
   if (event.target.id !== "workflow-period") return;
   state.periodId = event.target.value; state.periodBeforeForecast = null;

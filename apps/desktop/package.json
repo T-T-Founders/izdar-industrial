@@ -8,6 +8,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
+    "demo": "node scripts/dev-demo.cjs",
     "check": "node scripts/check-syntax.cjs",
     "test:ui": "node scripts/smoke-accounting.cjs",
     "test": "node --test --test-concurrency=4 test/*.test.cjs",
