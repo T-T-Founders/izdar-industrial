@@ -33,7 +33,7 @@ test("upgrade faults: a failure at any statement of the schema 15 -> 17 upgrade 
         // Nothing half-upgraded: still the schema-15 content, or complete upgrade steps (each step is one
         // transaction: a fault in the schema-17 step leaves the complete schema-16 upgrade).
         const now = contents(path.join(folder, "izdar-data.sqlite"));
-        assert.ok(now === before || [16, 17].includes(JSON.parse(now).version), label + ": either untouched or upgraded");
+        assert.ok(now === before || [16, 17, 18].includes(JSON.parse(now).version), label + ": either untouched or upgraded");
         await assertUpgraded(folder, label, 2);
       } finally { await fs.rm(folder, { recursive: true, force: true }); }
     }

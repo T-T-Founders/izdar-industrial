@@ -94,3 +94,10 @@ Timezone-free `YYYY-MM-DD`. Days are exact. Months: keep the day when the target
 `ENGINE_VERSION` (`engine.cjs`) is part of every `resultDigest`. Any behaviour change (a block, parsing, ordering, tolerance or digest layout) is a NEW version with
 a new resolver; never edit a released evaluator in place (AGENTS.md "Historical compatibility"). Golden tests pin findings and digests so an accidental change fails loudly.
 Packs carry their own `version`; changing a pack changes `packHash`.
+
+## Storage and workflow (phase 2, outside this folder)
+
+Schema 18 (`src/rules-schema-v18.cjs`), store `src/rules-store.cjs` (`LocalStore.rules`), IPC `src/rules-ipc.cjs` (`izdar:rules*`), worker operations `rules.*` in `import-worker.cjs`.
+Tables `rule_packs`, `rule_datasets` (original bytes, never changed), `rule_runs` (immutable), `rule_corrections` (append-only, hash-chained per dataset) are guarded by triggers.
+A run records, per dataset, the number of corrections it used and the chain head; `replayRun(id)` re-evaluates from stored pack + bytes + those corrections and
+reports `verified` or what no longer holds (`findings_tampered`, `dataset_tampered`, `corrections_tampered`, `pack_tampered`, `result_mismatch`, `engine_version_unsupported`).

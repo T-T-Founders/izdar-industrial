@@ -21,7 +21,12 @@ const CHECKPOINT_ROWS = 1000;
 const OPERATIONS = Object.freeze({
   importCsv: true, importMapped: true, importGateway: true, remediateRow: true,
   verifyImport: false, getImport: false, previewIntake: false, previewMapping: false, previewGateway: false,
+  // Rule-pack engine (rules-store.cjs, called as store.rules.<name>): storing a table, running, correcting; replay and export read only.
+  "rules.installPack": true, "rules.addDataset": true, "rules.run": true, "rules.addCorrections": true,
+  "rules.previewDataset": false, "rules.getRun": false, "rules.replayRun": false, "rules.exportRunXlsx": false,
 });
+// The object that serves an operation: "rules.<name>" belongs to the rules store, every other name to the LocalStore.
+const handlerOf = (store, operation) => operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : [store, operation];
 
 class ImportWorker {
   /** @param options.username operator name recorded with corrections (the demo's synthetic operator), else the OS login */
@@ -109,7 +114,8 @@ if (!isMainThread) {
       if (!Object.hasOwn(OPERATIONS, operation)) throw new Error("ipc.invalidRequest");
       // Buffers arrive as plain Uint8Arrays; the store checks for Buffers.
       const input = args.map(a => a instanceof Uint8Array && !Buffer.isBuffer(a) ? Buffer.from(a.buffer, a.byteOffset, a.byteLength) : a);
-      const result = await store[operation](...input);
+      const [owner, name] = handlerOf(store, operation);
+      const result = await owner[name](...input);
       reply = { id, ok: true, result };
       // A 5000-row import adds about 1.4 MB to the WAL: after a large one it is written back and truncated.
       // A reader holding an older snapshot only makes it partial; a failure here never fails the import.
@@ -123,4 +129,4 @@ if (!isMainThread) {
     catch { parentPort.postMessage({ id, ok: false, error: "Неверный запрос", verdicts: [] }); }
   });
 }
-module.exports = { ImportWorker, OPERATIONS };
+module.exports = { ImportWorker, OPERATIONS, handlerOf };

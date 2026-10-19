@@ -40,9 +40,11 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
 const importIndex = require("./import-index-schema-v17.cjs");
+const { migrateRules, verifyRulesSchema } = require("./rules-schema-v18.cjs");
+const { RulesStore } = require("./rules-store.cjs");
 const { compactRows, rowsDigest, computeHistory } = require("./import-history.cjs");
 const intake = require("./intake-v4.cjs");
 const gateway = require("./gateway-evidence-v1.cjs");
@@ -270,6 +272,7 @@ class LocalStore {
     this.approvals = new ApprovalStore(this);
     this.forecasts = new ForecastStore(this);
     this.home = new HomeSummary(this);
+    this.rules = new RulesStore(this);
     // The import worker takes the write lock at BEGIN (its connection is not the one the main process writes on).
     this.beginSql = "BEGIN TRANSACTION";
   }
@@ -482,6 +485,10 @@ class LocalStore {
       db.close();
       throw new Error("Структура указателя импортов нарушена. Не удаляйте файл; восстановите базу из резервной копии.");
     }
+    if (version < 18) {
+      try { migrateRules(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyRulesSchema(db); } catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }

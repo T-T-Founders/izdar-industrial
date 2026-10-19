@@ -115,6 +115,37 @@ function bindDesktopApi() {
     });
     return selected.canceled ? null : selected.filePaths[0] || null;
   });
+  // Rule-pack engine: cheap reads on the main connection, everything that parses, evaluates or writes in the import worker.
+  const rules = localStore.rules, inWorker = (operation, args) => importWorker.run("rules." + operation, args);
+  require("./rules-ipc.cjs").bindRulesIpc(ipcMain, guardedVariadic, {
+    facility: facilityId => localStore._facilityForIntake(facilityId),
+    listPacks: () => rules.listPacks(), getPack: hash => rules.getPack(hash), installPack: pack => inWorker("installPack", [pack]),
+    listDatasets: facilityId => rules.listDatasets(facilityId), getDataset: id => rules.getDataset(id),
+    previewDataset: (...args) => inWorker("previewDataset", args), addDataset: (...args) => tracked("rules.addDataset", args),
+    run: (...args) => tracked("rules.run", args), listRuns: facilityId => rules.listRuns(facilityId),
+    getRun: id => inWorker("getRun", [id]), replayRun: id => inWorker("replayRun", [id]),
+    addCorrections: (...args) => inWorker("addCorrections", args), exportRunXlsx: (id, lang) => inWorker("exportRunXlsx", [id, lang]),
+  }, {
+    pick: async () => {
+      const selected = await dialog.showOpenDialog(mainWindow, {
+        title: "IZDAR — таблица для проверки / table to check", ...(DEMO ? { defaultPath: demoFolder() } : {}),
+        properties: ["openFile"], filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
+      });
+      return selected.canceled ? null : selected.filePaths[0] || null;
+    },
+    droppedPath: dropped => require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate)),
+    save: async (runId, lang, bytes) => {
+      const choice = await dialog.showSaveDialog(mainWindow, {
+        title: "IZDAR — Rule check report / Отчёт проверки",
+        defaultPath: path.join(app.getPath("documents"), "IZDAR-RULES-" + runId + "-" + lang + ".xlsx"),
+        filters: [{ name: "IZDAR report", extensions: ["xlsx"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+      });
+      if (choice.canceled || !choice.filePath) return null;
+      const selected = assertNotProtected(choice.filePath, "rules.protectedDestination"), data = Buffer.from(bytes);
+      await require("./storage.cjs").atomicWrite(selected, data);
+      return { success: true, sha256: require("node:crypto").createHash("sha256").update(data).digest("hex") };
+    },
+  });
   require("./forecast-ipc.cjs").bindForecastIpc(ipcMain, guardedVariadic, localStore.forecasts, async (revision, format, bytes) => {
     const choice = await dialog.showSaveDialog(mainWindow, {
       title: "IZDAR — Rate scenario / Сценарный прогноз",

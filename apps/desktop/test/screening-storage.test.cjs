@@ -96,7 +96,7 @@ test("schema 13 databases upgrade to the current schema without changing stored 
   store.db.run("PRAGMA user_version=13"); await store.close();
   store = await LocalStore.open(folder);
   try {
-    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 17);
+    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 18);
     assert.deepEqual(store.getImport(report.id), before);
     assert.equal(store.verifyImport(report.id).status, "verified");
     assert.ok((await fs.readdir(store.backups)).some(name => name.startsWith("before-upgrade-v13-")));

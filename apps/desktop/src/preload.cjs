@@ -79,6 +79,21 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   getForecastRun: id => invoke("getForecastRun", id),
   exportForecastRun: (id, format) => invoke("exportForecastRun", id, format),
 
+  rulesListPacks: () => invoke("rulesListPacks"),
+  rulesGetPack: hash => invoke("rulesGetPack", hash),
+  rulesInstallPack: pack => invoke("rulesInstallPack", pack),
+  rulesListDatasets: facilityId => invoke("rulesListDatasets", facilityId),
+  rulesGetDataset: id => invoke("rulesGetDataset", id),
+  rulesPickDataset: (facilityId, packHash, datasetId) => invoke("rulesPickDataset", facilityId, packHash, datasetId),
+  rulesDropDataset: (facilityId, packHash, datasetId, file) => invoke("rulesDropDataset", facilityId, packHash, datasetId, droppedPath(file)),
+  rulesCommitDataset: (token, mapping) => invoke("rulesCommitDataset", token, mapping),
+  rulesCancelDataset: token => invoke("rulesCancelDataset", token),
+  rulesRun: input => invoke("rulesRun", input),
+  rulesListRuns: facilityId => invoke("rulesListRuns", facilityId),
+  rulesGetRun: id => invoke("rulesGetRun", id),
+  rulesReplayRun: id => invoke("rulesReplayRun", id),
+  rulesAddCorrections: input => invoke("rulesAddCorrections", input),
+  rulesExportRun: (id, lang) => invoke("rulesExportRun", id, lang),
   probeNCALayer: () => invoke("probeNCALayer"),
 
 }));

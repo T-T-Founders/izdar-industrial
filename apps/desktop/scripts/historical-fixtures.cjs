@@ -1,11 +1,11 @@
 "use strict";
 /**
  * Regenerates test/fixtures/historical/desktop-v<N>.sql: databases written by the storage code of
- * every released schema (1-16), as a user of that release would have them on disk.
+ * every released schema (1-17), as a user of that release would have them on disk.
  *
  *   node scripts/historical-fixtures.cjs        (from apps/desktop, needs the git history)
  *
- * Schemas 3-16: the storage.cjs of the last commit at that schema is checked out from git into a
+ * Schemas 3-17: the storage.cjs of the last commit at that schema is checked out from git into a
  * temporary folder and driven through its own public API (companies, sites, limits, CSV/XLSX and
  * mapped imports, corrections and confirmations). Schemas 1 and 2 predate this repository's
  * Desktop history; they are built from the step-1/step-2 DDL of the first storage.cjs (7b27271)
@@ -27,7 +27,7 @@ const OUT = path.resolve(__dirname, "../test/fixtures/historical");
 const RELEASES = [
   [1, "9e1725b"], [2, "9e1725b"], [3, "9e1725b"], [4, "2f70684"], [5, "14a39a0"], [6, "9aac72c"], [7, "6fb010f"],
   [8, "75a4b7a"], [9, "87317b9"], [10, "b2f5498"], [11, "8605e32"], [12, "9eb0f71"], [13, "704fe1d"], [14, "1a86225"],
-  [15, "7651878"], [16, "7b9c8b1"],
+  [15, "7651878"], [16, "7b9c8b1"], [17, "a238089"],
 ];
 
 function checkout(commit) {
