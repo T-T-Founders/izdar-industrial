@@ -1,7 +1,7 @@
 "use strict";
 /** Strict rule-pack validation. Unknown fields or blocks are errors with a JSON path; nothing is silently ignored. */
 const { canonicalJson, sha256Hex } = require("./canonical.cjs");
-const { COLUMN_TYPES, parseValue } = require("./table.cjs");
+const { COLUMN_TYPES, DECIMAL_MODES, parseValue } = require("./table.cjs");
 
 const BLOCKS = ["required", "type", "range", "pattern", "unique", "date_order", "within_interval", "expires_within", "when_then", "lookup_exists", "lookup_missing", "reconcile", "aggregate_equals", "count_at_least"];
 const SEVERITIES = ["error", "warning", "info"];
@@ -235,13 +235,14 @@ function validateParameters(c, parameters) {
 function validatePack(pack) {
   const errors = [], datasets = new Map();
   const c = new Ctx(errors, datasets, {});
-  c.strict(pack, "$", ["id", "version", "title", "datasets", "rules"], ["schema", "description", "parameters"]);
+  c.strict(pack, "$", ["id", "version", "title", "datasets", "rules"], ["schema", "description", "parameters", "decimal"]);
   if (!isObj(pack) || ["id", "version", "title", "datasets", "rules"].some(k => !(k in pack))) return { ok: false, errors }; // unknown extra fields are reported but do not stop the walk
   if (pack.schema !== undefined && pack.schema !== "izdar.rule-pack/1") c.err("$.schema", 'must be "izdar.rule-pack/1"');
   c.id(pack.id, "$.id");
   if (typeof pack.version !== "string" || !VERSION_RE.test(pack.version)) c.err("$.version", "must match " + VERSION_RE);
   c.i18n(pack.title, "$.title");
   if (pack.description !== undefined) c.i18n(pack.description, "$.description");
+  if (pack.decimal !== undefined && !DECIMAL_MODES.includes(pack.decimal)) c.err("$.decimal", "must be one of " + DECIMAL_MODES.join("/"));
   c.parameters = validateParameters(c, pack.parameters);
 
   if (!Array.isArray(pack.datasets) || !pack.datasets.length) c.err("$.datasets", "must be a non-empty array");
@@ -254,7 +255,7 @@ function validatePack(pack) {
     if (!Array.isArray(d.columns) || !d.columns.length) c.err(path + ".columns", "must be a non-empty array");
     else d.columns.forEach((col, j) => {
       const q = path + ".columns[" + j + "]";
-      if (!c.strict(col, q, ["id", "title", "type"], ["required", "enum", "format"])) return;
+      if (!c.strict(col, q, ["id", "title", "type"], ["required", "enum", "format", "decimal"])) return;
       if (c.id(col.id, q + ".id")) { if (cols.has(col.id)) c.err(q + ".id", "duplicate column id"); else cols.set(col.id, col); }
       c.i18n(col.title, q + ".title");
       if (!COLUMN_TYPES.includes(col.type)) c.err(q + ".type", "must be one of " + COLUMN_TYPES.join("/"));
@@ -262,6 +263,10 @@ function validatePack(pack) {
       if (col.type === "enum") {
         if (!Array.isArray(col.enum) || !col.enum.length || col.enum.some(x => typeof x !== "string" || !x.trim() || x !== x.trim()) || new Set(col.enum).size !== col.enum.length) c.err(q + ".enum", "must be a non-empty array of unique trimmed strings");
       } else if ("enum" in col) c.err(q + ".enum", "only allowed for type enum");
+      if ("decimal" in col) {
+        if (col.type !== "number" && col.type !== "integer") c.err(q + ".decimal", "only allowed for number/integer");
+        else if (!DECIMAL_MODES.includes(col.decimal)) c.err(q + ".decimal", "must be one of " + DECIMAL_MODES.join("/"));
+      }
       if ("format" in col) {
         if (!DATEISH.includes(col.type)) c.err(q + ".format", "only allowed for date/datetime");
         else if (!["iso", "dmy", "any"].includes(col.format)) c.err(q + ".format", "must be iso/dmy/any");

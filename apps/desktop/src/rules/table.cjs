@@ -11,21 +11,39 @@ const { compareText } = require("./canonical.cjs");
 const COLUMN_TYPES = ["string", "number", "integer", "date", "datetime", "bool", "enum"];
 const blank = raw => raw === null || raw === undefined || (typeof raw === "string" && raw.trim() === "");
 
-const NUMBER_RE = /^([+-])?(\d{1,3}(?:[   ]\d{3})+|\d+)(?:([.,])(\d+))?$/;
+const NUMBER_RE = /^([+-])?(\d{1,3}(?:[\u00a0\u202f ]\d{3})+|\d+)(?:([.,])(\d+))?$/;
+const DECIMAL_MODES = ["auto", "comma", "dot"];
+const GROUPED = { comma: /^([+-])?(\d{1,3}(?:(?:[\u00a0\u202f ]|\.)\d{3})+|\d+)(?:,(\d+))?$/, dot: /^([+-])?(\d{1,3}(?:(?:[\u00a0\u202f ]|,)\d{3})+|\d+)(?:\.(\d+))?$/ };
 /**
- * Strict number rule. After trimming (and mapping U+2212 to "-"):
- *  - digits with at most ONE decimal separator, "." or ",": "12.5", "12,5", "-3", "+0,25", "1,234" (= 1.234);
- *  - thousands grouping only with spaces (space, NBSP, narrow NBSP), groups of exactly three digits: "1 234 567,5";
- *  - a value containing both "." and ",", or the same separator twice ("1,234.5", "1.234,5", "1,234,567") is REJECTED as
- *    ambiguous_number: it is never guessed; exponents, ".5", "5.", "NaN", "Infinity" are invalid_number.
+ * Strict number rule. After trimming (and mapping U+2212 to "-"), `mode` is "auto" (default), "comma" or "dot":
+ *  - auto: digits with at most ONE decimal separator, "." or ",": "12.5", "12,5", "-3", "+0,25"; thousands grouping only with spaces
+ *    (space, NBSP, narrow NBSP), groups of exactly three digits: "1 234 567,5". A value with exactly one separator followed by exactly
+ *    three digits whose integer part could be a thousands group ("1,234", "1.234", "12,500") is ambiguous_number: RU decimal or EN
+ *    thousands, never guessed. A "0"-leading or 4+ digit integer part ("0,125", "12345,678") cannot be a thousands group and stays decimal.
+ *    A value containing both "." and ",", or the same separator twice ("1,234.5", "1.234,5", "1,234,567"), is also ambiguous_number.
+ *  - comma: "," is the decimal separator, "." (like a space) groups thousands: "1,234" = 1.234, "1.234" = 1234, "1.234.567,5".
+ *  - dot: "." is the decimal separator, "," (like a space) groups thousands: "1,234" = 1234, "1,234.5" = 1234.5.
+ *  Exponents, ".5", "5.", "NaN", "Infinity" are invalid_number in every mode.
  * Result: canonical decimal text ("12.5", leading zeros and trailing fraction zeros removed, "-0" -> "0").
  */
-function parseNumber(raw) {
-  const text = String(raw).trim().replace(/−/g, "-");
-  const m = NUMBER_RE.exec(text);
-  if (!m) return { ok: false, code: /[.,].*[.,]/.test(text) && /^[+-]?[\d   .,]+$/.test(text) && /\d[.,]\d/.test(text) ? "ambiguous_number" : "invalid_number" };
-  const whole = m[2].replace(/[   ]/g, "").replace(/^0+(?=\d)/, ""), fraction = (m[4] || "").replace(/0+$/, "");
-  const canonical = (m[1] === "-" && (/[1-9]/.test(whole) || fraction) ? "-" : "") + whole + (fraction ? "." + fraction : "");
+function parseNumber(raw, mode = "auto") {
+  const text = String(raw).trim().replace(/\u2212/g, "-");
+  let sign, whole, fractionRaw;
+  if (mode === "comma" || mode === "dot") {
+    const m = GROUPED[mode].exec(text);
+    if (!m) return { ok: false, code: "invalid_number" };
+    [, sign, whole, fractionRaw] = m;
+    whole = whole.replace(/[\u00a0\u202f ,.]/g, "");
+  } else {
+    const m = NUMBER_RE.exec(text);
+    if (!m) return { ok: false, code: /[.,].*[.,]/.test(text) && /^[+-]?[\d\u00a0\u202f .,]+$/.test(text) && /\d[.,]\d/.test(text) ? "ambiguous_number" : "invalid_number" };
+    sign = m[1]; whole = m[2]; fractionRaw = m[4];
+    if (/^[1-9]\d{0,2}$/.test(whole) && /^\d{3}$/.test(fractionRaw || "")) return { ok: false, code: "ambiguous_number" };
+    whole = whole.replace(/[\u00a0\u202f ]/g, "");
+  }
+  whole = whole.replace(/^0+(?=\d)/, "");
+  const fraction = (fractionRaw || "").replace(/0+$/, "");
+  const canonical = (sign === "-" && (/[1-9]/.test(whole) || fraction) ? "-" : "") + whole + (fraction ? "." + fraction : "");
   return { ok: true, dec: canonical, value: Number(canonical), hadFraction: Boolean(fraction) };
 }
 
@@ -54,18 +72,19 @@ function parseDatetime(text, format) {
 const BOOL_TRUE = new Set(["true", "1", "yes", "да", "иә"]), BOOL_FALSE = new Set(["false", "0", "no", "нет", "жоқ"]);
 
 /**
- * parseValue(columnDef, raw) -> { ok: true, value, dec? } | { ok: false, code }.  A blank raw is not parsed (caller treats it as empty).
+ * parseValue(columnDef, raw, { decimal }) -> { ok: true, value, dec? } | { ok: false, code }.  A blank raw is not parsed (caller treats it as empty).
  * Typed values: number/integer -> JS number (+ exact canonical decimal in `dec`), date -> "YYYY-MM-DD",
  * datetime -> "YYYY-MM-DDTHH:MM:SS" (wall clock; a trailing Z is accepted and NOT converted), bool -> boolean, enum/string -> string.
  */
-function parseValue(column, raw) {
+function parseValue(column, raw, options = {}) {
   const text = typeof raw === "string" ? raw.trim() : typeof raw === "number" || typeof raw === "boolean" ? String(raw) : null;
   if (text === null) return { ok: false, code: "invalid_" + column.type };
   switch (column.type) {
     case "string": return { ok: true, value: text };
     case "number": case "integer": {
       if (typeof raw === "number" && !Number.isFinite(raw)) return { ok: false, code: "invalid_number" };
-      const n = parseNumber(typeof raw === "number" ? decimal.toString(decimal.fromNumber(raw)) : text);
+      // A JS number (XLSX cell) is already unambiguous: its canonical text uses "." and is parsed in dot mode.
+      const n = typeof raw === "number" ? parseNumber(decimal.toString(decimal.fromNumber(raw)), "dot") : parseNumber(text, column.decimal ?? options.decimal ?? "auto");
       if (!n.ok) return n;
       if (column.type === "integer") {
         if (n.hadFraction) return { ok: false, code: "not_integer" };
@@ -123,7 +142,7 @@ function buildTable(dataset, source, mapping = {}, options = {}) {
       raw[column.id] = cell === undefined ? null : cell;
       values[column.id] = null;
       if (blank(cell)) continue;
-      const parsed = parseValue(column, cell);
+      const parsed = parseValue(column, cell, { decimal: options.decimal });
       if (parsed.ok) { values[column.id] = parsed.value; if (parsed.dec !== undefined) dec[column.id] = parsed.dec; }
       else typeErrors.push({ row, column: column.id, raw: typeof cell === "string" ? cell : String(cell), expected: column.type, code: parsed.code });
     }
@@ -181,4 +200,4 @@ function loadXlsx(bytes, options = {}) {
   return toSource(matrix, matrix.map((_, i) => i + 1), "XLSX");
 }
 
-module.exports = { COLUMN_TYPES, blank, parseNumber, parseValue, buildTable, suggestMapping, loadCsv, loadXlsx };
+module.exports = { COLUMN_TYPES, DECIMAL_MODES, blank, parseNumber, parseValue, buildTable, suggestMapping, loadCsv, loadXlsx };

@@ -114,3 +114,15 @@ test("canonical JSON and pack hash are stable, key-order independent and content
   assert.notEqual(canonicalPackHash(mutate(p => { p.version = "1.0.1"; })), canonicalPackHash(load()));
   assert.notEqual(canonicalPackHash(mutate(p => { p.rules[3].params.max = 6; })), canonicalPackHash(load()));
 });
+
+test("decimal option: pack default and number columns only, strict values", () => {
+  const base = () => JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/rules/example-pack.json"), "utf8"));
+  const ok = base(); ok.decimal = "comma";
+  assert.deepEqual(validatePack(ok), { ok: true, errors: [] });
+  const bad = base(); bad.decimal = "semicolon";
+  assert.deepEqual(errorsOf(bad), ["$.decimal | must be one of auto/comma/dot"]);
+  const col = base(); col.datasets[0].columns.find(c => c.type === "string").decimal = "dot";
+  assert.match(errorsOf(col).join("\n"), /decimal \| only allowed for number\/integer/);
+  const num = base(); const n = num.datasets.flatMap(d => d.columns).find(c => c.type === "number" || c.type === "integer");
+  if (n) { n.decimal = "dot"; assert.deepEqual(validatePack(num), { ok: true, errors: [] }); n.decimal = "x"; assert.match(errorsOf(num).join("\n"), /must be one of auto\/comma\/dot/); }
+});

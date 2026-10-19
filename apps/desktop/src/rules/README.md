@@ -11,16 +11,16 @@ Everything here is demo-grade until a pack carries verified sources; findings ar
 | `engine.cjs` | `evaluate`, `renderMessage`, `ENGINE_VERSION` |
 | `canonical.cjs`, `decimal.cjs`, `dates.cjs` | canonical JSON/SHA-256, exact BigInt decimals, calendar math |
 
-Typical flow: `loadCsv(bytes)` / `loadXlsx(bytes)` -> `buildTable(datasetDef, source, mapping)` per dataset -> `evaluate(pack, {datasetId: table}, {runDate, parameters})`.
+Typical flow: `loadCsv(bytes)` / `loadXlsx(bytes)` -> `buildTable(datasetDef, source, mapping, { decimal: pack.decimal })` per dataset -> `evaluate(pack, {datasetId: table}, {runDate, parameters})`.
 XLSX goes through the frozen `openxml-v4.cjs` reader (values only; formulas, macros and external links are rejected there).
 
 ## Pack format (`izdar.rule-pack/1`)
 
 ```
-{ schema?, id, version, title{ru,kk,en}, description?{ru,kk,en},
+{ schema?, id, version, decimal?: auto|comma|dot, title{ru,kk,en}, description?{ru,kk,en},
   parameters?: { name: { default: number|string|boolean, configure?: bool, title?{ru,kk,en}, unit? } },
   datasets: [ { id, title{ru,kk,en}, key?: [columnId], columns: [ { id, title{ru,kk,en},
-               type: string|number|integer|date|datetime|bool|enum, required?: bool, enum?: [..], format?: iso|dmy|any } ] } ],
+               type: string|number|integer|date|datetime|bool|enum, required?: bool, enum?: [..], format?: iso|dmy|any, decimal?: auto|comma|dot } ] } ],
   rules: [ { id, block, severity: error|warning|info, dataset, params, message{ru,kk,en}, source?: { citation, verified, url? } } ] }
 ```
 
@@ -32,9 +32,12 @@ overrides are re-validated after substitution. `source.verified:false` marks an 
 ## Value parsing (table.cjs)
 
 Blank (`null`, `undefined`, whitespace) is empty, never a type error. A bad value is a `type` finding and `null` for every other block.
-* **number**: trimmed; optional sign (`+ - U+2212`); digits with at most ONE decimal separator `.` or `,` (`12,5`, `1,234` = 1.234); thousands grouping only
-  by spaces/NBSP in groups of 3 (`1 234 567,5`). Both separators or a repeated one (`1,234.5`, `1.234,5`, `1,234,567`) = `ambiguous_number` (never guessed);
-  exponents, `.5`, `5.`, `NaN` = `invalid_number`. Canonical text is exact (`dec`), arithmetic uses BigInt decimals.
+* **number**: trimmed; optional sign (`+ - U+2212`); option `decimal` per column, default from the pack (`decimal`, default `"auto"`).
+  `auto`: at most ONE separator `.` or `,` (`12,5`); a single separator followed by exactly 3 digits where the integer part could be a thousands group
+  (`1,234`, `1.234`, `12,500`) = `ambiguous_number` (RU decimal or EN thousands, never guessed; `0,125` and `12345,678` stay decimal). Thousands grouping by
+  spaces/NBSP in groups of 3 (`1 234 567,5`). Both separators or a repeated one (`1,234.5`, `1.234,5`, `1,234,567`) = `ambiguous_number`.
+  `comma`: `,` decimal, `.` or space group thousands (`1,234` = 1.234, `1.234.567,5`). `dot`: `.` decimal, `,` or space group thousands (`1,234` = 1234).
+  A JS number (XLSX cell) is never ambiguous. Exponents, `.5`, `5.`, `NaN` = `invalid_number`. Canonical text is exact (`dec`), arithmetic uses BigInt decimals.
 * **integer**: number whose fraction is all zeros (`5,0` ok, `5,1` = `not_integer`), safe-integer range.
 * **date**: `yyyy-mm-dd` or `d.m.yyyy`, calendar-validated, years 1000-9999; `yyyy-mm-ddT00:00:00Z` (XLSX serial dates) accepted. `format` iso/dmy narrows it.
 * **datetime**: `yyyy-mm-dd[T ]hh:mm[:ss]` or `d.m.yyyy hh:mm[:ss]`; wall clock, a trailing `Z` is accepted and NOT converted; offsets are rejected.

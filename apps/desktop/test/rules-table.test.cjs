@@ -8,12 +8,29 @@ const decimal = require("../src/rules/decimal.cjs");
 const { dataset } = require("./rules-helpers.cjs");
 
 test("number: strict single-separator rule with golden accept/reject table", () => {
-  const ok = { "12.5": "12.5", "12,5": "12.5", " 7 ": "7", "-3": "-3", "+0,25": "0.25", "007": "7", "1,234": "1.234", "1.50": "1.5", "-0": "0", "0,000": "0", "1 234 567,5": "1234567.5", "1 234": "1234", "−2,5": "-2.5" };
+  const ok = { "12.5": "12.5", "12,5": "12.5", " 7 ": "7", "-3": "-3", "+0,25": "0.25", "007": "7", "0,125": "0.125", "12345,678": "12345.678", "1.50": "1.5", "-0": "0", "0,000": "0", "1 234 567,5": "1234567.5", "1 234": "1234", "−2,5": "-2.5" };
   for (const [raw, canon] of Object.entries(ok)) assert.deepEqual([raw, parseNumber(raw).dec], [raw, canon]);
-  const ambiguous = ["1,234.5", "1.234,5", "1,234,567", "1.234.567"];
+  const ambiguous = ["1,234", "1.234", "999,000", "12,500", "1,234.5", "1.234,5", "1,234,567", "1.234.567"];
   for (const raw of ambiguous) assert.deepEqual([raw, parseNumber(raw).code], [raw, "ambiguous_number"]);
   const invalid = ["", "abc", "1e3", ".5", "5.", "12 34", "NaN", "Infinity", "1,", "--1", "1 2 3"];
   for (const raw of invalid) assert.deepEqual([raw, parseNumber(raw).ok, parseNumber(raw).code], [raw, false, "invalid_number"]);
+});
+
+test("number: decimal option comma/dot/auto resolves 1,234 and column/pack defaults apply", () => {
+  const cases = [["1,234", "comma", "1.234"], ["1,234", "dot", "1234"], ["1.234", "comma", "1234"], ["1.234", "dot", "1.234"], ["1,234.5", "dot", "1234.5"], ["1.234,5", "comma", "1234.5"],
+    ["1 234,5", "comma", "1234.5"], ["12,5", "comma", "12.5"], ["1.234.567,5", "comma", "1234567.5"], ["1,234,567", "dot", "1234567"], ["-1,234", "comma", "-1.234"]];
+  for (const [raw, mode, canon] of cases) assert.deepEqual([raw, mode, parseNumber(raw, mode).dec], [raw, mode, canon]);
+  for (const [raw, mode] of [["12,5", "dot"], ["1,234.5", "comma"], ["1.234,5", "dot"], ["1,23", "dot"], ["1.2.3", "comma"], ["1,2345", "dot"], ["1e3", "comma"]]) assert.deepEqual([raw, mode, parseNumber(raw, mode).ok], [raw, mode, false]);
+  assert.equal(parseNumber("1,234", "auto").code, "ambiguous_number");
+  // a JS number from an XLSX cell is never ambiguous
+  assert.equal(parseValue({ id: "c", type: "number" }, 1.234).dec, "1.234");
+  // column option beats the pack default; the pack default beats "auto"
+  const ds = { id: "d", title: {}, columns: [{ id: "a", type: "number" }, { id: "b", type: "number", decimal: "dot" }] };
+  const src = [{ a: "1,234", b: "1,234" }];
+  const auto = buildTable(ds, src, { a: "a", b: "b" });
+  assert.deepEqual([auto.rows[0].values.a, auto.rows[0].values.b, auto.typeErrors.map(e => e.column + ":" + e.code)], [null, 1234, ["a:ambiguous_number"]]);
+  const comma = buildTable(ds, src, { a: "a", b: "b" }, { decimal: "comma" });
+  assert.deepEqual([comma.rows[0].values.a, comma.rows[0].values.b, comma.typeErrors.length], [1.234, 1234, 0]);
 });
 
 test("integer, date, datetime, bool, enum, string parsing", () => {
