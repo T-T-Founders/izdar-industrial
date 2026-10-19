@@ -7,7 +7,7 @@ import { Icon } from "@/components/Icon";
 import { IntegrityPanel } from "@/components/IntegrityPanel";
 import { ReportView, type ReportTab } from "@/components/ReportView";
 import { FixScreen, type FixFilter, type FixItem } from "@/components/fix/FixScreen";
-import type { FixReport } from "@/components/fix/fix-model";
+import { earlierReadings, HISTORY_FILES, type FixReport } from "@/components/fix/fix-model";
 import { Shell } from "@/components/Shell";
 import { ErrorBanner, RowsSkeleton, StatsSkeleton, Toast } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
@@ -93,6 +93,15 @@ function ImportDetail() {
   if (!guardRef.current) guardRef.current = createVerificationGuard();
   const guard = guardRef.current;
   const loaded = report.status === "ready" ? report.data : null;
+  // Mini chart: readings of the site's files loaded before this one (existing list and report endpoints, read-only).
+  const historyKey = loaded ? loaded.facility_id + "|" + loaded.id + "|" + loaded.created_at : "";
+  const history = useRequest(async () => {
+    if (!loaded) return [];
+    const page = await withToken(tk => dataSource.listImports(tk, 50, 0, loaded.facility_id));
+    const before = page.items.filter(item => item.id !== loaded.id && item.created_at < loaded.created_at).slice(0, HISTORY_FILES);
+    const reports = await withToken(tk => Promise.all(before.map(item => dataSource.getImport(tk, item.id))));
+    return earlierReadings(loaded, reports);
+  }, [historyKey]);
   // A reloaded report (after a correction, another import) is a new state: the old manual verdict no longer describes it.
   useEffect(() => { guard.invalidate(); setVerdict({ state: "idle" }); }, [id, loaded, guard]);
   const gate = integrityGate(loaded?.integrity, verdict);
@@ -136,7 +145,7 @@ function ImportDetail() {
   const siteName = demo ? "Цементный завод, Актобе" : loaded2 ? facilities.find(f => f.id === loaded2.facility_id)?.name || "" : "";
 
   if (loaded2) return (
-    <FixScreen key={loaded2.id} report={loaded2 as FixReport} siteName={siteName} from={from} initial={filter}
+    <FixScreen key={loaded2.id} report={demo || history.status !== "ready" ? loaded2 as FixReport : { ...loaded2, history: history.data || [] }} siteName={siteName} from={from} initial={filter}
       canFix={(user?.role === "admin" || user?.role === "engineer" || Boolean(demo)) && !gate.blocked} onSave={saveFixes}
       more={<>
         {!demo && <Integrity id={id} digest={loaded2.dataset.sha256} verdict={verdict} setVerdict={setVerdict} guard={guard} blocked={gate.blocked} />}

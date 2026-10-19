@@ -179,6 +179,8 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => localStore.remediateRow(id,row,action,value,reason)));
   ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
   ipcMain.handle("izdar:importIndex", guarded(facilityId => localStore.importIndex(facilityId)));
+  ipcMain.handle("izdar:homeSummary", guarded((facilityId, periodId) => localStore.homeSummary(facilityId, periodId)));
+  ipcMain.handle("izdar:readingHistory", guarded((importId, rows) => localStore.readingHistory(importId, rows)));
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
   const reviewOf = (token, entry, sheet = null) => ({ token, ...localStore.previewIntake(entry.facilityId, entry.filename, entry.bytes, sheet) });
@@ -198,13 +200,24 @@ function bindDesktopApi() {
       });
     } finally { picking = false; }
     if (selected.canceled || !selected.filePaths[0]) return null;
+    return intakeFile(facilityId, selected.filePaths[0]);
+  }));
+  // The file dialog and a dropped file share one import path: read, review when the layout needs it, import.
+  async function intakeFile(facilityId, file) {
     pending.clear();
-    const file = selected.filePaths[0];
     const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
     const review = reviewOf(randomUUID(), entry);
     if (!review.needsReview) return { imported: await localStore.importMapped(facilityId, entry.filename, entry.bytes, review.mapping) };
     pending.clear(); pending.set(review.token, entry);
     return { review };
+  }
+  // A dropped file: the preload sends the path Electron gives for the dropped File; it is checked again here
+  // (local absolute path, .csv/.xlsx, regular file, size, not the application data) before the same import.
+  ipcMain.handle("izdar:importDropped", guarded(async (facilityId, dropped) => {
+    localStore._facilityForIntake(facilityId);
+    if (picking) return null;
+    const file = await require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate));
+    return intakeFile(facilityId, file);
   }));
   const pendingEntry = token => {
     if (typeof token !== "string" || !/^[0-9a-f-]{36}$/.test(token)) throw new Error("intake.invalidMapping");

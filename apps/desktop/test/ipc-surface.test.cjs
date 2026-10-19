@@ -27,7 +27,7 @@ const CHANNELS = {
   status: ["R", 0], organizations: ["R", 0], createOrganization: ["W", 1], facilities: ["R", 1], createFacility: ["W", 3],
   indicators: ["R", 0], facilityLimits: ["R", 1], setFacilityLimits: ["W", 2], setReportingOffset: ["W", 2],
   imports: ["R", 1], importDetails: ["R", 1], verifyImport: ["R", 1], remediateRow: ["W", 5], auditTrail: ["R", 1],
-  importIndex: ["R", 1], pickImport: ["P", 1], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
+  importIndex: ["R", 1], homeSummary: ["R", 2], readingHistory: ["R", 2], pickImport: ["P", 1], importDropped: ["W", 2], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
   cancelImport: ["T", 1], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],
   backup: ["F", 0], template: ["F", 1], getPreferences: ["R", 0], setPreferences: ["T", 1],
   listEmissionSources: ["R", 1], createEmissionSource: ["W", 1], listReportingPeriods: ["R", 1], createReportingPeriod: ["W", 1],
@@ -112,6 +112,8 @@ function loadPreload() {
   let exposed = null; const calls = [];
   const stub = {
     contextBridge: { exposeInMainWorld: (name, api) => { exposed = { name, api }; } },
+    // Electron's path of a dropped File; a probe that is not a File has none.
+    webUtils: { getPathForFile: file => (file && typeof file === "object" && typeof file.path === "string" ? file.path : "") },
     ipcRenderer: { invoke: (channel, ...args) => { calls.push({ channel, args }); return Promise.resolve(); },
       send() { throw new Error("preload must not use ipcRenderer.send"); }, on() { throw new Error("preload must not subscribe"); } },
   };
@@ -465,4 +467,74 @@ test("source-level guard: each save dialog result is checked against the protect
   assert.equal((main.match(/showOpenDialog\(/g) || []).length, 2);
   // No handler receives a path parameter from the renderer.
   assert.doesNotMatch(main, /guarded\(\s*(?:async\s*)?\(?\s*(?:file|filePath|filename|path|destination|dest|target)\b/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Drag and drop: the dropped file's path (from webUtils.getPathForFile in the preload) is checked in the
+// main process and the file goes through the same import as the dialog's choice.
+// ---------------------------------------------------------------------------------------------
+test("a dropped file is checked in the main process and imported like the dialog's choice, without a dialog", async () => {
+  const f = await ensureFixtures();
+  const header = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n";
+  const good = path.join(H.dirs.outside, "dropped.csv");
+  fs.writeFileSync(good, header + "drop-1,IPC_A,S1,2026-10-02T10:00:00Z,CO2,3,kg,reviewed\n");
+  const directory = path.join(H.dirs.outside, "folder.csv"); fs.mkdirSync(directory, { recursive: true });
+  const notes = path.join(H.dirs.outside, "notes.txt"); fs.writeFileSync(notes, header);
+  const big = path.join(H.dirs.outside, "big-drop.csv"); fs.writeFileSync(big, Buffer.alloc(3 * 1024 * 1024, 0x41));
+  const inside = path.join(H.dirs.userData, "inside.csv"); fs.writeFileSync(inside, header + "drop-2,IPC_A,S1,2026-10-02T11:00:00Z,CO2,3,kg,reviewed\n");
+  const toDatabase = path.join(H.dirs.outside, "db-link.csv"); fs.symlinkSync(H.store.path, toDatabase);
+  const toInside = path.join(H.dirs.outside, "inside-link.csv"); fs.symlinkSync(inside, toInside);
+  const refused = ["dropped.csv", "../dropped.csv", path.join("..", path.basename(H.dirs.outside), "dropped.csv"), "\\\\server\\share\\dropped.csv", "//server/share/dropped.csv",
+    path.join(H.dirs.outside, "missing.csv"), directory, notes, big, inside, toDatabase, toInside, H.store.path, good + "\u0000", "", null, 5, {}, [good], { path: good }];
+  try {
+    const before = state(H);
+    for (const candidate of refused) {
+      await assert.rejects(H.invoke("importDropped", f.facility.id, candidate), error => USER_FACING.test(error.message), String(candidate));
+      assert.deepEqual(state(H), before, String(candidate));
+    }
+    await assert.rejects(H.invoke("importDropped", "missing-site", good), /Площадка не найдена/);
+    await assert.rejects(H.invoke("importDropped", f.facility.id), /invalidRequest|Неверный запрос/);
+    await assert.rejects(H.invoke("importDropped", f.facility.id, good, good), /invalidRequest|Неверный запрос/);
+    assert.deepEqual(state(H), before);
+    const opened = H.dialog.open.length;
+    const result = await H.invoke("importDropped", f.facility.id, good);
+    assert.ok(result.imported?.id, "the dropped file was not imported");
+    assert.equal(H.dialog.open.length, opened, "no file dialog for a dropped file");
+    const detail = H.store.getImport(result.imported.id);
+    assert.equal(detail.dataset.filename, "dropped.csv");
+    assert.equal(detail.dataset.sha256, sha(fs.readFileSync(good)));
+    // The same bytes again are the same import, refused as by the dialog.
+    await assert.rejects(H.invoke("importDropped", f.facility.id, good), error => USER_FACING.test(error.message));
+  } finally {
+    for (const file of [toDatabase, toInside, inside]) fs.rmSync(file, { force: true });
+  }
+});
+
+test("source-level guard: the dropped path is checked before the shared import reads it", () => {
+  const main = fs.readFileSync(path.join(DESKTOP, "src", "main.cjs"), "utf8");
+  const start = main.indexOf('ipcMain.handle("izdar:importDropped"'), handler = main.slice(start, main.indexOf("}));", start));
+  assert.ok(start > 0);
+  const check = handler.indexOf("droppedTablePath(dropped,"), read = handler.indexOf("intakeFile(facilityId, file)");
+  assert.ok(check > 0 && read > check, "droppedTablePath must run before intakeFile");
+  assert.match(handler, /isDatabasePath\(candidate\) \|\| localStore\.isInsideDataFolder\(candidate\)/);
+  // The preload sends only what Electron reports for a dropped File, never a path given by the page.
+  const preload = fs.readFileSync(path.join(DESKTOP, "src", "preload.cjs"), "utf8");
+  assert.match(preload, /importDropped: \(facilityId, file\) => invoke\("importDropped", facilityId, droppedPath\(file\)\)/);
+  assert.match(preload, /webUtils\.getPathForFile\(file\)/);
+});
+
+test("Главная and mini-chart channels answer from stored data and write nothing", async () => {
+  const f = await ensureFixtures();
+  const before = state(H);
+  const home = await H.invoke("homeSummary", f.facility.id, null);
+  assert.equal(home.facility_id, f.facility.id);
+  assert.ok(Array.isArray(home.equipment) && Array.isArray(home.files) && Array.isArray(home.limits));
+  assert.ok(home.files.some(file => file.id === f.importId));
+  const history = await H.invoke("readingHistory", f.importId, [2]);
+  assert.deepEqual(Object.keys(history), ["2"]);
+  assert.deepEqual(state(H), before);
+  await assert.rejects(H.invoke("homeSummary", f.facility.id, "missing-period"), /Период не найден/);
+  await assert.rejects(H.invoke("readingHistory", f.importId, [1]), /Неверный запрос/);
+  await assert.rejects(H.invoke("readingHistory", f.importId, "2"), /Неверный запрос/);
+  assert.deepEqual(state(H), before);
 });

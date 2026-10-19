@@ -4,7 +4,7 @@ const api = window.izdar;
 const { t, formatNumber: fmt, formatDecimal, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
   view: "overview", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], importIndex: [], detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
+  imports: [], importIndex: [], home: null, detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false, gatewayReview: null, gatewayBusy: false,
   forecastRuns: [], forecastDraft: null, forecastBusy: false, forecastCoreId: "",
@@ -287,7 +287,7 @@ async function reload() {
     const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
     const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
     const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
-    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId)]):[[],[],{limits:[]},[],[],[],[],[]];
+    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex,home]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId),api.homeSummary(facilityId,null).catch(()=>null)]):[[],[],{limits:[]},[],[],[],[],[],null];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     // Without a choice yet, open the most recently finished period: that is where the work is.
     const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
@@ -297,7 +297,7 @@ async function reload() {
     // Until a substance is chosen, the coverage check starts with one the site's files contain.
     const siteIndicators=new Set(importIndex.flatMap(item=>item.indicators));
     const coverageIndicator=state.coverageChosen||!siteIndicators.size||siteIndicators.has(state.coverageIndicator)?state.coverageIndicator:indicators.find(i=>siteIndicators.has(i))||state.coverageIndicator;
-    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
+    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,home,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
       coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
@@ -533,13 +533,6 @@ function userBlock() {
   $("#user-name").textContent = role; $("#user-name").title = role;
   $("#user-role").textContent = org; $("#user-role").title = org;
 }
-// «Дополнительная ИИ-проверка»: kept as a UI preference only, off by default; nothing is sent anywhere.
-const AI_CHECK_KEY = "izdar.aiCheck";
-function aiCheckChosen() { try { return localStorage.getItem(AI_CHECK_KEY) === "on"; } catch { return false; } }
-document.addEventListener("change", event => {
-  if (event.target.id !== "ai-check") return;
-  try { localStorage.setItem(AI_CHECK_KEY, event.target.checked ? "on" : "off"); } catch { /* the choice lasts for this window */ }
-});
 
 // Dialog «Как проверяются файлы» (12.9): focus moves in and is kept inside; Esc or the scrim closes it; focus goes back.
 let dialogReturn = null;
@@ -550,9 +543,8 @@ function openChecksDialog() {
   scrim.className = "scrim"; scrim.id = "dialog-scrim";
   scrim.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">' + html(t("ui.howFilesChecked")) +
     "</h2><p>" + html(t("dialog.checks.intro")) + "</p><ul><li>" + html(t("dialog.checks.format")) + "</li><li>" + html(t("dialog.checks.dates")) + "</li><li>" +
-    html(t("dialog.checks.units")) + "</li><li>" + html(t("dialog.checks.duplicates")) + "</li></ul><p>" + html(t("dialog.checks.ai")) + "</p>" +
-    '<div class="dialog-actions"><button type="button" class="btn secondary" data-dialog-settings>' + html(t("dialog.checks.settings")) +
-    '</button><button type="button" class="btn primary" data-dialog-close>' + html(t("dialog.checks.ok")) + "</button></div></div>";
+    html(t("dialog.checks.units")) + "</li><li>" + html(t("dialog.checks.duplicates")) + "</li></ul>" +
+    '<div class="dialog-actions"><button type="button" class="btn primary" data-dialog-close>' + html(t("dialog.checks.ok")) + "</button></div></div>";
   document.body.append(scrim);
   $(".layout").inert = true;
   scrim.querySelector("[data-dialog-close]").focus();
@@ -567,11 +559,6 @@ function closeDialog(restore = true) {
 document.addEventListener("click", event => {
   if (event.target.closest('[data-dialog="checks"]')) { openChecksDialog(); return; }
   if (event.target.closest("[data-dialog-close]") || event.target.id === "dialog-scrim") { closeDialog(); return; }
-  if (event.target.closest("[data-dialog-settings]")) {
-    closeDialog(false); setPage("organizations");
-    $("#ai-check")?.focus();
-    return;
-  }
   if (event.target.closest("[data-upload-dismiss]")) { state.uploadCard = null; render(); return; }
   if (state.uploadCard && (event.target.closest('[data-action="import"]') || event.target.closest("#import-button"))) { state.uploadCard = null; render(); }
 });
@@ -612,19 +599,17 @@ window.addEventListener("drop", event => {
   showDropzone(false);
   if (open) droppedFile(event.dataTransfer?.files?.[0]).catch(error => notify(errorText(error, t("msg.openFailed")), true));
 });
-/** Display-only check of a dropped file before the usual import; the limits stay where they are (main process). */
+/** A dropped file: the limits are shown first (17.6), then it is imported as if chosen in the dialog; the main process checks it again. */
 async function droppedFile(file) {
   if (!file || importing) return;
-  if (!/\.(csv|xlsx|txt)$/i.test(file.name)) { notify(t("upload.wrongType"), true); return; }
+  if (!/\.(csv|xlsx)$/i.test(file.name)) { notify(t("upload.wrongType"), true); return; }
   if (file.size > UPLOAD_LIMIT_BYTES) { state.uploadCard = { view: state.view, kind: "size", name: file.name, bytes: file.size }; render(); return; }
   if (/\.(csv|txt)$/i.test(file.name)) {
     const lines = (await file.text()).split(/\r\n|\n|\r/).filter(line => line.trim()).length;
     if (lines > UPLOAD_LIMIT_ROWS + UPLOAD_HEADER_SCAN) { state.uploadCard = { view: state.view, kind: "rows", name: file.name, rows: lines - 1 }; render(); return; }
   }
-  // The renderer cannot hand file bytes to the import (preload exposes only pickImport): the same
-  // system dialog opens, as for the button. Passing the dropped file needs an IPC change (owner decision).
   state.uploadCard = null;
-  await importFile();
+  await importFile(file);
 }
 
 // A failed integrity check is shown above the numbers it concerns, not behind a button.
@@ -654,8 +639,8 @@ function reportTable(imports) {
     ).join("") + "</tbody></table></div>";
 }
 
-// ---- Главная (SCREENS.md 17) and its charts (DESIGN.md 13). Display only: built from the loaded `state`, no new `api` calls. ----
-/** «Близко к лимиту» starts at 90% of the period limit. Owner decision pending (00-RULES.md 26, item 6в): change it only here. */
+// ---- Главная (SCREENS.md 17) and its charts (DESIGN.md 13). Display only: built from the loaded `state` (incl. the read-only `state.home`). ----
+/** «Близко к лимиту» starts at 90% of the period limit (owner decision, 00-RULES.md 26, item 6в): change it only here. */
 const NEAR_LIMIT = 0.9;
 const MASS_TO_KG = { kg: 1, g: 0.001, t: 1000 };
 const DAY_MS = 86400000;
@@ -681,10 +666,18 @@ function homeDeadline(now = Date.now()) {
   const total = Math.round((last - first) / DAY_MS) + 1;
   return { period: period.name, total, passed: Math.min(total, Math.max(0, Math.round((today - first) / DAY_MS) + 1)), left: Math.max(0, Math.round((last - today) / DAY_MS)), due: last };
 }
-/** Period-mass limits compared by an already opened calculation of this period (state.coreResult); nothing is fetched for the Главная. */
-function homeLimits() {
+/**
+ * Period-mass limits of the Главная: the comparisons of calculations already stored for the period (state.home, read-only
+ * from the main process), else those of a calculation opened on «Расчёт» (state.coreResult). Nothing is calculated here.
+ */
+function homeLimits(home = homeSummary()) {
+  const stored = home?.limits || [];
+  if (stored.length) {
+    const sources = new Set(stored.map(l => l.source));
+    return stored.map(l => ({ id: l.id, name: sources.size > 1 && l.source ? l.name + " · " + l.source : l.name, emitted: l.emitted_kg / 1000, limit: l.limit_kg / 1000 }));
+  }
   const run = state.coreResult, result = run?.result;
-  if (!result || result.input_manifest?.period?.id !== state.periodId) return null;
+  if (!result || ![state.periodId, home?.period?.id].includes(result.input_manifest?.period?.id)) return null;
   const substance = result.input_manifest.catalog?.payload?.name || "";
   const rows = (result.limit_status || []).map(status => {
     const limit = state.coreRevisions.find(r => r.id === status.revision_id)?.payload;
@@ -694,24 +687,49 @@ function homeLimits() {
   }).filter(Boolean);
   return rows.length ? rows : null;
 }
+/** The read-only summary of the chosen site (days, equipment, rows to fix, stored limits), when it belongs to that site. */
+const homeSummary = () => state.home && state.home.facility_id === state.facilityId ? state.home : null;
+/** «Строка 14 — показание в мг, нужно в г/с»: the row as the plant file numbers it and the short text of its first finding (as on «Исправить»). */
+function homeProblemLine(p) {
+  const value = String(p.value ?? ""), unit = String(p.unit ?? ""), read = p.field === "value" ? readUnitValue(value, unit) : null;
+  const text = read ? t("fix.what.unit", { from: fixUnit(read.partial ? read.from.replace("/s", "") : read.from), to: fixUnit(unit) }) :
+    p.field === "value" && !value.trim() ? cellText("empty") : p.field === "unit" && !unit.trim() ? cellText("no_unit") : cellText(p.code, value);
+  return t("issues.row", { n: fmt(p.file_row) }) + " — " + text;
+}
+const capitalized = text => text.charAt(0).toLocaleUpperCase(homeLocale()) + text.slice(1);
+/** «1–18 октября», or «28 сентября – 3 октября» across months. */
+function homeRange(range) {
+  if (!range) return "";
+  const [y1, m1, d1] = range.from.split("-").map(Number), [y2, m2, d2] = range.to.split("-").map(Number);
+  return y1 === y2 && m1 === m2 ? dayRange(y1, m1 - 1, d1, d2) : dayMonth(y1, m1 - 1, d1) + " – " + dayMonth(y2, m2 - 1, d2);
+}
 /**
- * Everything the Главная shows, from the loaded state. A part whose data the state does not hold is null and
- * its block is not drawn (00-RULES.md 26, items 3–6): row dates for the calendar and «gaps», rows per equipment.
+ * Everything the Главная shows. Files come from the loaded list; days, equipment, the rows to fix and the stored limit
+ * results from the read-only summary of the main process (state.home). A part without data is null and its block is not drawn.
  */
 function homeModel() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId), site = sites.find(f => f.id === state.facilityId);
-  const period = state.periods.find(p => p.id === state.periodId);
-  const files = state.imports.map(r => ({ id: r.id, name: r.dataset.filename, date: siteDay(Date.parse(r.created_at), state.reportingOffset ?? 300), rows: Number(r.summary?.rows) || 0, bad: badRows(r.summary), equipment: [] }));
-  const limits = homeLimits(), over = limits?.find(l => l.emitted > l.limit);
+  const h = homeSummary(), equipmentOf = new Map((h?.files || []).map(f => [f.id, f.sources]));
+  const c = h?.calendar || null, monthLabel = c ? capitalized(new Intl.DateTimeFormat(homeLocale(), { month: "long", timeZone: "UTC" }).format(Date.UTC(c.year, c.month, 1))) + " " + c.year : "";
+  const periodName = h?.period?.name || monthLabel || state.periods.find(p => p.id === state.periodId)?.name || "";
+  const files = state.imports.map(r => ({ id: r.id, name: r.dataset.filename, date: siteDay(Date.parse(r.created_at), state.reportingOffset ?? 300), rows: Number(r.summary?.rows) || 0, bad: badRows(r.summary), equipment: equipmentOf.get(r.id) || [] }));
+  const limits = homeLimits(h), over = limits?.find(l => l.emitted > l.limit);
+  // Stored limit results may belong to the latest finished period (the running one is not fully covered yet): named then.
+  const limitsPeriod = h?.limits?.length && h.limits_period && h.limits_period.id !== h.period?.id ? h.limits_period.name || "" : "";
   const withIssues = files.find(f => f.bad > 0);
-  const scene = !files.length ? "empty" : over ? "over" : withIssues ? "issues" : "ok";
+  const issues = h?.issues ? { fileId: h.issues.fileId, file: h.issues.file, rows: h.issues.rows, lines: h.issues.lines.map(homeProblemLine) } :
+    withIssues ? { fileId: withIssues.id, file: withIssues.name, rows: withIssues.bad, lines: [] } : null;
+  const gapDays = c ? c.days.filter(d => d.state === "gap") : [];
+  const missing = [...new Set(gapDays.flatMap(d => d.missing || []))];
+  const gaps = gapDays.length ? { equipment: missing.slice(0, 3).join(", ") + (missing.length > 3 ? " …" : ""), days: gapDays.map(d => d.d), year: c.year, month: c.month } : null;
+  const scene = !files.length ? "empty" : over ? "over" : issues ? "issues" : gaps ? "gaps" : "ok";
   return {
-    name: "", site: site?.name || "", sites: sites.length + (state.organizations.length > 1 ? 1 : 0), scene,
-    issues: withIssues ? { fileId: withIssues.id, file: withIssues.name, rows: withIssues.bad, lines: [] } : null,
-    over: over ? { substance: over.name, emitted: over.emitted, limit: over.limit, period: period?.name || "" } : null,
-    ok: { period: period?.name || "", files: files.length, rows: files.reduce((sum, f) => sum + f.rows, 0) },
-    deadline: homeDeadline(), month: period?.name || "", range: period?.name || "",
-    calendar: null, equipment: null, limits, files,
+    name: "", site: site?.name || "", sites: sites.length + (state.organizations.length > 1 ? 1 : 0), scene, issues, gaps,
+    over: over ? { substance: over.name, emitted: over.emitted, limit: over.limit, period: limitsPeriod || periodName } : null, limitsPeriod,
+    ok: { period: periodName, files: files.length, rows: files.reduce((sum, f) => sum + f.rows, 0) },
+    deadline: homeDeadline(), month: monthLabel || periodName, range: homeRange(h?.range) || periodName,
+    calendar: c ? { year: c.year, month: c.month, days: c.days.map(d => ({ ...d, missing: (d.missing || []).join(", ") })) } : null,
+    equipment: h?.equipment?.length ? h.equipment : null, limits, files,
   };
 }
 // A development demo (scripts/home-demo.js, never packaged) may replace the model; production has none.
@@ -807,14 +825,14 @@ function homeLimitsChart(m) {
   const max = Math.max(1.25, ...m.limits.map(l => l.emitted / l.limit));
   const bars = m.limits.map(l => {
     const p = l.emitted / l.limit, percent = Math.round(p * 100), tone = p > 1 ? "danger" : p >= NEAR_LIMIT ? "warn" : "ok";
-    const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
+    const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.limitsPeriod || m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
     // A substance with a file opens «Исправить» with every row of that substance (18.1).
     const target = l.fileId && l.indicator ? 'data-open="' + html(l.fileId) + '" data-fix-sub="' + html(l.indicator) + '" data-fix-sub-name="' + html(l.name) + '"' : l.substance ? 'data-nav="imports"' : 'data-nav="core"';
     return '<li><button type="button" class="hbar lbar ' + tone + '" data-limit="' + html(l.id) + '" ' + target + ' aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><span class="hbar-top"><span class="hbar-name">' + html(l.name) + '</span><span class="hbar-note">' +
       (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + fmt(percent) + "%</b> · " + html(t("chart.lim.amount", { x: tonnes(l.emitted), limit: tonnes(l.limit) })) + "</span></span>" +
       '<span class="hbar-track"><i class="seg ' + tone + '" data-w="' + Math.min(p, max) / max * 100 + '"></i><span class="lbar-mark" data-left="' + 100 / max + '"></span></span></button></li>';
   }).join("");
-  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title")) + '</h3><span class="lim-key" aria-hidden="true"><i></i>' +
+  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title") + (m.limitsPeriod ? " · " + m.limitsPeriod : "")) + '</h3><span class="lim-key" aria-hidden="true"><i></i>' +
     html(t("chart.lim.key")) + '</span></div><ul class="hbars">' + bars + "</ul></section>";
 }
 /** «Последние файлы» (17.5): four newest, or every file with the chosen equipment. */
@@ -1058,10 +1076,7 @@ function organizationsView() {
       state.limits.map((l, i) => "<tr><td>" + html(l.indicator) + '</td><td class="mono">' + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
       '</td><td class="num"><button type="button" class="link" data-limit-remove="' + i + '">' + html(t("limits.remove")) + "</button></td></tr>").join("") +
       "</tbody></table></div>" : "") +
-    "</div>" : "") +
-    // UI preference only: the AI check itself is not connected (owner decision, see DESIGN.md 26 p. 7).
-    '<div class="panel" id="file-checks"><h2>' + html(t("settings.checks")) + '</h2><label class="check two-line"><input type="checkbox" id="ai-check"' +
-    (aiCheckChosen() ? " checked" : "") + " /><span><strong>" + html(t("settings.aiCheck")) + "</strong><small>" + html(t("settings.aiCheckHint")) + "</small></span></label></div>";
+    "</div>" : "");
 }
 
 const templateAction =() => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
@@ -1351,16 +1366,41 @@ function fixPanel(row, v) {
     (!row.error ? '<button type="button" class="btn ghost" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button>" : "") + confirm + "</div>" +
     (message ? '<p class="field-error" id="fix-err-' + r + '">' + icon("triangle-alert", 16) + "<span>" + html(message) + "</span></p>" : "") + "</div>";
 }
+// Readings of the site's earlier files for the mini charts: asked from the main process (read-only) for the rows on screen.
+const fixHistory = { id: null, rows: new Map(), asked: new Set() };
+function fixHistoryReset(id = null) { Object.assign(fixHistory, { id, rows: new Map(), asked: new Set() }); }
+function fixHistoryFor(r, row) {
+  if (r.history) return r.history; // the development demo carries its own
+  return fixHistory.id === r.id ? fixHistory.rows.get(row) || [] : [];
+}
+function loadFixHistory(r, rows) {
+  if (r.demo || r.history || typeof api?.readingHistory !== "function") return;
+  if (fixHistory.id !== r.id) fixHistoryReset(r.id);
+  const wanted = rows.filter(row => !fixHistory.asked.has(row)).slice(0, 200);
+  if (!wanted.length) return;
+  for (const row of wanted) fixHistory.asked.add(row);
+  const id = r.id;
+  api.readingHistory(id, wanted).then(found => {
+    if (fixHistory.id !== id) return;
+    for (const row of wanted) fixHistory.rows.set(row, Array.isArray(found?.[row]) ? found[row] : []);
+    if (state.view !== "details" || state.detail?.id !== id || !wanted.some(row => fixHistory.rows.get(row).length)) return;
+    // Redraw with the charts; the field being typed in keeps focus and caret.
+    const active = document.activeElement, focus = active?.dataset?.fixFocus, caret = active?.selectionStart ?? null;
+    render();
+    const again = focus ? document.querySelector('[data-fix-focus="' + focus + '"]') : null;
+    if (again && active !== document.body) { again.focus({ preventScroll: true }); if (caret !== null && again.setSelectionRange) again.setSelectionRange(caret, caret); }
+  }).catch(() => { for (const row of wanted) fixHistory.asked.delete(row); });
+}
 /** Mini chart (18.4): the readings before this one for the same equipment and substance, the usual range and the suspect point. */
 function fixMini(row, v, r, fileRow) {
   const rec = row.rec, column = rec.unit, at = Date.parse(rec.observed_at_utc);
   const convert = (value, unit) => unit === column ? value : FIX_MASS[unit] !== undefined && FIX_MASS[column] !== undefined ? value * FIX_MASS[unit] / FIX_MASS[column] :
     FIX_RATE[unit] !== undefined && FIX_RATE[column] !== undefined ? value * FIX_RATE[unit] / FIX_RATE[column] : null;
-  // This file first; rows of earlier files only when the screen holds them (00-RULES.md 26, item 5: fetching them is an owner decision).
+  // This file first, then readings of the site's earlier files (readingHistory, up to 30 before this row's time).
   const own = v.rows.filter(o => o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !v.open(o))
     .map(o => { const pending = fixState.pending.get(o.rec.row), number = plainNumber(pending?.action === "replace" ? pending.value : o.rec.value);
       return { at: Date.parse(o.rec.observed_at_utc), row: o.rec.row, value: number === null ? null : convert(number, o.rec.unit), file: null }; });
-  const earlier = (r.history || []).filter(h => h.source_id === rec.source_id && h.indicator === rec.indicator)
+  const earlier = fixHistoryFor(r, rec.row).filter(h => h.source_id === rec.source_id && h.indicator === rec.indicator)
     .map(h => { const number = plainNumber(h.value); return { at: Date.parse(h.observed_at_utc), row: null, value: number === null ? null : convert(number, h.unit), file: h.file }; });
   const history = [...earlier, ...own].filter(p => Number.isFinite(p.value) && (!Number.isFinite(at) || p.at <= at) && (Number.isFinite(at) || p.row < rec.row))
     .sort((a, b) => a.at - b.at || (a.row ?? 0) - (b.row ?? 0)).slice(-29);
@@ -1418,6 +1458,7 @@ function detailsView() {
   const v = fixView(r), list = v.list, maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1);
   if (state.recordPage > maxPage) state.recordPage = maxPage;
   const start = state.recordPage * FIX_PAGE, paged = list.slice(start, start + FIX_PAGE);
+  loadFixHistory(r, paged.filter(row => v.open(row) && (row.kind === "unit" || row.kind === "value")).map(row => row.rec.row));
   const th = (key, cls, vars) => '<th scope="col" class="' + cls + '">' + html(t(key, vars)) + "</th>";
   const body = paged.map(row => {
     const rec = row.rec, c = fixCells(row, v), panel = (v.open(row) && !(row.kind === "upload" && row.field === "observed_at_utc")) || (rec.row === state.fixRow && !row.error && !fixState.pending.has(rec.row));
@@ -1695,7 +1736,7 @@ async function openDetails(id) {
   try {
     const detail = await api.importDetails(id);
     if (!current() || detail.facility_id !== facility) return;
-    state.detail = detail;
+    state.detail = detail; fixHistoryReset(detail.id);
     // The full check ran with this read: the list shows the same verdict.
     const listed = state.imports.find(item => item.id === id);
     if (listed && detail.integrity) listed.integrity = detail.integrity;
@@ -1732,7 +1773,8 @@ async function run(action, successKey, form = null) {
 }
 
 let importing = false;
-async function importFile() {
+/** «Загрузить таблицу» opens the file dialog; a dropped `file` goes through the same import without it. */
+async function importFile(dropped = null) {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
   if (importing) return;
   importing = true;
@@ -1741,7 +1783,7 @@ async function importFile() {
   const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
   const current = () => facility === state.facilityId && navigation === navigationSequence && sequence === reloadSequence;
   try {
-    const picked = await api.pickImport(facility);
+    const picked = dropped ? await api.importDropped(facility, dropped) : await api.pickImport(facility);
     if (!picked) return;
     if (!current()) { if (picked.review) await api.cancelImport(picked.review.token); return; }
     if (picked.imported) {

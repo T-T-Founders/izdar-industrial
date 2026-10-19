@@ -9,8 +9,27 @@ const TOKENS: Record<string, string> = { "мг/с": "mg/s", "mg/s": "mg/s", "г/
   "мг": "mg", "mg": "mg", "г": "g", "g": "g", "кг": "kg", "kg": "kg", "т": "t", "t": "t" };
 export const ZONES = [300, 360, 240, 180] as const;
 
-/** Rows of earlier files of the same site, when the page holds them (00-RULES.md 26, item 5); production loads none. */
+/** Readings of earlier files of the same site for the mini chart (read through the existing import endpoints). */
 export interface EarlierReading { file: string; source_id: string; indicator: string; observed_at_utc: string; value: string; unit: string }
+/** Files loaded before the open one whose reports the mini chart reads (newest first). */
+export const HISTORY_FILES = 6;
+
+/**
+ * Accepted readings of the site's files loaded before `current` (only reports whose stored state passed the integrity
+ * check), one per equipment, substance and instant (the newest file's), in time order. The chart takes the 29 before a row.
+ */
+export function earlierReadings(current: Pick<ImportReport, "id" | "created_at">, reports: ImportReport[]): EarlierReading[] {
+  const earlier = reports.filter(r => r.id !== current.id && r.created_at < current.created_at && r.integrity?.status !== "mismatch")
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+  const seen = new Set<string>(), out: (EarlierReading & { at: number })[] = [];
+  for (const r of earlier) for (const x of r.records) {
+    const at = Date.parse(x.observed_at_utc), key = x.source_id + "\u0000" + x.indicator + "\u0000" + at;
+    if (x.quality === "error" || x.status === "rejected" || !Number.isFinite(at) || seen.has(key)) continue;
+    seen.add(key);
+    out.push({ file: r.dataset.filename, source_id: x.source_id, indicator: x.indicator, observed_at_utc: x.observed_at_utc, value: x.value, unit: x.unit, at });
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...reading }) => reading);
+}
 export type FixReport = ImportReport & { history?: EarlierReading[]; demo?: boolean };
 export interface Pending { action: "replace" | "confirm"; value: string }
 export type Kind = "unit" | "value" | "upload";

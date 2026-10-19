@@ -1,10 +1,10 @@
 "use client";
 
-// Главная (SCREENS.md 17): built only from the newest files and the newest report this page already loads.
+// Главная (SCREENS.md 17): built from the newest files of the site and their stored reports (existing API, read-only).
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarChart, ChartTip, EquipmentChart, LimitsChart, ScaleFill, usePlural } from "@/components/charts/HomeCharts";
-import { dayList, homeModel, pluralForm, shortDate, tonnes, type HomeModel } from "@/components/charts/home-model";
+import { dayList, homeCoverage, homeModel, pluralForm, shortDate, tonnes, type HomeModel } from "@/components/charts/home-model";
 import { Icon, type IconName } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
 import { EmptyState, ErrorBanner, StatsSkeleton, StatusPill, TrustBanner } from "@/components/ui";
@@ -15,6 +15,9 @@ import { useSession } from "@/lib/session";
 import { useRequest } from "@/lib/use-request";
 
 // «Исправить» and «ещё N» open the file on «Исправить» with «Только строки с ошибками» on (18.1); the demo file keeps its flag.
+// Files whose reports the Главная reads. When the month holds more files than this, the calendar and «Где проблемы?» are
+// not drawn: a file that was not read would look like a gap (homeCoverage).
+const HOME_FILES = 12;
 const fileHref = (id: string | null, fix = false) => (id ? `/imports/${id}?from=overview${fix ? "&filter=errors" : ""}${id === "demo" ? "&demo=1" : ""}` : "/imports");
 
 function StepCard({ m, canImport }: { m: HomeModel; canImport: boolean }) {
@@ -131,14 +134,17 @@ export default function WorkspacePage() {
 
   const list = useRequest(async () => {
     if (!facilityId) return null;
-    return withToken(tk => dataSource.listImports(tk, 5, 0, facilityId));
+    return withToken(tk => dataSource.listImports(tk, HOME_FILES, 0, facilityId));
   }, [facilityId]);
-  const latestId = list.status === "ready" && list.data?.items.length ? list.data.items[0].id : null;
-  const latest = useRequest(async () => (latestId ? withToken(tk => dataSource.getImport(tk, latestId)) : null), [latestId]);
+  // The stored reports of the newest files: rows per day and per equipment for the calendar and «Где проблемы?».
+  const ids = list.status === "ready" && list.data ? list.data.items.map(item => item.id).join(",") : "";
+  const latest = useRequest(async () => (ids ? withToken(tk => Promise.all(ids.split(",").map(id => dataSource.getImport(tk, id)))) : null), [ids]);
+  const reports = latest.status === "ready" ? latest.data : null;
 
   const ready = list.status === "ready" && latest.status !== "loading";
+  const coverage = reports && list.status === "ready" && list.data ? homeCoverage(reports, list.data.total) : null;
   const m: HomeModel | null = demo ? demo(lang) : facilityId && ready && list.data
-    ? homeModel(list.data.items, latest.status === "ready" ? latest.data : null, (row, code, message) => t("home.issues.line", { row: number(row), text: issueText(code, message) })) : null;
+    ? homeModel(list.data.items, reports?.find(r => (r.summary.invalid_rows ?? r.summary.errors) > 0) || null, (row, code, message) => t("home.issues.line", { row: number(row), text: issueText(code, message) }), { coverage, lang }) : null;
   useEffect(() => { if (chosen && !m?.equipment?.some(e => e.id === chosen)) setChosen(null); }, [chosen, m]);
   const choose = (id: string | null) => {
     setChosen(id);

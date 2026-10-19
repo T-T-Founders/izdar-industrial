@@ -38,6 +38,7 @@ const { migrateFinance, verifyFinance } = require("./finance-schema.cjs");
 const { ApprovalStore } = require("./approval-store.cjs");
 const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs");
 const { ForecastStore } = require("./forecast-store.cjs");
+const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
 const SCHEMA_VERSION = 16;
 const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
@@ -254,6 +255,7 @@ class LocalStore {
     this.finance = new FinanceStore(this);
     this.approvals = new ApprovalStore(this);
     this.forecasts = new ForecastStore(this);
+    this.home = new HomeSummary(this);
   }
   static async open(directory) {
     const folder = path.resolve(directory);
@@ -1133,6 +1135,10 @@ class LocalStore {
       return { id: row.id, source_rows: this._sourceRows(row.id), indicators: Array.isArray(totals) ? totals.map(t => t.indicator) : [] };
     });
   }
+  /** Read-only: what the Главная shows for a site (days, equipment, rows to fix, stored limit results); see home-summary.cjs. */
+  homeSummary(facilityId, periodId) { return this.home.homeSummary(facilityId, periodId); }
+  /** Read-only: earlier readings of the same equipment and substance for rows of an import (mini chart of «Исправить»). */
+  readingHistory(importId, rows) { return this.home.readingHistory(importId, rows); }
   // Corrections carry the file name and the row number as the plant file shows it.
   auditTrail(facilityId=null) {
     return this.imports(facilityId).flatMap(r=>{

@@ -1,7 +1,9 @@
 "use strict";
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 // Deliberately expose fixed, narrow methods; remote websites cannot call arbitrary IPC.
 const invoke = (channel, ...args) => ipcRenderer.invoke("izdar:" + channel, ...args);
+// The path of a File dropped on the window, as Electron knows it; "" for anything that is not a file on disk.
+const droppedPath = file => { try { return webUtils.getPathForFile(file) || ""; } catch { return ""; } };
 contextBridge.exposeInMainWorld("izdar", Object.freeze({
   status: () => invoke("status"),
   organizations: () => invoke("organizations"),
@@ -18,7 +20,10 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   remediateRow: (id,row,action,value,reason) => invoke("remediateRow",id,row,action,value,reason),
   auditTrail: facilityId => invoke("auditTrail",facilityId),
   importIndex: facilityId => invoke("importIndex", facilityId),
+  homeSummary: (facilityId, periodId) => invoke("homeSummary", facilityId, periodId),
+  readingHistory: (importId, rows) => invoke("readingHistory", importId, rows),
   pickImport: facilityId => invoke("pickImport", facilityId),
+  importDropped: (facilityId, file) => invoke("importDropped", facilityId, droppedPath(file)),
   reviewSheet: (token, sheet) => invoke("reviewSheet", token, sheet),
   previewMapping: (token, mapping) => invoke("previewMapping", token, mapping),
   commitImport: (token, mapping) => invoke("commitImport", token, mapping),
