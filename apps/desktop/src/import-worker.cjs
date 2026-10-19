@@ -37,8 +37,10 @@ class ImportWorker {
     this.calls = new Map();
     this.next = 1;
     this.cancel = new Int32Array(new SharedArrayBuffer(4));
+    this.closed = false;
   }
   _start() {
+    if (this.closed) throw new Error("import worker closed");
     if (this.worker) return this.worker;
     const worker = new Worker(__filename, { workerData: { filename: this.store.path, cancel: this.cancel, username: this.username },
       resourceLimits: { maxOldGenerationSizeMb: 1024, maxYoungGenerationSizeMb: 32 } });
@@ -83,9 +85,16 @@ class ImportWorker {
   }
   /** Asks the running import to stop before it writes anything. */
   cancelImport() { Atomics.store(this.cancel, 0, 1); return true; }
+  /**
+   * Stops the worker. Every request still waiting is rejected (a write interrupted here never commits: its
+   * transaction ends with the worker's connection), so the write queue and shutdown never wait on it; later
+   * requests are refused.
+   */
   async close() {
+    this.closed = true;
     const worker = this.worker;
     this.worker = null;
+    for (const [id, call] of this.calls) { this.calls.delete(id); call.reject(new Error("import worker closed")); }
     if (worker) await worker.terminate();
   }
 }

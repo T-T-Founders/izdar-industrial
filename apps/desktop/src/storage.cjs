@@ -584,12 +584,23 @@ class LocalStore {
   }
   /**
    * Verdicts reached by the import worker on the committed database. Each holds while the digest of what it
-   * read (its key) does; the main store checks that key again after its next write, as for its own verdicts.
+   * read (its key) does: the key is recomputed here, on what is stored now (one synchronous read on this
+   * connection), and a verdict whose inputs changed after the worker read them is discarded, never stamped
+   * with the current epoch. The main store checks the key again after its next write, as for its own verdicts.
    */
   adoptVerdicts(list) {
     const epoch = this._epoch();
     this._integrityCache ??= new Map();
-    for (const { id, key, value } of list) remember(this._integrityCache, id, { epoch, key, value }, FINGERPRINT_CACHE_LIMIT);
+    for (const { id, key, value } of list) {
+      let current = null;
+      try { current = this._verdictKey(id, epoch); } catch { current = null; }
+      if (!key || current !== key) {
+        // A verdict of the main store's own about an earlier state is no better: the next read replays.
+        if (this._integrityCache.get(id)?.epoch === epoch) this._integrityCache.delete(id);
+        continue;
+      }
+      remember(this._integrityCache, id, { epoch, key, value }, FINGERPRINT_CACHE_LIMIT);
+    }
   }
   async flush() { await this.tail; }
   async close() { await this.flush(); this.db.close(); }
