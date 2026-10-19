@@ -9,7 +9,7 @@ Everything here is demo-grade until a pack carries verified sources; findings ar
 | `table.cjs` | value parsing, `buildTable`, `suggestMapping`, `loadCsv`, `loadXlsx` |
 | `blocks.cjs` | the 14 phase-1 rule blocks plus 3 generic blocks added for the HSE pack |
 | `builtin-packs.cjs` | packs shipped with the app (`packs/hse-kz-v1.json`, `packs/acc-esf-kz-v1.json`), installed by id via `rulesEnsureBuiltinPack` |
-| `engine.cjs` | `evaluate`, `renderMessage`, `ENGINE_VERSION` |
+| `engine.cjs` | `evaluate`, `renderMessage`, `ENGINE_VERSION`, the version resolver `ENGINES` / `isSupportedEngine` |
 | `canonical.cjs`, `decimal.cjs`, `dates.cjs` | canonical JSON/SHA-256, exact BigInt decimals, calendar math |
 
 Typical flow: `loadCsv(bytes)` / `loadXlsx(bytes)` -> `buildTable(datasetDef, source, mapping, { decimal: pack.decimal })` per dataset -> `evaluate(pack, {datasetId: table}, {runDate, parameters})`.
@@ -74,7 +74,7 @@ Tolerance (reconcile, aggregate_equals): `diff = |a - b|`, `allowed = max(abs_to
 (exactly at the limit passes). Sides with repeated keys are summed. Keys/groups compare as normalised text: numbers by canonical value (`1` = `1,0`), strings
 case-sensitively after trim. Lookup/reconcile skip rows with a blank key part; aggregate/count group blank parts together as `""`.
 
-### Generic blocks added with the HSE pack (additive: the 14 blocks above and `ENGINE_VERSION` are unchanged)
+### Generic blocks added with the HSE pack (additive: the 14 blocks above are unchanged; behaviour changes since are versioned, see Versioning)
 
 | Block | params | Finding when |
 |---|---|---|
@@ -100,9 +100,23 @@ Timezone-free `YYYY-MM-DD`. Days are exact. Months: keep the day when the target
 
 ## Versioning
 
-`ENGINE_VERSION` (`engine.cjs`) is part of every `resultDigest`. Any behaviour change (a block, parsing, ordering, tolerance or digest layout) is a NEW version with
-a new resolver; never edit a released evaluator in place (AGENTS.md "Historical compatibility"). Golden tests pin findings and digests so an accidental change fails loudly.
-Packs carry their own `version`; changing a pack changes `packHash`.
+`ENGINE_VERSION` (`engine.cjs`) is the version new evaluations use and record; the version is part of every `resultDigest`. Any behaviour change (a block,
+parsing, ordering, tolerance or digest layout) is a NEW version; never edit a released evaluator in place (AGENTS.md "Historical compatibility").
+Golden tests pin findings and digests so an accidental change fails loudly. Packs carry their own `version`; changing a pack changes `packHash`.
+
+Resolver: `ENGINES` maps every version this build can evaluate to a frozen behaviour profile (flags). `evaluate(..., { engineVersion })` resolves the
+profile (unknown version: `RuleEngineError` `engine_version_unsupported`) and hands it to the blocks as `ctx.engine`; the code of an earlier version stays
+in `blocks.cjs` unchanged behind its flag. Pack options a version did not have are refused under it (`engine_feature_unsupported`), never ignored.
+`replayRun` evaluates a stored run with the version the run recorded, so a run keeps the behaviour it was computed with; a run that claims another
+version than it was computed with does not reproduce its digest (`result_mismatch`).
+
+| Version | Behaviour |
+|---|---|
+| `rules-engine-1.0.0` | phase 1 + HSE blocks as first built (never on main/released; pinned digest `0fd3b770…` of the example pack is still reproduced) |
+| `rules-engine-1.1.0` | `exactPick`: `latest_due`/`lookup_pick` order number pick values as exact decimals (1.0.0: JS doubles, so `0.30000000000000001` tied with `0.3`); `invalidWearLife`: `entitlement_coverage` reports kind `invalid_wear_life` instead of aborting the run; `excludeFuture`: option `exclude_future` on `latest_due`, `lookup_pick`, `entitlement_coverage.supplies` |
+
+To add a version: add a flag to a NEW `ENGINES` entry (copying the previous flags), branch on it in the block, bump `ENGINE_VERSION`, refresh the golden
+digests of the current version and keep a test that the previous version still reproduces its own.
 
 ## Storage and workflow (phase 2, outside this folder)
 

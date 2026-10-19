@@ -18,7 +18,7 @@ const { randomUUID } = require("node:crypto");
 const { canonicalJson, sha256Hex } = require("./rules/canonical.cjs");
 const { validatePack, canonicalPackHash, PackError } = require("./rules/pack-schema.cjs");
 const { buildTable, suggestMapping, loadCsv, loadXlsx } = require("./rules/table.cjs");
-const { evaluate, renderMessage, ENGINE_VERSION, RuleEngineError } = require("./rules/engine.cjs");
+const { evaluate, renderMessage, isSupportedEngine, RuleEngineError } = require("./rules/engine.cjs");
 const { GENESIS } = require("./rules-schema-v18.cjs");
 const { LIMIT_BYTES } = require("./validation.cjs");
 const { writeWorkbook } = require("./openxml.cjs");
@@ -334,7 +334,8 @@ class RulesStore {
     let stored;
     try { stored = sha256Hex(json({ engineVersion: row.engine_version, packHash: row.pack_hash, runDate: row.run_date, parameters, inputDigests, findings })); } catch { return bad("findings_tampered"); }
     if (stored !== row.result_digest) return bad("findings_tampered");
-    if (row.engine_version !== ENGINE_VERSION) return bad("engine_version_unsupported");
+    // The run is re-evaluated by the engine version it recorded (engine.cjs resolver); a version this build cannot evaluate is not verifiable.
+    if (!isSupportedEngine(row.engine_version)) return bad("engine_version_unsupported");
     // 2. Inputs: bytes, correction ledger, the n corrections the run used.
     const tables = {};
     for (const d of pack.datasets) {
@@ -356,7 +357,7 @@ class RulesStore {
     }
     // 3. The same evaluation again.
     let result;
-    try { result = evaluate(pack, tables, { runDate: row.run_date, parameters }); } catch { return bad("result_mismatch"); }
+    try { result = evaluate(pack, tables, { runDate: row.run_date, parameters, engineVersion: row.engine_version }); } catch { return bad("result_mismatch"); }
     out.recomputed_digest = result.resultDigest;
     if (result.resultDigest !== row.result_digest || json(result.findings) !== json(findings) || json(result.summary) !== json(summary)) return { ...bad("result_mismatch"), recomputed_digest: result.resultDigest };
     // 4. The rest of the run record (author, time, site, record ids) is what was stored with it.

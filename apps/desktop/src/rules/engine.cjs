@@ -8,11 +8,40 @@ const { validatePack, validateResolvedParams, canonicalPackHash, PackError, isPa
 const dates = require("./dates.cjs");
 const blocks = require("./blocks.cjs");
 
-const ENGINE_VERSION = "rules-engine-1.0.0";
+/**
+ * Resolver: every engine version this build can still evaluate, mapped to the behaviour profile of that version (read by blocks.cjs).
+ * A profile is frozen once a run may have been stored with it: a behaviour change adds a flag and a NEW version, never edits an entry.
+ * - rules-engine-1.0.0: phase-1 blocks + HSE blocks as first shipped (pickRow compares JS values, an unusable wear life aborts the run,
+ *   no exclude_future option).
+ * - rules-engine-1.1.0: pickRow orders numbers as exact decimals (exactPick); entitlement_coverage reports an unusable wear life as
+ *   kind "invalid_wear_life" instead of aborting (invalidWearLife); latest_due / lookup_pick / entitlement_coverage.supplies accept
+ *   exclude_future (excludeFuture).
+ */
+const ENGINES = Object.freeze({
+  "rules-engine-1.0.0": Object.freeze({ exactPick: false, invalidWearLife: false, excludeFuture: false }),
+  "rules-engine-1.1.0": Object.freeze({ exactPick: true, invalidWearLife: true, excludeFuture: true }),
+});
+/** The version new evaluations are computed and recorded with. */
+const ENGINE_VERSION = "rules-engine-1.1.0";
+const isSupportedEngine = version => typeof version === "string" && Object.hasOwn(ENGINES, version);
 const SEVERITY_RANK = { error: 0, warning: 1, info: 2 };
 
 class RuleEngineError extends Error {
   constructor(code, message, details) { super(message); this.name = "RuleEngineError"; this.code = code; this.details = details; }
+}
+
+function resolveEngine(version) {
+  if (!isSupportedEngine(version)) throw new RuleEngineError("engine_version_unsupported", "Unknown engine version: " + String(version));
+  return ENGINES[version];
+}
+/** Pack options a version did not know are refused under it (its validator rejected them as unknown fields), never silently ignored. */
+function checkFeatures(pack, engine, version) {
+  if (engine.excludeFuture) return;
+  for (const rule of pack.rules) {
+    const p = rule.params || {};
+    if (Object.hasOwn(p, "exclude_future") || (p.supplies && Object.hasOwn(p.supplies, "exclude_future")))
+      throw new RuleEngineError("engine_feature_unsupported", "Rule " + rule.id + " uses exclude_future, which " + version + " does not have");
+  }
 }
 
 function resolveParameters(pack, overrides = {}) {
@@ -54,14 +83,19 @@ function compareFindings(a, b) {
     || (a.rows[0] ?? Number.MAX_SAFE_INTEGER) - (b.rows[0] ?? Number.MAX_SAFE_INTEGER) || compareText(a.key ?? "", b.key ?? "") || compareText(canonicalJson(a.observed), canonicalJson(b.observed)) || compareText(canonicalJson(a.rows), canonicalJson(b.rows));
 }
 
-/** evaluate(pack, tables, { runDate: "YYYY-MM-DD", parameters }) -> result. Throws RuleEngineError / PackError for unusable input only. */
+/**
+ * evaluate(pack, tables, { runDate: "YYYY-MM-DD", parameters, engineVersion? }) -> result. Throws RuleEngineError / PackError for unusable input only.
+ * `engineVersion` (default ENGINE_VERSION) selects the behaviour through the resolver; replay passes the version a run recorded.
+ */
 function evaluate(pack, tables, options = {}) {
+  const engineVersion = options.engineVersion ?? ENGINE_VERSION, engine = resolveEngine(engineVersion);
   const check = validatePack(pack);
   if (!check.ok) throw new PackError(check.errors);
+  checkFeatures(pack, engine, engineVersion);
   const runDate = options.runDate;
   if (typeof runDate !== "string" || !dates.parseIso(runDate)) throw new RuleEngineError("invalid_run_date", "runDate must be an ISO date YYYY-MM-DD");
   const parameters = resolveParameters(pack, options.parameters ?? {}), normalized = normalizeTables(pack, tables);
-  const ctx = { runDate, table: id => normalized[id] };
+  const ctx = { runDate, engine, table: id => normalized[id] };
   const findings = [];
   for (const rule of pack.rules) {
     const resolved = { ...rule, params: substitute(rule.params, parameters) };
@@ -83,8 +117,8 @@ function evaluate(pack, tables, options = {}) {
     total: findings.length, bySeverity, byRule: Object.fromEntries(Object.entries(byRule).sort(([a], [b]) => compareText(a, b))),
     rulesEvaluated: pack.rules.length, rowsByDataset: Object.fromEntries(pack.datasets.map(d => [d.id, normalized[d.id].rows.length]))
   };
-  const resultDigest = sha256Hex(canonicalJson({ engineVersion: ENGINE_VERSION, packHash, runDate, parameters, inputDigests, findings }));
-  return { engineVersion: ENGINE_VERSION, packHash, runDate, parameters, inputDigests, findings, summary, resultDigest };
+  const resultDigest = sha256Hex(canonicalJson({ engineVersion, packHash, runDate, parameters, inputDigests, findings }));
+  return { engineVersion, packHash, runDate, parameters, inputDigests, findings, summary, resultDigest };
 }
 
 /** Message text of a finding in "ru" | "kk" | "en"; {placeholders} are filled from finding.params, unknown ones stay as written. */
@@ -94,4 +128,4 @@ function renderMessage(pack, finding, lang) {
   return rule.message[lang].replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(finding.params, k) ? String(finding.params[k]) : m));
 }
 
-module.exports = { ENGINE_VERSION, RuleEngineError, evaluate, renderMessage };
+module.exports = { ENGINE_VERSION, ENGINES, isSupportedEngine, RuleEngineError, evaluate, renderMessage };

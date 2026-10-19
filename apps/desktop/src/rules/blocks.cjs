@@ -1,8 +1,10 @@
 "use strict";
 /**
  * Rule block implementations. Each block is a pure function (rule, ctx) -> raw findings
- * { rows, key, observed, expected, params }.  ctx = { table(id), runDate }. rule.params are already
+ * { rows, key, observed, expected, params }.  ctx = { table(id), runDate, engine }. rule.params are already
  * parameter-resolved and validated.  Findings are sorted/finished by the engine.
+ * ctx.engine is the behaviour profile of the engine version being evaluated (engine.cjs ENGINES). A behaviour change is a NEW profile
+ * flag; the code path of every earlier version stays here unchanged behind it, so a stored run replays with the behaviour it was computed with.
  */
 const dates = require("./dates.cjs");
 const dec = require("./decimal.cjs");
@@ -329,13 +331,21 @@ function countAtLeast(rule, ctx) {
 }
 
 // ---- generic "latest record" and "entitlement" blocks (added after the first 14; additive, existing behaviour untouched) ----------------
-/** The row of `rows` with the greatest (or smallest) value of date/number column `col`; ties go to the highest (lowest) original row. null when no row has a value. */
-function pickRow(rows, col, which) {
+/**
+ * The row of `rows` with the greatest (or smallest) value of date/number column `col`; ties go to the highest (lowest) original row. null when no row has a value.
+ * `exact` (engine >= 1.1.0): numbers compare as exact decimals. Without it (engine 1.0.0, frozen) values compare as JS values (binary doubles for numbers).
+ */
+function pickRow(rows, col, which, exact) {
   let best = null;
   for (const r of rows) {
     const v = r.values[col];
     if (v === null || v === undefined) continue;
     if (!best) { best = { v, r }; continue; }
+    if (!exact) { // rules-engine-1.0.0, frozen
+      const later = which === "latest" ? v > best.v || (v === best.v && r.row > best.r.row) : v < best.v || (v === best.v && r.row < best.r.row);
+      if (later) best = { v, r };
+      continue;
+    }
     // Numbers compare as exact decimals (r.dec), never as binary floats; dates/datetimes as ISO text.
     const d = r.dec[col] !== undefined && best.r.dec[col] !== undefined ? dec.cmp(decOf(r, col), decOf(best.r, col)) : v < best.v ? -1 : v > best.v ? 1 : 0;
     const later = which === "latest" ? d > 0 || (d === 0 && r.row > best.r.row) : d < 0 || (d === 0 && r.row < best.r.row);
@@ -363,7 +373,7 @@ function latestDue(rule, ctx) {
     const k = keyOf(r, key);
     if (!k) continue;
     const group = known.get(k.join(SEP)), usable = group && (excludeFuture ? group.rows.filter(x => x.values[date] === null || x.values[date] === undefined || x.values[date] <= ref) : group.rows);
-    const latest = usable && pickRow(usable, date, "latest");
+    const latest = usable && pickRow(usable, date, "latest", ctx.engine.exactPick);
     const base = { rows: [r.row], key: show(k) };
     if (!latest) {
       if (window || report === "overdue") continue;
@@ -415,7 +425,7 @@ function lookupPick(rule, ctx) {
     if (where && !holds(where, r, a)) continue;
     const k = keyOf(r, key), group = k && known.get(k.join(SEP));
     const usable = group && (excludeFuture ? group.rows.filter(x => x.values[pick.column] === null || x.values[pick.column] === undefined || x.values[pick.column] <= ctx.runDate) : group.rows);
-    const picked = usable && pickRow(usable, pick.column, pick.which);
+    const picked = usable && pickRow(usable, pick.column, pick.which, ctx.engine.exactPick);
     if (!picked) continue;
     const base = { rows: [r.row], key: show(k) }, shared = { with: p.with, with_row: picked.row, picked: picked.values[pick.column] };
     if (then && !holds(then, picked, b)) {
@@ -478,7 +488,9 @@ function entitlementCoverage(rule, ctx) {
         const months = sup.valid_for ? s.values[sup.valid_for.column] : null, from = sup.date ? s.values[sup.date] : null;
         let until = null;
         if (from && months !== null && months !== undefined) {
-          try { until = dates.addInterval(from, months, sup.valid_for.unit); } catch { invalid.push(s); continue; }
+          // rules-engine-1.0.0 (frozen): an unusable wear life throws and aborts the evaluation; >= 1.1.0 reports it per entitlement.
+          if (!ctx.engine.invalidWearLife) until = dates.addInterval(from, months, sup.valid_for.unit);
+          else try { until = dates.addInterval(from, months, sup.valid_for.unit); } catch { invalid.push(s); continue; }
         }
         (until !== null && until < ref ? stale : good).push(s);
       }

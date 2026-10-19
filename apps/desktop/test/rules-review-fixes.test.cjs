@@ -161,3 +161,97 @@ test("re-review R03 ROWID-RUN: immutable rule-run provenance survives rowid conf
   assert.equal(f.rules.replayRun(run.id).status, "verified");
   assert.ok(!f.rules.exportRunXlsx(run.id, "en").toString("latin1").includes("CHANGED SYNTHETIC AUTHOR"));
 });
+
+// ---- re-review B: engine behaviour is versioned and replay resolves the recorded version ---------------------------------
+const engine = require("../src/rules/engine.cjs");
+const { pack: makePack } = require("./rules-helpers.cjs");
+const OLD = "rules-engine-1.0.0";
+
+test("re-review B: the behaviour change is a new engine version; the previous version stays reachable with its own behaviour", () => {
+  assert.notEqual(engine.ENGINE_VERSION, OLD);
+  // 0.30000000000000001 and 0.3 are the same double: 1.0.0 saw a tie and took the higher row (row 3, "bad"); the current version orders exactly.
+  const rows = [{ id: "x", n: "0.30000000000000001", res: "ok" }, { id: "x", n: "0.3", res: "bad" }];
+  const p = makePack([A, B], [pick("latest")]), tables = { a: table(A, [{ id: "x" }]), b: table(B, rows) };
+  const current = engine.evaluate(p, tables, { runDate: RUN_DATE });
+  const old = engine.evaluate(p, tables, { runDate: RUN_DATE, engineVersion: OLD });
+  assert.equal(current.engineVersion, engine.ENGINE_VERSION);
+  assert.deepEqual(current.findings, []);
+  assert.equal(old.engineVersion, OLD);
+  assert.deepEqual(old.findings.map(f => [f.ruleId, f.key, f.observed.with_row]), [["K", "x", 3]]);
+  // A version nobody computed with cannot be claimed.
+  assert.throws(() => engine.evaluate(p, tables, { runDate: RUN_DATE, engineVersion: "rules-engine-9.9.9" }), e => e.code === "engine_version_unsupported");
+  // Block options that did not exist in 1.0.0 are refused under it instead of being silently ignored.
+  const future = makePack([A, B], [{ ...pick("latest"), params: { ...pick("latest").params, exclude_future: false } }]);
+  assert.throws(() => engine.evaluate(future, tables, { runDate: RUN_DATE, engineVersion: OLD }), e => e.code === "engine_feature_unsupported");
+  assert.deepEqual(engine.evaluate(future, tables, { runDate: RUN_DATE }).findings, []);
+});
+
+test("re-review B: the 1.0.0 resolver still reproduces the example digest pinned before the version bump", () => {
+  const fs = require("node:fs"), path = require("node:path");
+  const { buildTable, suggestMapping, loadCsv } = require("../src/rules/table.cjs");
+  const dir = path.join(__dirname, "fixtures/rules"), p = JSON.parse(fs.readFileSync(path.join(dir, "example-pack.json"), "utf8"));
+  const make = (id, file) => { const ds = p.datasets.find(d => d.id === id), source = loadCsv(fs.readFileSync(path.join(dir, file))); return buildTable(ds, source, suggestMapping(ds, source.headers)); };
+  const tables = { employees: make("employees", "example-employees.csv"), checkups: make("checkups", "example-checkups.csv") };
+  // Pinned in rules-engine.test.cjs from 7949380 until the bump to rules-engine-1.1.0.
+  assert.equal(engine.evaluate(p, tables, { runDate: "2026-02-15", engineVersion: OLD }).resultDigest, "0fd3b77067cf1a94a78fd5db13208540903506d67f7b89a44f6f4d84fb33ed04");
+});
+
+test("re-review B: replay evaluates a stored run with the engine version the run recorded, and refuses a false claim", async t => {
+  const f = await rulesFixture(t, { stored: false }), { store, rules } = f;
+  const installed = await rules.installPack(makePack([A, B], [pick("latest")]));
+  const a = await rules.addDataset(f.site.id, installed.hash, "a", "a.csv", Buffer.from("id\nx\n"));
+  const b = await rules.addDataset(f.site.id, installed.hash, "b", "b.csv", Buffer.from("id;n;res\nx;0.30000000000000001;ok\nx;0.3;bad\n"));
+  const current = await rules.run(installed.hash, { a: a.id, b: b.id }, RUN_DATE);
+  assert.equal(current.engine_version, engine.ENGINE_VERSION);
+  assert.equal(current.summary.total, 0);
+  const row = store.db.native.prepare("SELECT * FROM rule_runs WHERE id=?").get(current.id);
+  const p = rules.getPack(installed.hash), stored = id => store.db.native.prepare("SELECT * FROM rule_datasets WHERE id=?").get(id);
+  const tablesNow = () => ({ a: rules._table(p, stored(a.id), []), b: rules._table(p, stored(b.id), []) });
+  // A run stored by the 1.0.0 engine: the same inputs, its own findings, digest and version label.
+  const old = engine.evaluate(p, tablesNow(), { runDate: RUN_DATE, engineVersion: OLD });
+  assert.equal(old.summary.total, 1);
+  const insertRun = (version, result) => {
+    const rec = { id: randomUUID(), facility_id: row.facility_id, pack_hash: row.pack_hash, engine_version: version, run_date: row.run_date, parameters_json: canonicalJson(result.parameters),
+      inputs_json: row.inputs_json, findings_json: canonicalJson(result.findings), summary_json: canonicalJson(result.summary), result_digest: result.resultDigest, author: "old-engine", created_at: "2026-02-15T10:00:00.000Z" };
+    if (Object.hasOwn(row, "record_hash")) rec.record_hash = require("../src/rules-store.cjs").runRecordHash(rec);
+    const keys = Object.keys(rec);
+    store.db.run(`INSERT INTO rule_runs(${keys.join(",")}) VALUES(${keys.map(() => "?").join(",")})`, keys.map(k => rec[k]));
+    return rec.id;
+  };
+  const oldRun = insertRun(OLD, old);
+  assert.equal(rules.replayRun(oldRun).status, "verified", "a 1.0.0 run replays with 1.0.0 behaviour");
+  assert.ok(rules.exportRunXlsx(oldRun, "en").length > 0);
+  // The current result labelled 1.0.0 with a digest recomputed for that label: 1.0.0 does not produce it.
+  const now = engine.evaluate(p, tablesNow(), { runDate: RUN_DATE });
+  const claimed = { ...now, resultDigest: sha256Hex(canonicalJson({ engineVersion: OLD, packHash: now.packHash, runDate: RUN_DATE, parameters: now.parameters, inputDigests: now.inputDigests, findings: now.findings })) };
+  const lie = insertRun(OLD, claimed);
+  assert.equal(rules.replayRun(lie).status, "result_mismatch");
+  assert.throws(() => rules.exportRunXlsx(lie, "en"), /rules\.integrity/);
+});
+
+// Port of the reviewer's probe REPLAY-NUMERIC (REPORT-e13aa27 R04): a lookup run stored by the previous engine (rules-engine-1.0.0, which
+// compared 9007199254740993 and 9007199254740992 as the same double and took the higher row) keeps replaying with that engine's result.
+test("re-review R04 REPLAY-NUMERIC: a stored lookup run keeps its historical engine and result", async t => {
+  const f = await rulesFixture(t, { stored: false }), { store, rules } = f;
+  const p = makePack([A, dataset("b", { id: "string", n: "number", status: "string" })],
+    [rule("PICK", "lookup_pick", "a", { key: ["id"], with: "b", with_key: ["id"], pick: { column: "n", which: "latest" }, then: { column: "status", op: "eq", value: "ok" } })]);
+  const installed = await rules.installPack(p);
+  const da = await rules.addDataset(f.site.id, installed.hash, "a", "a.csv", Buffer.from("id\nA\n"));
+  const dbs = await rules.addDataset(f.site.id, installed.hash, "b", "b.csv", Buffer.from("id,n,status\nA,9007199254740993,bad\nA,9007199254740992,ok\n"));
+  const fresh = await rules.run(installed.hash, { a: da.id, b: dbs.id }, RUN_DATE);
+  // The current engine picks 9007199254740993 (row 2, "bad"): one finding. 1.0.0 saw a tie and took row 3 ("ok"): none.
+  assert.equal(fresh.summary.total, 1);
+  const row = store.db.native.prepare("SELECT * FROM rule_runs WHERE id=?").get(fresh.id), stored = id => store.db.native.prepare("SELECT * FROM rule_datasets WHERE id=?").get(id);
+  const packNow = rules.getPack(installed.hash);
+  const old = engine.evaluate(packNow, { a: rules._table(packNow, stored(da.id), []), b: rules._table(packNow, stored(dbs.id), []) }, { runDate: RUN_DATE, engineVersion: OLD });
+  assert.equal(old.summary.total, 0);
+  const rec = { id: randomUUID(), facility_id: row.facility_id, pack_hash: row.pack_hash, engine_version: OLD, run_date: row.run_date, parameters_json: canonicalJson(old.parameters),
+    inputs_json: row.inputs_json, findings_json: canonicalJson(old.findings), summary_json: canonicalJson(old.summary), result_digest: old.resultDigest, author: "previous-engine", created_at: "2026-02-15T09:00:00.000Z" };
+  rec.record_hash = require("../src/rules-store.cjs").runRecordHash(rec);
+  const keys = Object.keys(rec);
+  store.db.run(`INSERT INTO rule_runs(${keys.join(",")}) VALUES(${keys.map(() => "?").join(",")})`, keys.map(k => rec[k]));
+  const verdict = rules.replayRun(rec.id);
+  assert.deepEqual([verdict.status, verdict.recomputed_digest], ["verified", old.resultDigest], "the stored engine version resolves to its original semantics");
+  assert.ok(rules.exportRunXlsx(rec.id, "en").length > 0);
+  assert.equal(rules.replayRun(fresh.id).status, "verified");
+});
