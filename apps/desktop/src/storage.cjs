@@ -481,6 +481,9 @@ class LocalStore {
     if (version < 17) {
       try { importIndex.migrateImportIndex(db, { valid: validCode, inputCodes: sourceIds }); } catch (error) { db.close(); throw error; }
     }
+    if (version < 18) {
+      try { importIndex.createReplaceGuards(db); } catch (error) { db.close(); throw error; }
+    }
     if (!importIndex.importIndexIntact(db)) {
       db.close();
       throw new Error("Структура указателя импортов нарушена. Не удаляйте файл; восстановите базу из резервной копии.");

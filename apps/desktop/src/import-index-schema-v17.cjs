@@ -48,6 +48,36 @@ const TRIGGERS = {
   revision_on_facility_update: "CREATE TRIGGER revision_on_facility_update AFTER UPDATE OF id, code ON facilities BEGIN INSERT INTO import_revisions(import_id,revision) SELECT id,1 FROM imports WHERE facility_id IN (OLD.id,NEW.id) ON CONFLICT(import_id) DO UPDATE SET revision=revision+1; END",
   revision_on_facility_delete: "CREATE TRIGGER revision_on_facility_delete AFTER DELETE ON facilities BEGIN INSERT INTO import_revisions(import_id,revision) SELECT id,1 FROM imports WHERE facility_id=OLD.id ON CONFLICT(import_id) DO UPDATE SET revision=revision+1; END",
 };
+/**
+ * Added on the upgrade to schema 18 (statements of schema 17 above stay as they were created). An INSERT OR REPLACE
+ * deletes the row it collides with without firing a delete trigger, so the append-only and forward-only rules above
+ * did not hold against it: a replaced scan let the index answer for rows it was not built from, a replaced counter
+ * could be put back to a value a cached digest still holds. Every replacement is refused; a replaced site row (no
+ * update trigger fires for it) raises the counters of its imports.
+ * - import_revision_inserts: import ids whose counter row an INSERT met (written by the BEFORE INSERT trigger, cleared
+ *   when that INSERT turns into the ON CONFLICT update of a raise); an actual insert of such an id is a replacement.
+ */
+const GUARD_TABLES = {
+  import_revision_inserts: "CREATE TABLE import_revision_inserts (import_id TEXT PRIMARY KEY)",
+};
+const GUARD_TRIGGERS = {
+  import_sources_no_replace: "CREATE TRIGGER import_sources_no_replace BEFORE INSERT ON import_sources WHEN EXISTS(SELECT 1 FROM import_sources WHERE import_id=NEW.import_id AND origin=NEW.origin AND source_id=NEW.source_id AND indicator=NEW.indicator) BEGIN SELECT RAISE(ABORT,'import source index is append-only'); END",
+  import_source_scans_no_replace: "CREATE TRIGGER import_source_scans_no_replace BEFORE INSERT ON import_source_scans WHEN EXISTS(SELECT 1 FROM import_source_scans WHERE import_id=NEW.import_id) BEGIN SELECT RAISE(ABORT,'import source index is append-only'); END",
+  import_revisions_insert_seen: "CREATE TRIGGER import_revisions_insert_seen BEFORE INSERT ON import_revisions WHEN EXISTS(SELECT 1 FROM import_revisions WHERE import_id=NEW.import_id) BEGIN INSERT OR IGNORE INTO import_revision_inserts(import_id) VALUES(NEW.import_id); END",
+  import_revisions_insert_raised: "CREATE TRIGGER import_revisions_insert_raised AFTER UPDATE ON import_revisions BEGIN DELETE FROM import_revision_inserts WHERE import_id=NEW.import_id; END",
+  import_revisions_no_replace: "CREATE TRIGGER import_revisions_no_replace AFTER INSERT ON import_revisions WHEN EXISTS(SELECT 1 FROM import_revision_inserts WHERE import_id=NEW.import_id) BEGIN SELECT RAISE(ABORT,'import revisions only move forward'); END",
+  revision_on_facility_insert: "CREATE TRIGGER revision_on_facility_insert AFTER INSERT ON facilities BEGIN INSERT INTO import_revisions(import_id,revision) SELECT id,1 FROM imports WHERE facility_id=NEW.id ON CONFLICT(import_id) DO UPDATE SET revision=revision+1; END",
+};
+/** Creates the replacement guards (idempotent: an upgrade interrupted before PRAGMA user_version=18 runs it again). */
+function createReplaceGuards(db) {
+  db.run("BEGIN TRANSACTION");
+  try {
+    for (const name of Object.keys(GUARD_TRIGGERS)) db.run("DROP TRIGGER IF EXISTS " + name);
+    for (const name of Object.keys(GUARD_TABLES)) db.run("DROP TABLE IF EXISTS " + name);
+    for (const sql of [...Object.values(GUARD_TABLES), ...Object.values(GUARD_TRIGGERS)]) db.run(sql);
+    db.run("COMMIT");
+  } catch (error) { db.run("ROLLBACK"); throw error; }
+}
 const squash = sql => String(sql).replace(/\s+/g, " ").trim();
 const sha = value => createHash("sha256").update(value).digest("hex");
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
@@ -104,8 +134,8 @@ function insertScan(db, importId, scan, at) {
     [importId, scan.input_sha256, scan.input_readable, scan.rows_sha256, at]);
 }
 function dropIndex(db) {
-  for (const name of Object.keys(TRIGGERS)) db.run("DROP TRIGGER IF EXISTS " + name);
-  for (const name of Object.keys(TABLES)) db.run("DROP TABLE IF EXISTS " + name);
+  for (const name of [...Object.keys(TRIGGERS), ...Object.keys(GUARD_TRIGGERS)]) db.run("DROP TRIGGER IF EXISTS " + name);
+  for (const name of [...Object.keys(TABLES), ...Object.keys(GUARD_TABLES)]) db.run("DROP TABLE IF EXISTS " + name);
 }
 
 /** Builds the index of every stored import (they are read one at a time: an input is up to 2 MiB). */
@@ -139,9 +169,9 @@ function migrateImportIndex(db, { valid, inputCodes }) {
 function importIndexIntact(db) {
   try {
     const present = new Map((db.exec("SELECT name, sql FROM sqlite_master WHERE type IN ('table','index','trigger')")[0]?.values || []));
-    for (const [name, sql] of Object.entries({ ...TABLES, ...INDEXES, ...TRIGGERS })) if (squash(present.get(name)) !== squash(sql)) return false;
+    for (const [name, sql] of Object.entries({ ...TABLES, ...INDEXES, ...TRIGGERS, ...GUARD_TABLES, ...GUARD_TRIGGERS })) if (squash(present.get(name)) !== squash(sql)) return false;
     return true;
   } catch { return false; }
 }
 
-module.exports = { TABLES, INDEXES, TRIGGERS, recordCodes, scanImport, insertScan, rowsDigest, migrateImportIndex, importIndexIntact, dropIndex };
+module.exports = { TABLES, INDEXES, TRIGGERS, GUARD_TABLES, GUARD_TRIGGERS, createReplaceGuards, recordCodes, scanImport, insertScan, rowsDigest, migrateImportIndex, importIndexIntact, dropIndex };

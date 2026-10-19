@@ -1365,13 +1365,37 @@ function readUnitValue(text, column) {
   const match = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*([^\d\s.,+-][^\d]*?)\s*$/u.exec(String(text ?? ""));
   const code = match && FIX_TOKENS[match[2].toLowerCase().replace(/\s+/g, "")];
   if (!code) return null;
-  const number = Number(match[1].replace(",", "."));
+  const literal = match[1].replace(",", "."), number = Number(literal);
   if (FIX_RATE[column] !== undefined) {
     const rate = FIX_RATE[code] !== undefined ? code : FIX_RATE[code + "/s"] !== undefined ? code + "/s" : null;
-    return rate ? { number, from: rate, partial: rate !== code, result: number * FIX_RATE[rate] / FIX_RATE[column] } : null;
+    return rate ? { number, from: rate, partial: rate !== code, ...fixConverted(literal, FIX_RATE[rate], FIX_RATE[column]) } : null;
   }
-  return FIX_MASS[column] !== undefined && FIX_MASS[code] !== undefined ? { number, from: code, partial: false, result: number * FIX_MASS[code] / FIX_MASS[column] } : null;
+  return FIX_MASS[column] !== undefined && FIX_MASS[code] !== undefined ? { number, from: code, partial: false, ...fixConverted(literal, FIX_MASS[code], FIX_MASS[column]) } : null;
 }
+/**
+ * The recalculated value, once: `text` (a plain decimal, "." separator) is both what the question shows and what «Да»
+ * saves, `result` its number. A factor that is a power of ten moves the decimal point of the cell's own digits (exact);
+ * any other (кг/ч ↔ г/с) is rounded once by fixValueText's rule.
+ */
+function fixConverted(literal, from, to) {
+  const ratio = from / to, power = Math.round(Math.log10(ratio));
+  let text;
+  if (Number(ratio.toPrecision(12)) === Number((10 ** power).toPrecision(12))) {
+    const [, sign, whole, fraction = ""] = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(literal);
+    const digits = whole + fraction, point = whole.length + power;
+    const padded = point <= 0 ? "0".repeat(1 - point) + digits : point > digits.length ? digits + "0".repeat(point - digits.length) : digits;
+    const at = Math.max(point, 1), head = padded.slice(0, at).replace(/^0+(?=\d)/, ""), tail = padded.slice(at).replace(/0+$/, "");
+    text = (sign === "-" && /[1-9]/.test(head + tail) ? "-" : "") + head + (tail ? "." + tail : "");
+  } else {
+    text = fixValueText(Number(literal) * ratio).replace(",", ".").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    if (/^-0$/.test(text)) text = "0";
+  }
+  return { result: Number(text), text };
+}
+/** The recalculated value as the question shows it (locale separator); the same digits «Да» saves. */
+const fixConvertedShown = read => formatDecimal(read.text).replace(/^-/, "−");
+/** The recalculated value «Да» saves: the digits the question showed, with a decimal comma. */
+const fixConvertedSaved = read => read.text.replace(".", ",");
 /** A number as people read it: locale separator, no trailing zeros. */
 function fixNumber(value) {
   const text = String(Number(Number(value).toPrecision(6)));
@@ -1506,7 +1530,7 @@ function fixPanel(row, v) {
   if (read && !fixState.manual.has(r)) {
     const raw = typed || rec.value;
     return '<div class="fix-panel">' + (read.partial ? '<p class="fix-note">' + html(t("fix.unitNote", { raw, unit: fixUnit(read.from) })) + "</p>" : "") +
-      '<p class="fix-ask" id="fix-ask-' + r + '">' + html(t("fix.unitAsk", { from: fixNumber(read.number) + " " + fixUnit(read.from), to: fixNumber(read.result) + " " + fixUnit(rec.unit) })) + "</p>" +
+      '<p class="fix-ask" id="fix-ask-' + r + '">' + html(t("fix.unitAsk", { from: fixNumber(read.number) + " " + fixUnit(read.from), to: fixConvertedShown(read) + " " + fixUnit(rec.unit) })) + "</p>" +
       '<div class="fix-actions"><button type="button" class="btn secondary" data-fix-yes="' + r + '" data-fix-focus="' + r + '" aria-describedby="fix-ask-' + r + '">' + icon("check") + "<span>" + html(t("fix.yes")) + "</span></button>" +
       '<button type="button" class="btn ghost" data-fix-manual="' + r + '">' + html(t("fix.manual")) + "</button>" + confirm + "</div></div>";
   }
@@ -1770,7 +1794,7 @@ document.addEventListener("click", event => {
   const yes = target.closest("[data-fix-yes]");
   if (yes) {
     const row = Number(yes.dataset.fixYes), rec = fixRecord(row), read = rec && readUnitValue(fixState.typed.get(row) || rec.value, rec.unit);
-    if (read) { fixState.pending.set(row, { action: "replace", value: fixValueText(read.result) }); fixDone(row); }
+    if (read) { fixState.pending.set(row, { action: "replace", value: fixConvertedSaved(read) }); fixDone(row); }
     return;
   }
   const manual = target.closest("[data-fix-manual]");
