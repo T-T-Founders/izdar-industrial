@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="izdar-logo-title">
-  <title id="izdar-logo-title">IZDAR — экологическая отчётность</title>
-  <rect width="64" height="64" rx="16" fill="#0B6B57"/>
-  <path d="M15 49C15 30 28 15 49 15c0 19-13 34-34 34z" fill="#FFFFFF"/>
-  <path d="M19.5 44.5C26 38 33 31 41.5 22.5" fill="none" stroke="#0B6B57" stroke-width="3.5" stroke-linecap="round"/>
-  <circle cx="47.5" cy="47.5" r="4.5" fill="#8EC3EC"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 772 772"><rect x="24" y="24" width="724" height="724" rx="164" fill="#FFFFFF" stroke="#DDE3EA" stroke-width="8"/><rect x="237" y="235" width="72" height="302" rx="4" fill="#101B1F"/><rect x="350" y="235" width="72" height="97" rx="4" fill="#101B1F"/><rect x="350" y="357" width="72" height="60" rx="4" fill="#2475FE"/><rect x="350" y="441" width="72" height="96" rx="4" fill="#101B1F"/><rect x="463" y="235" width="72" height="302" rx="4" fill="#101B1F"/></svg>
