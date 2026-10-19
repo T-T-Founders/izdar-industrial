@@ -45,6 +45,16 @@ const correctionHash = c => sha256Hex(json({
   dataset_id: c.dataset_id, sequence: c.sequence, run_id: c.run_id ?? null, row_number: c.row_number, column_id: c.column_id,
   old_raw: c.old_raw ?? null, new_raw: c.new_raw ?? null, reason: c.reason, author: c.author, created_at: c.created_at, previous_hash: c.previous_hash,
 }));
+/** Hash of every column of a run record except this hash itself: author, time and site are provenance as much as the findings. */
+const runRecordHash = r => sha256Hex(json({
+  id: r.id, facility_id: r.facility_id, pack_hash: r.pack_hash, engine_version: r.engine_version, run_date: r.run_date, parameters_json: r.parameters_json,
+  inputs_json: r.inputs_json, findings_json: r.findings_json, summary_json: r.summary_json, result_digest: r.result_digest, author: r.author, created_at: r.created_at,
+}));
+/** Digest of every metadata column of a dataset record (the bytes are covered by `sha256`, which the run records separately). */
+const datasetRecordDigest = d => sha256Hex(json({
+  id: d.id, facility_id: d.facility_id, pack_hash: d.pack_hash, dataset_id: d.dataset_id, filename: d.filename, source_format: d.source_format,
+  mapping_json: d.mapping_json, parse_options_json: d.parse_options_json, author: d.author, created_at: d.created_at,
+}));
 const rawText = cell => cell === undefined || cell === null ? null : String(cell);
 
 function fileFormat(filename, bytes) {
@@ -73,14 +83,14 @@ class RulesStore {
   /** The pack stored under `hash`, checked against its hash (a pack edited outside the application is refused). */
   getPack(hash) {
     if (typeof hash !== "string" || !HASH.test(hash)) fail("invalidRequest");
-    const row = this._one("SELECT hash, pack_json FROM rule_packs WHERE hash=?", [hash]);
+    const row = this._one("SELECT hash, pack_id, version, pack_json FROM rule_packs WHERE hash=?", [hash]);
     if (!row) fail("packNotFound");
     return this._verifiedPack(row);
   }
   _verifiedPack(row) {
     let pack;
     try { pack = parse(row.pack_json); } catch { return fail("packTampered"); }
-    if (json(pack) !== row.pack_json || canonicalPackHash(pack) !== row.hash || !validatePack(pack).ok) fail("packTampered");
+    if (json(pack) !== row.pack_json || canonicalPackHash(pack) !== row.hash || !validatePack(pack).ok || row.pack_id !== pack.id || row.version !== pack.version) fail("packTampered");
     return pack;
   }
   listPacks() {
@@ -264,7 +274,7 @@ class RulesStore {
         if (expectedFacility !== null && expectedFacility !== facilityId) fail("mixedFacilities");
         const corrections = this._corrections(row.id);
         tables[d.id] = this._table(pack, row, corrections);
-        used[d.id] = { dataset_record_id: row.id, sha256: row.sha256, filename: row.filename, corrections: corrections.length, corrections_head: corrections.at(-1)?.hash ?? GENESIS };
+        used[d.id] = { dataset_record_id: row.id, sha256: row.sha256, record_digest: datasetRecordDigest(row), filename: row.filename, corrections: corrections.length, corrections_head: corrections.at(-1)?.hash ?? GENESIS };
       }
       this.store._stage("evaluating");
       let result;
@@ -272,8 +282,10 @@ class RulesStore {
       for (const d of pack.datasets) used[d.id].input_digest = result.inputDigests[d.id];
       const id = randomUUID(), at = now(), author = this._author();
       this.store._stage("saving", result.findings.length);
-      this.db.run("INSERT INTO rule_runs(id,facility_id,pack_hash,engine_version,run_date,parameters_json,inputs_json,findings_json,summary_json,result_digest,author,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-        [id, facilityId, packHash, result.engineVersion, runDate, json(result.parameters), json(used), json(result.findings), json(result.summary), result.resultDigest, author, at]);
+      const record = { id, facility_id: facilityId, pack_hash: packHash, engine_version: result.engineVersion, run_date: runDate, parameters_json: json(result.parameters), inputs_json: json(used),
+        findings_json: json(result.findings), summary_json: json(result.summary), result_digest: result.resultDigest, author, created_at: at };
+      this.db.run("INSERT INTO rule_runs(id,facility_id,pack_hash,engine_version,run_date,parameters_json,inputs_json,findings_json,summary_json,result_digest,author,created_at,record_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        [...Object.values(record), runRecordHash(record)]);
       return { id, facility_id: facilityId, pack_hash: packHash, engine_version: result.engineVersion, run_date: runDate, result_digest: result.resultDigest, summary: result.summary, author, created_at: at };
     });
   }
@@ -333,6 +345,8 @@ class RulesStore {
       if (sha256Hex(asBuffer(record.source_bytes)) !== record.sha256 || record.sha256 !== used.sha256) return bad("dataset_tampered");
       // The record is the one the run used: same site, pack, dataset and file name (the provenance shown in the report).
       if (record.facility_id !== row.facility_id || record.pack_hash !== row.pack_hash || record.dataset_id !== d.id || record.filename !== used.filename) return bad("dataset_tampered");
+      // ... and every other column of it (author, time, format, mapping, parse options) is as the run recorded it.
+      if (typeof used.record_digest !== "string" || datasetRecordDigest(record) !== used.record_digest) return bad("dataset_tampered");
       let corrections;
       try { corrections = this._corrections(record.id); } catch { return bad("corrections_tampered"); }
       const head = used.corrections === 0 ? GENESIS : corrections[used.corrections - 1]?.hash;
@@ -345,6 +359,8 @@ class RulesStore {
     try { result = evaluate(pack, tables, { runDate: row.run_date, parameters }); } catch { return bad("result_mismatch"); }
     out.recomputed_digest = result.resultDigest;
     if (result.resultDigest !== row.result_digest || json(result.findings) !== json(findings) || json(result.summary) !== json(summary)) return { ...bad("result_mismatch"), recomputed_digest: result.resultDigest };
+    // 4. The rest of the run record (author, time, site, record ids) is what was stored with it.
+    if (row.record_hash !== runRecordHash(row)) return bad("run_tampered");
     return out;
   }
 
@@ -489,4 +505,4 @@ const REPORT = {
   },
 };
 
-module.exports = { RulesStore, correctionHash };
+module.exports = { RulesStore, correctionHash, runRecordHash, datasetRecordDigest };

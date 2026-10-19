@@ -109,7 +109,12 @@ Packs carry their own `version`; changing a pack changes `packHash`.
 Schema 18 (`src/rules-schema-v18.cjs`), store `src/rules-store.cjs` (`LocalStore.rules`), IPC `src/rules-ipc.cjs` (`izdar:rules*`), worker operations `rules.*` in `import-worker.cjs`.
 Tables `rule_packs`, `rule_datasets` (original bytes, never changed), `rule_runs` (immutable), `rule_corrections` (append-only, hash-chained per dataset) are guarded by triggers.
 A run records, per dataset, the number of corrections it used and the chain head; `replayRun(id)` re-evaluates from stored pack + bytes + those corrections and
-reports `verified` or what no longer holds (`findings_tampered`, `dataset_tampered`, `corrections_tampered`, `pack_tampered`, `result_mismatch`, `engine_version_unsupported`).
+reports `verified` or what no longer holds (`findings_tampered`, `dataset_tampered`, `corrections_tampered`, `pack_tampered`, `result_mismatch`, `run_tampered`, `engine_version_unsupported`).
+The tables are `WITHOUT ROWID` (an implicit rowid would let `INSERT OR REPLACE` delete a stored row through a fresh key, no DELETE trigger firing) and
+the open refuses any missing, edited or additional trigger/index on them. Replay compares everything the run depends on: pack hash, content, id and
+version; per dataset the bytes digest, a digest of every metadata column (`record_digest`: site, pack, dataset, file name, format, mapping, parse options,
+author, time), the correction count and chain head; the findings digest under the recorded engine version, the re-evaluated findings and summary; and
+finally `record_hash`, a hash of every column of the run row (author, time, site). Export refuses anything but `verified`.
 
 ## Second pack: ESF reconciliation (platform phase 4)
 

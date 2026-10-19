@@ -13,17 +13,19 @@
  * - rule_runs: one evaluation, immutable: pack hash, engine version, run date, parameters, input datasets (ids, digests,
  *   number of corrections applied and their chain head), findings, summary and the result digest of the engine.
  *
- * Nothing here is ever updated, deleted or replaced (INSERT OR REPLACE); triggers refuse it for every connection. A missing or edited object refuses
- * the open (verifyRulesSchema), like the schema-16 and schema-17 guards.
+ * Nothing here is ever updated, deleted or replaced (INSERT OR REPLACE); triggers refuse it for every connection. The tables are WITHOUT ROWID:
+ * a rowid is an implicit unique key, and INSERT OR REPLACE with the rowid of a stored row and a fresh key would delete that row without
+ * any DELETE trigger, after which its key could be inserted again with forged columns. A missing, edited or additional object (trigger,
+ * index) on a rules table refuses the open (verifyRulesSchema), like the schema-16 and schema-17 guards.
  */
 const GENESIS = "0".repeat(64);
 const HASH = column => `${column} TEXT NOT NULL CHECK(length(${column})=64)`;
 
 const TABLES = {
-  rule_packs: `CREATE TABLE rule_packs (hash TEXT PRIMARY KEY CHECK(length(hash)=64), pack_id TEXT NOT NULL, version TEXT NOT NULL, pack_json TEXT NOT NULL CHECK(json_valid(pack_json)), installed_at TEXT NOT NULL, UNIQUE(pack_id, version))`,
-  rule_datasets: `CREATE TABLE rule_datasets (id TEXT PRIMARY KEY, facility_id TEXT NOT NULL REFERENCES facilities(id), pack_hash TEXT NOT NULL REFERENCES rule_packs(hash), dataset_id TEXT NOT NULL, filename TEXT NOT NULL, source_format TEXT NOT NULL CHECK(source_format IN ('csv','xlsx')), source_bytes BLOB NOT NULL, ${HASH("sha256")}, mapping_json TEXT NOT NULL CHECK(json_valid(mapping_json)), parse_options_json TEXT NOT NULL CHECK(json_valid(parse_options_json)), author TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  rule_runs: `CREATE TABLE rule_runs (id TEXT PRIMARY KEY, facility_id TEXT NOT NULL REFERENCES facilities(id), pack_hash TEXT NOT NULL REFERENCES rule_packs(hash), engine_version TEXT NOT NULL, run_date TEXT NOT NULL CHECK(length(run_date)=10), parameters_json TEXT NOT NULL CHECK(json_valid(parameters_json)), inputs_json TEXT NOT NULL CHECK(json_valid(inputs_json)), findings_json TEXT NOT NULL CHECK(json_valid(findings_json)), summary_json TEXT NOT NULL CHECK(json_valid(summary_json)), ${HASH("result_digest")}, author TEXT NOT NULL, created_at TEXT NOT NULL)`,
-  rule_corrections: `CREATE TABLE rule_corrections (id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL REFERENCES rule_datasets(id), sequence INTEGER NOT NULL CHECK(sequence>=1), run_id TEXT REFERENCES rule_runs(id), row_number INTEGER NOT NULL CHECK(row_number>=1), column_id TEXT NOT NULL, old_raw TEXT, new_raw TEXT, reason TEXT NOT NULL CHECK(length(trim(reason))>0), author TEXT NOT NULL, created_at TEXT NOT NULL, ${HASH("previous_hash")}, ${HASH("hash")}, UNIQUE(dataset_id, sequence))`,
+  rule_packs: `CREATE TABLE rule_packs (hash TEXT PRIMARY KEY CHECK(length(hash)=64), pack_id TEXT NOT NULL, version TEXT NOT NULL, pack_json TEXT NOT NULL CHECK(json_valid(pack_json)), installed_at TEXT NOT NULL, UNIQUE(pack_id, version)) WITHOUT ROWID`,
+  rule_datasets: `CREATE TABLE rule_datasets (id TEXT PRIMARY KEY, facility_id TEXT NOT NULL REFERENCES facilities(id), pack_hash TEXT NOT NULL REFERENCES rule_packs(hash), dataset_id TEXT NOT NULL, filename TEXT NOT NULL, source_format TEXT NOT NULL CHECK(source_format IN ('csv','xlsx')), source_bytes BLOB NOT NULL, ${HASH("sha256")}, mapping_json TEXT NOT NULL CHECK(json_valid(mapping_json)), parse_options_json TEXT NOT NULL CHECK(json_valid(parse_options_json)), author TEXT NOT NULL, created_at TEXT NOT NULL) WITHOUT ROWID`,
+  rule_runs: `CREATE TABLE rule_runs (id TEXT PRIMARY KEY, facility_id TEXT NOT NULL REFERENCES facilities(id), pack_hash TEXT NOT NULL REFERENCES rule_packs(hash), engine_version TEXT NOT NULL, run_date TEXT NOT NULL CHECK(length(run_date)=10), parameters_json TEXT NOT NULL CHECK(json_valid(parameters_json)), inputs_json TEXT NOT NULL CHECK(json_valid(inputs_json)), findings_json TEXT NOT NULL CHECK(json_valid(findings_json)), summary_json TEXT NOT NULL CHECK(json_valid(summary_json)), ${HASH("result_digest")}, author TEXT NOT NULL, created_at TEXT NOT NULL, ${HASH("record_hash")}) WITHOUT ROWID`,
+  rule_corrections: `CREATE TABLE rule_corrections (id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL REFERENCES rule_datasets(id), sequence INTEGER NOT NULL CHECK(sequence>=1), run_id TEXT REFERENCES rule_runs(id), row_number INTEGER NOT NULL CHECK(row_number>=1), column_id TEXT NOT NULL, old_raw TEXT, new_raw TEXT, reason TEXT NOT NULL CHECK(length(trim(reason))>0), author TEXT NOT NULL, created_at TEXT NOT NULL, ${HASH("previous_hash")}, ${HASH("hash")}, UNIQUE(dataset_id, sequence)) WITHOUT ROWID`,
 };
 const INDEXES = {
   ix_rule_datasets_facility: "CREATE INDEX ix_rule_datasets_facility ON rule_datasets(facility_id, created_at)",
@@ -77,7 +79,11 @@ function migrateRules(db) {
 function verifyRulesSchema(db) {
   try {
     const present = new Map(db.exec("SELECT name, sql FROM sqlite_master WHERE type IN ('table','index','trigger')")[0]?.values || []);
-    for (const [name, sql] of Object.entries({ ...TABLES, ...INDEXES, ...TRIGGERS })) if (squash(present.get(name)) !== squash(sql)) throw Error();
+    const expected = { ...TABLES, ...INDEXES, ...TRIGGERS };
+    for (const [name, sql] of Object.entries(expected)) if (squash(present.get(name)) !== squash(sql)) throw Error();
+    // Nothing else may hang on a rules table: an extra trigger would run inside every application write.
+    const attached = db.exec("SELECT name FROM sqlite_master WHERE type IN ('trigger','index') AND tbl_name IN ('rule_packs','rule_datasets','rule_runs','rule_corrections')")[0]?.values || [];
+    for (const [name] of attached) if (!Object.hasOwn(expected, name) && !String(name).startsWith("sqlite_autoindex_")) throw Error();
   } catch { throw Error("Структура хранилища правил нарушена. Не удаляйте файл; восстановите базу из резервной копии."); }
 }
 

@@ -35,7 +35,9 @@ function contents(file) {
   try {
     const tables = db.native.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(t => t.name);
     const schema = db.native.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all();
-    const rows = Object.fromEntries(tables.map(t => [t, db.native.prepare("SELECT * FROM \"" + t + "\" ORDER BY rowid").all()
+    // WITHOUT ROWID tables (the schema-18 rules tables) have no rowid; they are read in primary-key order.
+    const ordered = t => { try { return db.native.prepare("SELECT * FROM \"" + t + "\" ORDER BY rowid").all(); } catch { return db.native.prepare("SELECT * FROM \"" + t + "\"").all(); } };
+    const rows = Object.fromEntries(tables.map(t => [t, ordered(t)
       .map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v])))]));
     return JSON.stringify({ version: db.native.prepare("PRAGMA user_version").get().user_version, schema, rows });
   } finally { db.close(); }
