@@ -750,8 +750,17 @@ class LocalStore {
     for (const item of selectAll(this.db, "SELECT id, filename, created_at FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId])) {
       const indexed = this._indexedSources(item.id);
       if (indexed ? codes.some(code => indexed.has(code)) : this._scanCandidate(item.id, codes)) found.push(item);
+      // The index only adds candidates: leaving one out is trusted where the stored input and records hold none of
+      // the codes at all (a substring search in SQLite); otherwise the stored input decides (index rows forged with
+      // their guards lifted and put back cannot drop a valid import).
+      else if (indexed && this._mayHold(item.id, codes) && this._scanCandidate(item.id, codes)) found.push(item);
     }
     return found;
+  }
+  /** False only when neither the replay input nor the stored records of an import contain any of `codes` as bytes. */
+  _mayHold(id, codes) {
+    return codes.some(code => selectOne(this.db, "SELECT 1 AS x FROM imports WHERE id=? AND (instr(coalesce(canonical_csv, original_csv), ?) > 0 OR instr(records_json, ?) > 0)",
+      [id, Buffer.from(code, "utf8"), code]) !== null);
   }
   /** The exact decision for one import, read from its stored input and records. */
   _scanCandidate(id, codes) {
@@ -831,7 +840,12 @@ class LocalStore {
     const schema = selectOne(this.db, "PRAGMA schema_version").schema_version;
     if (schema !== this._syncedSchema) { cache.clear(); this._syncedSchema = schema; }
     if (this._indexReady()) {
-      const revisions = new Map(selectAll(this.db, "SELECT import_id, revision FROM import_revisions").map(r => [r.import_id, r.revision]));
+      // Per stored import: its counter (exact SQL text, never a lossy JS number), its site code and ledger size (a
+      // row deleted by a REPLACE conflict fires no trigger) and its upgrade record. A counter-less import is never reused.
+      const revisions = new Map(selectAll(this.db, "SELECT i.id AS id, (SELECT quote(max(r.revision)) FROM import_revisions r WHERE r.import_id=i.id) AS revision, " +
+        "(SELECT quote(f.code) FROM facilities f WHERE f.id=i.facility_id) AS code, (SELECT count(*) FROM row_remediations x WHERE x.import_id=i.id) AS ledger, " +
+        "(SELECT quote(l.seal) FROM import_legacy_seals l WHERE l.import_id=i.id) AS seal FROM imports i")
+        .map(r => [r.id, r.revision === null || r.revision === "NULL" ? null : JSON.stringify([r.revision, r.code, r.ledger, r.seal])]));
       for (const [id, hit] of cache) if (hit.revision === null || revisions.get(id) !== hit.revision) cache.delete(id);
       this._revisions = revisions;
     } else { cache.clear(); this._revisions = null; }
