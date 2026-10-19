@@ -17,6 +17,7 @@
     <div class="brand"><svg class="brand-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="40" height="40" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="16" fill="#0B6B57"/><path d="M15 49C15 30 28 15 49 15c0 19-13 34-34 34z" fill="#FFFFFF"/><path d="M19.5 44.5C26 38 33 31 41.5 22.5" fill="none" stroke="#0B6B57" stroke-width="3.5" stroke-linecap="round"/><circle cx="47.5" cy="47.5" r="4.5" fill="#8EC3EC"/></svg><span class="brand-text"><strong class="brand-name">IZDAR</strong><span class="brand-tagline" data-i18n="ui.tagline"></span></span></div>
     <span id="demo-badge" class="demo-badge hidden" data-i18n-title="ui.demoHint"><span data-icon="flask-conical" data-icon-size="16"></span><span data-i18n="ui.demo"></span></span>
     <nav class="nav" data-i18n-aria="nav.label">
+      <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
       <button type="button" class="nav-item active" data-nav="overview"><span class="nav-icon" data-icon="house"></span><span data-i18n="nav.overview"></span></button>
       <div class="nav-group" role="group" aria-labelledby="nav-data"><span class="nav-group-label" id="nav-data" data-i18n="nav.group.data"></span>
         <button type="button" class="nav-item" data-nav="imports"><span class="nav-icon" data-icon="folder-open"></span><span data-i18n="nav.imports"></span></button>
@@ -45,23 +46,25 @@
         <button type="button" data-theme-choice="system" data-i18n-title="theme.system" data-i18n-aria="theme.system"><span data-icon="monitor"></span></button><button type="button" data-theme-choice="light" data-i18n-title="theme.light" data-i18n-aria="theme.light"><span data-icon="sun"></span></button><button type="button" data-theme-choice="dark" data-i18n-title="theme.dark" data-i18n-aria="theme.dark"><span data-icon="moon"></span></button>
       </div>
       <button id="backup-button" type="button" class="btn ghost block" data-i18n="ui.backup"></button>
+      <div class="user-block" id="user-block"><span class="avatar" id="user-avatar" aria-hidden="true"></span><span class="user-lines"><span class="user-name" id="user-name"></span><span class="user-role" id="user-role"></span></span></div>
     </div>
   </aside>
   <main class="main" aria-labelledby="page-title">
     <header class="page-head">
       <h1 id="page-title" tabindex="-1"></h1>
       <div class="page-actions">
-        <button class="btn primary" type="button" id="import-button" data-i18n="action.import"></button>
+        <span class="tip"><button class="btn primary" type="button" id="import-button" data-i18n="action.import" aria-describedby="import-limit"></button><span class="tip-text" id="import-limit" role="tooltip" data-i18n="upload.limitShort"></span></span>
       </div>
       <div class="scope">
         <label class="scope-field"><span data-i18n="scope.organization"></span><select id="org-picker"></select></label>
         <label class="scope-field"><span data-i18n="scope.facility"></span><select id="facility-picker"></select></label>
       </div>
     </header>
-    <div id="notice" class="notice hidden" role="status" aria-live="polite"><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close"><span data-icon="x"></span></button></div>
+    <div id="notice" class="notice hidden" role="status" aria-live="polite"><span class="notice-icon" id="notice-icon"></span><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close"><span data-icon="x"></span></button></div>
     <p id="screen-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
     <div id="content"></div>
   </main>
 </div>
+<div id="dropzone" class="dropzone" aria-hidden="true"><div class="dropzone-frame"><span data-icon="upload" data-icon-size="48"></span><h2 data-i18n="upload.dropTitle"></h2><p data-i18n="upload.limitShort"></p></div></div>
 </body>
 </html>

@@ -30,12 +30,12 @@ export default function AuditPage() {
       {allowed && chain.status === "error" && <ErrorBanner message={t("audit.chainFailed") + ": " + chain.message} onRetry={chain.reload} />}
       {allowed && chain.status === "ready" && chain.data && (chain.data.status === "verified"
         ? <div role="status" className="integrity ok audit-chain">{t("audit.chainOk", { n: chain.data.events, seq: chain.data.head_sequence })}</div>
-        : <div role="alert" className="banner error audit-chain"><span>{t("audit.chainBad", { reason: reasonLabel(chain.data.failure?.reason ?? "—"), seq: chain.data.failure?.sequence ?? "—" })}</span></div>)}
+        : <div role="alert" className="banner alarm audit-chain"><span>{t("audit.chainBad", { reason: reasonLabel(chain.data.failure?.reason ?? "—"), seq: chain.data.failure?.sequence ?? "—" })}</span></div>)}
       <section className="panel">
         {!allowed && <EmptyState title={t("audit.noAccess")} />}
         {allowed && log.status === "loading" && <RowsSkeleton rows={6} />}
         {allowed && log.status === "error" && <ErrorBanner message={log.message} onRetry={log.reload} />}
-        {allowed && log.status === "ready" && log.data && log.data.items.length === 0 && <EmptyState title={t("audit.empty")} />}
+        {allowed && log.status === "ready" && log.data && log.data.items.length === 0 && <EmptyState icon="history" title={t("empty.history.title")} text={t("empty.history.text")} />}
         {allowed && log.status === "ready" && log.data && log.data.items.length > 0 && (
           <>
             <div className="table-scroll">

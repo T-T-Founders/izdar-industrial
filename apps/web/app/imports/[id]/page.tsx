@@ -7,7 +7,7 @@ import { Icon } from "@/components/Icon";
 import { IntegrityPanel } from "@/components/IntegrityPanel";
 import { ReportView, type ReportTab } from "@/components/ReportView";
 import { Shell } from "@/components/Shell";
-import { ErrorBanner, RowsSkeleton, StatsSkeleton } from "@/components/ui";
+import { ErrorBanner, RowsSkeleton, StatsSkeleton, Toast } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
 import { describeError } from "@/lib/errors";
 import { dateTime } from "@/lib/format";
@@ -59,7 +59,7 @@ function Integrity({ id, digest, verdict, setVerdict, guard, blocked }: { id: st
         {live && verdict.state === "done" && verdict.report.status === "verified" && !blocked && <button className="btn" disabled={checking || exporting} onClick={() => void exportEvidence()}>{exporting ? t("report.exporting") : t("report.evidence")}</button>}
       </div>
       <IntegrityPanel verdict={verdict} digest={digest} />
-      {error && <div role="alert" className="banner error">{error}</div>}
+      {error && <div role="alert" className="banner error"><Icon name="triangle-alert" /><span>{error}</span></div>}
     </>
   );
 }
@@ -113,8 +113,8 @@ function ImportDetail() {
         <>
           <p className="note subtitle">{code ? `${code} · ` : ""}{dateTime(report.data.created_at)}</p>
           <Integrity id={id} digest={report.data.dataset.sha256} verdict={verdict} setVerdict={setVerdict} guard={guard} blocked={gate.blocked} />
-          {remediationError && <div role="alert" className="banner error">{remediationError}</div>}
-          {remediationNotice && <div role="status" className="banner">{remediationNotice}</div>}
+          {remediationError && <div role="alert" className="banner error"><Icon name="triangle-alert" /><span>{remediationError}</span></div>}
+          {remediationNotice && <Toast message={remediationNotice} onClose={() => setRemediationNotice("")} />}
           <ReportView report={report.data} gate={gate} initialTab={initialTab} initialRow={initialRow} facilityCode={code}
             canRemediate={user?.role === "admin" || user?.role === "engineer"} onRemediate={saveRemediation} onExport={dataSource.mode === "live" ? exportPek : undefined} />
         </>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { QualityBadge, EmptyState } from "./ui";
+import { Icon } from "./Icon";
+import { QualityBadge, EmptyState, TrustBanner } from "./ui";
 import { ru } from "@/lib/locales/ru";
 import { confirmableCodes } from "@/lib/confirmable";
 import { integrityGate, type Gate } from "@/lib/verdict";
@@ -115,8 +116,9 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
 
   return (
     <>
+      <TrustBanner />
       {blocked && (
-        <div role="alert" className="banner error integrity-blocked">
+        <div role="alert" className="banner alarm integrity-blocked">
           <span><b>{t(gate.reason === "unknown" ? "report.integrityUnknown" : "report.integrityBlocked")}</b>{gate.reason === "mismatch" && failedChecks.length > 0 && <> {t("report.integrityFailedChecks", { list: failedChecks.map(checkLabel).join(", ") })}</>}</span>
         </div>
       )}
@@ -127,7 +129,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
         </div>
       )}
       {exportError && <div role="alert" className="banner error">{exportError}</div>}
-      {report.disclaimer && <p className="note disclaimer"><b>{t("report.disclaimerLabel")}:</b> {report.disclaimer}</p>}
+      {report.disclaimer && <details className="more"><summary><Icon name="chevron-down" size={16} />{t("ui.more")}</summary><p className="note"><b>{t("report.disclaimerLabel")}:</b> {report.disclaimer}</p></details>}
       <nav className="tabs" aria-label={t("report.tabs")}>
         {([["overview", t("report.tab.overview")], ["issues", t("report.tab.issues", { n: report.issues.length })], ["records", t("report.tab.records", { n: report.records.length })]] as [ReportTab, string][]).map(([key, label]) => (
           <a key={key} href={`#${key}`} className={tab === key ? "active" : ""} aria-current={tab === key ? "page" : undefined} onClick={e => { e.preventDefault(); setTab(key); }}>{label}</a>
@@ -139,7 +141,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
         <>
           <dl className="facts strip">
             <div><dt>{t("stat.accepted")}</dt><dd>{number(report.summary.accepted_rows)} / {number(report.summary.rows)}</dd></div>
-            <div><dt>{t("stat.errors")}</dt><dd className={report.summary.errors ? "danger" : ""}>{number(report.summary.errors)}</dd></div>
+            <div><dt>{t("stat.errors")}</dt><dd className={report.summary.errors ? "warn" : ""}>{number(report.summary.errors)}</dd></div>
             <div><dt>{t("stat.warnings")}</dt><dd>{number(report.summary.warnings)}</dd></div>
           </dl>
           {foreignRows > 0 && <div className="banner info"><span>{t("report.foreignRows", { n: foreignRows })}</span></div>}
@@ -161,7 +163,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
           <section className="panel">
             <div className="section-head"><h3>{t("report.issues")}</h3>{report.issues.length > 4 && <button className="link-button" onClick={() => setTab("issues")}>{t("report.allIssues", { n: report.issues.length })}</button>}</div>
             {report.issues.slice(0, 4).map((issue, i) => <IssueRow key={i} issue={issue} onOpen={openRow} />)}
-            {!report.issues.length && <EmptyState title={t("report.noIssues")} />}
+            {!report.issues.length && <EmptyState icon="circle-check" title={t("empty.fix.title")} text={t("empty.fix.text")} />}
           </section>
         </>
       )}

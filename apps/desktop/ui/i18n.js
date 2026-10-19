@@ -547,12 +547,12 @@ const ISSUES = {
 // Known main-process errors (Russian source text) → translations. Unknown text passes through.
 const SERVER_ERRORS = [
   [/^Размер файла превышает 2 МиБ$|^Файл должен быть CSV\/XLSX размером до 2 МиБ$|^Требуется XLSX размером до 2 МиБ без пути в имени$/,
-    { kk: "Файл 2 МиБ-ке дейінгі CSV/XLSX болуы керек", en: "The file must be a CSV/XLSX up to 2 MiB" }],
+    { ru: "Файл больше 2 МБ: столько за раз загрузить нельзя. Разделите журнал на части", kk: "Файл 2 МиБ-ке дейінгі CSV/XLSX болуы керек", en: "The file must be a CSV/XLSX up to 2 MiB", limit: "size" }],
   [/^Требуется файл \.csv$/, { kk: ".csv файлы қажет", en: "A .csv file is required" }],
   [/^Бинарные данные или NUL не поддерживаются$/, { kk: "Бинарлық деректер немесе NUL қолдау көрсетілмейді", en: "Binary data or NUL bytes are not supported" }],
   [/^Неверный код площадки$/, { kk: "Алаң коды қате", en: "Invalid site code" }],
   [/^В файле нет измерений$|^Пустой CSV-файл$/, { kk: "Файлда өлшемдер жоқ", en: "The file contains no measurements" }],
-  [/^Максимум 5000 строк на один импорт$/, { kk: "Бір импортқа ең көбі 5000 жол", en: "At most 5,000 rows per import" }],
+  [/^Максимум 5000 строк на один импорт$/, { ru: "В файле больше 5000 строк: столько за раз загрузить нельзя. Разделите журнал на части", kk: "Бір импортқа ең көбі 5000 жол", en: "At most 5,000 rows per import", limit: "rows" }],
   [/^Файл должен быть в кодировке UTF-8 или Windows-1251$|^CSV must be UTF-8 or Windows-1251 encoded$/,
     { kk: "Файл UTF-8 немесе Windows-1251 кодтауында болуы керек", en: "The file must be UTF-8 or Windows-1251 encoded" }],
   [/^Код площадки: 1–64 символа/, { kk: "Алаң коды: 1–64 таңба A–Z, 0–9, _, -", en: "Site code: 1–64 characters A–Z, 0–9, _, -" }],
@@ -591,7 +591,7 @@ const SERVER_ERRORS = [
   [/^Файлы с внешними ссылками не принимаются$/, { kk: "Сыртқы сілтемелері бар файлдар қабылданбайды", en: "Files with external links are not accepted" }],
   [/^Поддерживаются файлы CSV и XLSX$/, { kk: "CSV және XLSX файлдарына қолдау бар", en: "CSV and XLSX files are supported" }],
   [/^Неверное имя файла$/, { kk: "Файл атауы қате", en: "Invalid file name" }],
-  [/^Таблица после преобразования превышает 2 МиБ$/, { kk: "Түрлендірілген кесте 2 МиБ-тан асады", en: "The converted table exceeds 2 MiB" }],
+  [/^Таблица после преобразования превышает 2 МиБ$/, { ru: "Таблица больше 2 МБ: столько за раз загрузить нельзя. Разделите журнал на части", kk: "Түрлендірілген кесте 2 МиБ-тан асады", en: "The converted table exceeds 2 MiB", limit: "size" }],
   [/^Не удалось разобрать CSV: проверьте кавычки$/, { kk: "CSV талданбады: тырнақшаларды тексеріңіз", en: "The CSV could not be parsed: check the quotes" }],
   [/^Выберите файл заново$/, { kk: "Файлды қайта таңдаңыз", en: "Choose the file again" }],
   [/^В файле площадка (.+), а выбрана (\S+)\./, { kk: "Файлда $1 алаңы, ал таңдалғаны $2. Қажетті алаңды таңдаңыз немесе файл $2 алаңына жататынын көрсетіңіз", en: "The file is for site $1, but $2 is selected. Choose the right site or state that the file belongs to $2" }],
@@ -696,12 +696,17 @@ function formatDate(value, timeZone) {
 }
 const issueText = (code, fallback) => (language === "ru" ? fallback : ISSUES[language]?.[code]) || fallback;
 function serverText(message) {
-  if (language === "ru") return message;
   for (const [pattern, translations] of SERVER_ERRORS) {
     const match = message.match(pattern), text = match && translations[language];
-    if (match) return typeof text === "function" ? text(match) : text.replace(/\$(\d)/g, (_, index) => match[index] ?? "");
+    // Russian is the source text; only the upload limits carry a friendlier Russian wording.
+    if (match) return !text ? message : typeof text === "function" ? text(match) : text.replace(/\$(\d)/g, (_, index) => match[index] ?? "");
   }
   return message;
+}
+/** "rows" | "size" when a main-process refusal is the upload limit (shown as the «too big» card), else null. */
+function serverLimit(message) {
+  if (/^intake\.sheetTooLong(?::\d+)?$/.test(message)) return "rows";
+  return SERVER_ERRORS.find(([pattern]) => pattern.test(message))?.[1].limit || null;
 }
 // Russian field names used in intake messages (intake-v3 LABELS) → the mapping label in the UI language.
 const INTAKE_FIELD_NAMES = { "ID измерения": "observation_id", "Площадка": "facility_id", "Источник": "source_id", "Дата и время": "observed_at_utc",
@@ -717,7 +722,6 @@ const CORE_COPY = {
   "ru": {
     "nav.core": "Расчёт выбросов",
     "title.core": "Расчёт выбросов",
-    "core.disclaimer": "Внутренний расчёт. Не является официальным расчётом выбросов или отчётностью.",
     "core.configuration": "Справочники",
     "core.kind": "Что добавить",
     "core.catalog": "Вещество",
@@ -878,7 +882,6 @@ const CORE_COPY = {
   "kk": {
     "nav.core": "Шығарындылар есебі",
     "title.core": "Шығарындылар есебі",
-    "core.disclaimer": "Ішкі есеп. Ресми шығарындылар есебі немесе есептілік емес.",
     "core.configuration": "Анықтамалықтар",
     "core.kind": "Нені қосу",
     "core.catalog": "Ластаушы зат",
@@ -1039,7 +1042,6 @@ const CORE_COPY = {
   "en": {
     "nav.core": "Emissions calculation",
     "title.core": "Emissions calculation",
-    "core.disclaimer": "Internal calculation. Not an official emissions calculation or filing.",
     "core.configuration": "Reference data",
     "core.kind": "Type",
     "core.catalog": "Pollutant",
@@ -1208,7 +1210,6 @@ const REPORT_COPY = {
   "ru": {
     "nav.reports": "Отчёты",
     "title.reports": "Отчёты",
-    "report.disclaimer": "Черновик для проверки специалистом. Не подписан и не отправлен в госорганы.",
     "report.pek": "ПЭК / ӨЭБ — черновик",
     "report.fno870": "ФНО 870.00 — черновик",
     "report.air2tp": "2-ТП (воздух) — черновик",
@@ -1291,7 +1292,6 @@ const REPORT_COPY = {
   "kk": {
     "nav.reports": "Есептер",
     "title.reports": "Есептер",
-    "report.disclaimer": "Маман тексеруіне арналған жоба. Қол қойылмаған және мемлекеттік органдарға жіберілмеген.",
     "report.pek": "ӨЭБ / ПЭК — жоба",
     "report.fno870": "870.00 СЕН — жоба",
     "report.air2tp": "2-ТП (ауа) — жоба",
@@ -1374,7 +1374,6 @@ const REPORT_COPY = {
   "en": {
     "nav.reports": "Reports",
     "title.reports": "Reports",
-    "report.disclaimer": "Draft for specialist review. Not signed or submitted to authorities.",
     "report.pek": "PEK / OEB — draft",
     "report.fno870": "FNO 870.00 — draft",
     "report.air2tp": "2-TP (air) — draft",
@@ -1512,7 +1511,6 @@ const FINANCE_COPY={
     "finance.saveRule": "Сохранить ставку",
     "finance.history": "Сохранённые сценарии",
     "finance.chooseLatest": "Откройте последний сценарий, чтобы продолжить.",
-    "finance.disclaimer": "Сценарная оценка на ваших предположениях. Не налог, не штраф и не официальный расчёт.",
     "finance.EXAMPLE_ONLY": "Только сценарный пример",
     "finance.ILLUSTRATIVE_SCENARIO": "Сценарная оценка",
     "finance.BLOCKED": "Расчёт заблокирован",
@@ -1580,7 +1578,6 @@ const FINANCE_COPY={
     "finance.saveRule": "Мөлшерлемені сақтау",
     "finance.history": "Сақталған сценарийлер",
     "finance.chooseLatest": "Жалғастыру үшін соңғы сценарийді ашыңыз.",
-    "finance.disclaimer": "Сіздің болжамдарыңызға негізделген сценарийлік бағалау. Салық, айыппұл немесе ресми есеп емес.",
     "finance.EXAMPLE_ONLY": "Тек сценарий мысалы",
     "finance.ILLUSTRATIVE_SCENARIO": "Сценарий бағасы",
     "finance.BLOCKED": "Есептеу бұғатталған",
@@ -1648,7 +1645,6 @@ const FINANCE_COPY={
     "finance.saveRule": "Save rate",
     "finance.history": "Saved scenarios",
     "finance.chooseLatest": "Open the latest scenario to continue.",
-    "finance.disclaimer": "A scenario estimate based on your assumptions. Not a tax, a fine or an official calculation.",
     "finance.EXAMPLE_ONLY": "Example only",
     "finance.ILLUSTRATIVE_SCENARIO": "Illustrative scenario",
     "finance.BLOCKED": "Calculation blocked",
@@ -1684,7 +1680,6 @@ const APPROVAL_COPY = {
     "nav.approvals": "Согласование",
     "title.approvals": "Внутреннее согласование",
     "approval.period": "Отчётный период",
-    "approval.disclaimer": "Внутреннее согласование. Не электронная подпись и не отправка в госорганы.",
     "approval.osAttribution": "Автор определяется по учётной записи компьютера; личность сотрудника не удостоверяется.",
     "approval.signingBlocked": "Подпись через NCALayer пока недоступна: нужны проверенная интеграция и тестовый сертификат.",
     "approval.sign": "Подписать ЭЦП — недоступно",
@@ -1724,7 +1719,6 @@ const APPROVAL_COPY = {
     "nav.approvals": "Келісу",
     "title.approvals": "Ішкі қарау",
     "approval.period": "Есепті кезең",
-    "approval.disclaimer": "Ішкі келісу. Электрондық қолтаңба да, мемлекеттік органдарға жіберу де емес.",
     "approval.osAttribution": "Автор компьютердің есептік жазбасы бойынша анықталады; қызметкердің жеке басы расталмайды.",
     "approval.signingBlocked": "NCALayer арқылы қол қою әзірге қолжетімсіз: тексерілген интеграция мен тест сертификаты қажет.",
     "approval.sign": "ЭЦҚ қою — қолжетімсіз",
@@ -1764,7 +1758,6 @@ const APPROVAL_COPY = {
     "nav.approvals": "Approvals",
     "title.approvals": "Internal review",
     "approval.period": "Reporting period",
-    "approval.disclaimer": "Internal sign-off. Not an electronic signature or a submission to authorities.",
     "approval.osAttribution": "The author is the computer account; the employee's identity is not verified.",
     "approval.signingBlocked": "Signing with NCALayer is not available yet: a verified integration and a test certificate are needed.",
     "approval.sign": "Electronic signature — unavailable",
@@ -1808,7 +1801,6 @@ const FORECAST_COPY = {
     "nav.forecast": "Прогноз",
     "title.forecast": "Сценарный прогноз",
     "forecast.period": "Отчётный период",
-    "forecast.disclaimer": "Оценка при сохранении текущей интенсивности. Не факт выбросов и не правовая оценка.",
     "forecast.policy": "Нужно не меньше 3 полных интервалов и 1 часа истории.",
     "forecast.create": "Рассчитать прогноз",
     "forecast.run": "Расчёт выбросов",
@@ -1862,7 +1854,6 @@ const FORECAST_COPY = {
     "nav.forecast": "Болжам",
     "title.forecast": "Сценарийлік болжам",
     "forecast.period": "Есепті кезең",
-    "forecast.disclaimer": "Ағымдағы қарқын сақталған жағдайдағы бағалау. Шығарынды фактісі де, құқықтық баға да емес.",
     "forecast.policy": "Кемінде 3 толық аралық және 1 сағат тарих қажет.",
     "forecast.create": "Болжамды есептеу",
     "forecast.run": "Шығарынды есебі",
@@ -1916,7 +1907,6 @@ const FORECAST_COPY = {
     "nav.forecast": "Forecast",
     "title.forecast": "Rate scenarios",
     "forecast.period": "Reporting period",
-    "forecast.disclaimer": "An estimate if the current rate continues. Not actual emissions and not a legal assessment.",
     "forecast.policy": "Needs at least 3 complete intervals and 1 hour of history.",
     "forecast.create": "Calculate forecast",
     "forecast.run": "Emissions calculation",
@@ -2372,8 +2362,106 @@ const WORKFLOW_COPY = {
 };
 for (const lang of Object.keys(WORKFLOW_COPY)) Object.assign(DICTIONARIES[lang], WORKFLOW_COPY[lang]);
 
+// Shared components (DESIGN.md 12, SCREENS.md 17.6). KK drafts need a native speaker's review.
+const COMPONENT_COPY = {
+  "ru": {
+    "ui.more": "Подробнее", "ui.userRole": "Эколог",
+    "ui.trustBanner": "Расчёт для вашей проверки. В госорганы ничего не отправляется.",
+    "ui.howFilesChecked": "Как проверяются файлы",
+    "dialog.checks.intro": "Программа сама проверяет каждую таблицу:",
+    "dialog.checks.format": "формат и столбцы;", "dialog.checks.dates": "даты, время и часовой пояс;",
+    "dialog.checks.units": "единицы измерения и числа;", "dialog.checks.duplicates": "повторы строк.",
+    "dialog.checks.ai": "Подозрительные файлы можно дополнительно проверить с помощью ИИ. Эта проверка включается и выключается в Настройках.",
+    "dialog.checks.settings": "Открыть Настройки", "dialog.checks.ok": "Понятно",
+    "settings.checks": "Проверка файлов",
+    "settings.aiCheck": "Дополнительная ИИ-проверка подозрительных файлов",
+    "settings.aiCheckHint": "Сохраняется только ваш выбор: сама проверка пока не подключена.",
+    "status.fix": "Нужно исправить", "status.check": "Проверьте",
+    "empty.setup.title": "Начнём с вашего предприятия", "empty.setup.text": "Это нужно один раз.", "empty.setup.action": "Добавить предприятие",
+    "empty.files.title": "Здесь будут ваши файлы", "empty.files.text": "Загрузите таблицу Excel или CSV с замерами.",
+    "empty.fix.title": "Исправлять нечего", "empty.fix.text": "Все строки файла в порядке.",
+    "empty.history.title": "Изменений пока нет", "empty.history.text": "Здесь появятся исправления строк.",
+    "upload.limitShort": "Excel или CSV · до 5000 строк, 2 МБ",
+    "upload.dropTitle": "Отпустите файл, чтобы загрузить",
+    "upload.wrongType": "Нужен файл Excel или CSV.",
+    "upload.tooBig.title": "Файл больше, чем можно загрузить за раз",
+    "upload.tooBig.rows": "В файле {n} строк, а за раз можно до 5000. Разделите журнал на части, например по месяцам, и загрузите их по очереди.",
+    "upload.tooBig.rowsUnknown": "В файле больше 5000 строк, а за раз можно до 5000. Разделите журнал на части, например по месяцам, и загрузите их по очереди.",
+    "upload.tooBig.size": "Файл весит {size} МБ, а за раз можно до 2 МБ. Разделите журнал на части, например по месяцам, и загрузите их по очереди.",
+    "upload.tooBig.sizeUnknown": "Файл больше 2 МБ, а за раз можно до 2 МБ. Разделите журнал на части, например по месяцам, и загрузите их по очереди.",
+    "upload.split.title": "Как разделить таблицу",
+    "upload.split.rows": "Выделите строки за один месяц.",
+    "upload.split.copy": "Скопируйте их на новый лист вместе с заголовками.",
+    "upload.split.save": "Сохраните лист отдельным файлом и загрузите его.",
+    "upload.another": "Выбрать другой файл",
+  },
+  "kk": {
+    "ui.more": "Толығырақ", "ui.userRole": "Эколог",
+    "ui.trustBanner": "Есеп сіздің тексеруіңізге арналған. Мемлекеттік органдарға ештеңе жіберілмейді.",
+    "ui.howFilesChecked": "Файлдар қалай тексеріледі",
+    "dialog.checks.intro": "Бағдарлама әр кестені өзі тексереді:",
+    "dialog.checks.format": "пішімі мен бағандары;", "dialog.checks.dates": "күні, уақыты және уақыт белдеуі;",
+    "dialog.checks.units": "өлшем бірліктері мен сандар;", "dialog.checks.duplicates": "қайталанатын жолдар.",
+    "dialog.checks.ai": "Күдікті файлдарды ЖИ көмегімен қосымша тексеруге болады. Бұл тексеру Баптауларда қосылады және өшіріледі.",
+    "dialog.checks.settings": "Баптауларды ашу", "dialog.checks.ok": "Түсінікті",
+    "settings.checks": "Файлдарды тексеру",
+    "settings.aiCheck": "Күдікті файлдарды қосымша ЖИ-тексеру",
+    "settings.aiCheckHint": "Тек сіздің таңдауыңыз сақталады: тексерудің өзі әзірге қосылмаған.",
+    "status.fix": "Түзету керек", "status.check": "Тексеріңіз",
+    "empty.setup.title": "Кәсіпорныңыздан бастайық", "empty.setup.text": "Бұл бір рет қана керек.", "empty.setup.action": "Кәсіпорын қосу",
+    "empty.files.title": "Мұнда сіздің файлдарыңыз болады", "empty.files.text": "Өлшемдері бар Excel немесе CSV кестесін жүктеңіз.",
+    "empty.fix.title": "Түзететін ештеңе жоқ", "empty.fix.text": "Файлдың барлық жолдары дұрыс.",
+    "empty.history.title": "Әзірге өзгеріс жоқ", "empty.history.text": "Мұнда жол түзетулері пайда болады.",
+    "upload.limitShort": "Excel немесе CSV · 5000 жолға дейін, 2 МБ",
+    "upload.dropTitle": "Жүктеу үшін файлды жіберіңіз",
+    "upload.wrongType": "Excel немесе CSV файлы қажет.",
+    "upload.tooBig.title": "Файл бір рет жүктеуге болатыннан үлкен",
+    "upload.tooBig.rows": "Файлда {n} жол бар, ал бір рет 5000 жолға дейін жүктеуге болады. Журналды бөліктерге, мысалы, айлар бойынша бөліп, кезекпен жүктеңіз.",
+    "upload.tooBig.rowsUnknown": "Файлда 5000-нан көп жол бар, ал бір рет 5000 жолға дейін жүктеуге болады. Журналды бөліктерге, мысалы, айлар бойынша бөліп, кезекпен жүктеңіз.",
+    "upload.tooBig.size": "Файлдың көлемі {size} МБ, ал бір рет 2 МБ-қа дейін жүктеуге болады. Журналды бөліктерге, мысалы, айлар бойынша бөліп, кезекпен жүктеңіз.",
+    "upload.tooBig.sizeUnknown": "Файл 2 МБ-тан үлкен, ал бір рет 2 МБ-қа дейін жүктеуге болады. Журналды бөліктерге, мысалы, айлар бойынша бөліп, кезекпен жүктеңіз.",
+    "upload.split.title": "Кестені қалай бөлуге болады",
+    "upload.split.rows": "Бір айдың жолдарын белгілеңіз.",
+    "upload.split.copy": "Оларды тақырыптарымен бірге жаңа параққа көшіріңіз.",
+    "upload.split.save": "Парақты бөлек файл ретінде сақтап, жүктеңіз.",
+    "upload.another": "Басқа файлды таңдау",
+  },
+  "en": {
+    "ui.more": "More details", "ui.userRole": "Environmental officer",
+    "ui.trustBanner": "For your own review. Nothing is sent to the authorities.",
+    "ui.howFilesChecked": "How files are checked",
+    "dialog.checks.intro": "The program checks every table itself:",
+    "dialog.checks.format": "format and columns;", "dialog.checks.dates": "dates, times and time zone;",
+    "dialog.checks.units": "units and numbers;", "dialog.checks.duplicates": "repeated rows.",
+    "dialog.checks.ai": "Suspicious files can also be checked with AI. This check is turned on and off in Settings.",
+    "dialog.checks.settings": "Open Settings", "dialog.checks.ok": "Got it",
+    "settings.checks": "File checks",
+    "settings.aiCheck": "Additional AI check of suspicious files",
+    "settings.aiCheckHint": "Only your choice is saved: the check itself is not connected yet.",
+    "status.fix": "Fix needed", "status.check": "Check",
+    "empty.setup.title": "Let's start with your company", "empty.setup.text": "You only need to do this once.", "empty.setup.action": "Add a company",
+    "empty.files.title": "Your files will appear here", "empty.files.text": "Upload an Excel or CSV table with measurements.",
+    "empty.fix.title": "Nothing to fix", "empty.fix.text": "All rows of the file are fine.",
+    "empty.history.title": "No changes yet", "empty.history.text": "Row corrections will appear here.",
+    "upload.limitShort": "Excel or CSV · up to 5,000 rows, 2 MB",
+    "upload.dropTitle": "Release the file to upload it",
+    "upload.wrongType": "An Excel or CSV file is needed.",
+    "upload.tooBig.title": "The file is larger than can be uploaded at once",
+    "upload.tooBig.rows": "The file has {n} rows, and up to 5,000 can be uploaded at once. Split the log into parts, for example by month, and upload them one by one.",
+    "upload.tooBig.rowsUnknown": "The file has more than 5,000 rows, and up to 5,000 can be uploaded at once. Split the log into parts, for example by month, and upload them one by one.",
+    "upload.tooBig.size": "The file is {size} MB, and up to 2 MB can be uploaded at once. Split the log into parts, for example by month, and upload them one by one.",
+    "upload.tooBig.sizeUnknown": "The file is larger than 2 MB, and up to 2 MB can be uploaded at once. Split the log into parts, for example by month, and upload them one by one.",
+    "upload.split.title": "How to split the table",
+    "upload.split.rows": "Select the rows for one month.",
+    "upload.split.copy": "Copy them to a new sheet together with the headers.",
+    "upload.split.save": "Save the sheet as a separate file and upload it.",
+    "upload.another": "Choose another file",
+  }
+};
+for (const lang of Object.keys(COMPONENT_COPY)) Object.assign(DICTIONARIES[lang], COMPONENT_COPY[lang]);
+
 window.I18N = Object.freeze({
-  LANGUAGES, setLanguage, t, tn, formatNumber, formatDecimal, formatDate, issueText, serverText, applyStatic,
+  LANGUAGES, setLanguage, t, tn, formatNumber, formatDecimal, formatDate, issueText, serverText, serverLimit, applyStatic,
   get language() { return language; },
 });
 })();

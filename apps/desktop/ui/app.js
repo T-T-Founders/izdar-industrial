@@ -106,7 +106,7 @@ const note = text => '<p class="note">' + html(text) + "</p>";
 /** Check codes, versions and authors: collapsed, for an auditor; the worker does not need them to do the job. */
 function techDetails(rows, extra = "") {
   const items = rows.filter(([, value]) => value !== undefined && value !== null && value !== "");
-  return items.length || extra ? '<details class="tech"><summary>' + icon("chevron-down", 16) + html(t("ui.techDetails")) + "</summary>" +
+  return items.length || extra ? '<details class="tech more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
     (items.length ? "<dl>" + items.map(([label, value]) => "<dt>" + html(label) + "</dt><dd" + (/^[0-9a-f]{16,}$/i.test(value) ? ' class="mono"' : "") + ">" + html(value) + "</dd>").join("") + "</dl>" : "") + extra + "</details>" : "";
 }
 // Electron prefixes rejected IPC calls with "Error invoking remote method '…': Error: ".
@@ -186,19 +186,21 @@ function revisionLabel(revision, depth = 0) {
 }
 
 let noticeTimer = 0;
-// The notice sticks to the top of the window, so it is seen however far the page is scrolled.
+// One toast at a time, bottom right (DESIGN.md 12.11): a status icon, the text and a close button.
+// Problems are amber and stay until closed; a saved file gets the drawn success mark (15.2).
 function notify(message, error = false) {
   const el = $("#notice");
   window.clearTimeout(noticeTimer);
   el.setAttribute("role", error ? "alert" : "status");
   el.setAttribute("aria-live", error ? "assertive" : "polite");
   $("#notice-text").textContent = String(message || "");
+  $("#notice-icon").innerHTML = error ? icon("triangle-alert") : String(message) === t("msg.imported") ? '<span class="success-mark">' + icon("check", 24) + "</span>" : icon("circle-check");
   // Re-trigger the arrival animation unless an identical-severity notice is already steady on screen.
   const steady = !el.classList.contains("hidden") && !el.classList.contains("leaving") && el.classList.contains("error") === Boolean(error);
   if (!steady) { el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden"); }
   el.classList.toggle("error", error);
   el.classList.remove("leaving");
-  if (!error) noticeTimer = window.setTimeout(dismissNotice, 6500);
+  if (!error) noticeTimer = window.setTimeout(dismissNotice, 5000);
 }
 function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.remove("leaving"); $("#notice").classList.add("hidden"); }
 // A closed or expired notice slides out the way it came, then hides.
@@ -271,6 +273,8 @@ async function savePreferences(change) {
 
 let reloadSequence=0;
 function setContentBusy(busy) {
+  // The first load has nothing to show yet: placeholders of the coming layout instead of a spinner.
+  if (busy && !$("#content").childElementCount) $("#content").innerHTML = skeletonScreen();
   $("#content").setAttribute("aria-busy", String(busy));
   $("#screen-status").textContent = busy ? t("ux.loading") : "";
 }
@@ -361,16 +365,22 @@ function render(animate = false) {
     node.classList.toggle("active", active);
     if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current");
   }
+  placeNavIndicator();
+  userBlock();
   $("#page-title").textContent = t("title." + state.view);
   $(".page-actions").classList.toggle("hidden", !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   const content = $("#content");
   const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView };
   setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
+  // A new screen or site whose data is still loading shows placeholders of the coming layout;
+  // the screen itself is drawn (and announced) when the data arrives.
+  if (state.scopeLoading && viewKey !== renderedView) { content.innerHTML = skeletonScreen(); return; }
+  if (state.uploadCard && state.uploadCard.view !== state.view) state.uploadCard = null;
   // A section the user opened stays open when the same screen is drawn again.
   const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
   animatingView = Boolean(animate || viewKey !== renderedView);
-  content.innerHTML = views[state.view]();
+  content.innerHTML = uploadCard() + views[state.view]();
   animatingView = false;
   for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
@@ -439,25 +449,177 @@ function updateTableScrolling() {
 }
 window.addEventListener("resize", updateTableScrolling);
 
-function empty(message, action = "") {
-  return '<div class="empty"><strong>' + html(message) + "</strong>" + action + "</div>";
+/** Empty state (DESIGN.md 12.6): a 48px icon in a soft circle, a heading, one line and at most one button. */
+function empty(message, action = "", { icon: name = "info", text = "" } = {}) {
+  return '<div class="empty"><span class="empty-icon">' + icon(name, 48) + "</span><h3>" + html(message) + "</h3>" +
+    (text ? "<p>" + html(text) + "</p>" : "") + action + "</div>";
 }
+/** A status is always an icon and a word, never a colour alone (12.5). */
+const statusPill = (tone, name, text, title = "") => '<span class="status ' + tone + '"' + (title ? ' title="' + html(title) + '"' : "") + ">" + icon(name, 16) + "<span>" + html(text) + "</span></span>";
 const importAction = () => state.facilityId ? '<button type="button" class="btn primary" data-action="import">' + html(t("action.import")) + "</button>" : "";
 const th = (key, cls = "") => "<th" + (cls ? ' class="' + cls + '"' : "") + ">" + html(t(key)) + "</th>";
+
+// ---- Shared components (DESIGN.md 12, SCREENS.md 17.1 and 17.6). Display only: no data or API calls here. ----
+// The intake limits as the main process enforces them (src/intake-v*.cjs); shown in advance, never changed here.
+const UPLOAD_LIMIT_ROWS = 5000, UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024, UPLOAD_HEADER_SCAN = 16;
+/** The one trust banner: on Главная, Расчёт and Отчёты only; it promises nothing about where data goes. */
+function trustBanner() {
+  return '<div class="trust">' + icon("shield-check") + "<span>" + html(t("ui.trustBanner")) +
+    '</span><button type="button" class="link" data-dialog="checks">' + html(t("ui.howFilesChecked")) + "</button></div>";
+}
+const filesEmpty = action => empty(t("empty.files.title"), action, { icon: "folder-open", text: t("empty.files.text") });
+/** Placeholders in the shape of a screen; they fade in only after 300 ms and pulse at most 8 times (CSS). */
+const skeletonScreen = () => '<div class="skeleton-screen" aria-hidden="true"><span class="skeleton title"></span><div class="panel skeleton-card">' +
+  '<span class="skeleton row"></span>'.repeat(5) + "</div></div>";
+/** «Too big to load at once»: a friendly amber card instead of a red error; nothing was saved. */
+function uploadCard() {
+  const c = state.uploadCard;
+  if (!c) return "";
+  const text = c.kind === "size" ? (c.bytes ? t("upload.tooBig.size", { size: formatDecimal((c.bytes / 1048576).toFixed(1)) }) : t("upload.tooBig.sizeUnknown")) :
+    c.rows ? t("upload.tooBig.rows", { n: fmt(c.rows) }) : t("upload.tooBig.rowsUnknown");
+  return '<section class="panel upload-card" id="upload-too-big" role="alert"><span class="upload-icon">' + icon("triangle-alert", 24) + "</span><h2>" +
+    html(t("upload.tooBig.title")) + "</h2>" + (c.name ? '<p class="muted" title="' + html(c.name) + '">' + html(c.name) + "</p>" : "") + "<p>" + html(text) + "</p>" +
+    '<details class="more"><summary>' + icon("chevron-down", 16) + html(t("upload.split.title")) + "</summary><ol><li>" + html(t("upload.split.rows")) +
+    "</li><li>" + html(t("upload.split.copy")) + "</li><li>" + html(t("upload.split.save")) + "</li></ol></details>" +
+    '<div class="actions"><button type="button" class="btn primary" data-action="import">' + html(t("upload.another")) +
+    '</button><button type="button" class="btn secondary" data-upload-dismiss>' + html(t("fix.cancel")) + "</button></div></section>";
+}
+/** A limit refusal from the import becomes the card above; any other error stays a message. */
+function showUploadLimit(error, name = "") {
+  const raw = String(error?.message || error || "").replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
+  const kind = window.I18N.serverLimit(raw);
+  if (!kind) return false;
+  state.uploadCard = { view: state.view, kind, name };
+  clearNotice(); render();
+  return true;
+}
+// The sidebar: one bar slides to the active item (transform only, 280 ms), and the user block below.
+function placeNavIndicator() {
+  const bar = $("#nav-indicator"), active = $(".nav .nav-item.active");
+  if (!bar) return;
+  if (!active || !active.offsetParent) { bar.classList.remove("placed"); return; }
+  bar.classList.toggle("moving", bar.classList.contains("placed"));
+  bar.style.transform = "translateY(" + Math.round(active.offsetTop + (active.offsetHeight - 48) / 2) + "px)";
+  bar.classList.add("placed");
+}
+window.addEventListener("resize", placeNavIndicator);
+document.fonts?.ready.then(placeNavIndicator).catch(() => {});
+// Desktop has no user accounts: the block names the role and the company (no personal data is stored).
+function userBlock() {
+  const org = state.organizations.find(o => o.id === state.orgId)?.name || "", role = t("ui.userRole");
+  const words = org.replace(/[«»"“”']/g, " ").split(/\s+/).filter(w => /^\p{L}/u.test(w) && !/^(ТОО|АО|ИП|ЖШС|АҚ|LLP|JSC|LLC)$/i.test(w));
+  $("#user-avatar").textContent = (words.slice(0, 2).map(w => w[0]).join("") || role[0]).toUpperCase();
+  $("#user-name").textContent = role; $("#user-name").title = role;
+  $("#user-role").textContent = org; $("#user-role").title = org;
+}
+// «Дополнительная ИИ-проверка»: kept as a UI preference only, off by default; nothing is sent anywhere.
+const AI_CHECK_KEY = "izdar.aiCheck";
+function aiCheckChosen() { try { return localStorage.getItem(AI_CHECK_KEY) === "on"; } catch { return false; } }
+document.addEventListener("change", event => {
+  if (event.target.id !== "ai-check") return;
+  try { localStorage.setItem(AI_CHECK_KEY, event.target.checked ? "on" : "off"); } catch { /* the choice lasts for this window */ }
+});
+
+// Dialog «Как проверяются файлы» (12.9): focus moves in and is kept inside; Esc or the scrim closes it; focus goes back.
+let dialogReturn = null;
+function openChecksDialog() {
+  closeDialog(false);
+  dialogReturn = document.activeElement;
+  const scrim = document.createElement("div");
+  scrim.className = "scrim"; scrim.id = "dialog-scrim";
+  scrim.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">' + html(t("ui.howFilesChecked")) +
+    "</h2><p>" + html(t("dialog.checks.intro")) + "</p><ul><li>" + html(t("dialog.checks.format")) + "</li><li>" + html(t("dialog.checks.dates")) + "</li><li>" +
+    html(t("dialog.checks.units")) + "</li><li>" + html(t("dialog.checks.duplicates")) + "</li></ul><p>" + html(t("dialog.checks.ai")) + "</p>" +
+    '<div class="dialog-actions"><button type="button" class="btn secondary" data-dialog-settings>' + html(t("dialog.checks.settings")) +
+    '</button><button type="button" class="btn primary" data-dialog-close>' + html(t("dialog.checks.ok")) + "</button></div></div>";
+  document.body.append(scrim);
+  $(".layout").inert = true;
+  scrim.querySelector("[data-dialog-close]").focus();
+}
+function closeDialog(restore = true) {
+  const scrim = $("#dialog-scrim");
+  if (!scrim) return;
+  scrim.remove(); $(".layout").inert = false;
+  if (restore && dialogReturn?.isConnected) dialogReturn.focus();
+  dialogReturn = null;
+}
+document.addEventListener("click", event => {
+  if (event.target.closest('[data-dialog="checks"]')) { openChecksDialog(); return; }
+  if (event.target.closest("[data-dialog-close]") || event.target.id === "dialog-scrim") { closeDialog(); return; }
+  if (event.target.closest("[data-dialog-settings]")) {
+    closeDialog(false); setPage("organizations");
+    $("#ai-check")?.focus();
+    return;
+  }
+  if (event.target.closest("[data-upload-dismiss]")) { state.uploadCard = null; render(); return; }
+  if (state.uploadCard && (event.target.closest('[data-action="import"]') || event.target.closest("#import-button"))) { state.uploadCard = null; render(); }
+});
+document.addEventListener("keydown", event => {
+  const scrim = $("#dialog-scrim");
+  if (event.key === "Escape" && scrim) { event.preventDefault(); closeDialog(); return; }
+  if (event.key === "Escape" && $("#dropzone").classList.contains("open")) { showDropzone(false); return; }
+  if (event.key !== "Tab" || !scrim) return;
+  const items = [...scrim.querySelectorAll("button, [href], input, select, textarea")].filter(el => !el.disabled);
+  const first = items[0], last = items[items.length - 1];
+  if (!scrim.contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+  else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+});
+
+// Full-window drop zone (17.6): only while a file is dragged over the window; hidden on drop, on leaving the window and on Esc.
+let dragDepth = 0;
+const draggingFiles = event => [...(event.dataTransfer?.types || [])].includes("Files");
+function showDropzone(open) {
+  const zone = $("#dropzone");
+  zone.classList.toggle("open", open);
+  zone.setAttribute("aria-hidden", String(!open));
+  if (!open) dragDepth = 0;
+}
+window.addEventListener("dragenter", event => {
+  if (!draggingFiles(event)) return;
+  event.preventDefault();
+  if (++dragDepth === 1 && !$("#dialog-scrim")) showDropzone(true);
+});
+window.addEventListener("dragover", event => { if (draggingFiles(event)) event.preventDefault(); });
+window.addEventListener("dragleave", event => {
+  if (!draggingFiles(event)) return;
+  if (--dragDepth <= 0 || event.relatedTarget === null) showDropzone(false);
+});
+window.addEventListener("drop", event => {
+  event.preventDefault();
+  const open = $("#dropzone").classList.contains("open");
+  showDropzone(false);
+  if (open) droppedFile(event.dataTransfer?.files?.[0]).catch(error => notify(errorText(error, t("msg.openFailed")), true));
+});
+/** Display-only check of a dropped file before the usual import; the limits stay where they are (main process). */
+async function droppedFile(file) {
+  if (!file || importing) return;
+  if (!/\.(csv|xlsx|txt)$/i.test(file.name)) { notify(t("upload.wrongType"), true); return; }
+  if (file.size > UPLOAD_LIMIT_BYTES) { state.uploadCard = { view: state.view, kind: "size", name: file.name, bytes: file.size }; render(); return; }
+  if (/\.(csv|txt)$/i.test(file.name)) {
+    const lines = (await file.text()).split(/\r\n|\n|\r/).filter(line => line.trim()).length;
+    if (lines > UPLOAD_LIMIT_ROWS + UPLOAD_HEADER_SCAN) { state.uploadCard = { view: state.view, kind: "rows", name: file.name, rows: lines - 1 }; render(); return; }
+  }
+  // The renderer cannot hand file bytes to the import (preload exposes only pickImport): the same
+  // system dialog opens, as for the button. Passing the dropped file needs an IPC change (owner decision).
+  state.uploadCard = null;
+  await importFile();
+}
 
 // A failed integrity check is shown above the numbers it concerns, not behind a button.
 function integrityBanner(r) {
   if (r.integrity?.status !== "mismatch") return "";
   const names = (r.integrity.failed || []).map(name => t(`integrity.check.${name}`));
-  return '<div class="integrity-banner" role="alert"><strong>' + html(t("integrity.title")) + "</strong><p>" + html(t("integrity.body")) + "</p>" +
-    (names.length ? "<p>" + html(t("integrity.failedChecks") + " " + names.join(", ")) + "</p>" : "") + "</div>";
+  return '<div class="integrity-banner" role="alert"><p>' + icon("triangle-alert") + "<span>" + html(t("integrity.title")) + "</span></p><p>" + html(t("integrity.body")) + "</p>" +
+    (names.length ? '<details class="more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary><p>" + html(t("integrity.failedChecks") + " " + names.join(", ")) + "</p></details>" : "") + "</div>";
 }
 const listIntegrityBanner = imports => imports.some(r => r.integrity?.status === "mismatch") ?
-  '<div class="integrity-banner" role="alert"><strong>' + html(t("integrity.title")) + "</strong><p>" + html(t("integrity.list")) + "</p></div>" : "";
+  '<div class="integrity-banner" role="alert"><p>' + icon("triangle-alert") + "<span>" + html(t("integrity.title")) + "</span></p><p>" + html(t("integrity.list")) + "</p></div>" : "";
 // The list carries the quick check only: "unchecked" numbers have not been recomputed from the file yet.
 function integrityBadge(r) {
-  if (r.integrity?.status === "mismatch") return ' <span class="badge error">' + html(t("integrity.badge")) + "</span>";
-  if (r.integrity?.status === "unchecked") return ' <span class="badge plain" title="' + html(t("integrity.uncheckedTitle")) + '">' + html(t("integrity.unchecked")) + "</span>";
+  if (r.integrity?.status === "mismatch") return " " + statusPill("danger", "triangle-alert", t("integrity.badge"));
+  // Same pill as statusPill("neutral", …); the markup is pinned by test/review-n1-n4-n5.test.cjs.
+  if (r.integrity?.status === "unchecked") return ' <span class="badge plain" title="' + html(t("integrity.uncheckedTitle")) + '">' + icon("clock", 16) + "<span>" + html(t("integrity.unchecked")) + "</span></span>";
   return "";
 }
 function reportTable(imports) {
@@ -466,7 +628,7 @@ function reportTable(imports) {
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
     "</button>" + integrityBadge(r) + "</td><td>" + html(date(r.created_at)) +
     '</td><td class="num">' + fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) +
-    '</td><td class="num">' + (r.summary.errors ? '<span class="badge error">' + fmt(r.summary.errors) + "</span>" : "0") +
+    '</td><td class="num">' + (r.summary.errors ? statusPill("warn", "triangle-alert", fmt(r.summary.errors)) : "0") +
     '</td><td class="num">' + fmt(r.summary.warnings) + "</td></tr>"
     ).join("") + "</tbody></table></div>";
 }
@@ -474,15 +636,15 @@ function reportTable(imports) {
 function overviewView() {
   const imports = state.imports;
   const trend = [...imports].reverse().slice(-12);
-  return workflowView() + '<section class="two-column"><div class="panel"><h2>' + html(t("overview.recent")) + "</h2>" +
-    (imports.length ? reportTable(imports.slice(0, 5)) : empty(t(state.facilityId ? "overview.noImports" : "overview.setup"),
-      state.facilityId ? importAction() : '<button type="button" class="btn primary" data-nav="organizations">' + html(t("action.add")) + "</button>")) +
+  return trustBanner() + workflowView() + '<section class="two-column"><div class="panel"><h2>' + html(t("overview.recent")) + "</h2>" +
+    (imports.length ? reportTable(imports.slice(0, 5)) : state.facilityId ? filesEmpty(importAction()) :
+      empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") })) +
     '</div><div class="panel"><h2>' + html(t("overview.share")) + "</h2>" +
     (trend.length ? '<div class="trend">' + trend.map(r => {
       const pct = r.summary.rows ? Math.round(r.summary.accepted_rows / r.summary.rows * 100) : 0;
       return '<div class="trend-item" title="' + html(r.dataset.filename) + " · " + pct + '%"><div class="trend-track"><div class="trend-bar" data-pct="' + pct +
         '"></div></div><span>' + pct + "%</span></div>";
-    }).join("") + "</div>" : empty(t("overview.noData"))) + "</div></section>";
+    }).join("") + "</div>" : empty(t("overview.noData"), "", { icon: "chart-column" })) + "</div></section>";
 }
 
 function workflowView() {
@@ -525,7 +687,7 @@ function noteTexts(n, list) {
 }
 function intakeView() {
   const r = state.intake;
-  if (!r) return empty(t("intake.empty"), importAction());
+  if (!r) return filesEmpty(importAction());
   const m = r.mapping;
   const option = (value, label, selected) => '<option value="' + html(value) + '"' + (selected ? " selected" : "") + ">" + html(label) + "</option>";
   const columnOptions = field => r.headers.map((label, i) => option(i, label, m.columns[field] === i)).join("");
@@ -586,7 +748,7 @@ function intakeView() {
     (statuses.length ? '<h3 class="subhead">' + html(t("intake.statuses")) + '</h3><div class="mapping-grid">' + statuses.map(s =>
       '<div class="input-field"><label>' + html(s.value) + '</label><select class="form-input" data-status="' + html(s.key) + '">' +
       STATUS_LABELS.map(([v, l]) => option(v, t(l), m.status_map[s.key] === v)).join("") + "</select></div>").join("") + "</div>" : "") +
-    '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + html(errorText(preview.error, t("intake.previewFailed"))) + "</p>" :
+    '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + icon("triangle-alert", 16) + "<span>" + html(errorText(preview.error, t("intake.previewFailed"))) + "</span></p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
       preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>") +
     '<div class="actions subhead"><button class="btn primary" type="submit">' + html(t("intake.load")) + '</button><button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + '</button></div></form>';
@@ -634,13 +796,16 @@ function organizationsView() {
       state.limits.map((l, i) => "<tr><td>" + html(l.indicator) + '</td><td class="mono">' + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
       '</td><td class="num"><button type="button" class="link" data-limit-remove="' + i + '">' + html(t("limits.remove")) + "</button></td></tr>").join("") +
       "</tbody></table></div>" : "") +
-    "</div>" : "");
+    "</div>" : "") +
+    // UI preference only: the AI check itself is not connected (owner decision, see DESIGN.md 26 p. 7).
+    '<div class="panel" id="file-checks"><h2>' + html(t("settings.checks")) + '</h2><label class="check two-line"><input type="checkbox" id="ai-check"' +
+    (aiCheckChosen() ? " checked" : "") + " /><span><strong>" + html(t("settings.aiCheck")) + "</strong><small>" + html(t("settings.aiCheckHint")) + "</small></span></label></div>";
 }
 
-const templateAction = () => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
+const templateAction =() => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
 function importsView() {
   return '<div class="panel">' + (state.imports.length ? '<div class="panel-head"><h2>' + html(t("title.imports")) + '</h2><span class="count">' + fmt(state.imports.length) + "</span>" + templateAction() + "</div>" + reportTable(state.imports) :
-    empty(t("overview.noImports"), '<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
+    filesEmpty('<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
 }
 
 function auditView() {
@@ -653,7 +818,7 @@ function auditView() {
       // Confirming an anomaly keeps the value; the log says so instead of "760,00 → 760,00".
       (e.kind === "confirm" ? html(t("audit.confirmed", { value: e.old_value })) : html(e.old_value) + " → " + html(e.new_value)) + "</td><td>" + html(e.reason) +
       "</td></tr>").join("") + "</tbody></table></div>" :
-      empty(t("audit.empty"))) + "</section>";
+      empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>";
 }
 
 function accountingView() {
@@ -735,8 +900,11 @@ async function checkCoverage() {
 function seal(digest, settled = true) {
   if (!state.seal) return "";
   const groups = String(digest || "").match(/.{1,8}/g) || [], mark = settled ? " " + state.seal : "";
-  return '<div class="seal-result' + mark + '" id="seal-result"><p>' + html(t(state.seal === "verified" ? "msg.verified" : "msg.mismatch")) + "</p>" +
-    '<p class="seal' + mark + '" id="seal" aria-label="' + html(t("ui.checkCode")) + '">' + groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p></div>";
+  // One line with the verdict; the check code itself is inside «Подробнее» (DESIGN.md 6.9).
+  return '<div class="seal-result' + mark + '" id="seal-result"><p class="seal-line">' + icon(state.seal === "verified" ? "circle-check" : "triangle-alert") +
+    "<span>" + html(t(state.seal === "verified" ? "msg.verified" : "msg.mismatch")) + "</span></p>" +
+    '<details class="tech more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
+    '<p class="seal' + mark + '" id="seal" aria-label="' + html(t("ui.checkCode")) + '">' + groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p></details></div>";
 }
 
 // Rows the converter left out of the import (totals, a repeated header, a text line), as the file had them.
@@ -780,8 +948,8 @@ function detailsView() {
     // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
     (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
-    }).join("") + "</div>" : empty(t("issues.none"))) +
+      return '<div class="issue"><span class="issue-row ' + sev + '">' + icon(sev === "error" ? "triangle-alert" : "info", 16) + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
+    }).join("") + "</div>" : empty(t("empty.fix.title"), "", { icon: "circle-check", text: t("empty.fix.text") })) +
     (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
     '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count" title="' + html(t("records.count")) + '">' + fmt(recs.length) + "</span>" +
     (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="' + html(t("records.prev")) + '"' + (state.recordPage === 0 ? " disabled" : "") +
@@ -792,8 +960,8 @@ function detailsView() {
     paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(fileRow(rec.row)) + '</td><td class="mono">' + html(rec.observation_id) +
     '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono nowrap">' + html(utcTime(rec.observed_at_utc)) + "</td><td>" +
     html(rec.indicator) + '</td><td class="num">' + html(fileNumber(rec.value)) + " " + html(unitLabel(rec.unit)) +
-    "</td><td>" + (rec.quality === "valid" ? "" : '<span class="badge ' + html(rec.quality) + '">' + html(t("quality." + rec.quality)) + "</span>") +
-    (fixed.has(rec.row) ? ' <span class="badge plain">' + html(t("fix.fixed")) + "</span>" : "") +
+    "</td><td>" + (rec.quality === "valid" ? "" : rec.quality === "error" ? statusPill("warn", "triangle-alert", t("status.fix")) : statusPill("warn", "info", t("status.check"))) +
+    (fixed.has(rec.row) ? " " + statusPill("ok", "circle-check", t("fix.fixed")) : "") +
     '</td><td class="num"><button class="link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
 }
 
@@ -819,7 +987,7 @@ function formError(form, message, field = null) {
   note.id = (form.id || "local-form") + "-error";
   note.tabIndex = -1;
   note.setAttribute("role", "alert");
-  note.textContent = message;
+  note.innerHTML = icon("triangle-alert", 16) + "<span>" + html(message) + "</span>";
   form.append(note);
   if (field) {
     field.closest("details:not([open])")?.setAttribute("open", "");
@@ -902,7 +1070,7 @@ async function importFile() {
     }
     state.intake = picked.review; state.view = "intake"; state.detail = null; render();
     window.scrollTo({ top: 0 });
-  } catch (error) { if (current()) notify(errorText(error, t("msg.openFailed")), true); }
+  } catch (error) { if (current() && !showUploadLimit(error)) notify(errorText(error, t("msg.openFailed")), true); }
   finally { importing = false; $("#import-button")?.classList.remove("is-busy"); }
 }
 
@@ -995,7 +1163,7 @@ document.addEventListener("submit", async event => {
       await reload();
       if (facility !== state.facilityId || navigation !== navigationSequence || reloadSequence !== sequence + 1) return;
       notify(t("msg.imported")); await openDetails(imported.id);
-    } catch (error) { if (sameContext()) { if (form.isConnected) formError(form, errorText(error, t("msg.openFailed"))); else notify(errorText(error, t("msg.openFailed")), true); } }
+    } catch (error) { if (sameContext() && !showUploadLimit(error, r.filename)) { if (form.isConnected) formError(form, errorText(error, t("msg.openFailed"))); else notify(errorText(error, t("msg.openFailed")), true); } }
     finally { delete form.dataset.pending; for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false; }
   } else if (event.target.id === "source-form") {
     event.preventDefault();
@@ -1241,7 +1409,7 @@ function coreView() {
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li'+(run?.id===r.id?' class="active-item"':'')+'><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
     (state.corePeriodState.source_state?'<p>'+html(coreLabel(state.corePeriodState.source_state))+'</p>':'')+techDetails([[t('ui.checkCode'),state.corePeriodState.output_sha256]])+'</section>':'';
-  return note(coreLabel('disclaimer'))+closed+context+output+bind+history+configuration+revisions;
+  return trustBanner()+closed+context+output+bind+history+configuration+revisions;
 }
 // `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
 // `formId`: a failure is shown next to that form's button and the typed values are kept.
@@ -1655,7 +1823,6 @@ function financeView() {
       : "") +
     "</form></section>";
   return (
-    note(financeLabel("disclaimer")) +
     context +
     preview +
     scenarioForm +
@@ -1816,10 +1983,10 @@ function reportsView(){
   '<details class="more"><summary>' + icon("chevron-down", 16)+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
   reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>'+
   '<button class="btn secondary" type="submit">'+html(reportLabel('saveDraft'))+'</button></form></section>':'');
- const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li><span class="badge '+(i.severity==='blocking'?'error':'plain')+'">'+html(reportLabel(i.severity))+'</span> '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>' + icon("chevron-down", 16)+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+statusPill(i.severity==='blocking'?'warn':'neutral',i.severity==='blocking'?'triangle-alert':'info',reportLabel(i.severity))+' '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>' + icon("chevron-down", 16)+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
   techDetails([[t('ui.checkCode'),draft.output_sha256],[t('ui.author'),m.actor+' · '+date(m.created_at)]])+downloadButtons('data-report-export')+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><h3 class="subhead">'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</h3>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
  const history='<section class="panel"><h2>'+html(reportLabel('history'))+'</h2><ul>'+state.reportRevisions.filter(row=>row.report_type===state.reportType).map(row=>'<li><button type="button" class="link" data-report-open="'+html(row.id)+'">v'+row.version+' · '+html(reportLabel(row.approval_state)+' · '+date(row.created_at))+'</button></li>').join('')+'</ul></section>';
- return note(reportLabel('disclaimer'))+context+preview+inputForm+history;
+ return trustBanner()+context+preview+inputForm+history;
 }
 async function reportAction(action, quiet = false, formId = null){
   const sameContext = contextGuard();
@@ -1876,7 +2043,7 @@ function approvalsView() {
   const field = (key, control) => '<label class="input-field">' + html(approvalLabel(key)) + control + '</label>';
   const latest = state.reportRevisions.filter(r => !state.reportRevisions.some(n => n.report_type === r.report_type && n.version > r.version));
   const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
-  const context = note(approvalLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
+  const context = '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
     // Electronic signature stays visibly unavailable; the connection check is there for the specialist.
     '<details><summary>' + icon("chevron-down", 16) + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
     (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') + '</details></section>';
@@ -1959,7 +2126,7 @@ function forecastView() {
   const catalogCode = state.coreRevisions.find(x => x.id === selected?.catalog_revision_id)?.code;
   const catalogIds = new Set(state.coreRevisions.filter(x => x.kind === 'catalog' && x.code === catalogCode).map(x => x.id));
   const limits = state.coreRevisions.filter(x => x.kind === 'limit' && x.payload.basis === 'period_mass' && x.payload.period_id === state.periodId && x.payload.source_id === selected?.source_id && catalogIds.has(x.payload.catalog_revision_id) && !state.coreRevisions.some(n => n.supersedes_id === x.id));
-  const context = note(forecastLabel('disclaimer')) + '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '</section>';
+  const context = '<section class="panel">' + field('period', coreSelect('forecast-period', coreRefs('periods'), state.periodId)) + '</section>';
   const form = runs.length ? '<section class="panel"><h2>' + html(forecastLabel('create')) + '</h2><form id="forecast-form">' +
     field('run', coreSelect('forecast-run', runs.map(x => [x.id, runLabel(x) + ' · ' + date(x.created_at)]), state.forecastCoreId)) +
     field('cutoff', coreInput('forecast-cutoff', same ? r.input_manifest.as_of.replace(/\.000Z$/, 'Z') : '', false, TIME_EXAMPLE)) +

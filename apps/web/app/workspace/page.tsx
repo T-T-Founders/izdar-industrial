@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { HistoryTable } from "@/components/HistoryTable";
 import { Shell } from "@/components/Shell";
-import { EmptyState, ErrorBanner, RowsSkeleton, StatsSkeleton } from "@/components/ui";
+import { EmptyState, ErrorBanner, RowsSkeleton, StatsSkeleton, TrustBanner } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
 import { dateTime, number } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
@@ -27,14 +27,15 @@ export default function WorkspacePage() {
 
   return (
     <Shell title={t("workspace.title")} actions={upload}>
-      {facilitiesState === "ready" && facilities.length === 0 && <EmptyState title={t("nav.noFacilities")} text={t("workspace.askAdmin")} />}
+      <TrustBanner />
+      {facilitiesState === "ready" && facilities.length === 0 && <EmptyState icon="factory" title={t("nav.noFacilities")} text={t("workspace.askAdmin")} />}
       {facilitiesState === "error" && <ErrorBanner message={t("workspace.facilitiesFailed")} />}
       {facilityId && (
         <>
           {list.status === "error" && <ErrorBanner message={list.message} onRetry={list.reload} />}
           {(list.status === "loading" || (latestId && latest.status === "loading")) && <StatsSkeleton />}
           {list.status === "ready" && list.data?.items.length === 0 && (
-            <section className="panel"><EmptyState title={t("workspace.noFiles")} action={upload ?? undefined} /></section>
+            <section className="panel"><EmptyState icon="folder-open" title={t("empty.files.title")} text={t("empty.files.text")} action={upload ?? undefined} /></section>
           )}
           {latest.status === "error" && <ErrorBanner message={latest.message} onRetry={latest.reload} />}
           {latest.status === "ready" && latest.data && (
@@ -45,7 +46,7 @@ export default function WorkspacePage() {
               </div>
               <dl className="facts">
                 <div><dt>{t("stat.accepted")}</dt><dd>{number(latest.data.summary.accepted_rows)} / {number(latest.data.summary.rows)}</dd></div>
-                <div><dt>{t("stat.errors")}</dt><dd className={latest.data.summary.errors ? "danger" : ""}>
+                <div><dt>{t("stat.errors")}</dt><dd className={latest.data.summary.errors ? "warn" : ""}>
                   {latest.data.summary.errors ? <Link href={`/imports/${latest.data.id}?tab=issues`}>{number(latest.data.summary.errors)}</Link> : "0"}</dd></div>
                 <div><dt>{t("stat.warnings")}</dt><dd>{number(latest.data.summary.warnings)}</dd></div>
               </dl>

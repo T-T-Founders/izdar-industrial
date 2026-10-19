@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
-import { Preferences } from "./ui";
+import { AiCheckToggle, Preferences } from "./ui";
 import { Wordmark } from "./Wordmark";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/locales/ru";
@@ -24,9 +24,24 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
   const router = useRouter();
   const pathname = usePathname();
   const [menu, setMenu] = useState(false);
+  const nav = useRef<HTMLElement>(null), bar = useRef<HTMLSpanElement>(null);
 
   useEffect(() => { if (!user) router.replace("/login"); }, [user, router]);
   useEffect(() => { setMenu(false); }, [pathname]);
+  // One bar slides to the active item (transform through CSSOM, 280 ms; instant on the first placement).
+  useLayoutEffect(() => {
+    const place = () => {
+      const active = nav.current?.querySelector<HTMLElement>("a.active"), el = bar.current;
+      if (!el) return;
+      if (!active) { el.classList.remove("placed"); return; }
+      el.classList.toggle("moving", el.classList.contains("placed"));
+      el.style.transform = `translateY(${Math.round(active.offsetTop + (active.offsetHeight - 48) / 2)}px)`;
+      el.classList.add("placed");
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  });
 
   if (!user) return null;
   const isActive = (href: string) => (href === "/imports" ? pathname === "/imports" || /^\/imports\/(?!new)/.test(pathname) : pathname.startsWith(href));
@@ -36,7 +51,8 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
       <div className={"backdrop" + (menu ? " open" : "")} onClick={() => setMenu(false)} aria-hidden="true" />
       <aside className={"sidebar" + (menu ? " open" : "")}>
         <Wordmark />
-        <nav className="nav">
+        <nav className="nav" ref={nav}>
+          <span className="nav-indicator" ref={bar} aria-hidden="true" />
           {NAV.filter(n => !n.roles || n.roles.includes(user.role)).map(n => (
             <Link key={n.href} href={n.href} className={isActive(n.href) ? "active" : ""} aria-current={isActive(n.href) ? "page" : undefined}>
               <Icon name={n.icon} /><span>{t(n.label)}</span>
@@ -56,10 +72,12 @@ export function Shell({ title, actions, children }: { title: string; actions?: R
         </div>
         <div className="sidebar-foot">
           <Preferences />
-          <div className="user-chip">
-            <b title={user.email}>{user.email}</b>
-            <button className="link-button" onClick={() => void logout()}>{t("nav.logout")}</button>
+          <AiCheckToggle compact />
+          <div className="user-block">
+            <span className="avatar" aria-hidden="true">{user.email.slice(0, 2).toUpperCase()}</span>
+            <span className="user-lines"><span className="user-name" title={user.email}>{user.email}</span><span className="user-role">{t(`role.${user.role}`)}</span></span>
           </div>
+          <button className="link-button" onClick={() => void logout()}>{t("nav.logout")}</button>
         </div>
       </aside>
       <main className="content">
