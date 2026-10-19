@@ -40,8 +40,9 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
+const importIndex = require("./import-index-schema-v17.cjs");
 const { compactRows, rowsDigest, computeHistory } = require("./import-history.cjs");
 const intake = require("./intake-v4.cjs");
 const gateway = require("./gateway-evidence-v1.cjs");
@@ -57,6 +58,7 @@ const NAME_LIMIT = 160;
 const SITE_CODE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/;
 // Source codes of a file that can match an earlier import's rows (invalid ones never reach a baseline).
 const SOURCE_ID = new RegExp(CONTRACT.identifier_pattern);
+const validCode = code => typeof code === "string" && SOURCE_ID.test(code);
 const historyCodes = records => Array.isArray(records)
   ? [...new Set(records.map(r => r?.source_id).filter(code => typeof code === "string" && SOURCE_ID.test(code)))].sort() : [];
 // Above this many codes the source pre-filter is skipped (every earlier import is a candidate).
@@ -459,6 +461,13 @@ class LocalStore {
       try { migrateImportIntegrity(db, { unsealable: SEALED_CONVERTERS }); } catch (error) { db.close(); throw error; }
     }
     try { verifyImportIntegritySchema(db); } catch (error) { db.close(); throw error; }
+    if (version < 17) {
+      try { importIndex.migrateImportIndex(db, { valid: validCode, inputCodes: sourceIds }); } catch (error) { db.close(); throw error; }
+    }
+    if (!importIndex.importIndexIntact(db)) {
+      db.close();
+      throw new Error("Структура указателя импортов нарушена. Не удаляйте файл; восстановите базу из резервной копии.");
+    }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -648,23 +657,62 @@ class LocalStore {
    */
   _historyCandidates(facilityId, codes) {
     if (!codes.length) return [];
-    const wanted = new Set(codes), recordKeys = codes.map(code => '"source_id":' + JSON.stringify(code));
+    // Codes outside the identifier pattern never come from a file (historyCodes); they are searched the original way.
+    if (!codes.every(validCode)) return this._historyCandidatesScan(facilityId, codes);
+    // The source index (schema 17) decides for an import whose stored input, seal and records are those it was
+    // indexed from; any other import is read and decided as below (_scanCandidate).
+    const found = [];
+    for (const item of selectAll(this.db, "SELECT id, filename, created_at FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId])) {
+      const indexed = this._indexedSources(item.id);
+      if (indexed ? codes.some(code => indexed.has(code)) : this._scanCandidate(item.id, codes)) found.push(item);
+    }
+    return found;
+  }
+  /** The exact decision for one import, read from its stored input and records. */
+  _scanCandidate(id, codes) {
+    const row = selectOne(this.db, "SELECT coalesce(canonical_csv, original_csv) AS input, records_json FROM imports WHERE id=?", [id]);
+    if (!row) return false;
+    const records = String(row.records_json ?? "");
+    if (codes.some(code => records.includes('"source_id":' + JSON.stringify(code)))) return true;
+    const input = Buffer.from(row.input ?? []), present = sourceIds(input);
+    return present ? codes.some(code => present.has(code)) : codes.some(code => input.includes(code));
+  }
+  /** The pre-filter without the index: an SQL substring search narrows, the exact decision above applies. */
+  _historyCandidatesScan(facilityId, codes) {
+    const recordKeys = codes.map(code => '"source_id":' + JSON.stringify(code));
     const narrowed = codes.length <= HISTORY_FILTER_CODES;
     const ids = narrowed
-      ? selectAll(this.db, "SELECT id FROM imports WHERE facility_id=? AND (" +
+      ? selectAll(this.db, "SELECT id, filename, created_at FROM imports WHERE facility_id=? AND (" +
         codes.map(() => "instr(coalesce(canonical_csv, original_csv), ?) > 0 OR instr(records_json, ?) > 0").join(" OR ") +
         ") ORDER BY created_at, id", [facilityId, ...codes.flatMap((code, i) => [Buffer.from(code, "utf8"), recordKeys[i]])])
-      : selectAll(this.db, "SELECT id FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId]);
-    const found = [];
-    for (const { id } of ids) {
-      // One import at a time: inputs are up to 2 MiB each.
-      const row = selectOne(this.db, "SELECT id, filename, created_at, coalesce(canonical_csv, original_csv) AS input, records_json FROM imports WHERE id=?", [id]);
-      const records = String(row.records_json ?? "");
-      if (recordKeys.some(key => records.includes(key))) { found.push(row); continue; }
-      const input = Buffer.from(row.input ?? []), present = sourceIds(input);
-      if (present ? [...present].some(code => wanted.has(code)) : codes.some(code => input.includes(code))) found.push(row);
-    }
-    return found.map(({ id, filename, created_at }) => ({ id, filename, created_at }));
+      : selectAll(this.db, "SELECT id, filename, created_at FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId]);
+    // One import at a time: inputs are up to 2 MiB each.
+    return ids.filter(item => this._scanCandidate(item.id, codes));
+  }
+  /** Source codes the index holds for an import it may answer for (see _indexedFrom); null otherwise. */
+  _indexedSources(id) {
+    return this._fingerprintKey(id).sources ?? null;
+  }
+  /** True while the schema-17 tables and triggers are as created (re-read after any schema change). */
+  _indexReady() {
+    const version = selectOne(this.db, "PRAGMA schema_version").schema_version;
+    if (this._indexSchema !== version) { this._indexSchema = version; this._indexOk = importIndex.importIndexIntact(this.db); }
+    return this._indexOk;
+  }
+  /**
+   * The codes of an import's index rows, when the index may answer for it: its scan exists and covers exactly
+   * these rows, the seal, file and canonical hashes hold, its input is the one scanned, and its stored records
+   * name the same codes as when it was indexed. Then the index gives the decision _scanCandidate would.
+   */
+  _indexedFrom(row, quick) {
+    if (!this._indexReady() || !quick.inputs || !quick.file_sha256 || !quick.canonical_source) return null;
+    const scan = selectOne(this.db, "SELECT input_sha256, input_readable, rows_sha256 FROM import_source_scans WHERE import_id=?", [row.id]);
+    if (!scan || scan.input_readable !== 1 || scan.input_sha256 !== (row.canonical_csv !== null ? row.canonical_sha256 : row.sha256)) return null;
+    const rows = selectAll(this.db, "SELECT origin, source_id, indicator FROM import_sources WHERE import_id=?", [row.id]).map(r => [r.origin, r.source_id, r.indicator]);
+    if (importIndex.rowsDigest(rows) !== scan.rows_sha256) return null;
+    const indexed = new Set(rows.filter(r => r[0] === "records").map(r => r[1])), current = importIndex.recordCodes(row.records_json, validCode);
+    if (indexed.size !== current.size || [...current].some(code => !indexed.has(code))) return null;
+    return new Set(rows.map(r => r[1]));
   }
   /**
    * Everything verifying an import reads, as one digest: its row, its ledger, the site code and the
@@ -697,8 +745,9 @@ class LocalStore {
         row.canonical_sha256 === null && row.source_format === null && row.conversion_version === null;
       quick.remediation_chain = ledgerOk && verifyChain(events, row.remediation_head, row.sha256, id);
     } catch { /* unreadable stays a failed check */ }
+    const sources = this._indexedFrom(row, quick);
     this._fingerprintCache ??= new Map();
-    remember(this._fingerprintCache, id, { epoch, key: fp.key, quick }, FINGERPRINT_CACHE_LIMIT);
+    remember(this._fingerprintCache, id, { epoch, key: fp.key, quick, sources }, FINGERPRINT_CACHE_LIMIT);
     return fp;
   }
   /** {key, quick} of an import; hashed again only after a write to the database (epoch). */
@@ -844,6 +893,8 @@ class LocalStore {
   _insertImport(row) {
     const sealed = { ...row, input_seal: inputSeal(row) }, keys = Object.keys(sealed);
     this.db.run("INSERT INTO imports(" + keys.join(",") + ") VALUES(" + keys.map(() => "?").join(",") + ")", keys.map(k => sealed[k]));
+    // The source index (schema 17) is written in the same transaction as the import.
+    importIndex.insertScan(this.db, row.id, importIndex.scanImport(sealed, validCode, sourceIds), row.created_at);
   }
   async importCsv(facilityId, filename, originalBytes) {
     checkedFilename(filename);

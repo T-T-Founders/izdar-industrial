@@ -14,6 +14,6 @@ for(const collision of [false,true])test(`schema 8 to 9: preserved source/ledger
   const snapshot=(await fs.readdir(path.join(dir,"backups"))).find(x=>x.startsWith('before-upgrade-v8-'));const restored=new DatabaseSync(path.join(dir,"backups",snapshot));assert.equal(restored.prepare("PRAGMA user_version").get().user_version,8);restored.close();
   const repair=new DatabaseSync(path.join(dir,"izdar-data.sqlite"));repair.exec("DROP TABLE period_closures");repair.close();
  }
- s=await LocalStore.open(dir);assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0],16);assert.deepEqual(s.getImport(report.id),before);assert.deepEqual(s.remediationHistory(report.id),events);assert.equal(s.verifyImport(report.id).status,"verified");assert.equal(s.db.exec("PRAGMA foreign_key_check").length,0);
+ s=await LocalStore.open(dir);assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0],17);assert.deepEqual(s.getImport(report.id),before);assert.deepEqual(s.remediationHistory(report.id),events);assert.equal(s.verifyImport(report.id).status,"verified");assert.equal(s.db.exec("PRAGMA foreign_key_check").length,0);
  const snapshot=(await fs.readdir(s.backups)).find(x=>x.startsWith("before-upgrade-v8-"));const db=new DatabaseSync(path.join(s.backups,snapshot));assert.equal(db.prepare("PRAGMA user_version").get().user_version,8);assert.equal(db.prepare("SELECT remediation_head FROM imports").get().remediation_head,before.remediation_head);db.close();
 });

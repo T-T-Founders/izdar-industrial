@@ -17,7 +17,7 @@ const {
 
 useBase();
 
-test("upgrade faults: a failure at any statement of the schema 15 -> 16 upgrade leaves a database that opens and upgrades", async () => {
+test("upgrade faults: a failure at any statement of the schema 15 -> 17 upgrade leaves a database that opens and upgrades", async () => {
   const source = await v15Folder();
   try {
     const before = contents(path.join(source, "izdar-data.sqlite")), total = await countOpen(source);
@@ -30,9 +30,10 @@ test("upgrade faults: a failure at any statement of the schema 15 -> 16 upgrade 
         assert.equal(open, 0, label + ": the failed open leaves no connection open");
         // Reported as itself or as the schema check it made fail; never as a failed ROLLBACK.
         assert.doesNotMatch(String(error.message), /rollback|no transaction|within a transaction/i, label + ": " + error.message);
-        // Nothing half-upgraded: still the schema-15 content, or the complete upgrade.
+        // Nothing half-upgraded: still the schema-15 content, or complete upgrade steps (each step is one
+        // transaction: a fault in the schema-17 step leaves the complete schema-16 upgrade).
         const now = contents(path.join(folder, "izdar-data.sqlite"));
-        assert.ok(now === before || JSON.parse(now).version === 16, label + ": either untouched or upgraded");
+        assert.ok(now === before || [16, 17].includes(JSON.parse(now).version), label + ": either untouched or upgraded");
         await assertUpgraded(folder, label, 2);
       } finally { await fs.rm(folder, { recursive: true, force: true }); }
     }
