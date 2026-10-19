@@ -1,0 +1,8 @@
+﻿emp_id;name;role;risk_class;hired;terminated;license
+E001;Aidar;driver;2;01.02.2020;;B123
+E002;Bolat;driver;3;2021-05-10;;
+E003;Dana;welder;9;2019-03-01;2020-01-01;
+E003;Dana Copy;clerk;1;2022-01-01;;
+X04;Eldar;clerk;abc;2022-02-30;;
+;Farida;welder;4;2021-01-01;;
+E006;Gulnara;welder;5;2022-06-01;2021-06-01;
