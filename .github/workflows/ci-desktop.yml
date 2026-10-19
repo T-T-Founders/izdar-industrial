@@ -1,0 +1,91 @@
+name: CI / Desktop
+
+# Path filtered: a workflow skipped by `paths` creates no status, so do not make its job a
+# required check in branch protection (or add a twin job with the inverse filter).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'apps/desktop/**'
+      - 'data/**'
+      - '.nvmrc'
+      - '.github/workflows/ci-desktop.yml'
+      # test/release-manifest.test.cjs asserts the release workflows.
+      - '.github/workflows/desktop-release.yml'
+      - '.github/workflows/desktop-preview-release.yml'
+  push:
+    branches: [main, release/izdar-1.0]
+    paths:
+      - 'apps/desktop/**'
+      - 'data/**'
+      - '.nvmrc'
+      - '.github/workflows/ci-desktop.yml'
+      - '.github/workflows/desktop-release.yml'
+      - '.github/workflows/desktop-preview-release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes this run; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/desktop
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Cache Electron and electron-builder downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: eb-${{ runner.os }}-${{ hashFiles('apps/desktop/package-lock.json') }}
+      - name: Install desktop dependencies (pinned Electron included)
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Offline storage, persistence and format security tests
+        run: npm test
+      - name: Syntax-check all local desktop entrypoints
+        run: npm run check
+      - name: Test SQLite inside the bundled Electron runtime
+        run: node scripts/smoke-sqlite.cjs
+      - name: Electron UI smokes (headless Linux; Windows equivalents run weekly)
+        run: |
+          set -euo pipefail
+          command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb >/dev/null; }
+          for s in smoke-accounting smoke-intake smoke-intake-v4 smoke-core smoke-reports smoke-finance smoke-approvals smoke-forecast smoke-gateway smoke-ux smoke-demo-startup; do
+            echo "::group::$s"
+            xvfb-run -a node "scripts/$s.cjs"
+            echo "::endgroup::"
+          done
+      - name: Generate and validate release SBOM and standalone gateway
+        run: |
+          mkdir -p "$RUNNER_TEMP/izdar-release-assets"
+          node scripts/release-assets.cjs "$RUNNER_TEMP/izdar-release-assets"
+      - name: Offline build-time configuration smoke test
+        run: |
+          IZDAR_DESKTOP_RELEASE=1 node scripts/configure.cjs
+          node -e "const c=require('./build/runtime-config.json');if(c.storageMode!=='local-only'||!c.updatesEnabled)process.exit(1)"
+          node scripts/configure.cjs
+          node -e "const c=require('./build/runtime-config.json');if(c.storageMode!=='local-only'||c.updatesEnabled)process.exit(1)"
+      - name: Windows packaging check (unpacked directory, no installer, no wine)
+        run: |
+          npx electron-builder --win dir --x64 --publish never
+          test -f "release/win-unpacked/IZDAR Industrial.exe"
+          test -f release/win-unpacked/resources/app.asar
+          du -sh release/win-unpacked
