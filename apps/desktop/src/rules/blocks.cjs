@@ -401,18 +401,21 @@ function compareCells(ra, ca, rb, cb, type) {
 /**
  * lookup_pick: for each A row (optionally filtered) pick ONE matching B row (the `earliest` or `latest` by `pick.column`, after `with_where`) and check it:
  * `then` is a condition on that B row; `compare` {with_column, op, column} requires B.with_column <op> A.column. A rows without any B row are not reported
- * (use lookup_exists). Findings: kind "then" and/or "compare".
+ * (use lookup_exists). Findings: kind "then" and/or "compare". `exclude_future: true` (pick.column must be a date): B rows dated after the run date
+ * are not picked (opt-in so that packs evaluated before it existed replay to the same result).
  */
 function lookupPick(rule, ctx) {
   const a = ctx.table(rule.dataset), b = ctx.table(rule.params.with), p = rule.params;
-  const { key, with_key: withKey, where, with_where: withWhere, pick, then, compare } = p;
+  const { key, with_key: withKey, where, with_where: withWhere, pick, then, compare, exclude_future: excludeFuture = false } = p;
   const miss = missingColumns([[a, [...key, ...(where ? conditionColumns(where) : []), ...(compare ? [compare.column] : [])]],
     [b, [...withKey, pick.column, ...(withWhere ? conditionColumns(withWhere) : []), ...(then ? conditionColumns(then) : []), ...(compare ? [compare.with_column] : [])]]]);
   if (miss) return miss;
   const known = index(b, withKey, withWhere), out = [];
   for (const r of a.rows) {
     if (where && !holds(where, r, a)) continue;
-    const k = keyOf(r, key), group = k && known.get(k.join(SEP)), picked = group && pickRow(group.rows, pick.column, pick.which);
+    const k = keyOf(r, key), group = k && known.get(k.join(SEP));
+    const usable = group && (excludeFuture ? group.rows.filter(x => x.values[pick.column] === null || x.values[pick.column] === undefined || x.values[pick.column] <= ctx.runDate) : group.rows);
+    const picked = usable && pickRow(usable, pick.column, pick.which);
     if (!picked) continue;
     const base = { rows: [r.row], key: show(k) }, shared = { with: p.with, with_row: picked.row, picked: picked.values[pick.column] };
     if (then && !holds(then, picked, b)) {

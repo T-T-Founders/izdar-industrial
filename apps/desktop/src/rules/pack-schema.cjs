@@ -224,14 +224,16 @@ PARAMS.latest_due = function latestDue(c, p, ds, path) {
   if ("exclude_future" in p && typeof p.exclude_future !== "boolean") c.err(path + ".exclude_future", "must be true or false");
 };
 PARAMS.lookup_pick = function lookupPickParams(c, p, ds, path) {
-  if (!c.strict(p, path, ["key", "with", "with_key", "pick"], ["where", "with_where", "then", "compare"])) return;
+  if (!c.strict(p, path, ["key", "with", "with_key", "pick"], ["where", "with_where", "then", "compare", "exclude_future"])) return;
   if (!c.dataset(p.with, path + ".with")) return;
   c.columns(ds, p.key, path + ".key"); c.columns(p.with, p.with_key, path + ".with_key");
   if (Array.isArray(p.key) && Array.isArray(p.with_key) && p.key.length !== p.with_key.length) c.err(path + ".with_key", "must have as many columns as key");
   if (c.strict(p.pick, path + ".pick", ["column", "which"], [])) {
     c.column(p.with, p.pick.column, path + ".pick.column", ORDERED);
     if (p.pick.which !== "earliest" && p.pick.which !== "latest") c.err(path + ".pick.which", "must be earliest or latest");
+    if (p.exclude_future === true) c.column(p.with, p.pick.column, path + ".exclude_future", ["date"]);
   }
+  if ("exclude_future" in p && typeof p.exclude_future !== "boolean") c.err(path + ".exclude_future", "must be true or false");
   if ("where" in p) c.condition(p.where, ds, path + ".where");
   if ("with_where" in p) c.condition(p.with_where, p.with, path + ".with_where");
   if (!("then" in p) && !("compare" in p)) c.err(path, "needs then and/or compare");

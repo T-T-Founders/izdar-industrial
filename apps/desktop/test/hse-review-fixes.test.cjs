@@ -65,6 +65,23 @@ test("#6 checkups and knowledge checks dated after the run date are not complete
   assert.deepEqual(legal(res), [["R1", "T-1", "overdue", "2026-01-10"], ["R3M", "T-1", "missing", "2020-02-01"]]);
 });
 
+test("#6 briefings/checkups dated after the run date do not satisfy R5/R6", () => {
+  const people = [person("T-1"), person("T-2")];
+  const res = evaluate(pack, tables({
+    employees: people,
+    // T-1: the last completed checkup (2026-05-01) says "не годен"; a "годен" record dated 2026-12-01 is a plan and must not hide it
+    medical_checkups: [{ tab_no: "T-1", checkup_date: "2026-05-01", result: "не годен", next_due: "" }, { tab_no: "T-1", checkup_date: "2026-12-01", result: "годен", next_due: "" },
+      { tab_no: "T-2", checkup_date: "2026-06-01", result: "годен", next_due: "" }],
+    // T-2 (hired 2020-01-01): the only introductory briefing is dated 2026-12-01, so it is still reported as not given by the hire date
+    briefings: [{ tab_no: "T-1", kind: "вводный", briefing_date: "2020-01-01" }, { tab_no: "T-1", kind: "повторный", briefing_date: "2026-08-01" },
+      { tab_no: "T-2", kind: "вводный", briefing_date: "2026-12-01" }, { tab_no: "T-2", kind: "повторный", briefing_date: "2026-08-01" }],
+    knowledge_checks: people.map(p => ({ tab_no: p.tab_no, check_date: "2026-06-01", result: "сдал", next_due: "" })),
+    ppe_issues: people.map(p => ({ tab_no: p.tab_no, ppe_kind: "Каска", qty: "1", issue_date: "2026-01-10", wear_months: "36" })),
+  }), { runDate: RUN_DATE });
+  const view = res.findings.filter(f => /^R5|^R6/.test(f.ruleId)).map(f => [f.ruleId, f.key, f.observed.kind, f.observed.picked]);
+  assert.deepEqual(view, [["R5", "T-2", "compare", "2026-12-01"], ["R6", "T-1", "then", "2026-05-01"]]);
+});
+
 test("hse-kz-v2 differs from the archived hse-kz-v1 only by id, version, next_due and exclude_future", () => {
   const v1 = loadBuiltinPack("hse-kz-v1"), v2 = loadBuiltinPack("hse-kz-v2");
   assert.deepEqual([v2.id, v2.version], ["hse-kz-v2", "2.0.0"]);
@@ -72,6 +89,8 @@ test("hse-kz-v2 differs from the archived hse-kz-v1 only by id, version, next_du
   for (const r of v1.rules) {
     if (r.block === "latest_due") { r.params.exclude_future = true; if (due[r.id]) r.params.due_column = due[r.id]; }
     if (r.block === "entitlement_coverage") r.params.supplies.exclude_future = true;
+    // R5 deliberately stays off: skipping a future-only introductory briefing would hide it from both R5 and R5M (lookup_exists)
+    if (r.id === "R6") r.params.exclude_future = true;
   }
   assert.deepEqual({ ...v2, id: v1.id, version: v1.version }, v1);
 });
@@ -83,6 +102,9 @@ test("exclude_future must be a boolean (pack schema)", () => {
   const paths = validatePack(bad).errors.map(e => e.path).join(" ");
   assert.match(paths, /exclude_future/);
   assert.equal(validatePack(bad).ok, false);
+  const pick = loadBuiltinPack("hse-kz-v2");
+  pick.rules.find(r => r.id === "R6").params.exclude_future = "true";
+  assert.deepEqual(validatePack(pick).errors.map(e => e.path).filter(x => /exclude_future/.test(x)).length, 1);
 });
 
 test("#6 PPE issued after the run date is not issued PPE", () => {
