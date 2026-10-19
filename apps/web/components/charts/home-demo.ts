@@ -35,7 +35,7 @@ export function demoModel(lang: Lang): HomeModel {
   const date = (day: number) => Date.UTC(YEAR, MONTH, day);
   const files: HomeFile[] = [
     { id: null, name: "замеры_октябрь.xlsx", date: date(12), rows: 340, bad: 0, equipment: ["mill"] },
-    { id: null, name: "котельная_октябрь.csv", date: date(10), rows: equipment[0].total + equipment[1].total, bad: issues, equipment: ["k1", "k2"] },
+    { id: "demo", name: "котельная_октябрь.csv", date: date(10), rows: equipment[0].total + equipment[1].total, bad: issues, equipment: ["k1", "k2"] },
     { id: null, name: "сушилка_октябрь.xlsx", date: date(3), rows: 96, bad: 0, equipment: ["dryer"] },
     { id: null, name: "замеры_сентябрь.xlsx", date: date(1), rows: 1418, bad: 0, equipment: ["k1", "k2", "dryer", "mill"] },
   ];
@@ -44,7 +44,7 @@ export function demoModel(lang: Lang): HomeModel {
   const Month = month.charAt(0).toUpperCase() + month.slice(1);
   return {
     name: "Айгуль Сериковна", scene: scene === "issues" && !issues ? "ok" : scene,
-    issues: issues ? { fileId: null, file: "котельная_октябрь.csv", rows: issues, lines: LINES[lang] } : null,
+    issues: issues ? { fileId: "demo", file: "котельная_октябрь.csv", rows: issues, lines: LINES[lang] } : null,
     gaps: scene === "gaps" ? { equipment: "Котёл №2", days: gapDays, year: YEAR, month: MONTH } : null,
     over: scene === "over" ? { substance: name("no2"), emitted: 1.35, limit: 1.30, period: month } : null,
     ok: { period: `${Month} ${YEAR}`, files: 3, rows: files.slice(0, 3).reduce((sum, f) => sum + f.rows, 0) },
@@ -55,13 +55,13 @@ export function demoModel(lang: Lang): HomeModel {
       if (d === TODAY) return { d, state: "today" as const };
       if (d > LAST_DATA_DAY) return { d, state: "future" as const };
       if (gapDays.includes(d)) return { d, state: "gap" as const, n: 30, missing: "Котёл №2" };
-      return { d, state: k ? "warn" as const : "ok" as const, n: d === LAST_DATA_DAY ? 32 : 36, k };
+      return { d, state: k ? "warn" as const : "ok" as const, n: d === LAST_DATA_DAY ? 32 : 36, k, fileId: "demo" };
     }) },
     equipment,
     limits: scene === "over" || params.get("limits") !== "0" ? [
-      { id: "no2", substance: "no2", name: name("no2"), emitted: scene === "over" ? 1.35 : 0.81, limit: 1.30 },
-      { id: "co", substance: "co", name: name("co"), emitted: 2.10, limit: 4.00 },
-      { id: "so2", substance: "so2", name: name("so2"), emitted: scene === "issues" ? 1.00 : 0.52, limit: 1.10 },
+      { id: "no2", substance: "no2", indicator: "NO2", fileId: "demo", name: name("no2"), emitted: scene === "over" ? 1.35 : 0.81, limit: 1.30 },
+      { id: "co", substance: "co", indicator: "CO", fileId: "demo", name: name("co"), emitted: 2.10, limit: 4.00 },
+      { id: "so2", substance: "so2", indicator: "SO2", fileId: "demo", name: name("so2"), emitted: scene === "issues" ? 1.00 : 0.52, limit: 1.10 },
       { id: "dust", substance: "dust", name: name("dust"), emitted: 0.95, limit: 1.80 },
     ] : null,
     files,

@@ -1,0 +1,108 @@
+// «Исправить» (SCREENS.md 18): what each row of a file needs, unit recognition and the mini chart. Display only:
+// a recalculated unit is a suggestion; «Да» sends the ready number through the existing remediation request (18.8).
+import type { Issue, ImportReport, MeasurementRecord } from "@/lib/types";
+
+export const FIX_PAGE = 25;
+const RATE: Record<string, number> = { "mg/s": 0.001, "g/s": 1, "kg/h": 1 / 3.6, "kg/s": 1000 };
+const MASS: Record<string, number> = { mg: 0.000001, g: 0.001, kg: 1, t: 1000 };
+const TOKENS: Record<string, string> = { "мг/с": "mg/s", "mg/s": "mg/s", "г/с": "g/s", "g/s": "g/s", "кг/ч": "kg/h", "kg/h": "kg/h", "кг/с": "kg/s", "kg/s": "kg/s",
+  "мг": "mg", "mg": "mg", "г": "g", "g": "g", "кг": "kg", "kg": "kg", "т": "t", "t": "t" };
+export const ZONES = [300, 360, 240, 180] as const;
+
+/** Rows of earlier files of the same site, when the page holds them (00-RULES.md 26, item 5); production loads none. */
+export interface EarlierReading { file: string; source_id: string; indicator: string; observed_at_utc: string; value: string; unit: string }
+export type FixReport = ImportReport & { history?: EarlierReading[]; demo?: boolean };
+export interface Pending { action: "replace" | "confirm"; value: string }
+export type Kind = "unit" | "value" | "upload";
+export interface FixRow { rec: MeasurementRecord; kind: Kind | null; field: string | null; code: string | null; noZone: boolean; error: boolean; remediated: boolean; outlier: boolean }
+export interface Read { number: number; from: string; partial: boolean; result: number }
+
+export const plainNumber = (text: string | null | undefined): number | null =>
+  /^\s*[+-]?\d+(?:[.,]\d+)?\s*$/.test(String(text ?? "")) ? Number(String(text).trim().replace(",", ".")) : null;
+
+/** «12.5 мг» in a г/с column: the number, the unit it was written in and the value in the column unit. «мг» alone is read as мг/с. */
+export function readUnitValue(text: string | null | undefined, column: string): Read | null {
+  const match = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*([^\d\s.,+-][^\d]*?)\s*$/u.exec(String(text ?? ""));
+  const code = match ? TOKENS[match[2].toLowerCase().replace(/\s+/g, "")] : undefined;
+  if (!match || !code) return null;
+  const number = Number(match[1].replace(",", "."));
+  if (RATE[column] !== undefined) {
+    const rate = RATE[code] !== undefined ? code : RATE[code + "/s"] !== undefined ? code + "/s" : null;
+    return rate ? { number, from: rate, partial: rate !== code, result: number * RATE[rate] / RATE[column] } : null;
+  }
+  return MASS[column] !== undefined && MASS[code] !== undefined ? { number, from: code, partial: false, result: number * MASS[code] / MASS[column] } : null;
+}
+/** The value «Да» writes: four decimals («0,0125»), more only when four would round a small value away. */
+export function valueText(value: number): string {
+  let digits = 4;
+  while (digits < 12 && value !== 0 && Math.abs(value) < 10 ** -(digits - 1)) digits++;
+  return value.toFixed(digits).replace(".", ",");
+}
+/** A number as people read it: locale separator, no trailing zeros, a real minus sign. */
+export function readable(value: number, lang: string): string {
+  const text = new Intl.NumberFormat(lang === "en" ? "en-GB" : "ru-RU", { maximumSignificantDigits: 6, useGrouping: true }).format(value);
+  return text.replace(/^-/, "−");
+}
+export const fileNumber = (text: string, lang: string) => /^-?\d+\.\d+$/.test(text) && lang !== "en" ? text.replace(".", ",") : text;
+export const zoneLabel = (minutes: number) => "UTC" + (minutes < 0 ? "−" : "+") + Math.floor(Math.abs(minutes) / 60) + (Math.abs(minutes) % 60 ? ":" + String(Math.abs(minutes) % 60).padStart(2, "0") : "");
+export const formula = (text: string) => text.replace(/\d/g, d => "₀₁₂₃₄₅₆₇₈₉"[Number(d)]);
+/** Date and time on the plant clock: «01.10.2026 12:00». */
+export function plantTime(iso: string, zone: number): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  const d = new Date(ms + zone * 60000), two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+}
+export const plantDay = (iso: string, zone: number) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms + zone * 60000).toISOString().slice(0, 10) : ""; };
+
+/** What each row needs: an error is fixed here (a value or a unit) or only by uploading a corrected file. */
+export function fixRows(report: FixReport, zoneSet: boolean, confirmable: readonly string[]): FixRow[] {
+  const byRow = new Map<number, Issue[]>();
+  for (const issue of report.issues) byRow.set(issue.row, [...(byRow.get(issue.row) || []), issue]);
+  const remediated = new Set((report.remediations ?? []).map(e => e.row_number));
+  return report.records.map(rec => {
+    const issues = byRow.get(rec.row) || [];
+    const noZone = !zoneSet && issues.some(i => i.code === "excel_date_assumed_utc");
+    const errors = issues.filter(i => i.severity === "error");
+    const other = errors.find(i => i.field !== "value"), value = errors.find(i => i.field === "value");
+    let kind: Kind | null = null, field: string | null = null, code: string | null = null;
+    if (other) { kind = "upload"; field = other.field; code = other.field === "unit" && !String(rec.unit ?? "").trim() ? "no_unit" : other.code; }
+    else if (value) {
+      field = "value"; code = value.code;
+      kind = readUnitValue(rec.value, rec.unit) ? "unit" : "value";
+      if (kind === "value" && !String(rec.value ?? "").trim()) code = "empty";
+    } else if (noZone) { kind = "upload"; field = "observed_at_utc"; code = "excel_date_assumed_utc"; }
+    return { rec, kind, field, code, noZone, error: Boolean(kind), remediated: remediated.has(rec.row) || Boolean(rec.remediated), outlier: issues.some(i => confirmable.includes(i.code)) };
+  });
+}
+
+export interface MiniPoint { x: number; y: number; value: number; at: number; row: number | null; file: string | null }
+export interface Mini { points: MiniPoint[]; bad: number | null; badX: number; badY: number; above: boolean; rangeY: number; rangeH: number; zeroY: number | null; from: number; to: number; read: Read | null }
+/** Mini chart geometry (18.4): up to 29 earlier readings of the same equipment and substance, then the suspect row. */
+export function miniChart(row: FixRow, rows: FixRow[], open: (row: FixRow) => boolean, pending: Map<number, Pending>, history: EarlierReading[]): Mini | null {
+  const rec = row.rec, column = rec.unit, at = Date.parse(rec.observed_at_utc);
+  const convert = (value: number, unit: string) => unit === column ? value : MASS[unit] !== undefined && MASS[column] !== undefined ? value * MASS[unit] / MASS[column] :
+    RATE[unit] !== undefined && RATE[column] !== undefined ? value * RATE[unit] / RATE[column] : null;
+  const own = rows.filter(o => o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !open(o)).map(o => {
+    const change = pending.get(o.rec.row), number = plainNumber(change?.action === "replace" ? change.value : o.rec.value);
+    return { at: Date.parse(o.rec.observed_at_utc), row: o.rec.row as number | null, value: number === null ? null : convert(number, o.rec.unit), file: null as string | null };
+  });
+  const earlier = history.filter(h => h.source_id === rec.source_id && h.indicator === rec.indicator).map(h => {
+    const number = plainNumber(h.value);
+    return { at: Date.parse(h.observed_at_utc), row: null, value: number === null ? null : convert(number, h.unit), file: h.file };
+  });
+  const list = [...earlier, ...own].filter(p => p.value !== null && Number.isFinite(p.value) && (!Number.isFinite(at) || p.at <= at) && (Number.isFinite(at) || (p.row ?? 0) < rec.row))
+    .sort((a, b) => a.at - b.at || (a.row ?? 0) - (b.row ?? 0)).slice(-29) as { at: number; row: number | null; value: number; file: string | null }[];
+  if (list.length < 5) return null;
+  const read = row.kind === "unit" ? readUnitValue(rec.value, column) : null, bad = read ? read.number : plainNumber(rec.value);
+  const values = list.map(p => p.value), low = Math.min(...values), high = Math.max(...values);
+  const step = 10 ** Math.floor(Math.log10(Math.max(Math.abs(high), Math.abs(low)) || 1)), round = (x: number) => Number(x.toPrecision(12));
+  const from = round(Math.floor(low / step) * step); let to = round(Math.ceil(high / step) * step);
+  if (to <= from) to = round(from + step);
+  const top = to * 1.5, bottom = Math.min(0, bad !== null && bad < 0 ? bad * 1.25 : 0), y = (v: number) => 14 + (top - v) / (top - bottom || 1) * 64;
+  const n = list.length + 1, x = (i: number) => 8 + i * 304 / (n - 1);
+  return {
+    points: list.map((p, i) => ({ ...p, x: x(i), y: y(p.value) })), bad, badX: x(n - 1), badY: bad === null ? y(0) : y(bad), above: bad !== null && bad > top,
+    rangeY: y(to), rangeH: Math.max(2, y(from) - y(to)), zeroY: bottom < 0 ? y(0) : null, from, to, read,
+  };
+}

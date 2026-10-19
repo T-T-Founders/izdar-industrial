@@ -7,7 +7,7 @@ export const NEAR_LIMIT = 0.9;
 
 export type Scene = "issues" | "gaps" | "over" | "ok" | "empty";
 export interface HomeFile { id: string | null; name: string; date: number; rows: number; bad: number; equipment: string[] }
-export interface CalendarDay { d: number; state: "ok" | "warn" | "gap" | "future" | "today"; n?: number; k?: number; missing?: string }
+export interface CalendarDay { d: number; state: "ok" | "warn" | "gap" | "future" | "today"; n?: number; k?: number; missing?: string; fileId?: string | null }
 export interface HomeModel {
   name: string;
   scene: Scene;
@@ -20,7 +20,7 @@ export interface HomeModel {
   range: string;
   calendar: { year: number; month: number; days: CalendarDay[] } | null;
   equipment: { id: string; name: string; total: number; bad: number }[] | null;
-  limits: { id: string; name: string; emitted: number; limit: number; substance?: string }[] | null;
+  limits: { id: string; name: string; emitted: number; limit: number; substance?: string; indicator?: string; fileId?: string | null }[] | null;
   files: HomeFile[];
 }
 

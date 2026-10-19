@@ -1,6 +1,6 @@
 "use strict";
 // Development only (00-RULES.md 23): opens the app in a throw-away profile with the Главная demo
-// scenes of SCREENS.md 17.11. Usage: npm run demo -- [--scene=issues|ok|gaps|over] [--issues=0|2|10] [--limits=0] [--days=12|5|2]
+// scenes of SCREENS.md 17.11. Usage: npm run demo -- [--scene=issues|ok|gaps|over] [--issues=0|2|10] [--limits=0] [--days=12|5|2] [--tz=none]
 // The flag window.IZDAR_DEMO is set here, never from user settings; scripts/ is not packaged.
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 if (!process.versions.electron) {
@@ -14,8 +14,8 @@ if (!process.versions.electron) {
   app.on("quit", () => fs.rmSync(profile, { recursive: true, force: true }));
   const options = {};
   for (const arg of process.argv) {
-    const [, key, value] = /^--(scene|issues|limits|days)=(\w+)$/.exec(arg) || [];
-    if (key) options[key] = key === "scene" ? value : key === "limits" ? value !== "0" : Number(value);
+    const [, key, value] = /^--(scene|issues|limits|days|tz)=(\w+)$/.exec(arg) || [];
+    if (key) options[key] = key === "scene" || key === "tz" ? value : key === "limits" ? value !== "0" : Number(value);
   }
   const demo = fs.readFileSync(path.join(__dirname, "home-demo.js"), "utf8");
   app.once("browser-window-created", (_event, win) => win.webContents.on("did-finish-load", () => {

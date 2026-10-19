@@ -83,7 +83,9 @@ export function CalendarChart({ m }: { m: HomeModel }) {
   const counts = { ok: 0, warn: 0, gap: 0 };
   for (const day of c.days) if (day.state === "ok" || day.state === "warn" || day.state === "gap") counts[day.state]++;
   const first = c.days.findIndex(day => day.state === "ok" || day.state === "warn" || day.state === "gap");
-  const open = (gap: boolean) => router.push(gap ? "/imports/new" : "/imports");
+  // A day opens «Исправить» with every row of that day (18.1).
+  const open = (gap: boolean, d: number, fileId?: string | null) => router.push(gap ? "/imports/new" : fileId
+    ? `/imports/${fileId}?from=overview&date=${c.year}-${String(c.month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}${fileId === "demo" ? "&demo=1" : ""}` : "/imports");
   return (
     <section className="card chart" aria-labelledby="chart-cal-title">
       <h3 id="chart-cal-title">{t("chart.cal.title")}</h3>
@@ -95,7 +97,7 @@ export function CalendarChart({ m }: { m: HomeModel }) {
             : day.state === "warn" ? t("chart.cal.warnTip", { day: label, measures, k: number(day.k || 0) }) : t("chart.cal.okTip", { day: label, measures });
           return (
             <button key={day.d} type="button" className={"cal-day " + day.state} data-rove-item tabIndex={i === first ? 0 : -1} aria-label={tip} data-tip={tip}
-              onClick={() => open(day.state === "gap")}>
+              onClick={() => open(day.state === "gap", day.d, day.fileId)}>
               {day.state === "warn" && <Icon name="triangle-alert" size={14} />}<span>{day.d}</span>
             </button>
           );
@@ -150,7 +152,7 @@ export function LimitsChart({ m }: { m: HomeModel }) {
           const tip = t("chart.lim.tip", { name: l.name, x, limit, p: number(percent), range: m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
           return (
             <li key={l.id}>
-              <Link href="/imports" className={"hbar lbar " + tone} aria-label={tip} data-tip={tip}>
+              <Link href={l.fileId && l.indicator ? `/imports/${l.fileId}?from=overview&sub=${encodeURIComponent(l.indicator)}&subName=${encodeURIComponent(l.name)}${l.fileId === "demo" ? "&demo=1" : ""}` : "/imports"} className={"hbar lbar " + tone} aria-label={tip} data-tip={tip}>
                 <span className="hbar-top"><span className="hbar-name">{l.name}</span>
                   <span className="hbar-note">{tone !== "ok" && <Icon name="triangle-alert" size={16} />}<b>{number(percent)}%</b> · {t("chart.lim.amount", { x, limit })}</span></span>
                 <span className="hbar-track"><Seg tone={tone} width={Math.min(p, max) / max * 100} /><Mark left={100 / max} /></span>

@@ -14,7 +14,8 @@ import { useI18n, type Lang } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 import { useRequest } from "@/lib/use-request";
 
-const fileHref = (id: string | null, bad = false) => (id ? `/imports/${id}${bad ? "?tab=issues" : ""}` : "/imports");
+// «Исправить» and «ещё N» open the file on «Исправить» with «Только строки с ошибками» on (18.1); the demo file keeps its flag.
+const fileHref = (id: string | null, fix = false) => (id ? `/imports/${id}?from=overview${fix ? "&filter=errors" : ""}${id === "demo" ? "&demo=1" : ""}` : "/imports");
 
 function StepCard({ m, canImport }: { m: HomeModel; canImport: boolean }) {
   const { lang, t } = useI18n(), plural = usePlural();
@@ -102,7 +103,7 @@ function Files({ m, chosen, onClear }: { m: HomeModel; chosen: string | null; on
       </div>
       <div className="card file-list">
         {files.map(f => (
-          <Link key={f.name + f.date} href={fileHref(f.id, f.bad > 0)} className="file-row">
+          <Link key={f.name + f.date} href={fileHref(f.id)} className="file-row">
             <Icon name="file-spreadsheet" />
             <span className="file-name" title={f.name}>{f.name}</span>
             <span className="file-date">{shortDate(f.date)}</span>

@@ -368,10 +368,14 @@ function render(animate = false) {
   placeNavIndicator();
   userBlock();
   const home = state.view === "overview" && homeActive(), homeModelNow = home ? homeData() : null;
-  $("#page-title").textContent = home ? (homeModelNow.name ? t("home.greetingName", { name: homeModelNow.name }) : t("home.greeting")) : t("title." + state.view);
+  // «Исправить» (18.2): the file name is the heading, its facts under it, the way back above it and the save button beside it.
+  const fixing = state.view === "details" && Boolean(state.detail);
+  $("#page-title").textContent = home ? (homeModelNow.name ? t("home.greetingName", { name: homeModelNow.name }) : t("home.greeting")) : fixing ? state.detail.dataset.filename : t("title." + state.view);
   // Главная: the site under the greeting, the pickers only on request, and «Загрузить таблицу» as the secondary button.
-  $("#page-sub").innerHTML = home ? homeSite(homeModelNow) : "";
+  $("#page-sub").innerHTML = home ? homeSite(homeModelNow) : fixing ? html(fixMeta(state.detail)) : "";
+  $("#page-back").innerHTML = fixing ? '<button type="button" class="link back-link" data-nav="' + fixState.from + '">' + icon("chevron-left", 16) + "<span>" + html(t(fixState.from === "overview" ? "fix.back.overview" : "fix.back.imports")) + "</span></button>" : "";
   $(".page-head").classList.toggle("home-head", home);
+  $(".page-head").classList.toggle("fix-head", fixing);
   if (!home) $(".page-head").classList.remove("scope-open");
   $("#import-button").classList.toggle("primary", !home);
   hideChartTip();
@@ -390,11 +394,16 @@ function render(animate = false) {
   // The Главная places the upload slot under its steps (17.2); other screens show it on top.
   content.innerHTML = (home ? "" : uploadCard()) + views[state.view]();
   animatingView = false;
+  const saveFocused = ["fix-save", "fix-next"].includes(document.activeElement?.id);
+  $("#page-action").innerHTML = fixing ? fixSaveButton(fixView(state.detail)) : "";
+  if (saveFocused) $("#fix-save, #fix-next")?.focus();
   for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
   // Animate a change of view or language, not every data refresh.
   const changed = renderedView !== null && viewKey !== renderedView;
   if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
+  // A redraw of the same screen (a corrected row, a filter) does not replay the entrance.
+  else content.classList.remove("enter");
   renderedView = viewKey;
   accessibleContent();
   if (changed) $("#page-title").focus();
@@ -404,6 +413,7 @@ function render(animate = false) {
   for (const mark of content.querySelectorAll("[data-left]")) mark.style.left = mark.dataset.left + "%";
   for (const fill of content.querySelectorAll("[data-scale]")) fill.style.transform = "scaleX(" + fill.dataset.scale + ")";
   for (const group of content.querySelectorAll("[data-rove]")) { const items = group.querySelectorAll("[data-rove-item]"); if (items.length && !group.querySelector('[data-rove-item][tabindex="0"]')) items[0].tabIndex = 0; }
+  if (fixing) updateFixSteps();
 }
 
 const detailsKey = node => node.id || node.querySelector("summary")?.textContent || "";
@@ -723,7 +733,8 @@ function homeStepCard(m) {
     icon(iconName, 28) + "<span>" + html(title) + '</span></h2><p class="now-object">' + html(object) + "</p>" + details + "</div>" + button + "</section>";
   const main = (attrs, iconName, label) => '<button type="button" class="btn primary btn-lg" ' + attrs + ">" + icon(iconName) + "<span>" + html(label) + "</span></button>";
   const lines = items => items.length ? '<ul class="now-details">' + items.join("") + "</ul>" : "";
-  const fixAttrs = id => id ? 'data-open="' + html(id) + '"' : 'data-nav="imports"';
+  // «Исправить» and «ещё N» open the file on «Исправить» with «Только строки с ошибками» on (18.1).
+  const fixAttrs = id => id ? 'data-open="' + html(id) + '" data-fix-filter="errors"' : 'data-nav="imports"';
   if (m.scene === "over") {
     const o = m.over;
     return card("danger", "triangle-alert", t("home.over.title"), o.substance,
@@ -766,7 +777,9 @@ function homeCalendar(m) {
     counts[day.state]++;
     const label = dayMonth(c.year, c.month, day.d), measures = tn("chart.measures", day.n);
     const tip = day.state === "gap" ? t("chart.cal.gapTip", { day: label, equipment: day.missing }) : day.state === "warn" ? t("chart.cal.warnTip", { day: label, measures, k: fmt(day.k) }) : t("chart.cal.okTip", { day: label, measures });
-    const target = day.state === "gap" ? 'data-action="import"' : day.fileId ? 'data-open="' + html(day.fileId) + '"' : 'data-nav="imports"';
+    // A day opens «Исправить» with every row of that day (18.1).
+    const iso = c.year + "-" + String(c.month + 1).padStart(2, "0") + "-" + String(day.d).padStart(2, "0");
+    const target = day.state === "gap" ? 'data-action="import"' : day.fileId ? 'data-open="' + html(day.fileId) + '" data-fix-date="' + iso + '"' : 'data-nav="imports"';
     return '<button type="button" class="cal-day ' + day.state + '" data-day="' + day.d + '" ' + target + ' data-rove-item tabindex="-1" aria-label="' + html(tip) + '" data-tip="' + html(tip) + '">' +
       (day.state === "warn" ? icon("triangle-alert", 14) : "") + "<span>" + day.d + "</span></button>";
   });
@@ -795,7 +808,8 @@ function homeLimitsChart(m) {
   const bars = m.limits.map(l => {
     const p = l.emitted / l.limit, percent = Math.round(p * 100), tone = p > 1 ? "danger" : p >= NEAR_LIMIT ? "warn" : "ok";
     const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
-    const target = l.substance ? 'data-nav="imports"' : 'data-nav="core"';
+    // A substance with a file opens «Исправить» with every row of that substance (18.1).
+    const target = l.fileId && l.indicator ? 'data-open="' + html(l.fileId) + '" data-fix-sub="' + html(l.indicator) + '" data-fix-sub-name="' + html(l.name) + '"' : l.substance ? 'data-nav="imports"' : 'data-nav="core"';
     return '<li><button type="button" class="hbar lbar ' + tone + '" data-limit="' + html(l.id) + '" ' + target + ' aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><span class="hbar-top"><span class="hbar-name">' + html(l.name) + '</span><span class="hbar-note">' +
       (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + fmt(percent) + "%</b> · " + html(t("chart.lim.amount", { x: tonnes(l.emitted), limit: tonnes(l.limit) })) + "</span></span>" +
       '<span class="hbar-track"><i class="seg ' + tone + '" data-w="' + Math.min(p, max) / max * 100 + '"></i><span class="lbar-mark" data-left="' + 100 / max + '"></span></span></button></li>';
@@ -1164,54 +1178,473 @@ function skippedPanel(r) {
     skipped.rows.map(s => "<tr><td>" + fmt(s.row) + "</td><td>" + html(t("skip." + s.reason)) + "</td><td>" + html(s.cells.filter(Boolean).join(" · ")) + "</td></tr>").join("") + "</tbody></table></div>" +
     (skipped.count > skipped.rows.length ? '<p class="muted">' + html(t("details.skippedMore", { n: fmt(skipped.count - skipped.rows.length) })) + "</p>" : "") + "</div>";
 }
+// ---- «Исправить» (SCREENS.md 18): the file's rows with a correction line under each row that has an error. ----
+// Display state of this screen only. Corrections are kept here until «Сохранить» sends each of them through the
+// existing api.remediateRow (18.8); a recalculated unit is a suggestion of the interface, «Да» sends the number.
+const FIX_PAGE = 25;
+const fixState = {
+  id: null, seen: new Set(), pending: new Map(), manual: new Set(), typed: new Map(), draft: new Map(), errors: new Map(),
+  filter: { errors: false, date: null, sub: null, subName: "" }, from: "imports", dialog: false, saved: 0, last: null, zone: { choice: "", error: false, applied: false },
+};
+// The filter asked for by the link that opens a file (Главная: «Исправить», «ещё N», a day, a substance).
+let fixNext = null;
+const FIX_RATE = { "mg/s": 0.001, "g/s": 1, "kg/h": 1 / 3.6, "kg/s": 1000 };
+const FIX_MASS = { mg: 0.000001, g: 0.001, kg: 1, t: 1000 };
+const FIX_TOKENS = { "мг/с": "mg/s", "mg/s": "mg/s", "г/с": "g/s", "g/s": "g/s", "кг/ч": "kg/h", "kg/h": "kg/h", "кг/с": "kg/s", "kg/s": "kg/s",
+  "мг": "mg", "mg": "mg", "г": "g", "g": "g", "кг": "kg", "kg": "kg", "т": "t", "t": "t" };
+const FIX_ZONES = [300, 360, 240, 180];
+const plainNumber = text => /^\s*[+-]?\d+(?:[.,]\d+)?\s*$/.test(String(text ?? "")) ? Number(String(text).trim().replace(",", ".")) : null;
+/** «12.5 мг» in a г/с column: the number, the unit it was written in and the value in the column unit. «мг» alone is read as мг/с. */
+function readUnitValue(text, column) {
+  const match = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*([^\d\s.,+-][^\d]*?)\s*$/u.exec(String(text ?? ""));
+  const code = match && FIX_TOKENS[match[2].toLowerCase().replace(/\s+/g, "")];
+  if (!code) return null;
+  const number = Number(match[1].replace(",", "."));
+  if (FIX_RATE[column] !== undefined) {
+    const rate = FIX_RATE[code] !== undefined ? code : FIX_RATE[code + "/s"] !== undefined ? code + "/s" : null;
+    return rate ? { number, from: rate, partial: rate !== code, result: number * FIX_RATE[rate] / FIX_RATE[column] } : null;
+  }
+  return FIX_MASS[column] !== undefined && FIX_MASS[code] !== undefined ? { number, from: code, partial: false, result: number * FIX_MASS[code] / FIX_MASS[column] } : null;
+}
+/** A number as people read it: locale separator, no trailing zeros. */
+function fixNumber(value) {
+  const text = String(Number(Number(value).toPrecision(6)));
+  return formatDecimal(/e/i.test(text) ? Number(value).toFixed(12).replace(/\.?0+$/, "") : text).replace(/^-/, "−");
+}
+/** The value «Да» writes: four decimals («0,0125»), more only when four would round a small value away. */
+function fixValueText(value) {
+  let digits = 4;
+  while (digits < 12 && value !== 0 && Math.abs(value) < 10 ** -(digits - 1)) digits++;
+  return value.toFixed(digits).replace(".", ",");
+}
+const zoneLabel = minutes => "UTC" + (minutes < 0 ? "−" : "+") + Math.floor(Math.abs(minutes) / 60) + (Math.abs(minutes) % 60 ? ":" + String(Math.abs(minutes) % 60).padStart(2, "0") : "");
+const formula = text => String(text ?? "").replace(/\d/g, d => "₀₁₂₃₄₅₆₇₈₉"[d]);
+const fixUnit = code => { const key = "unit." + code, text = t(key); return text === key ? unitLabel(code) : text; };
+/** Date and time on the plant's clock: «01.10.2026 12:00». */
+function fixTime(iso, zone) {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return String(iso ?? "");
+  const d = new Date(ms + zone * 60000), two = n => String(n).padStart(2, "0");
+  return two(d.getUTCDate()) + "." + two(d.getUTCMonth() + 1) + "." + d.getUTCFullYear() + " " + two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
+}
+const fixDay = (iso, zone) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms + zone * 60000).toISOString().slice(0, 10) : ""; };
+/** Short form of a finding for the cell and under a field (21, rule 15). */
+function cellText(code, value = "") {
+  const key = "issue.cell." + code, text = t(key, { value });
+  return text === key ? issueText(code, code) : text;
+}
+
+/** What each row needs: an error row is fixed here (a value or a unit), or only by uploading a corrected file. */
+function fixModel(r) {
+  const site = r.site || state.facilities.find(f => f.id === r.facility_id) || null;
+  const zoneSet = Number.isInteger(site?.reporting_utc_offset_minutes);
+  const zone = zoneSet ? site.reporting_utc_offset_minutes : 0;
+  const remediated = new Set((r.remediations || []).map(e => e.row_number));
+  const byRow = new Map();
+  for (const issue of r.issues) { if (!byRow.has(issue.row)) byRow.set(issue.row, []); byRow.get(issue.row).push(issue); }
+  const rows = (r.records || []).map(rec => {
+    const issues = byRow.get(rec.row) || [];
+    const noZone = !zoneSet && issues.some(i => i.code === "excel_date_assumed_utc");
+    const errors = issues.filter(i => i.severity === "error");
+    const other = errors.find(i => i.field !== "value"), value = errors.find(i => i.field === "value");
+    let kind = null, field = null, code = null;
+    if (other) { kind = "upload"; field = other.field; code = other.field === "unit" && !String(rec.unit ?? "").trim() ? "no_unit" : other.code; }
+    else if (value) {
+      field = "value"; code = value.code;
+      kind = readUnitValue(rec.value, rec.unit) ? "unit" : "value";
+      if (kind === "value" && !String(rec.value ?? "").trim()) code = "empty";
+    } else if (noZone) { kind = "upload"; field = "observed_at_utc"; code = "excel_date_assumed_utc"; }
+    return { rec, issues, kind, field, code, noZone, error: Boolean(kind), remediated: remediated.has(rec.row), outlier: hasOutlier(r, rec.row) };
+  });
+  return { site, zoneSet, zone, rows, byRow: new Map(rows.map(row => [row.rec.row, row])) };
+}
+// Rows on screen with their open/fixed state for this visit of the file.
+function fixView(r) {
+  const m = fixModel(r);
+  if (fixState.id !== r.id || fixNext) {
+    const next = fixNext || {};
+    Object.assign(fixState, { id: r.id, seen: new Set(), pending: new Map(), manual: new Set(), typed: new Map(), draft: new Map(), errors: new Map(), dialog: false, saved: 0, last: null,
+      zone: { choice: "", error: false, applied: false }, from: next.from || "imports",
+      filter: { errors: Boolean(next.errors), date: next.date || null, sub: next.sub || null, subName: next.subName || "" } });
+    fixNext = null;
+  }
+  for (const row of m.rows) if (row.error) fixState.seen.add(row.rec.row);
+  const f = fixState.filter;
+  const open = row => row.error && !fixState.pending.has(row.rec.row);
+  const list = m.rows.filter(row => (!f.errors || fixState.seen.has(row.rec.row)) && (!f.date || fixDay(row.rec.observed_at_utc, m.zone) === f.date) && (!f.sub || row.rec.indicator === f.sub));
+  const left = m.rows.filter(open), fixable = left.filter(row => row.kind !== "upload");
+  return { ...m, list, open, left, fixable, everError: fixState.seen.size > 0 };
+}
+
+/** «212 строк · загружен 10.10.2026 · Цементный завод, Актобе». */
+function fixMeta(r) {
+  const site = r.site || state.facilities.find(f => f.id === r.facility_id);
+  return [tn("home.rows", Number(r.summary?.rows) || (r.records || []).length), t("fix.meta.loaded", { date: fixTime(r.created_at, Number.isInteger(site?.reporting_utc_offset_minutes) ? site.reporting_utc_offset_minutes : 0).slice(0, 10) }), site?.name].filter(Boolean).join(" · ");
+}
+/** Header button (18.5): «Исправьте N строк» while rows are open, then «Сохранить»; after saving, «Перейти к расчёту». */
+function fixSaveButton(v) {
+  if (fixState.saved || (!fixState.pending.size && !v.fixable.length)) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
+  if (v.fixable.length) return '<button type="button" class="btn primary" id="fix-save" aria-disabled="true">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.fixable.length)) + "</span></button>";
+  return '<button type="button" class="btn primary" id="fix-save">' + icon("check") + "<span>" + html(t("fix.saveNow")) + "</span></button>";
+}
+function fixToolbar(v) {
+  const f = fixState.filter, chips = [];
+  if (f.date) { const [y, mo, d] = f.date.split("-").map(Number), label = dayMonth(y, mo - 1, d); chips.push('<button type="button" class="filter-chip" data-fix-chip="date" aria-label="' + html(t("fix.chipClear", { name: label })) + '">' + html(label) + icon("x", 16) + "</button>"); }
+  if (f.sub) { const label = f.subName || formula(f.sub); chips.push('<button type="button" class="filter-chip" data-fix-chip="sub" aria-label="' + html(t("fix.chipClear", { name: label })) + '">' + html(label) + icon("x", 16) + "</button>"); }
+  const check = '<label class="fix-only"><input type="checkbox" id="fix-only-errors"' + (f.errors ? " checked" : "") + "><span>" + html(t("fix.onlyErrors")) + "</span></label>";
+  if (!v.left.length) return '<div class="card fix-tools done" role="group" aria-label="' + html(t("fix.onlyErrors")) + '"><span class="fix-done-mark">' + icon("check", 24) + '</span><p class="fix-done" aria-live="polite">' +
+    html(t(v.everError ? "fix.allFixed" : "fix.allOk")) + "</p>" + chips.join("") + '<span class="fix-spacer"></span>' + check + "</div>";
+  return '<div class="card fix-tools" role="group" aria-label="' + html(t("fix.onlyErrors")) + '"><span class="fix-counter" aria-live="polite">' + icon("triangle-alert", 16) + "<span>" + html(tn("fix.count", v.left.length)) + "</span></span>" +
+    '<button type="button" class="btn secondary fix-step" data-fix-step="prev" hidden>' + icon("chevron-left", 16) + "<span>" + html(t("fix.prev")) + "</span></button>" +
+    '<button type="button" class="btn secondary fix-step" data-fix-step="next" hidden><span>' + html(t("fix.next")) + "</span>" + icon("chevron-right", 16) + "</button>" +
+    chips.join("") + '<span class="fix-spacer"></span>' + check + "</div>";
+}
+/** «Какой часовой пояс у завода?» (18.6): only when the site has none and rows carry no zone. Saving it is an owner decision (26, item 3). */
+function fixZoneCard(v, fileRow) {
+  const rows = v.rows.filter(row => row.noZone);
+  if (v.zoneSet || !rows.length) return "";
+  const z = fixState.zone, list = rows.slice(0, 6).map(row => fmt(fileRow(row.rec.row))).join(", ") + (rows.length > 6 ? "…" : "");
+  return '<section class="fix-zone" aria-labelledby="fix-zone-title"><div class="fix-zone-text"><h2 id="fix-zone-title">' + html(t("fix.zone.title")) + "</h2><p>" +
+    html(t("fix.zone.rows", { site: v.site?.name || "", rows: list })) + '</p></div><div class="fix-zone-pick"><label class="sr-only" for="fix-zone">' + html(t("fix.zone.label")) + '</label><select class="form-input" id="fix-zone"' +
+    (z.error ? ' aria-invalid="true" aria-describedby="fix-zone-error"' : "") + '><option value="">' + html(t("fix.zone.choose")) + "</option>" +
+    FIX_ZONES.map(o => '<option value="' + o + '"' + (String(o) === z.choice ? " selected" : "") + ">" + html(t(["fix", "zone", "o" + o].join("."))) + "</option>").join("") +
+    '</select><button type="button" class="btn secondary" data-fix-zone>' + html(t("fix.zone.apply")) + "</button></div>" +
+    (z.error ? '<p class="field-error" id="fix-zone-error">' + icon("triangle-alert", 16) + "<span>" + html(t("fix.zone.error")) + "</span></p>" : "") +
+    (z.applied ? '<div class="fix-zone-after"><p>' + html(t("fix.reupload")) + '</p><button type="button" class="btn secondary" data-action="import">' + icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button></div>" : "") + "</section>";
+}
+/** The cell as it was written, in an amber plate (18.3). */
+const fixPlate = text => '<span class="fix-plate">' + icon("triangle-alert", 16) + "<span>" + html(text) + "</span></span>";
+function fixCells(row, v) {
+  const rec = row.rec, pending = fixState.pending.get(rec.row), open = v.open(row), fixed = pending || (row.remediated && !row.error);
+  const time = fixTime(rec.observed_at_utc, v.zone);
+  const timeCell = row.noZone && open ? html(time) + '<span class="fix-plate fix-zone-plate">' + icon("triangle-alert", 16) + "<span>" + html(t("fix.noZone")) + "</span></span>" :
+    open && row.field === "observed_at_utc" ? fixPlate(rec.observed_at_utc) : html(time);
+  let value = html(fileNumber(rec.value));
+  if (pending) value = '<span class="fix-ok">' + icon("check", 16) + "<span>" + html(pending.action === "confirm" ? fileNumber(rec.value) : pending.value) + "</span></span>";
+  else if (fixed) value = '<span class="fix-ok">' + icon("check", 16) + "<span>" + html(fileNumber(rec.value)) + "</span></span>";
+  else if (open && row.field === "value") value = fixPlate(String(rec.value ?? "").trim() ? rec.value : t("fix.cell.empty"));
+  const unit = open && row.field === "unit" ? fixPlate(String(rec.unit ?? "").trim() || t("fix.cell.empty")) : html(fixUnit(rec.unit));
+  return { timeCell, value, unit, fixed };
+}
+/** The correction panel by kind of error (18.4). Field ids follow the existing contract: `fix-value` for the active row. */
+function fixPanel(row, v) {
+  const rec = row.rec, r = rec.row, id = r === state.fixRow ? "fix-value" : "fix-value-" + r;
+  const confirm = row.outlier ? '<button type="button" class="btn ghost" data-fix-confirm="' + r + '">' + html(t("fix.correct")) + "</button>" : "";
+  if (row.kind === "upload") {
+    return '<div class="fix-panel"><p class="fix-why">' + icon("triangle-alert", 16) + "<span>" + html(cellText(row.code)) + "</span></p><p>" + html(t("fix.reupload")) + "</p>" +
+      '<div class="fix-actions"><button type="button" class="btn secondary" data-action="import" data-fix-focus="' + r + '">' + icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button>" + confirm + "</div></div>";
+  }
+  const typed = fixState.typed.get(r), read = typed ? readUnitValue(typed, rec.unit) : row.kind === "unit" && !fixState.manual.has(r) ? readUnitValue(rec.value, rec.unit) : null;
+  if (read && !fixState.manual.has(r)) {
+    const raw = typed || rec.value;
+    return '<div class="fix-panel">' + (read.partial ? '<p class="fix-note">' + html(t("fix.unitNote", { raw, unit: fixUnit(read.from) })) + "</p>" : "") +
+      '<p class="fix-ask" id="fix-ask-' + r + '">' + html(t("fix.unitAsk", { from: fixNumber(read.number) + " " + fixUnit(read.from), to: fixNumber(read.result) + " " + fixUnit(rec.unit) })) + "</p>" +
+      '<div class="fix-actions"><button type="button" class="btn secondary" data-fix-yes="' + r + '" data-fix-focus="' + r + '" aria-describedby="fix-ask-' + r + '">' + icon("check") + "<span>" + html(t("fix.yes")) + "</span></button>" +
+      '<button type="button" class="btn ghost" data-fix-manual="' + r + '">' + html(t("fix.manual")) + "</button>" + confirm + "</div></div>";
+  }
+  const shown = fixState.errors.get(r), base = row.error && !fixState.manual.has(r) && !typed ? cellText(row.code, rec.value) : "";
+  const message = shown || base, invalid = Boolean(shown);
+  const initial = row.error ? "" : rec.value, current = fixState.draft.get(r) ?? initial;
+  return '<div class="fix-panel"><label class="fix-label" for="' + id + '">' + html(t("fix.valueLabel", { unit: fixUnit(rec.unit) })) + '</label><div class="fix-field">' +
+    '<input id="' + id + '" class="form-input fix-input' + (row.error ? " warn" : "") + '" inputmode="decimal" maxlength="128" autocomplete="off" data-fix-input="' + r + '" data-fix-focus="' + r + '" data-initial="' + html(initial) + '" value="' + html(current) + '"' +
+    (invalid ? ' aria-invalid="true" aria-describedby="fix-err-' + r + '"' : "") + ' /><button type="button" class="btn secondary" data-fix-done="' + r + '">' + html(t("fix.done")) + "</button>" +
+    (!row.error ? '<button type="button" class="btn ghost" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button>" : "") + confirm + "</div>" +
+    (message ? '<p class="field-error" id="fix-err-' + r + '">' + icon("triangle-alert", 16) + "<span>" + html(message) + "</span></p>" : "") + "</div>";
+}
+/** Mini chart (18.4): the readings before this one for the same equipment and substance, the usual range and the suspect point. */
+function fixMini(row, v, r, fileRow) {
+  const rec = row.rec, column = rec.unit, at = Date.parse(rec.observed_at_utc);
+  const convert = (value, unit) => unit === column ? value : FIX_MASS[unit] !== undefined && FIX_MASS[column] !== undefined ? value * FIX_MASS[unit] / FIX_MASS[column] :
+    FIX_RATE[unit] !== undefined && FIX_RATE[column] !== undefined ? value * FIX_RATE[unit] / FIX_RATE[column] : null;
+  // This file first; rows of earlier files only when the screen holds them (00-RULES.md 26, item 5: fetching them is an owner decision).
+  const own = v.rows.filter(o => o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !v.open(o))
+    .map(o => { const pending = fixState.pending.get(o.rec.row), number = plainNumber(pending?.action === "replace" ? pending.value : o.rec.value);
+      return { at: Date.parse(o.rec.observed_at_utc), row: o.rec.row, value: number === null ? null : convert(number, o.rec.unit), file: null }; });
+  const earlier = (r.history || []).filter(h => h.source_id === rec.source_id && h.indicator === rec.indicator)
+    .map(h => { const number = plainNumber(h.value); return { at: Date.parse(h.observed_at_utc), row: null, value: number === null ? null : convert(number, h.unit), file: h.file }; });
+  const history = [...earlier, ...own].filter(p => Number.isFinite(p.value) && (!Number.isFinite(at) || p.at <= at) && (Number.isFinite(at) || p.row < rec.row))
+    .sort((a, b) => a.at - b.at || (a.row ?? 0) - (b.row ?? 0)).slice(-29);
+  if (history.length < 5) return "";
+  const read = row.kind === "unit" ? readUnitValue(rec.value, column) : null, bad = read ? read.number : plainNumber(rec.value);
+  const values = history.map(p => p.value), low = Math.min(...values), high = Math.max(...values);
+  const step = 10 ** Math.floor(Math.log10(Math.max(Math.abs(high), Math.abs(low)) || 1)), round = x => Number(x.toPrecision(12));
+  const from = round(Math.floor(low / step) * step); let to = round(Math.ceil(high / step) * step);
+  if (to <= from) to = round(from + step);
+  const top = to * 1.5, bottom = Math.min(0, bad !== null && bad < 0 ? bad * 1.25 : 0), y = value => 14 + (top - value) / (top - bottom || 1) * 64;
+  const n = history.length + 1, x = i => 8 + i * 304 / (n - 1), unit = fixUnit(column), zone = v.zone;
+  const range = fixNumber(from) + "–" + fixNumber(to) + " " + unit;
+  const points = history.map((p, i) => {
+    const when = fixTime(new Date(p.at).toISOString(), zone), value = fixNumber(p.value) + " " + unit;
+    const tip = p.row === null ? t("fix.mini.tipFile", { date: when, value, file: p.file }) : t("fix.mini.tip", { date: when, value, n: fmt(fileRow(p.row)) });
+    return '<circle class="mini-dot" cx="' + x(i).toFixed(1) + '" cy="' + y(p.value).toFixed(1) + '" r="3.5" ' + (p.row === null ? 'role="img"' : 'role="button" data-mini-row="' + p.row + '"') +
+      ' tabindex="-1" data-rove-item aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"></circle>';
+  });
+  const bx = x(n - 1), when = fixTime(rec.observed_at_utc, zone), number = fmt(fileRow(rec.row)), label = (text, ty) => '<text class="mini-label" x="' + (bx - 12).toFixed(1) + '" y="' + ty.toFixed(1) + '" text-anchor="end">' + html(text) + "</text>";
+  let mark, tip;
+  if (bad === null) {
+    tip = t("fix.mini.tipNone", { n: number, date: when });
+    mark = '<circle class="mini-bad empty" cx="' + bx.toFixed(1) + '" cy="' + y(0).toFixed(1) + '" r="7"></circle>' + label(t("fix.mini.none"), y(0) + 5);
+  } else if (bad > top) {
+    tip = t("fix.mini.tipUnit", { n: number, date: when, raw: rec.value, unit, value: fixNumber(bad) + " " + unit });
+    mark = '<path class="mini-bad" d="M' + (bx - 7).toFixed(1) + " 16 L" + (bx + 7).toFixed(1) + " 16 L" + bx.toFixed(1) + ' 3 Z"></path>' + label(fixNumber(bad) + " " + unit + " ↑", 16);
+  } else {
+    tip = read ? t("fix.mini.tipUnit", { n: number, date: when, raw: rec.value, unit, value: fixNumber(bad) + " " + unit }) : t("fix.mini.tipRaw", { n: number, date: when, raw: rec.value });
+    mark = '<circle class="mini-bad" cx="' + bx.toFixed(1) + '" cy="' + y(bad).toFixed(1) + '" r="7"></circle>' + label(fixNumber(bad) + " " + unit, y(bad) + 5);
+  }
+  const target = '<g class="mini-mark" role="button" tabindex="0" data-rove-item data-mini-row="' + rec.row + '" data-mini-bad aria-label="' + html(tip) + '" data-tip="' + html(tip) + '">' + mark + "</g>";
+  const last = tn("fix.mini.last", n), substance = formula(rec.indicator);
+  const aria = t("fix.mini.aria", { equipment: rec.source_id, substance, last, range, n: number });
+  return '<figure class="mini"><figcaption>' + html(rec.source_id + " · " + substance + " · " + last) + '</figcaption><svg viewBox="0 0 320 88" width="320" height="88" role="group" data-rove aria-label="' + html(aria) + '">' +
+    '<rect class="mini-range" x="8" y="' + y(to).toFixed(1) + '" width="304" height="' + Math.max(2, y(from) - y(to)).toFixed(1) + '" rx="4"></rect>' +
+    (bottom < 0 ? '<line class="mini-zero" x1="8" x2="312" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '"></line>' : "") +
+    '<polyline class="mini-line" points="' + history.map((p, i) => x(i).toFixed(1) + "," + y(p.value).toFixed(1)).join(" ") + '"></polyline>' + points.join("") + target +
+    '</svg><p class="mini-usual">' + html(t("fix.mini.usual", { range })) + "</p></figure>";
+}
+/** The reason dialog (18.5). It holds the existing form#remediation-form with #fix-reason; drawn while a row is active or the dialog is open. */
+function fixDialog(v) {
+  if (state.fixRow === null && !fixState.dialog) return "";
+  return '<div class="scrim fix-scrim" id="fix-scrim"' + (fixState.dialog ? "" : " hidden") + '><form id="remediation-form" class="dialog" role="dialog" aria-modal="true" aria-labelledby="fix-dialog-title" novalidate>' +
+    '<h2 id="fix-dialog-title">' + html(t("fix.dialog.title")) + "</h2><p>" + html(t("fix.dialog.text", { n: fmt(fixState.pending.size || 1) })) + "</p>" +
+    '<input type="hidden" id="fix-action" value="replace" /><div class="input-field"><label for="fix-reason">' + html(t("fix.reason")) + '</label>' +
+    '<input id="fix-reason" class="form-input" required maxlength="1000" autocomplete="off" placeholder="' + html(t("fix.reasonPlaceholder")) + '" />' +
+    '<p class="field-error" id="fix-reason-error" hidden>' + icon("triangle-alert", 16) + "<span>" + html(t("fix.reasonEmpty")) + "</span></p></div>" +
+    '<div class="dialog-actions"><button type="button" class="btn secondary" data-fix-dialog-close>' + html(t("fix.cancel")) + '</button><button type="submit" class="btn primary">' + html(t("fix.saveNow")) + "</button></div></form></div>";
+}
 function detailsView() {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
-  const recs = r.records || [], limit = 75, maxPage = Math.max(0, Math.ceil(recs.length / limit) - 1);
-  if (state.recordPage > maxPage) state.recordPage = maxPage;
-  const paged = recs.slice(state.recordPage * limit, (state.recordPage + 1) * limit);
-  const fixed = new Set((r.remediations || []).map(e => e.row_number));
   // Rows are shown with their number in the plant file (title rows and blank lines included).
   const fileRow = row => r.source_rows?.[row - 2] ?? row;
-  const fact = (key, value) => "<div><dt>" + html(t(key)) + "</dt><dd>" + html(value) + "</dd></div>";
-  return '<div><button class="link" data-nav="imports" type="button">' + icon("chevron-left") + "<span>" + html(t("details.backLink")) + "</span></button></div>" + integrityBanner(r) +
-    '<div class="panel"><div class="report-head"><div><h2>' + html(r.dataset.filename) + '</h2><span class="muted">' + html(date(r.created_at)) + "</span></div>" +
-    '<div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
-    '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' +
-    html(t("details.pekCsv")) + "</button></div></div>" +
+  const v = fixView(r), list = v.list, maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1);
+  if (state.recordPage > maxPage) state.recordPage = maxPage;
+  const start = state.recordPage * FIX_PAGE, paged = list.slice(start, start + FIX_PAGE);
+  const th = (key, cls, vars) => '<th scope="col" class="' + cls + '">' + html(t(key, vars)) + "</th>";
+  const body = paged.map(row => {
+    const rec = row.rec, c = fixCells(row, v), panel = (v.open(row) && !(row.kind === "upload" && row.field === "observed_at_utc")) || (rec.row === state.fixRow && !row.error && !fixState.pending.has(rec.row));
+    const cls = [panel ? "fix-row" : "", v.open(row) ? "open" : "", v.open(row) && !panel ? "warn-row" : "", c.fixed ? "fixed" : "", rec.row === state.flashRow ? "flash" : ""].filter(Boolean).join(" ");
+    const line = "<tr" + (cls ? ' class="' + cls + '"' : "") + ' data-fix-line="' + rec.row + '"><td class="c-row"><button type="button" class="row-link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '">' +
+      fmt(fileRow(rec.row)) + '</button></td><td class="c-time">' + c.timeCell + '</td><td class="c-eq">' + (openField(row, v, "source_id") ? fixPlate(rec.source_id) : html(rec.source_id)) + '</td><td class="c-sub">' +
+      (openField(row, v, "indicator") ? fixPlate(rec.indicator) : html(formula(rec.indicator))) + '</td><td class="c-val">' + c.value + '</td><td class="c-unit">' + c.unit + "</td></tr>";
+    if (!panel) return line;
+    const mini = row.kind === "unit" || row.kind === "value" ? fixMini(row, v, r, fileRow) : "";
+    return line + '<tr class="detail" data-fix-detail="' + rec.row + '"' + (rec.row === state.fixRow ? ' id="remediation-panel"' : "") + '><td colspan="6"><div class="fix-detail' + (mini ? "" : " single") + '">' + fixPanel(row, v) + mini + "</div></td></tr>";
+  }).join("");
+  const pager = list.length > FIX_PAGE ? '<div class="fix-pager"><span>' + html(t("fix.shown", { a: fmt(start + 1), b: fmt(start + paged.length), n: fmt(list.length) })) + "</span>" +
+    '<button type="button" class="btn secondary" data-record="prev"' + (state.recordPage === 0 ? " disabled" : "") + ">" + icon("chevron-left", 16) + "<span>" + html(t("fix.pageBack")) + "</span></button>" +
+    '<button type="button" class="btn secondary" data-record="next"' + (state.recordPage === maxPage ? " disabled" : "") + "><span>" + html(t("fix.pageNext")) + "</span>" + icon("chevron-right", 16) + "</button></div>" : "";
+  const table = '<div class="card fix-table"><div class="table-wrap fix-wrap"><table><caption class="sr-only">' + html(t("fix.caption", { name: r.dataset.filename })) + "</caption><thead><tr>" +
+    th("fix.col.row", "c-row") + th("fix.col.time", "c-time", { zone: zoneLabel(v.zone) }) + th("fix.col.equipment", "c-eq") + th("fix.col.substance", "c-sub") + th("fix.col.value", "c-val") + th("fix.col.unit", "c-unit") +
+    "</tr></thead><tbody>" + (body || '<tr><td colspan="6" class="fix-none">' + html(t("fix.noRows")) + "</td></tr>") + "</tbody></table></div>" + pager + "</div>";
+  // Everything else about the file (check, PEK export, findings list) stays under «Подробнее» until PR-7 gives the file its tabs.
+  const more = '<details class="more fix-more" id="file-more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
+    '<div class="panel"><div class="report-actions"><button type="button" class="btn secondary" id="verify-button">' + html(t("details.verify")) + "</button>" +
+    '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' + html(t("details.pekCsv")) + "</button></div>" +
     '<div id="seal-slot" aria-live="polite">' + seal(r.dataset.sha256) + "</div>" +
     (r.gateway_evidence ? '<p class="note" id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p>' +
       techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]], '<p>' + html(t('gateway.rowReference')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>') : '') +
-    '<dl class="facts' + (state.flashRow !== null ? " facts-updated" : "") + '">' + fact("details.accepted", fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) +
-    fact("details.errors", fmt(r.summary.errors)) + fact("details.warnings", fmt(r.summary.warnings)) + "</dl></div>" +
-    (state.fixRow !== null ? '<div class="panel' + revealOnce("remediation", r.id + ":" + state.fixRow) + '" id="remediation-panel"><h2>' + html(t("fix.title", { n: fmt(fileRow(state.fixRow)) })) + '</h2>' +
-      '<form id="remediation-form" class="inline-form"><label class="input-field">' + html(t("fix.action")) + '<select class="form-input" id="fix-action"><option value="replace">' + html(t("fix.replace")) + "</option>" +
-      (hasOutlier(r, state.fixRow) ? '<option value="confirm">' + html(t("fix.confirm")) + "</option>" : "") + "</select></label>" +
-      '<label class="input-field">' + html(t("fix.value")) + '<input id="fix-value" class="form-input" inputmode="decimal" maxlength="128" value="' +
-      html(recs.find(rec => rec.row === state.fixRow)?.value ?? "") + '" /></label>' +
-      '<label class="input-field">' + html(t("fix.reason")) + '<input id="fix-reason" class="form-input" required maxlength="1000" placeholder="' + html(t("fix.reasonPlaceholder")) + '" /></label>' +
-      '<button class="btn primary" type="submit">' + html(t("fix.save")) + '</button><button class="btn ghost" type="button" data-action="cancel-fix">' + html(t("fix.cancel")) + "</button></form></div>" : (revealOnce("remediation", null), "")) +
-    skippedPanel(r) +
-    '<div class="panel"><div class="panel-head"><h2>' + html(t("issues.title")) + '</h2><span class="count" title="' + html(t("issues.count")) + '">' + fmt(r.issues.length) + "</span></div>" +
-    // Errors (rows held out of totals) first; display order only, stored findings are unchanged.
-    (r.issues.length ? '<div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
+    '<dl class="facts">' + "<div><dt>" + html(t("details.accepted")) + "</dt><dd>" + html(fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) + "</dd></div>" +
+    "<div><dt>" + html(t("details.errors")) + "</dt><dd>" + html(fmt(r.summary.errors)) + "</dd></div><div><dt>" + html(t("details.warnings")) + "</dt><dd>" + html(fmt(r.summary.warnings)) + "</dd></div></dl></div>" +
+    skippedPanel(r) + (r.issues.length ? '<div class="panel"><h2>' + html(t("issues.title")) + '</h2><div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
       const sev = item.severity === "error" ? "error" : "warning";
       return '<div class="issue"><span class="issue-row ' + sev + '">' + icon(sev === "error" ? "triangle-alert" : "info", 16) + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
-    }).join("") + "</div>" : empty(t("empty.fix.title"), "", { icon: "circle-check", text: t("empty.fix.text") })) +
-    (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") +
-    '</div><div class="panel"><div class="panel-head"><h2>' + html(t("records.title")) + '</h2><span class="count" title="' + html(t("records.count")) + '">' + fmt(recs.length) + "</span>" +
-    (maxPage > 0 ? '<div class="pager"><button class="btn small" data-record="prev" type="button" aria-label="' + html(t("records.prev")) + '"' + (state.recordPage === 0 ? " disabled" : "") +
-    ">" + icon("chevron-left") + "</button><span>" + (state.recordPage + 1) + " / " + (maxPage + 1) +
-    '</span><button class="btn small" data-record="next" type="button" aria-label="' + html(t("records.next")) + '"' + (state.recordPage === maxPage ? " disabled" : "") + ">" + icon("chevron-right") + "</button></div>" : "") +
-    '</div><div class="table-wrap"><table><thead><tr>' + th("records.row", "num") + th("records.id") + th("records.source") + th("records.time") +
-    th("records.indicator") + th("records.value", "num") + th("records.quality") + "<th></th></tr></thead><tbody>" +
-    paged.map(rec => "<tr" + (rec.row === state.flashRow ? ' class="flash"' : "") + '><td class="num">' + fmt(fileRow(rec.row)) + '</td><td class="mono">' + html(rec.observation_id) +
-    '</td><td class="mono">' + html(rec.source_id) + '</td><td class="mono nowrap">' + html(utcTime(rec.observed_at_utc)) + "</td><td>" +
-    html(rec.indicator) + '</td><td class="num">' + html(fileNumber(rec.value)) + " " + html(unitLabel(rec.unit)) +
-    "</td><td>" + (rec.quality === "valid" ? "" : rec.quality === "error" ? statusPill("warn", "triangle-alert", t("status.fix")) : statusPill("warn", "info", t("status.check"))) +
-    (fixed.has(rec.row) ? " " + statusPill("ok", "circle-check", t("fix.fixed")) : "") +
-    '</td><td class="num"><button class="link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '" type="button">' + html(t("fix.button")) + "</button></td></tr>").join("") + "</tbody></table></div></div>";
+    }).join("") + "</div>" + (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") + "</div>" : "") + "</details>";
+  return integrityBanner(r) + fixToolbar(v) + fixZoneCard(v, fileRow) + table + more + fixDialog(v);
 }
+// A cell other than the value with an open error shows what was written in a plate.
+const openField = (row, v, field) => v.open(row) && row.field === field;
+
+// ---- «Исправить»: behaviour (SCREENS.md 18.4–18.6). Display state only; saving stays in the remediation-form handler. ----
+const fixRecord = row => state.detail?.records?.find(rec => rec.row === row) || null;
+function fixAnnounce(text) {
+  const live = $("#screen-status");
+  if (!live) return;
+  live.textContent = "";
+  requestAnimationFrame(() => { live.textContent = text; });
+}
+/** Scrolls a row into the middle, focuses «Да» / the field / the upload button and lets the row flash once. */
+function focusFixRow(row, flash = false) {
+  const line = document.querySelector('[data-fix-line="' + row + '"]');
+  if (!line) return false;
+  const control = document.querySelector('[data-fix-focus="' + row + '"]') || line.querySelector("[data-fix]");
+  line.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+  control.focus({ preventScroll: true });
+  if (control.select) control.select();
+  if (flash) for (const tr of document.querySelectorAll('[data-fix-line="' + row + '"], [data-fix-detail="' + row + '"]')) { tr.classList.remove("fix-flash"); void tr.offsetWidth; tr.classList.add("fix-flash"); }
+  fixState.last = row;
+  return true;
+}
+/** Shows the page of the filtered list that holds the row, then focuses it. */
+function showFixRow(row, flash = false) {
+  if (!state.detail) return;
+  const v = fixView(state.detail), index = v.list.findIndex(item => item.rec.row === row);
+  if (index < 0) return;
+  const page = Math.floor(index / FIX_PAGE);
+  if (page !== state.recordPage) { state.recordPage = page; render(); }
+  focusFixRow(row, flash);
+}
+const fixWhat = (row, fileRowNumber) => {
+  const read = row.kind === "unit" ? readUnitValue(row.rec.value, row.rec.unit) : null;
+  return read ? t("fix.what.unit", { from: fixUnit(read.partial ? read.from.replace("/s", "") : read.from), to: fixUnit(row.rec.unit) }) : cellText(row.code, row.rec.value);
+};
+// «Предыдущее / Следующее»: to the nearest open row above or below the current one, round the list.
+function stepFixRow(direction) {
+  const r = state.detail;
+  if (!r) return;
+  const v = fixView(r), open = v.list.filter(v.open);
+  if (!open.length) return;
+  const here = Number(document.activeElement?.closest?.("[data-fix-line], [data-fix-detail]")?.dataset.fixLine || document.activeElement?.closest?.("[data-fix-detail]")?.dataset.fixDetail || fixState.last);
+  const at = open.findIndex(item => item.rec.row === here);
+  const index = at < 0 ? (direction > 0 ? 0 : open.length - 1) : (at + direction + open.length) % open.length, target = open[index];
+  showFixRow(target.rec.row, true);
+  const fileRowNumber = r.source_rows?.[target.rec.row - 2] ?? target.rec.row;
+  fixAnnounce(t("fix.live.step", { n: fmt(fileRowNumber), i: fmt(index + 1), total: fmt(open.length), text: fixWhat(target, fileRowNumber) }));
+}
+/** After a row is fixed: the counter and the button are redrawn, focus goes to the next open row or to «Сохранить». */
+function fixDone(row) {
+  fixState.errors.delete(row); fixState.manual.delete(row); fixState.typed.delete(row); fixState.draft.delete(row);
+  if (state.fixRow === row) state.fixRow = null;
+  render();
+  const v = fixView(state.detail), open = v.list.filter(v.open);
+  const position = v.list.findIndex(item => item.rec.row === row);
+  const next = open.find(item => v.list.indexOf(item) > position) || open[0];
+  if (next) { showFixRow(next.rec.row); fixAnnounce(t("fix.live.fixed", { rows: tn("home.rows", v.left.length) })); }
+  else { $("#fix-save, #fix-next")?.focus(); fixAnnounce(v.left.length ? t("fix.live.fixed", { rows: tn("home.rows", v.left.length) }) : t("fix.live.ready")); }
+}
+function fixFieldError(row, input, message) {
+  fixState.errors.set(row, message);
+  let note = document.getElementById("fix-err-" + row);
+  if (!note) { note = document.createElement("p"); note.className = "field-error"; note.id = "fix-err-" + row; input.closest(".fix-panel").append(note); }
+  note.innerHTML = icon("triangle-alert", 16) + "<span>" + html(message) + "</span>";
+  input.setAttribute("aria-invalid", "true"); input.setAttribute("aria-describedby", note.id);
+  input.focus();
+}
+/** «Готово» / Enter: a number in the column unit is accepted; a number with a unit asks the recalculation question again. */
+function fixCheck(row) {
+  const input = document.querySelector('[data-fix-input="' + row + '"]'), rec = fixRecord(row);
+  if (!input || !rec) return;
+  const text = input.value.trim();
+  if (readUnitValue(text, rec.unit)) {
+    fixState.typed.set(row, text); fixState.manual.delete(row); fixState.errors.delete(row); fixState.draft.delete(row); render();
+    document.querySelector('[data-fix-yes="' + row + '"]')?.focus();
+    return;
+  }
+  const number = plainNumber(text), wasError = rec.quality === "error";
+  const message = number === null ? t("fix.err.number") : number < 0 ? cellText("negative_value") : !wasError && text === String(rec.value ?? "").trim() ? t("fix.err.same") : "";
+  if (message) { fixFieldError(row, input, message); return; }
+  fixState.pending.set(row, { action: "replace", value: text });
+  fixDone(row);
+}
+function closeFixDialog() {
+  fixState.dialog = false; render();
+  $("#fix-save")?.focus();
+}
+document.addEventListener("click", event => {
+  // A link that opens a file says which rows to show (18.1); the development demo file opens without IPC.
+  const link = event.target.closest("[data-open]");
+  if (link) {
+    fixNext = { from: state.view === "overview" ? "overview" : "imports", errors: link.dataset.fixFilter === "errors", date: link.dataset.fixDate || null, sub: link.dataset.fixSub || null, subName: link.dataset.fixSubName || "" };
+    const demo = window.izdarHomeDemo;
+    if (demo?.detail && link.dataset.open === demo.fileId) {
+      event.stopImmediatePropagation(); clearNotice(); navigationSequence++; detailRequest++;
+      state.detail = demo.detail(); state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null; render();
+    }
+    return;
+  }
+  if (state.view !== "details" || !state.detail) return;
+  const target = event.target;
+  const yes = target.closest("[data-fix-yes]");
+  if (yes) {
+    const row = Number(yes.dataset.fixYes), rec = fixRecord(row), read = rec && readUnitValue(fixState.typed.get(row) || rec.value, rec.unit);
+    if (read) { fixState.pending.set(row, { action: "replace", value: fixValueText(read.result) }); fixDone(row); }
+    return;
+  }
+  const manual = target.closest("[data-fix-manual]");
+  if (manual) {
+    const row = Number(manual.dataset.fixManual);
+    fixState.manual.add(row); fixState.typed.delete(row); fixState.errors.delete(row); render();
+    document.querySelector('[data-fix-input="' + row + '"]')?.focus();
+    return;
+  }
+  const done = target.closest("[data-fix-done]");
+  if (done) { fixCheck(Number(done.dataset.fixDone)); return; }
+  const confirm = target.closest("[data-fix-confirm]");
+  if (confirm) { const row = Number(confirm.dataset.fixConfirm); fixState.pending.set(row, { action: "confirm", value: "" }); fixDone(row); return; }
+  const step = target.closest("[data-fix-step]");
+  if (step) { stepFixRow(step.dataset.fixStep === "next" ? 1 : -1); return; }
+  const chip = target.closest("[data-fix-chip]");
+  if (chip) { fixState.filter[chip.dataset.fixChip] = null; state.recordPage = 0; render(); $("#fix-only-errors")?.focus(); return; }
+  if (target.closest("#fix-save")) {
+    const v = fixView(state.detail);
+    if (v.fixable.length) { const first = v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
+    fixState.dialog = true; render();
+    $("#fix-reason")?.focus();
+    return;
+  }
+  if (target.closest("[data-fix-dialog-close]") || target.id === "fix-scrim") { closeFixDialog(); return; }
+  if (target.closest("[data-fix-zone]")) {
+    if (!fixState.zone.choice) { fixState.zone.error = true; render(); $("#fix-zone")?.focus(); return; }
+    fixState.zone.applied = true; render();
+    $(".fix-zone-after .btn")?.focus();
+    return;
+  }
+  const point = target.closest("[data-mini-row]");
+  if (point) {
+    const row = Number(point.dataset.miniRow);
+    if (point.hasAttribute("data-mini-bad")) { focusFixRow(row); return; }
+    const v = fixView(state.detail);
+    if (!v.list.some(item => item.rec.row === row)) Object.assign(fixState.filter, { errors: false, date: null, sub: null });
+    showFixRow(row, true);
+    document.querySelector('[data-fix-line="' + row + '"] [data-fix]')?.focus({ preventScroll: true });
+  }
+});
+document.addEventListener("input", event => {
+  const input = event.target.closest?.("[data-fix-input]");
+  if (input) fixState.draft.set(Number(input.dataset.fixInput), input.value);
+});
+document.addEventListener("change", event => {
+  if (event.target.id === "fix-only-errors") { fixState.filter.errors = event.target.checked; state.recordPage = 0; render(); $("#fix-only-errors")?.focus(); }
+  else if (event.target.id === "fix-zone") { fixState.zone.choice = event.target.value; fixState.zone.error = false; render(); $("#fix-zone")?.focus(); }
+});
+document.addEventListener("keydown", event => {
+  if (fixState.dialog && $("#fix-scrim") && !$("#fix-scrim").hidden) {
+    if (event.key === "Escape") { event.preventDefault(); closeFixDialog(); return; }
+    if (event.key === "Tab") {
+      const items = [...$("#fix-scrim").querySelectorAll("button, input:not([type=hidden])")].filter(el => !el.disabled);
+      const first = items[0], last = items[items.length - 1];
+      if (!$("#fix-scrim").contains(document.activeElement)) { event.preventDefault(); first.focus(); }
+      else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+      return;
+    }
+  }
+  const input = event.target.closest?.("[data-fix-input]");
+  if (input && event.key === "Enter") { event.preventDefault(); fixCheck(Number(input.dataset.fixInput)); return; }
+  if (input && event.key === "Escape") {
+    const row = Number(input.dataset.fixInput);
+    input.value = input.dataset.initial || ""; fixState.draft.delete(row); fixState.errors.delete(row);
+    input.removeAttribute("aria-invalid"); input.removeAttribute("aria-describedby"); document.getElementById("fix-err-" + row)?.remove();
+    return;
+  }
+  const point = event.target.closest?.("[data-mini-row]");
+  if (point && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); point.dispatchEvent(new MouseEvent("click", { bubbles: true })); }
+});
+/** «Предыдущее / Следующее» only while the open rows do not fit in the window (18.4). */
+function updateFixSteps() {
+  const steps = document.querySelectorAll("[data-fix-step]");
+  if (!steps.length) return;
+  const lines = document.querySelectorAll("tr.open[data-fix-line]"), last = lines[lines.length - 1];
+  const v = state.detail ? fixView(state.detail) : null, total = v ? v.list.filter(v.open).length : 0;
+  let overflow = total > lines.length;
+  if (last && !overflow) {
+    const end = document.querySelector('[data-fix-detail="' + last.dataset.fixLine + '"]') || last;
+    // Layout position (offsetTop ignores the entrance transform), not the animated one.
+    let bottom = end.offsetHeight;
+    for (let node = end; node; node = node.offsetParent) bottom += node.offsetTop;
+    overflow = bottom > window.innerHeight;
+  }
+  for (const button of steps) button.hidden = !overflow;
+}
+window.addEventListener("resize", updateFixSteps);
 
 // Confirmable codes come from the import's own ruleset (v3: relative_outlier only).
 function hasOutlier(report, row) {
@@ -1367,15 +1800,17 @@ document.addEventListener("click", async event => {
   }
   const fix = event.target.closest("[data-fix]");
   if (fix) {
-    state.fixRow = Number(fix.dataset.fix); render();
-    $("#remediation-panel").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
-    $("#fix-value").focus({ preventScroll: true }); $("#fix-value").select();
+    // The row number opens the correction of that row (a fixed row opens again); focus goes into its panel.
+    state.fixRow = Number(fix.dataset.fix); fixState.pending.delete(state.fixRow); render();
+    $("#remediation-panel")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+    const control = document.querySelector('[data-fix-focus="' + state.fixRow + '"]');
+    control?.focus({ preventScroll: true }); control?.select?.();
     return;
   }
   if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "coverage") { await checkCoverage(); return; }
-  if (action === "cancel-fix") { state.fixRow = null; render(); return; }
+  if (action === "cancel-fix") { const row = state.fixRow; state.fixRow = null; fixState.draft.delete(row); fixState.errors.delete(row); render(); return; }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
     await run(() => api.backup(), "msg.backupSaved");
@@ -1447,28 +1882,57 @@ document.addEventListener("submit", async event => {
     const sameContext = contextGuard();
     const current = () => sameContext() && sequence === reloadSequence && request === detailRequest && id === state.detail?.id;
     clearFormError(form);
+    // The row field sits in the table, outside the dialog form: its old error relation is cleared here.
+    const valueField = $("#fix-value");
+    if (valueField?.getAttribute("aria-describedby")?.startsWith(form.id)) { valueField.removeAttribute("aria-describedby"); valueField.removeAttribute("aria-invalid"); }
+    $("#fix-reason").removeAttribute("aria-invalid"); $("#fix-reason").removeAttribute("aria-describedby"); $("#fix-reason-error").hidden = true;
     const reason = $("#fix-reason").value.trim();
     const action = $("#fix-action").value;
-    if (action === "replace" && !$("#fix-value").value.trim()) { formError(form, t("msg.valueRequired"), $("#fix-value")); return; }
+    // From the dialog: every row corrected on the screen, one reason (18.5). Otherwise the active row, as before.
+    const batch = fixState.dialog && fixState.pending.size ? [...fixState.pending].map(([row, change]) => ({ row, ...change })) : null;
+    if (batch && !reason) { $("#fix-reason-error").hidden = false; $("#fix-reason").setAttribute("aria-invalid", "true"); $("#fix-reason").setAttribute("aria-describedby", "fix-reason-error"); $("#fix-reason").focus(); return; }
+    if (!batch && action === "replace" && !$("#fix-value")?.value.trim()) { formError(form, t("msg.valueRequired"), $("#fix-value")); return; }
     if (!reason) { formError(form, t("msg.reasonRequired"), $("#fix-reason")); return; }
+    const items = batch || [{ row: state.fixRow, action, value: action === "confirm" ? "" : $("#fix-value").value }];
+    const submit = form.querySelector('button[type="submit"]'), label = submit?.textContent;
     form.dataset.pending = "true";
-    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
+    for (const button of form.querySelectorAll("button")) button.disabled = true;
+    if (submit) submit.textContent = t("fix.saving");
+    const fileRow = row => state.detail.source_rows?.[row - 2] ?? row;
+    let updated = null, failed = null;
     try {
-      const row = state.fixRow;
-      const updated = await api.remediateRow(state.detail.id, row, action, action === "confirm" ? "" : $("#fix-value").value, reason);
-      if (!current()) return;
-      state.detail = updated; state.fixRow = null; state.flashRow = row;
+      // The existing call for each corrected row in turn, with the same arguments as before (18.8).
+      for (const item of items) {
+        failed = item.row;
+        updated = state.detail.demo ? window.izdarHomeDemo.remediate(updated || state.detail, item.row, item.action, item.action === "confirm" ? "" : item.value, reason) :
+          await api.remediateRow(state.detail.id, item.row, item.action, item.action === "confirm" ? "" : item.value, reason);
+        if (!current()) return;
+        fixState.pending.delete(item.row);
+      }
+      const row = items.length === 1 ? items[0].row : null;
+      state.detail = updated; state.fixRow = null; state.flashRow = row; fixState.dialog = false; fixState.saved = items.length;
       // Return to the corrected row: its page, scrolled into view and highlighted.
-      state.recordPage = Math.max(0, Math.floor(updated.records.findIndex(r => r.row === row) / 75));
-      await reload();
-      if (facility !== state.facilityId || navigation !== navigationSequence || request !== detailRequest || reloadSequence !== sequence + 1) return;
+      if (row !== null) { const index = fixView(updated).list.findIndex(item => item.rec.row === row); if (index >= 0) state.recordPage = Math.floor(index / FIX_PAGE); }
+      if (!updated.demo) {
+        await reload();
+        if (facility !== state.facilityId || navigation !== navigationSequence || request !== detailRequest || reloadSequence !== sequence + 1) return;
+      }
       state.view = "details"; state.detail = updated; render();
       document.querySelector("tr.flash")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
-      document.querySelector('tr.flash [data-fix]')?.focus({ preventScroll: true });
+      $("#fix-next")?.focus({ preventScroll: true });
       state.flashRow = null;
-      notify(t("msg.fixSaved"));
-    } catch (error) { if (sameContext() && request === detailRequest) { if (form.isConnected) formError(form, errorText(error, t("msg.fixFailed"))); else notify(errorText(error, t("msg.fixFailed")), true); } }
-    finally { delete form.dataset.pending; for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false; }
+      notify(t("fix.savedToast", { n: fmt(items.length) }));
+    } catch (error) {
+      if (sameContext() && request === detailRequest) {
+        // Rows saved before the failure stay saved; the rest stay corrected on the screen.
+        const saved = batch ? items.length - fixState.pending.size : 0;
+        if (updated && batch) { state.detail = updated; render(); }
+        const message = (batch ? t("fix.rowFailed", { n: fmt(fileRow(failed)), text: errorText(error, t("msg.fixFailed")) }) : errorText(error, t("msg.fixFailed"))) + (batch && saved > 0 ? " " + t("fix.partial", { n: fmt(saved) }) : "");
+        const target = $("#remediation-form");
+        if (target) formError(target, message); else notify(message, true);
+      }
+    }
+    finally { delete form.dataset.pending; for (const button of form.querySelectorAll("button")) button.disabled = false; if (submit) submit.textContent = label; }
   } else if (event.target.id === "limit-form") {
     event.preventDefault();
     if (!state.facilityId) return;
