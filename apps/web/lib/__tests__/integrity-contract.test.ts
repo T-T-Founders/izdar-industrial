@@ -53,7 +53,7 @@ test("a mismatch shows the blocking banner and offers no fix, confirm or export"
   assert.match(html, /integrity-blocked/);
   assert.match(html, /role="alert"/);
   assert.ok(html.includes(translate("ru", "report.integrityBlocked")));
-  assert.ok(html.includes("Привязка к площадке") && html.includes("Итоги по показателям"));
+  assert.ok(html.includes("Привязка к площадке") && html.includes("Итоги по веществам"));
   assert.doesNotMatch(html, /Исправить/);
   assert.doesNotMatch(html, /Ведомость ПЭК/);
   // The banner is localized in every language.

@@ -58,7 +58,7 @@ function gatewayView() {
     ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
     r.blockers.map(k => '<li>' + html(t(k)) + '</li>').join('') + '</ul>' +
     techDetails([[t('gateway.sourceHash'), r.source_sha256], [t('gateway.packageHash'), r.package_sha256], [t('gateway.profileHash'), r.profile_sha256], [t('gateway.declaredChain'), r.chain_snapshot.chain_head_sha256 || '—']],
-      '<p>' + html(t('gateway.verification')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p>') +
+      '<p>' + html(t('gateway.verification')) + '</p><p>' + html(t('gateway.pagination', { after: r.after, next: r.next_after ?? '—' })) + '</p>') +
     (r.synthetic ? '<label><input type="checkbox" id="gateway-synthetic" /> ' + html(t('gateway.acknowledge')) + '</label>' : '') +
     (chainNeedsAck(r.chain) ? '<label><input type="checkbox" id="gateway-links" /> ' + html(t('gateway.acknowledgeLinks', { n: r.chain.links.unverified + r.chain.collisions })) + '</label>' : '') +
     '<div class="inline-form"><button class="btn primary" type="button" id="gateway-commit"' + (r.blockers.length ? ' disabled' : '') + '>' + html(t('gateway.commit')) + '</button><button class="btn secondary" type="button" id="gateway-cancel">' + html(t('fix.cancel')) + '</button></div></section>';
@@ -319,7 +319,7 @@ function selectControls() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId);
   const site = $("#facility-picker");
   site.innerHTML = sites.length ?
-    sites.map(f => '<option value="' + html(f.id) + '">' + html(f.code) + " · " + html(f.name) + "</option>").join("") :
+    sites.map(f => '<option value="' + html(f.id) + '">' + html(f.name || f.code) + "</option>").join("") :
     '<option value="">' + html(t("scope.noFacilities")) + "</option>";
   site.value = state.facilityId;
   $("#import-button").disabled = !state.facilityId;
@@ -674,11 +674,11 @@ function homeLimits(home = homeSummary()) {
   const stored = home?.limits || [];
   if (stored.length) {
     const sources = new Set(stored.map(l => l.source));
-    return stored.map(l => ({ id: l.id, name: sources.size > 1 && l.source ? l.name + " · " + l.source : l.name, emitted: l.emitted_kg / 1000, limit: l.limit_kg / 1000 }));
+    return stored.map(l => ({ id: l.id, name: (n => sources.size > 1 && l.source ? n + " · " + l.source : n)(substanceName(l.catalog_code, l.name)), emitted: l.emitted_kg / 1000, limit: l.limit_kg / 1000 }));
   }
   const run = state.coreResult, result = run?.result;
   if (!result || ![state.periodId, home?.period?.id].includes(result.input_manifest?.period?.id)) return null;
-  const substance = result.input_manifest.catalog?.payload?.name || "";
+  const substance = substanceName(result.input_manifest.catalog?.code, result.input_manifest.catalog?.payload?.name || "");
   const rows = (result.limit_status || []).map(status => {
     const limit = state.coreRevisions.find(r => r.id === status.revision_id)?.payload;
     if (!limit || limit.basis !== "period_mass" || !status.compared_value || !MASS_TO_KG[limit.unit]) return null;
@@ -967,7 +967,7 @@ function noteTexts(n, list) {
 }
 function intakeView() {
   const r = state.intake;
-  if (!r) return filesEmpty(importAction());
+  if (!r) return empty(t("empty.files.title"), importAction(), { icon: "folder-open", text: t("upload.limitWizard") });
   const m = r.mapping;
   const option = (value, label, selected) => '<option value="' + html(value) + '"' + (selected ? " selected" : "") + ">" + html(label) + "</option>";
   const columnOptions = field => r.headers.map((label, i) => option(i, label, m.columns[field] === i)).join("");
@@ -1050,12 +1050,12 @@ function organizationsView() {
     '<form id="org-form" class="inline-form">' +
     label("org.name", '<input class="form-input" id="org-name" maxlength="160" required />') +
     '<button class="btn primary" type="submit">' + html(t("org.add")) + "</button></form></div>" +
-    '<div class="panel"><div class="panel-head"><h2>' + html(t("org.facilities")) + (orgName ? " · " + html(orgName) : "") + "</h2>" +
+    '<div class="panel"><div class="panel-head"><h2>' + html(t("org.card")) + (orgName ? " · " + html(orgName) : "") + "</h2>" +
     (sites.length ? '<span class="count">' + fmt(sites.length) + "</span>" : "") + "</div>" +
     (state.orgId ? '<form id="facility-form" class="inline-form">' +
     label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />',
       "<small>" + html(t("org.codeHint")) + "</small>") +
-    label("org.name", '<input class="form-input" id="facility-name" required maxlength="160" />', "<small>&nbsp;</small>") +
+    label("org.facilityName", '<input class="form-input" id="facility-name" required maxlength="160" />', "<small>" + html(t("org.facilityNameHint")) + "</small>") +
     '<button type="submit" class="btn primary">' + html(t("org.addFacility")) + "</button></form>" +
     (sites.length ? '<div class="table-wrap"><table><thead><tr>' + th("org.code") + th("org.facility") + th("org.created") + "</tr></thead><tbody>" +
       sites.map(site => '<tr><td class="mono">' + html(site.code) + "</td><td>" + html(site.name) + "</td><td>" + html(date(site.created_at)) + "</td></tr>").join("") +
@@ -1179,7 +1179,7 @@ function seal(digest, settled = true) {
   const groups = String(digest || "").match(/.{1,8}/g) || [], mark = settled ? " " + state.seal : "";
   // One line with the verdict; the check code itself is inside «Подробнее» (DESIGN.md 6.9).
   return '<div class="seal-result' + mark + '" id="seal-result"><p class="seal-line">' + icon(state.seal === "verified" ? "circle-check" : "triangle-alert") +
-    "<span>" + html(t(state.seal === "verified" ? "msg.verified" : "msg.mismatch")) + "</span></p>" +
+    "<span>" + html(t(state.seal === "verified" ? "ui.fileChecked" : "msg.mismatch")) + "</span></p>" +
     '<details class="tech more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" +
     '<p class="seal' + mark + '" id="seal" aria-label="' + html(t("ui.checkCode")) + '">' + groups.map(g => "<span>" + html(g) + "</span>").join("") + "</p></details></div>";
 }
@@ -1234,6 +1234,8 @@ function fixValueText(value) {
 }
 const zoneLabel = minutes => "UTC" + (minutes < 0 ? "−" : "+") + Math.floor(Math.abs(minutes) / 60) + (Math.abs(minutes) % 60 ? ":" + String(Math.abs(minutes) % 60).padStart(2, "0") : "");
 const formula = text => String(text ?? "").replace(/\d/g, d => "₀₁₂₃₄₅₆₇₈₉"[d]);
+/** «Диоксид азота (NO₂)» for a known substance code, else the name as stored (DESIGN.md 20). */
+const substanceName = (code, fallback) => { const key = "substance." + String(code || "").toUpperCase(), text = t(key); return text === key ? fallback : text; };
 const fixUnit = code => { const key = "unit." + code, text = t(key); return text === key ? unitLabel(code) : text; };
 /** Date and time on the plant's clock: «01.10.2026 12:00». */
 function fixTime(iso, zone) {
@@ -1482,7 +1484,7 @@ function detailsView() {
     '<button type="button" class="btn secondary" data-pek="xlsx">' + html(t("details.pekXlsx")) + '</button><button type="button" class="btn secondary" data-pek="csv">' + html(t("details.pekCsv")) + "</button></div>" +
     '<div id="seal-slot" aria-live="polite">' + seal(r.dataset.sha256) + "</div>" +
     (r.gateway_evidence ? '<p class="note" id="gateway-origin">' + html(t(r.gateway_evidence.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '</p>' +
-      techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]], '<p>' + html(t('gateway.rowReference')) + '</p><p>' + html(t('gateway.chainWarning')) + '</p>') : '') +
+      techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]]) : '') +
     '<dl class="facts">' + "<div><dt>" + html(t("details.accepted")) + "</dt><dd>" + html(fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) + "</dd></div>" +
     "<div><dt>" + html(t("details.errors")) + "</dt><dd>" + html(fmt(r.summary.errors)) + "</dd></div><div><dt>" + html(t("details.warnings")) + "</dt><dd>" + html(fmt(r.summary.warnings)) + "</dd></div></dl></div>" +
     skippedPanel(r) + (r.issues.length ? '<div class="panel"><h2>' + html(t("issues.title")) + '</h2><div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
@@ -2127,7 +2129,7 @@ function coreView() {
     if(Array.isArray(value))value=value.join('; ');
     return coreField(name,Array.isArray(type)?coreSelect('core-f-'+name,type.map(v=>[v,coreLabel(v)]),value):
       ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value,false,type==='time'?TIME_EXAMPLE:'')+
-      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':''));
+      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':'')+(name==='valid_to'?'<small>'+html(coreLabel('valid_toHint'))+'</small>':''));
   }).join('');
   const configuration='<section class="panel"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',coreSelect('core-kind',Object.keys(CORE_FORMS).map(k=>[k,coreLabel(k)]),kind))+
     '<form id="core-revision-form" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
@@ -2486,14 +2488,9 @@ function financeView() {
             result?.input_manifest.rounding.places ?? 2,
           ),
         ) +
-        financeField(
-          "mode",
-          coreSelect(
-            "finance-mode",
-            ["HALF_UP", "DOWN"].map((k) => [k, financeLabel(k)]),
-            result?.input_manifest.rounding.mode || "HALF_UP",
-          ),
-        ) +
+        '<input type="hidden" id="finance-mode" value="' +
+        html(result?.input_manifest.rounding.mode || "HALF_UP") +
+        '" />' +
         field("scenarioReason") +
         '<button type="submit" class="btn primary">' +
         html(financeLabel("saveScenario")) +
@@ -2799,7 +2796,7 @@ function approvalsView() {
   const choices = latest.filter(r => !state.approvalPackets.some(p => p.report_revision_id === r.id));
   const context = '<section class="panel">' + field('period', coreSelect('approval-period', coreRefs('periods'), state.periodId)) +
     // Electronic signature stays visibly unavailable; the connection check is there for the specialist.
-    '<details><summary>' + icon("chevron-down", 16) + html(approvalLabel('signature')) + '</summary><p>' + html(approvalLabel('signingBlocked')) + '</p><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
+    '<details><summary>' + icon("chevron-down", 16) + html(approvalLabel('signature')) + '</summary><div class="actions"><button type="button" class="btn secondary" id="approval-probe">' + html(approvalLabel('probe')) + '</button></div>' +
     (state.ncalayerStatus ? '<p id="approval-connection" role="status">' + html(approvalLabel('nca_' + state.ncalayerStatus.status) + ' · ' + date(state.ncalayerStatus.checked_at)) + '</p>' : '') + '</details></section>';
   const create = choices.length ? '<section class="panel"><h2>' + html(approvalLabel('prepare')) + '</h2><form id="approval-create-form">' +
     field('report', coreSelect('approval-report', choices.map(r => [r.id, reportLabel(r.report_type) + ' · v' + r.version + ' · ' + date(r.created_at)]), choices[0].id)) +
@@ -2814,7 +2811,7 @@ function approvalsView() {
     '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button><ol>' +
     p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '</li>').join('') + '</ol>' + decision +
     techDetails([[approvalLabel('rootHash'), p.root_sha256], [approvalLabel('headHash'), p.head_sha256], [approvalLabel('reportData'), r.report_json_sha256], [approvalLabel('reportExcel'), r.report_xlsx_sha256],
-      [t('ui.author'), r.actor + ' · ' + date(r.created_at)], [t('ui.reason'), r.reason], ...p.decisions.map(d => [approvalLabel(d.payload.decision), d.output_sha256])], '<p>' + html(approvalLabel('osAttribution')) + '</p>') +
+      [t('ui.author'), r.actor + ' · ' + date(r.created_at)], [t('ui.reason'), r.reason], ...p.decisions.map(d => [approvalLabel(d.payload.decision), d.output_sha256])], '<p>' + html(t('approval.osAttribution', { name: r.actor })) + '</p>') +
     '<div class="actions"><button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></div></section>';
   return context + preview + create + history;
 }

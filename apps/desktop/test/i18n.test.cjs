@@ -53,7 +53,7 @@ test("known main-process errors are translated and unknown ones pass through", (
   assert.equal(i18n.serverText("Предприятие: необходимо от 1 до 160 символов без служебных знаков"), "Name: 1–160 characters, no control characters");
   assert.equal(i18n.serverText("Совсем новая ошибка"), "Совсем новая ошибка");
   // The Russian field name inside an intake message is translated too.
-  assert.equal(i18n.serverText("Не выбран столбец: Источник"), "No column selected: Source");
+  assert.equal(i18n.serverText("Не выбран столбец: Источник"), "No column selected: Equipment");
   assert.equal(i18n.serverText("Неверный формат экспорта"), "Invalid export format");
   i18n.setLanguage("ru");
   assert.equal(i18n.serverText("Площадка с этим кодом уже существует"), "Площадка с этим кодом уже существует");

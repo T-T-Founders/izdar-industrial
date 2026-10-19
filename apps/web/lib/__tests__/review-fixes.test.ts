@@ -54,7 +54,7 @@ test("the demo banner is permanent in mock mode, absent in live mode, and locali
   assert.ok(mock.includes(translate("ru", "demo.banner")));
   assert.match(mock, /role="status"/);
   assert.equal(withI18n(createElement(DemoBanner, { mode: "live" })), "");
-  assert.match(translate("ru", "demo.banner"), /ДЕМО/);
+  assert.match(translate("ru", "demo.banner"), /Пробный режим/);
   for (const lang of LANGS) assert.ok(translate(lang, "demo.banner").length > 10);
   assert.notEqual(translate("en", "demo.banner"), translate("ru", "demo.banner"));
 });
@@ -117,7 +117,7 @@ test("IntegrityPanel shows the verdict's disclaimer, the checks, and nothing gre
   const red = panel({ state: "done", report: integrityReport("mismatch", ["totals"]) });
   assert.ok(red.includes("INTEGRITY-DISCLAIMER-TEXT"));
   assert.match(red, /integrity bad/);
-  assert.ok(red.includes("Итоги по показателям"));
+  assert.ok(red.includes("Итоги по веществам"));
   const green = panel({ state: "done", report: integrityReport("verified") });
   assert.match(green, /integrity ok/);
   const failed = panel({ state: "failed" });
