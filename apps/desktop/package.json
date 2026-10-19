@@ -50,10 +50,19 @@
       "output": "release",
       "buildResources": "build"
     },
+    "npmRebuild": false,
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ],
     "files": [
       "src/**/*",
       "ui/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/csv-parse/dist/{esm,iife,umd}/**",
+      "!**/*.{map,ts}",
+      "!**/{README,Readme,readme,CHANGELOG,Changelog,changelog,HISTORY,History,history}.md",
+      "!**/{test,tests,__tests__}/**"
     ],
     "publish": [
       {

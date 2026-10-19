@@ -8,7 +8,7 @@
  *   node scripts/mutation-check.cjs            all mutations
  *   node scripts/mutation-check.cjs 3 7        only those numbers
  *
- * CI runs it in the integrity-acceptance job (.github/workflows/ci.yml); it runs the selected test files once per mutation.
+ * CI runs it in the nightly integrity job (.github/workflows/nightly-integrity.yml); it runs the selected test files once per mutation.
  */
 const fs = require("node:fs");
 const os = require("node:os");

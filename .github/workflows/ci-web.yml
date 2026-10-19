@@ -1,0 +1,63 @@
+name: CI / Web
+
+# Path filtered: a workflow skipped by `paths` creates no status, so do not make its job a
+# required check in branch protection (or add a twin job with the inverse filter).
+# The npm dependency audit runs in nightly-integrity.yml.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'apps/web/**'
+      - 'data/**'
+      - '.nvmrc'
+      - '.github/workflows/ci-web.yml'
+  push:
+    branches: [main, release/izdar-1.0]
+    paths:
+      - 'apps/web/**'
+      - 'data/**'
+      - '.nvmrc'
+      - '.github/workflows/ci-web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes this run; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Cache Next.js build cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: apps/web/.next/cache
+          key: next-${{ hashFiles('apps/web/package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-${{ hashFiles('apps/web/package-lock.json') }}-
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Verify synthetic demo CSV is synchronized
+        run: node scripts/sync-demo-data.cjs --check
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint (locale-free sources)
+        run: npm run lint
+      - name: Frontend tests
+        run: npm test
+      - name: Build
+        run: npm run build

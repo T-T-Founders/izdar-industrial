@@ -7,8 +7,9 @@ page can focus on the product. **Use synthetic datasets only.**
 
 ## Offline Desktop
 
-Requirements: Node.js **22.16+** and npm. No server, Python or PostgreSQL
-is required to run the desktop application.
+Requirements: Node.js **22.16+** and npm (CI uses the version in `.nvmrc`;
+`apps/desktop/.npmrc` sets `engine-strict`, so older Node fails `npm ci`).
+No server, Python or PostgreSQL is required to run the desktop application.
 
 ```bash
 cd apps/desktop
@@ -109,9 +110,19 @@ corresponding complete second-factor sign-in screen.
 
 ## Quality and releases
 
-CI includes Desktop/SQLite security tests, Windows install/upgrade/restore
-QA, Web build, PostgreSQL migrations and API tests, Gateway tests on
-Windows/Linux, cross-engine parity and dependency audits. A CodeQL workflow
+CI is split by area and path filtered, so a documentation-only pull request
+starts no jobs: `ci-desktop.yml` (Desktop unit tests, Linux Electron UI
+smokes, unpacked Windows packaging check), `ci-api.yml` (lint/types, API
+tests on SQLite, API/Desktop parity, golden corpus, archive closure, Linux
+gateway) and `ci-web.yml`. `nightly-integrity.yml` runs the PostgreSQL
+migrations and suite, the cross-engine differential, the API and Desktop
+mutation checks, dependency audits and the Windows gateway/Desktop tests;
+scheduled runs are skipped when nothing was committed, and release workflows
+call it before building. Windows install/upgrade/restore QA
+(`desktop-package-smoke.yml`) runs weekly and on demand; an unsigned QA
+Setup.exe is built on `v*` tags or on demand by `desktop-build-win.yml`
+(Linux container with wine by default, Windows runner as fallback; pass
+`-c.compression=store` for faster QA builds). A CodeQL workflow
 is configured, but it is skipped while the repository is private (code
 scanning there requires GitHub Advanced Security); do not cite CodeQL
 results until it actually runs. Third-party GitHub Actions are pinned to
@@ -121,11 +132,15 @@ full commit SHAs.
 
 Not currently enforced by the platform on this plan; the intended rulesets
 (repository settings, applied by an owner) are: pull request required with
-at least one approval from a non-author; required status checks `api-tests`,
-`web-build`, `desktop-security` and the gateway jobs; no force pushes or
+at least one approval from a non-author; no force pushes or
 branch deletion on `main` and `release/izdar-1.0`; protected `v*` tags
 (no update or delete). Until then these are project policy and an author
 does not merge their own pull request without a second reviewer.
+The CI workflows are path filtered and a skipped workflow reports no status,
+so do not make `CI / Desktop`, `CI / API` or `CI / Web` required checks
+as-is: a pull request outside their paths would wait forever. Reviewers
+confirm the workflows that the change triggered are green (and, for
+integrity-sensitive changes, a manual `Nightly integrity` run on the head).
 
 Follow [Desktop release guide](DESKTOP_RELEASES.md). Green automation
 does not constitute regulatory approval, real electronic signing or
