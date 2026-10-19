@@ -236,7 +236,9 @@ PARAMS.lookup_pick = function lookupPickParams(c, p, ds, path) {
   if (!("then" in p) && !("compare" in p)) c.err(path, "needs then and/or compare");
   if ("then" in p) c.condition(p.then, p.with, path + ".then");
   if ("compare" in p && c.strict(p.compare, path + ".compare", ["with_column", "op", "column"], [])) {
-    const a = c.column(ds, p.compare.column, path + ".compare.column", ORDERED), b = c.column(p.with, p.compare.with_column, path + ".compare.with_column", ORDERED);
+    // Text columns (string/enum) may be compared for equality only (eq/ne); ordering needs numbers or dates.
+    const text = ["eq", "ne"].includes(p.compare.op) ? ["string"] : [];
+    const a = c.column(ds, p.compare.column, path + ".compare.column", [...ORDERED, ...text]), b = c.column(p.with, p.compare.with_column, path + ".compare.with_column", [...ORDERED, ...text]);
     if (!COMPARE_OPS.includes(p.compare.op)) c.err(path + ".compare.op", "must be one of " + COMPARE_OPS.join("/"));
     const family = col => (NUMERIC.includes(col.type) ? "number" : col.type);
     if (a && b && family(a) !== family(b)) c.err(path + ".compare", "columns must be both dates, both datetimes or both numeric");

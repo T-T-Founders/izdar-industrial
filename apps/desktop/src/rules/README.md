@@ -8,7 +8,7 @@ Everything here is demo-grade until a pack carries verified sources; findings ar
 | `pack-schema.cjs` | `validatePack`, `assertValidPack`, `canonicalPackHash` |
 | `table.cjs` | value parsing, `buildTable`, `suggestMapping`, `loadCsv`, `loadXlsx` |
 | `blocks.cjs` | the 14 phase-1 rule blocks plus 3 generic blocks added for the HSE pack |
-| `builtin-packs.cjs` | packs shipped with the app (`packs/hse-kz-v1.json`), installed by id via `rulesEnsureBuiltinPack` |
+| `builtin-packs.cjs` | packs shipped with the app (`packs/hse-kz-v1.json`, `packs/acc-esf-kz-v1.json`), installed by id via `rulesEnsureBuiltinPack` |
 | `engine.cjs` | `evaluate`, `renderMessage`, `ENGINE_VERSION` |
 | `canonical.cjs`, `decimal.cjs`, `dates.cjs` | canonical JSON/SHA-256, exact BigInt decimals, calendar math |
 
@@ -79,7 +79,7 @@ case-sensitively after trim. Lookup/reconcile skip rows with a blank key part; a
 | Block | params | Finding when |
 |---|---|---|
 | `latest_due` | `key[]`, `with`, `with_key[]`, `date` (col of B), `interval`, `where?`, `with_where?`, `report?`=both/missing/overdue, `start?`+`grace?`, `due_column?`, `window?` | Per A row only the LATEST B record (by `date`, ties: higher row) counts. Overdue mode: `missing` (no usable B record; with `start`+`grace` only once start+grace has passed) or `overdue` (latest + interval < run date, or the record's own `due_column` date; equal passes). With `window` (expiring mode): `expiring` when due is within [run date, run date + window], inclusive |
-| `lookup_pick` | `key[]`, `with`, `with_key[]`, `pick{column,which:earliest/latest}`, `where?`, `with_where?`, `then?` (condition on the picked B row), `compare?{with_column,op,column}` (B.with_column op A.column must hold) | the picked B row fails `then` (kind `then`) or the comparison (kind `compare`); A rows without B rows or with blank compared values are not reported |
+| `lookup_pick` | `key[]`, `with`, `with_key[]`, `pick{column,which:earliest/latest}`, `where?`, `with_where?`, `then?` (condition on the picked B row), `compare?{with_column,op,column}` (B.with_column op A.column must hold; string columns only with `eq`/`ne`, e.g. a BIN mismatch) | the picked B row fails `then` (kind `then`) or the comparison (kind `compare`); A rows without B rows or with blank compared values are not reported |
 | `entitlement_coverage` | `key[]`, `match[]`, `where?`, `requirements{dataset,match[],item[],amount}`, `supplies{dataset,key[],item[],amount,date?,valid_for?{column,unit}}` | the amounts supplied to an A row that are still valid on the run date (date + valid_for >= run date; no date/period = valid) add up to less than a requirement of its `match`: kind `not_issued`, `expired` or `short`; duplicate requirement rows: the largest wins |
 
 ## Dates
@@ -110,3 +110,11 @@ Schema 18 (`src/rules-schema-v18.cjs`), store `src/rules-store.cjs` (`LocalStore
 Tables `rule_packs`, `rule_datasets` (original bytes, never changed), `rule_runs` (immutable), `rule_corrections` (append-only, hash-chained per dataset) are guarded by triggers.
 A run records, per dataset, the number of corrections it used and the chain head; `replayRun(id)` re-evaluates from stored pack + bytes + those corrections and
 reports `verified` or what no longer holds (`findings_tampered`, `dataset_tampered`, `corrections_tampered`, `pack_tampered`, `result_mismatch`, `engine_version_unsupported`).
+
+## Second pack: ESF reconciliation (platform phase 4)
+
+`packs/acc-esf-kz-v1.json` (datasets `esf_register`, `purchase_ledger`; demo data `scripts/esf-demo-data.cjs`, golden `test/fixtures/rules/esf/`) runs on the same engine with no new block.
+Only `lookup_pick.compare` accepts text columns for `eq`/`ne` (schema validation; evaluation already compared them). The check "total = net + VAT" is NOT in the pack: no block adds two columns of one row.
+Messages of `R_AMT_DIFF` carry no amounts (a `value_missing` finding has none); the values are in `finding.observed`.
+UI: the HSE screens (`ui/hse.js`) are tied to employees (`tab_no`, people, `LEGAL_RULES`), so they do not run this pack yet; `rulesEnsureBuiltinPack("acc-esf-kz-v1")` installs it and the store/worker/XLSX export work for any pack. A generic module UI is later work.
+XLSX export renders `{column}`/`{with_column}` as column titles in the report language (`rules-store.cjs`); stored findings and `resultDigest` keep ids.

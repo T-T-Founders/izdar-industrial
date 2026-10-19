@@ -183,6 +183,10 @@ test("rulesEnsureBuiltinPack installs a shipped pack by closed id, idempotently,
   for (const bad of ["../hse-kz-v1", "hse-kz-v1.json", "HSE-KZ-V1", "", "constructor", "__proto__", null, 5, {}, ["hse-kz-v1"], "/etc/passwd"]) await assert.rejects(s.invoke("rulesEnsureBuiltinPack", bad), /rules\.invalidRequest/, String(bad));
   await assert.rejects(s.invoke("rulesEnsureBuiltinPack"), /rules\.invalidRequest/);
   assert.equal((await s.invoke("rulesListPacks")).length, 1);
+  const esf = await s.invoke("rulesEnsureBuiltinPack", "acc-esf-kz-v1");
+  assert.deepEqual([esf.id, esf.version, esf.created], ["acc-esf-kz-v1", "1.0.0", true]);
+  assert.deepEqual(await s.invoke("rulesGetPack", esf.hash), require("../src/rules/packs/acc-esf-kz-v1.json"));
+  assert.equal((await s.invoke("rulesListPacks")).length, 2);
 });
 
 test("rulesGetDatasetRows returns the current cells (original plus corrections) of the requested rows", async t => {

@@ -415,7 +415,7 @@ class RulesStore {
     ];
     const findings = [T.findingHeaders];
     for (const f of run.findings) {
-      findings.push([T.severity[f.severity], f.ruleId, f.dataset, f.rows.join(", "), f.key ?? "", renderMessage(pack, f, lang), json(f.observed ?? null), json(f.expected ?? null)]);
+      findings.push([T.severity[f.severity], f.ruleId, f.dataset, f.rows.join(", "), f.key ?? "", renderMessage(pack, withColumnTitles(pack, f, lang), lang), json(f.observed ?? null), json(f.expected ?? null)]);
     }
     const audit = [[T.disclaimer], [T.runId, run.id], [T.parameters, json(run.parameters)], [], T.auditHeaders];
     for (const d of pack.datasets) {
@@ -432,6 +432,21 @@ class RulesStore {
     if (sheets.some(([, rows]) => rows.some(row => row.some(value => String(value ?? "").length > MAX_CELL)))) fail("tooMuchData");
     return Buffer.from(writeWorkbook(sheets.map(([name, rows]) => [name, rows.map(row => row.map(cell => typeof cell === "string" ? cell.toWellFormed().replace(/[￾￿]/g, "�") : cell))])));
   }
+}
+
+/**
+ * A copy of the finding whose `column`/`with_column` params carry the column titles in `lang` instead of column ids, for human-readable reports.
+ * Only the rendering is affected; the stored finding, its params and the result digest are not.
+ */
+function withColumnTitles(pack, finding, lang) {
+  const params = finding.params;
+  if (!params || (params.column === undefined && params.with_column === undefined)) return finding;
+  const rule = pack.rules.find(r => r.id === finding.ruleId);
+  const titles = (datasetId, ids) => String(ids).split(", ").map(id => pack.datasets.find(d => d.id === datasetId)?.columns.find(c => c.id === id)?.title[lang] ?? id).join(", ");
+  const next = { ...params };
+  if (typeof params.column === "string") next.column = titles(finding.dataset, params.column);
+  if (typeof params.with_column === "string") next.with_column = titles(rule?.params?.with, params.with_column);
+  return { ...finding, params: next };
 }
 
 const SEVERITY = {
