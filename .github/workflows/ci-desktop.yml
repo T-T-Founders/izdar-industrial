@@ -68,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb >/dev/null; }
-          for s in smoke-accounting smoke-intake smoke-intake-v4 smoke-core smoke-reports smoke-finance smoke-approvals smoke-forecast smoke-gateway smoke-ux smoke-demo-startup; do
+          for s in smoke-accounting smoke-intake smoke-intake-v4 smoke-core smoke-reports smoke-finance smoke-approvals smoke-forecast smoke-gateway smoke-ux smoke-environmental-findings smoke-demo-startup; do
             echo "::group::$s"
             xvfb-run -a node "scripts/$s.cjs"
             echo "::endgroup::"
