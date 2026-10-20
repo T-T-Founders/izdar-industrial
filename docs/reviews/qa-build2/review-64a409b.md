@@ -14,13 +14,14 @@ No source file was changed. All data is synthetic; every store used lives in a `
 
 **Verdict: ready for PR (technical).** Every automated check is green on the exact head, the five commits do what their
 messages say, no archived evaluator/converter/migration is touched, and the code review found no result-changing or
-data-losing defect. Four low findings and two notes are listed in §3; none blocks the PR.
+data-losing defect. Five low findings (D-1…D-4, N-4) and three notes are listed in §3; none blocks the PR.
 
 | Result | Count |
 | --- | --- |
 | PASS | 27 |
 | FAIL | 0 (4 low defects, non-blocking) |
 | NOT VERIFIED | 14 (all need a Windows GUI session, see §4) |
+| Notes | 4 (N-1…N-4) |
 
 What cannot be signed off from here: the on-screen look at 200 % zoom in KK/EN and at 1400×890, the HSE race test with a
 real mouse, Excel opening the exports, drag-and-drop on Windows, SmartScreen, and Task-Manager memory of the Electron
@@ -96,7 +97,26 @@ Task Manager / Electron: NOT VERIFIED. Node probe (single process, so both the r
 
 At 40 imports neither bound evicts yet (budget 1 000 000 rows ≈ 200 imports); the saving comes from the Главная no
 longer keeping rows of files outside its period and from the replay shape no longer being kept twice. The 220-import run
-that crosses the replay budget is reported in §2.5b below.
+that crosses the replay budget is below.
+
+**Step 5b — 250 imports of 5000 rows on 64a409b, `global.gc()` before each snapshot** (same probe, one process):
+
+| Point | heapUsed (after gc) | RSS | Note |
+| --- | --- | --- | --- |
+| start | 8.2 MB | 63.9 MB | |
+| after 50 imports (28 s) | 77.4 MB | 356.8 MB | ≈0.8 MB heap per import |
+| after 100 imports (61 s) | 118.3 MB | 533.8 MB | |
+| after 150 imports (99 s) | 159.4 MB | 680.1 MB | |
+| after 200 imports (142 s) | 200.5 MB | 781.6 MB | replay cache reaches its budget: 200 entries, weight 1 000 000 rows |
+| after 250 imports (752 s) | 188.4 MB | 887.0 MB | heap **levels off** (eviction); RSS keeps V8's pooled pages |
+| after 120 s idle (+gc) | 188.4 MB | 435.4 MB | pooled pages released while idle |
+
+The second 220-import run without forced gc gave the same shape (heap 191 MB after idle+gc, peak RSS 946 MB during
+imports, 416 MB after idle). Conclusion for the fix: retained heap follows the row budget (≈190 B per cached record,
+about 190 MB at the 1 000 000-row limit) and stops growing at ≈200 imports of 5000 rows per site; it does not climb
+toward 1 GB. RSS during a non-stop import session still reaches ≈0.9 GB in a single Node process because V8 keeps freed
+pages pooled while busy (as the commit message says); Task Manager on the real two-process app is NOT VERIFIED. See N-4
+for the time cost once the budget is exceeded.
 
 ### Step 6 — whole app walk
 
@@ -160,6 +180,13 @@ bytes in that case. Not a correctness issue.
 **N-2 · Note · No timeout on the HSE load.** If any of the IPC calls in `load()` (`ui/hse.js:65-78`) never settles, the screen
 stays on the skeleton (now with the 10-s line) and no retry is offered. Pre-existing; the main process guards its handlers,
 so this needs a hung worker to happen.
+
+**N-4 · Low · Import time jumps once a site's history exceeds the replay budget.** In the 250-import run, imports 1–200
+took ≈0.6 s each and imports 201–250 took ≈12 s each (610 s for the last 50): each new import replays the earlier imports
+that no longer fit in the 1 000 000-row cache (`storage.cjs:69-73`, "slower, same result"), and the replayed share grows
+linearly with the history. A site that keeps loading 5000-row files beyond ≈200 of them will see every further import wait
+10 s and more. Not a QA-build-2 regression (main held everything in memory instead), but the release note's «slower» is
+worth a number. Options: a larger budget in the worker (its heap limit is 1 GB) or a persisted compact replay.
 
 **N-3 · Note · The PostgreSQL lock-timeout path is covered only nightly.** `test_upload_waiting_on_a_held_facility_lock_answers_503`
 skips on SQLite, i.e. in the required `ci-api` run; the 55P03 mapping is exercised by the unit tests with a fake error only.
