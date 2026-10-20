@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { validatePack, canonicalPackHash } = require("../src/rules/pack-schema.cjs");
 const { buildTable, suggestMapping, loadCsv, loadXlsx } = require("../src/rules/table.cjs");
-const { evaluate, renderMessage } = require("../src/rules/engine.cjs");
+const { evaluate, renderMessage, tableOptions } = require("../src/rules/engine.cjs");
 const { BUILTIN_IDS, loadBuiltinPack } = require("../src/rules/builtin-packs.cjs");
 const { readWorkbook } = require("../src/openxml-v4.cjs");
 const { rulesFixture } = require("./helpers/rules-fixture.cjs");
@@ -21,7 +21,7 @@ const RUN_DATE = "2026-10-19";
 function tablesFrom(read, load = loadCsv) {
   return Object.fromEntries(pack.datasets.map(d => {
     const source = load(read(d.id));
-    return [d.id, buildTable(d, source, suggestMapping(d, source.headers), { decimal: pack.decimal })];
+    return [d.id, buildTable(d, source, suggestMapping(d, source.headers), { decimal: pack.decimal, ...tableOptions() })];
   }));
 }
 const fromFolder = folder => tablesFrom(id => fs.readFileSync(path.join(folder, id + ".csv")));

@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { evaluate, renderMessage, ENGINE_VERSION, RuleEngineError } = require("../src/rules/engine.cjs");
+const { evaluate, renderMessage, ENGINE_VERSION, RuleEngineError, tableOptions } = require("../src/rules/engine.cjs");
 const { buildTable, loadCsv, loadXlsx, suggestMapping } = require("../src/rules/table.cjs");
 const { canonicalPackHash, PackError } = require("../src/rules/pack-schema.cjs");
 const { writeWorkbook } = require("../src/openxml.cjs");
@@ -13,7 +13,7 @@ const pack = JSON.parse(fs.readFileSync(fixture("example-pack.json"), "utf8"));
 function tables(load = loadCsv) {
   const make = (id, file) => {
     const ds = pack.datasets.find(d => d.id === id), source = load(fs.readFileSync(fixture(file)));
-    return buildTable(ds, source, suggestMapping(ds, source.headers));
+    return buildTable(ds, source, suggestMapping(ds, source.headers), tableOptions());
   };
   return { employees: make("employees", "example-employees.csv"), checkups: make("checkups", "example-checkups.csv") };
 }
@@ -114,7 +114,7 @@ test("determinism: pack key order, repeated runs and CSV vs XLSX input of the sa
   // The same data as an XLSX workbook: all cells as text, same row numbers -> same findings (input digests too, as raw text is identical).
   const sheetOf = file => { const s = loadCsv(fs.readFileSync(fixture(file))); return [s.headers, ...s.rows.map(r => s.headers.map(h => r[h]))]; };
   const bytes = { employees: writeWorkbook([["employees", sheetOf("example-employees.csv")]]), checkups: writeWorkbook([["checkups", sheetOf("example-checkups.csv")]]) };
-  const xlsxTables = Object.fromEntries(pack.datasets.map(ds => { const s = loadXlsx(bytes[ds.id]); return [ds.id, buildTable(ds, s, suggestMapping(ds, s.headers))]; }));
+  const xlsxTables = Object.fromEntries(pack.datasets.map(ds => { const s = loadXlsx(bytes[ds.id]); return [ds.id, buildTable(ds, s, suggestMapping(ds, s.headers), tableOptions())]; }));
   const fromXlsx = evaluate(pack, xlsxTables, { runDate: "2026-02-15" });
   assert.deepEqual(fromXlsx.findings, base.findings);
   assert.deepEqual(fromXlsx.inputDigests, base.inputDigests);
@@ -132,7 +132,7 @@ test("input digests follow content and mapping, not row order; findings follow t
 });
 
 test("a pack with every dataset empty evaluates without findings (aside from required-count style blocks)", () => {
-  const empty = Object.fromEntries(pack.datasets.map(ds => [ds.id, buildTable(ds, { headers: [], rows: [] }, {})]));
+  const empty = Object.fromEntries(pack.datasets.map(ds => [ds.id, buildTable(ds, { headers: [], rows: [] }, {}, tableOptions())]));
   const result = evaluate(pack, empty, { runDate: "2026-02-15" });
   // No column is mapped at all: every rule reports its missing columns once instead of throwing.
   assert.ok(result.findings.length > 0);

@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { validatePack, canonicalPackHash } = require("../src/rules/pack-schema.cjs");
 const { buildTable, suggestMapping, loadCsv, loadXlsx } = require("../src/rules/table.cjs");
-const { evaluate, renderMessage } = require("../src/rules/engine.cjs");
+const { evaluate, renderMessage, tableOptions } = require("../src/rules/engine.cjs");
 const gen = require("../scripts/hse-demo-data.cjs");
 
 const PACK_FILE = path.join(__dirname, "../src/rules/packs/hse-kz-v1.json");
@@ -19,7 +19,7 @@ const RUN_DATE = "2026-10-19";
 function tablesFrom(read, load = loadCsv) {
   return Object.fromEntries(pack.datasets.map(d => {
     const source = load(read(d.id));
-    return [d.id, buildTable(d, source, suggestMapping(d, source.headers), { decimal: pack.decimal })];
+    return [d.id, buildTable(d, source, suggestMapping(d, source.headers), { decimal: pack.decimal, ...tableOptions() })];
   }));
 }
 const fromFolder = folder => tablesFrom(id => fs.readFileSync(path.join(folder, id + ".csv")));
@@ -63,17 +63,29 @@ test("the small fixture folder is exactly what the generator produces (reproduci
   assert.deepEqual(result.summary.byRule, Object.fromEntries(Object.entries(built.plan.expected).filter(([, n]) => n).sort(([a], [b]) => (a < b ? -1 : 1))), "the generator's plan matches the engine");
 });
 
+// Findings that are not violations: rules-engine-1.3.0 says where the data did not allow a conclusion.
+const NOT_CHECKED = new Set(["incomplete", "conflicting_records"]);
+const violationsByRule = result => {
+  const out = {};
+  for (const f of result.findings) if (!NOT_CHECKED.has(f.observed?.kind)) out[f.ruleId] = (out[f.ruleId] || 0) + 1;
+  return Object.fromEntries(Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1)));
+};
+
 test("the 300-person demo set produces exactly the planned violations, on several run dates", () => {
   for (const date of ["2026-10-19", "2026-01-31", "2027-03-15"]) {
     const { built, tables } = fromBuild({ date });
     assert.ok(built.plan.employees >= 300 && built.plan.active === 288);
     const result = evaluate(pack, tables, { runDate: date });
-    assert.deepEqual(result.summary.byRule, Object.fromEntries(Object.entries(built.plan.expected).filter(([, n]) => n).sort(([a], [b]) => (a < b ? -1 : 1))), date);
+    assert.deepEqual(violationsByRule(result), Object.fromEntries(Object.entries(built.plan.expected).filter(([, n]) => n).sort(([a], [b]) => (a < b ? -1 : 1))), date);
   }
   const { tables } = fromBuild({});
   const result = evaluate(pack, tables, { runDate: RUN_DATE });
-  assert.deepEqual(result.summary.bySeverity, { error: 74, warning: 27, info: 0 });
-  assert.equal(result.summary.total, 101);
+  // 74 violations and 27 warnings as planned, plus 7 "no conclusion" warnings: the 4 people whose checkup/knowledge record has an
+  // unreadable date (the planned type errors) are not reported as checked any more (R1 and R6 for 3 of them, R3 for 1).
+  assert.deepEqual(result.summary.bySeverity, { error: 74, warning: 34, info: 0 });
+  assert.equal(result.summary.total, 108);
+  assert.deepEqual(result.findings.filter(f => NOT_CHECKED.has(f.observed?.kind)).map(f => f.ruleId + ":" + f.observed.kind).sort(), ["R1:incomplete", "R1:incomplete", "R1:incomplete", "R3:incomplete", "R6:incomplete", "R6:incomplete", "R6:incomplete"]);
+  assert.equal(result.summary.coverage.status, "incomplete");
   assert.equal(result.summary.byRule.R4, 14);
 });
 

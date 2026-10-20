@@ -31,4 +31,18 @@ function toString(a) {
   const text = s === 0 ? digits : digits.slice(0, digits.length - s) + "." + digits.slice(digits.length - s);
   return (negative ? "-" : "") + text;
 }
-module.exports = { parseDecimal, fromNumber, add, sub, abs, mul, cmp, max, toString, ZERO };
+/** Integer quotient of BigInts rounded half away from zero (commercial rounding). den !== 0n. */
+function roundDiv(num, den) {
+  const negative = (num < 0n) !== (den < 0n), x = num < 0n ? -num : num, y = den < 0n ? -den : den;
+  let q = x / y;
+  if ((x % y) * 2n >= y) q += 1n;
+  return negative ? -q : q;
+}
+/** a / b rounded half away from zero to `scale` fraction digits; null when b is zero. */
+function div(a, b, scale) {
+  if (b.n === 0n) return null;
+  return { n: roundDiv(a.n * pow10(b.s + scale), b.n * pow10(a.s)), s: scale };
+}
+/** a rounded half away from zero to `scale` fraction digits (unchanged when it has no more). */
+const round = (a, scale) => (a.s <= scale ? a : { n: roundDiv(a.n, pow10(a.s - scale)), s: scale });
+module.exports = { parseDecimal, fromNumber, add, sub, abs, mul, div, round, cmp, max, toString, ZERO };

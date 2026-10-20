@@ -8,11 +8,13 @@ Everything here is demo-grade until a pack carries verified sources; findings ar
 | `pack-schema.cjs` | `validatePack`, `assertValidPack`, `canonicalPackHash` |
 | `table.cjs` | value parsing, `buildTable`, `suggestMapping`, `loadCsv`, `loadXlsx` |
 | `blocks.cjs` | the 14 phase-1 rule blocks plus 3 generic blocks added for the HSE pack |
-| `builtin-packs.cjs` | packs shipped with the app (`packs/hse-kz-v1.json`, `packs/acc-esf-kz-v1.json`), installed by id via `rulesEnsureBuiltinPack` |
-| `engine.cjs` | `evaluate`, `renderMessage`, `ENGINE_VERSION` |
+| `builtin-packs.cjs` | packs shipped with the app (`packs/hse-kz-v1..v4.json`, `packs/acc-esf-kz-v1..v2.json`), installed by id via `rulesEnsureBuiltinPack` |
+| `engine.cjs` | `evaluate`, `renderMessage`, `tableOptions`, `ENGINE_VERSION` |
+| `xlsx-kinds.cjs` | which XLSX cells are numeric (`<c t="n">`), read next to the frozen openxml-v4 reader |
 | `canonical.cjs`, `decimal.cjs`, `dates.cjs` | canonical JSON/SHA-256, exact BigInt decimals, calendar math |
 
-Typical flow: `loadCsv(bytes)` / `loadXlsx(bytes)` -> `buildTable(datasetDef, source, mapping, { decimal: pack.decimal })` per dataset -> `evaluate(pack, {datasetId: table}, {runDate, parameters})`.
+Typical flow: `loadCsv(bytes)` / `loadXlsx(bytes)` -> `buildTable(datasetDef, source, mapping, { decimal: pack.decimal, ...tableOptions() })` per dataset -> `evaluate(pack, {datasetId: table}, {runDate, parameters})`.
+Since 1.3.0 `evaluate` refuses (`table_options`) a table not built with `tableOptions(engineVersion)` and the pack's decimal mode.
 XLSX goes through the frozen `openxml-v4.cjs` reader (values only; formulas, macros and external links are rejected there).
 
 ## Pack format (`izdar.rule-pack/1`)
@@ -82,6 +84,36 @@ case-sensitively after trim. Lookup/reconcile skip rows with a blank key part; a
 | `lookup_pick` | `key[]`, `with`, `with_key[]`, `pick{column,which:earliest/latest}`, `where?`, `with_where?`, `then?` (condition on the picked B row), `compare?{with_column,op,column}` (B.with_column op A.column must hold; string columns only with `eq`/`ne`, e.g. a BIN mismatch) | the picked B row fails `then` (kind `then`) or the comparison (kind `compare`); A rows without B rows or with blank compared values are not reported |
 | `entitlement_coverage` | `key[]`, `match[]`, `where?`, `requirements{dataset,match[],item[],amount}`, `supplies{dataset,key[],item[],amount,date?,valid_for?{column,unit}}` | the amounts supplied to an A row that are still valid on the run date (date + valid_for >= run date; no date/period = valid) add up to less than a requirement of its `match`: kind `not_issued`, `expired` or `short`; duplicate requirement rows: the largest wins |
 
+### `expression` (rules-engine-1.3.0)
+
+| Block | params | Finding when |
+|---|---|---|
+| `expression` | `left`, `right` (expressions), `op?`=eq (eq ne lt lte gt gte), `where?`, `abs_tolerance?`/`rel_tolerance?` (eq/ne only) | `left op right` does not hold, in exact decimals (kind `mismatch`, `observed {left, right, diff}`). All referenced cells blank: not checked. Some blank/unreadable or a division by zero: warning `incomplete` |
+
+Expressions: `{column}` (number/integer), `{value}` (number or `{"$param"}`), `{add:[e, e, ..]}`, `{sub:[a, b]}`, `{mul:[e, e, ..]}`, `{div:[a, b], scale}`, `{round: e, scale}`
+(scale 0..12, rounding half away from zero). At most 8 levels and 32 nodes per side. Example: `{"left": {"column": "total"}, "right": {"add": [{"column": "net"}, {"column": "vat"}]}}`.
+
+## Completeness (rules-engine-1.3.0)
+
+A result says what was checked, not only what was found.
+* **Import.** An XLSX numeric cell is its exact number whatever the pack's decimal mode (only typed-in text follows it; a corrected cell is text).
+  A non-empty cell under an empty header is a `type` finding `unnamed_column`; a row whose only content lies outside the named columns is kept
+  with its `extra_cells` finding. `table.parse` (decimal mode, numericCells, keepCells), cell kinds and load errors are in the input digest.
+* **No conclusion is a warning of its own** (engine message, `observed.kind`): `incomplete` (`reason`: `unreadable_record` — a record of this
+  subject whose date/result/filter column could not be read might decide; `unreadable_amount` — a group sum has an unreadable part; `missing_operand`,
+  `division_by_zero`) and `conflicting_records` (records tied on the picked date/value with different outcomes, e.g. «годен» and «не годен»
+  the same day; identical duplicates are not a conflict). Row order never decides. `latest_due` reports it once (the overdue rule when a readable
+  record exists, the missing rule when none does; window rules only count it). `entitlement_coverage`: an issue without a readable date or quantity
+  does not cover a need, and a shortfall such issues might fill is a warning `unknown_issue` / `unknown_wear_life`, not a violation.
+* **Coverage** `summary.coverage = { status, rules: {complete, incomplete, not_run, no_data, not_applicable}, emptyDatasets, byRule: { id: { status, checked, not_checked, empty_datasets? } } }`.
+  Rule status: `not_run` (a needed column is not mapped), `not_applicable` (it reads an optional column the file does not have), `no_data`
+  (one of its tables is empty), `incomplete` (some subjects not judged), `complete`. Run status: `no_data` (all tables empty), `complete`
+  (every rule complete or not applicable), else `incomplete`. Zero findings on empty tables is `no_data`, never «all fine».
+* Keys and groups compare as JSON arrays (a value holding the internal separator cannot merge two keys); `summary.byRule` is safe for any rule id.
+* `lintPack(pack)` (install only; installed packs are never re-judged): range min > max, unknown message placeholders, reserved rule ids.
+* `renderMessage` shows `{interval}` / `{window}` in the reader's language ("5 дн."). `previewDataset` returns `sample` (first rows: each mapped
+  cell as written, as read, `numericCell`, `error`) and `outside` (cells outside the named columns) so a person sees how the file was understood.
+
 ## Dates
 
 Timezone-free `YYYY-MM-DD`. Days are exact. Months: keep the day when the target month has it, otherwise the LAST day of the target month
@@ -100,7 +132,7 @@ Timezone-free `YYYY-MM-DD`. Days are exact. Months: keep the day when the target
 
 ## Versioning
 
-Current engine: `rules-engine-1.2.0` (new runs). `engine.cjs` `SEMANTICS` lists every version this build evaluates; `replayRun` uses the run's own
+Current engine: `rules-engine-1.3.0` (new runs; see «Completeness» above). `engine.cjs` `SEMANTICS` lists every version this build evaluates; `replayRun` uses the run's own
 version. `rules-engine-1.0.0` shipped with two `pickRow` comparisons under one label (doubles before `0e5668f`, exact decimals after); a 1.0.0 run is
 verified when either reproduces its stored digest; `replayRun` returns `variant` (0 = exact decimals, 1 = doubles). Limitation: a "verified"
 1.0.0 run proves only that its findings equal ONE of the two shipped behaviours for its inputs, which is weaker than for later versions. 1.1.0 differences: exact decimals in `pickRow`; an optional column (not `required`) that the file
@@ -114,7 +146,11 @@ the file does not have; `lookup_pick` does not judge a picked row whose `then` c
 dataset definition: same bytes and mapping, every correction replayed in a new hash chain with its reason plus `[pack version, author, time]`;
 refused for the same pack, a repeat returns the existing copy, old runs keep their own records and replay.
 
-HSE packs: `hse-kz-v3` (UI default) = v2 + `R3F` (latest knowledge check by date is «не сдал», `lookup_pick`) + `R4N` (warning: active employee's
+Since 1.3.0 a table is built per engine version: `RulesStore._table(..., engineVersion)` uses `tableOptions(run.engine_version)`, so a stored
+1.0.0–1.2.0 run rebuilds and replays exactly as it was evaluated.
+
+HSE packs: `hse-kz-v4` (UI default) = v3 + `W_HZ` (warning: active employee whose hazards are blank — whether a checkup is needed cannot be
+told; «нет» confirms none, so blank, «нет» and a value are three different states). `hse-kz-v3` = v2 + `R3F` (latest knowledge check by date is «не сдал», `lookup_pick`) + `R4N` (warning: active employee's
 position has no PPE norms, `lookup_exists`; their PPE was not checked, so Home shows «Проверено не полностью» instead of green). v1/v2 stay unchanged.
 
 `ENGINE_VERSION` (`engine.cjs`) is part of every `resultDigest`. Any behaviour change (a block, parsing, ordering, tolerance or digest layout) is a NEW version with
@@ -130,7 +166,9 @@ reports `verified` or what no longer holds (`findings_tampered`, `dataset_tamper
 
 ## Second pack: ESF reconciliation (platform phase 4)
 
-`packs/acc-esf-kz-v1.json` (datasets `esf_register`, `purchase_ledger`; demo data `scripts/esf-demo-data.cjs`, golden `test/fixtures/rules/esf/`) runs on the same engine with no new block.
+`packs/acc-esf-kz-v2.json` = v1 + `E_ESF_TOTAL` / `E_LED_TOTAL` (`expression`: total = net + VAT within `amount_tolerance`, in each register, so the same
+wrong total in both registers is found) and a `W_ESF_LATE` text that names the configured term first. The ESF status is still only required: which
+statuses take part in the reconciliation is not in the pack (not invented here). `packs/acc-esf-kz-v1.json` (datasets `esf_register`, `purchase_ledger`; demo data `scripts/esf-demo-data.cjs`, golden `test/fixtures/rules/esf/`) runs on the same engine with no new block.
 Only `lookup_pick.compare` accepts text columns for `eq`/`ne` (schema validation; evaluation already compared them). The check "total = net + VAT" is NOT in the pack: no block adds two columns of one row.
 Messages of `R_AMT_DIFF` carry no amounts (a `value_missing` finding has none); the values are in `finding.observed`.
 UI: the HSE screens (`ui/hse.js`) are tied to employees (`tab_no`, people, `LEGAL_RULES`), so they do not run this pack yet; `rulesEnsureBuiltinPack("acc-esf-kz-v1")` installs it and the store/worker/XLSX export work for any pack. A generic module UI is later work.

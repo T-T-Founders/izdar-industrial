@@ -3,7 +3,7 @@
 const { canonicalJson, sha256Hex } = require("./canonical.cjs");
 const { COLUMN_TYPES, DECIMAL_MODES, parseValue } = require("./table.cjs");
 
-const BLOCKS = ["required", "type", "range", "pattern", "unique", "date_order", "within_interval", "expires_within", "when_then", "lookup_exists", "lookup_missing", "reconcile", "aggregate_equals", "count_at_least", "latest_due", "lookup_pick", "entitlement_coverage"];
+const BLOCKS = ["required", "type", "range", "pattern", "unique", "date_order", "within_interval", "expires_within", "when_then", "lookup_exists", "lookup_missing", "reconcile", "aggregate_equals", "count_at_least", "latest_due", "lookup_pick", "entitlement_coverage", "expression"];
 const SEVERITIES = ["error", "warning", "info"];
 const LANGS = ["ru", "kk", "en"];
 const ID_RE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
@@ -275,6 +275,31 @@ PARAMS.entitlement_coverage = function entitlementCoverageParams(c, p, ds, path)
   if (supOk && Array.isArray(p.key) && Array.isArray(sup.key) && p.key.length !== sup.key.length) c.err(path + ".supplies.key", "must have as many columns as key");
   if (reqOk && supOk && Array.isArray(req.item) && Array.isArray(sup.item) && req.item.length !== sup.item.length) c.err(path + ".supplies.item", "must have as many columns as requirements.item");
 };
+/** expression (rules-engine-1.3.0): bounded arithmetic over numeric columns; at most 8 levels and 32 nodes per side. */
+PARAMS.expression = function expressionParams(c, p, ds, path) {
+  if (!c.strict(p, path, ["left", "right"], ["op", "where", ...TOL])) return;
+  let nodes = 0;
+  const node = (e, q, depth) => {
+    if (++nodes > 32) { if (nodes === 33) c.err(q, "expression has more than 32 nodes"); return; }
+    if (depth > 8) { c.err(q, "expression nesting too deep"); return; }
+    if (!isObj(e)) { c.err(q, "must be an expression object"); return; }
+    if ("column" in e) { if (c.strict(e, q, ["column"], [])) c.column(ds, e.column, q + ".column", NUMERIC); return; }
+    if ("value" in e) { if (c.strict(e, q, ["value"], [])) c.num(e.value, q + ".value", { min: -Number.MAX_VALUE }); return; }
+    const scale = () => { if (!Number.isInteger(e.scale) || e.scale < 0 || e.scale > 12) c.err(q + ".scale", "must be an integer 0..12"); };
+    if ("round" in e) { if (c.strict(e, q, ["round", "scale"], [])) { scale(); node(e.round, q + ".round", depth + 1); } return; }
+    const op = ["add", "sub", "mul", "div"].find(k => k in e);
+    if (!op) { c.err(q, "must have one of column/value/add/sub/mul/div/round"); return; }
+    if (!c.strict(e, q, [op], op === "div" ? ["scale"] : [])) return;
+    if (op === "div") { if (!("scale" in e)) c.err(q + ".scale", "is required for div"); else scale(); }
+    const args = e[op], two = op === "sub" || op === "div";
+    if (!Array.isArray(args) || (two ? args.length !== 2 : args.length < 2)) { c.err(q + "." + op, two ? "must have exactly 2 operands" : "must have at least 2 operands"); return; }
+    args.forEach((x, i) => node(x, q + "." + op + "[" + i + "]", depth + 1));
+  };
+  node(p.left, path + ".left", 0); nodes = 0; node(p.right, path + ".right", 0);
+  if ("op" in p && !COMPARE_OPS.includes(p.op)) c.err(path + ".op", "must be one of " + COMPARE_OPS.join("/"));
+  if ("where" in p) c.condition(p.where, ds, path + ".where");
+  for (const t of TOL) if (t in p) { c.num(p[t], path + "." + t); if ("op" in p && !["eq", "ne"].includes(p.op)) c.err(path + "." + t, "only for op eq/ne"); }
+};
 function lookup(c, p, ds, path) {
   if (!c.strict(p, path, ["key", "with", "with_key"], ["where", "with_where"])) return;
   if (!c.dataset(p.with, path + ".with")) return;
@@ -377,6 +402,41 @@ function validateResolvedParams(pack, rule) {
   return errors;
 }
 
+/**
+ * lintPack(pack) -> [{ path, message }]: meaning checks for a pack that is about to be installed (the structure must already be valid).
+ * Kept apart from validatePack so that a pack already installed and run keeps validating and replaying exactly as before.
+ * Flags: a range whose min is above its max; a message placeholder the rule's findings never fill; a rule id that is a JS object key
+ * ("__proto__", "constructor", ...).
+ */
+const ENGINE_PLACEHOLDERS = ["dataset", "key", "rows", "value", "column", "kind", "reason", "with_rows"];
+const BLOCK_PLACEHOLDERS = {
+  required: ["column"], type: ["column", "value", "type", "error"], range: ["column", "value", "min", "max"], pattern: ["column", "value", "regex"],
+  unique: ["column", "value", "count"], date_order: ["first", "second", "first_value", "second_value"],
+  within_interval: ["column", "date", "due", "reference", "days_overdue", "interval"], expires_within: ["column", "expires_on", "reference", "days_left", "window"],
+  when_then: ["column"], lookup_exists: ["value", "with"], lookup_missing: ["value", "with"],
+  reconcile: ["column", "with_column", "with_rows", "value", "a", "b", "diff", "allowed", "with"], aggregate_equals: ["value", "sum", "with_sum", "diff", "allowed"],
+  count_at_least: ["value", "count", "min"], latest_due: ["value", "kind", "latest", "due", "reference", "days_overdue", "days_left", "interval", "window", "picked"],
+  lookup_pick: ["value", "kind", "with_row", "picked", "column", "with_column", "a_value", "b_value", "op"],
+  entitlement_coverage: ["value", "kind", "item", "required", "valid", "expired"], expression: ["left", "right", "diff", "op", "value"],
+};
+function lintPack(pack) {
+  const out = [];
+  for (const [i, r] of (pack.rules || []).entries()) {
+    const path = "$.rules[" + i + "]";
+    if (Object.prototype.hasOwnProperty.call(Object.prototype, r.id) || r.id === "__proto__") out.push({ path: path + ".id", message: "reserved name" });
+    if (r.block === "range") {
+      const resolve = v => (isParamRef(v) ? pack.parameters?.[v.$param]?.default : v);
+      const lo = resolve(r.params.min), hi = resolve(r.params.max);
+      if (lo !== undefined && hi !== undefined && lo > hi) out.push({ path: path + ".params", message: "min is greater than max" });
+    }
+    const known = new Set([...ENGINE_PLACEHOLDERS, ...(BLOCK_PLACEHOLDERS[r.block] || [])]);
+    for (const lang of LANGS) {
+      for (const m of String(r.message?.[lang] ?? "").matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)) if (!known.has(m[1])) out.push({ path: path + ".message." + lang, message: "unknown placeholder {" + m[1] + "}" });
+    }
+  }
+  return out;
+}
+
 class PackError extends Error {
   constructor(errors) { super("Invalid rule pack: " + errors.map(e => e.path + " " + e.message).join("; ")); this.name = "PackError"; this.errors = errors; }
 }
@@ -384,4 +444,4 @@ function assertValidPack(pack) { const r = validatePack(pack); if (!r.ok) throw 
 /** sha256 of canonical JSON (sorted keys, no whitespace) of the whole pack. */
 const canonicalPackHash = pack => sha256Hex(canonicalJson(pack));
 
-module.exports = { BLOCKS, SEVERITIES, validatePack, assertValidPack, validateResolvedParams, canonicalPackHash, PackError, isParamRef };
+module.exports = { BLOCKS, SEVERITIES, lintPack, validatePack, assertValidPack, validateResolvedParams, canonicalPackHash, PackError, isParamRef };
