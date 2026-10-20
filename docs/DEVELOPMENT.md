@@ -61,6 +61,24 @@ tests then execute instead of being skipped. The test suite alone sets
 `IZDAR_ALLOW_SQLITE_TESTS=1` (see `services/api/tests/conftest.py`) to run its
 SQLite parametrization; never set it for a real deployment.
 
+**Connection pool.** Each API process keeps its own PostgreSQL pool; malformed
+values stop startup:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `IZDAR_DB_POOL_SIZE` | 10 | Connections kept open (integer, at least 1) |
+| `IZDAR_DB_MAX_OVERFLOW` | 20 | Extra connections opened under load (integer, 0 or more) |
+| `IZDAR_DB_POOL_TIMEOUT` | 10 | Seconds a request waits for a free connection (positive number) |
+
+A request holds one connection from authentication until it answers, and the
+synchronous endpoints run in a 40-thread pool, so size + overflow of about 30–40
+per process avoids queueing. Keep (size + overflow) × number of API processes
+below PostgreSQL `max_connections` (default 100), leaving room for migrations and
+administration. When no connection frees up within the timeout, or a transaction
+loses a lock or serialization race (SQLSTATE 40001, 40P01 or 55P03, e.g. under a
+`lock_timeout`), the API answers **503 with `Retry-After: 5`** and nothing from
+that request is stored; clients should retry. Other database errors remain 500.
+
 ### How migrations are tested (SQLite versus PostgreSQL)
 
 `alembic upgrade head` **cannot run on SQLite**: revision 0004 (and 0008) create

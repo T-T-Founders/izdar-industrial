@@ -31,11 +31,12 @@ from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict, ValidationError, field_validator
 from sqlalchemy import Select, delete, func, select, true
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session, load_only
 
 from .administration import router as administration_router
-from .database import get_db
+from .database import RETRY_AFTER_SECONDS, get_db, is_contention, validate_pool_config
 from .login_guard import (
     check_distributed_spray,
     clear_login_failures,
@@ -128,6 +129,7 @@ def _startup_checks() -> None:
     """Fail closed on malformed proxy-trust / throttling configuration."""
     validate_trusted_proxies_config()
     validate_login_limit_config()
+    validate_pool_config()
 
 
 @asynccontextmanager
@@ -156,6 +158,28 @@ async def validation_error_handler(_: Request, exc: RequestValidationError) -> J
         {k: v for k, v in e.items() if k not in ("input", "ctx", "url")} for e in exc.errors()
     ]
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(errors)})
+
+
+def _busy(detail: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": detail},
+        headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+    )
+
+
+@app.exception_handler(PoolTimeoutError)
+async def pool_timeout_handler(_: Request, __: PoolTimeoutError) -> JSONResponse:
+    """Every pooled connection stayed busy for IZDAR_DB_POOL_TIMEOUT: overload, not a fault."""
+    return _busy("The service is busy; retry the request shortly")
+
+
+@app.exception_handler(OperationalError)
+async def contention_handler(_: Request, exc: OperationalError) -> JSONResponse:
+    """A transaction that lost a lock or serialization race; the session rolls it back."""
+    if not is_contention(exc):
+        raise exc  # any other database failure stays a 500
+    return _busy("A concurrent change was in progress; retry the request shortly")
 
 
 # Innermost: oversized uploads are refused before multipart parsing.

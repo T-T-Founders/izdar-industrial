@@ -148,7 +148,7 @@ select:focus-visible,.form-input:focus-visible{border-color:var(--c-primary)}
 .form-input::placeholder{color:var(--c-ink-2)}
 .inline-form{display:flex;align-items:flex-end;gap:var(--s-4);flex-wrap:wrap}
 .input-field{display:grid;gap:var(--s-2);flex:1 1 220px;font-size:16px;font-weight:var(--fw-semibold);line-height:1.4}
-.input-field select{width:100%;min-width:0}
+.input-field :is(select,textarea,input:not([type=checkbox],[type=radio])){width:100%;min-width:0}
 .input-field:has(select[multiple]){flex-basis:100%}
 .nowrap,.quantity{white-space:nowrap}
 .input-field small{font-size:var(--fs-sm);font-weight:var(--fw-regular);color:var(--c-ink-2)}
@@ -158,7 +158,7 @@ input[type=checkbox]{flex:none;width:24px;height:24px;margin:0;accent-color:var(
 .check{display:flex;align-items:center;gap:var(--s-4);min-height:var(--hit-min);cursor:pointer}
 .check>span{display:grid}
 .check small{font-size:var(--fs-sm);color:var(--c-ink-2)}
-#content{display:grid;padding-bottom:var(--s-5);gap:var(--s-5);align-content:start}
+#content{display:grid;grid-template-columns:minmax(0,1fr);padding-bottom:var(--s-5);gap:var(--s-5);align-content:start}
 #content.enter>*{animation:rise var(--d-base) var(--ease-out) both}
 #content.enter>:nth-child(2){animation-delay:var(--stagger)}
 #content.enter>:nth-child(3){animation-delay:calc(2 * var(--stagger))}
@@ -224,6 +224,8 @@ input[type=checkbox]{flex:none;width:24px;height:24px;margin:0;accent-color:var(
 .skeleton.title{height:28px;width:40%}
 .skeleton.row{height:52px}
 .skeleton-card{display:grid;gap:var(--s-3)}
+/* An opacity step, not motion: the 10 s delay stays with reduced motion (the rules there would show it at once). */
+:root .skeleton-screen>.skeleton-wait{margin:0;animation:fade 1ms linear 10s backwards !important}
 @keyframes pulse{
   from{opacity:1}
   to{opacity:.55}
@@ -448,6 +450,11 @@ button.cal-day:hover,button.cal-day:focus-visible{transform:translateY(-2px)}
 }
 @media (max-width:760px){
   .now-text{min-width:0}
+  .step-line{min-width:8px;margin:0 var(--s-1)}
+  td.file{min-width:0}
+  .status{white-space:normal}
+  .scope-field{flex:1 1 200px}
+  .scope-field select{width:100%}
   .cal-grid:is(.d28,.d29,.d30,.d31){grid-template-columns:repeat(auto-fill,minmax(40px,1fr))}
 }
 @media (forced-colors:active){
@@ -634,7 +641,9 @@ td .pct{margin-left:var(--s-2)}
 
 /* ---- Модуль «Охрана труда» (ui/hse.js): те же токены и компоненты, что у экологии; цветовых литералов нет. ---- */
 .nav[hidden]{display:none}
-.module-switch button{white-space:normal;overflow-wrap:anywhere;line-height:1.2;padding:var(--s-1) var(--s-2)}
+.module-switch button{white-space:normal;overflow-wrap:break-word;line-height:1.2;padding:var(--s-1) var(--s-2)}
+/* Narrow window or large zoom: the two modules one above the other, each word whole. */
+@media (max-width:760px){.module-switch{flex-direction:column}}
 .hse-registers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--s-5)}
 .hse-reg{align-content:start}
 .hse-reg.done{gap:var(--s-2)}

@@ -172,6 +172,8 @@ const utcTime = iso => date(iso, "UTC");
 
 // Names instead of internal ids: a source by its code, a period by its name, a revision by what it describes.
 const sourceCode = id => state.sources.find(s => s.id === id)?.code || "";
+// Equipment of a file row by its name from Settings; a code nobody named stays a code.
+const equipmentName = code => state.sources.find(s => s.code === code)?.name || code;
 const catalogCode = id => state.coreRevisions.find(r => r.id === id)?.code || "";
 const runLabel = run => [sourceCode(run.source_id), catalogCode(run.catalog_revision_id)].filter(Boolean).join(" · ");
 function revisionLabel(revision, depth = 0) {
@@ -489,7 +491,7 @@ function trustBanner() {
 const filesEmpty = action => empty(t("empty.files.title"), action, { icon: "folder-open", text: t("empty.files.text") });
 /** Placeholders in the shape of a screen; they fade in only after 300 ms and pulse at most 8 times (CSS). */
 const skeletonScreen = () => '<div class="skeleton-screen" aria-hidden="true"><span class="skeleton title"></span><div class="panel skeleton-card">' +
-  '<span class="skeleton row"></span>'.repeat(5) + "</div></div>";
+  '<span class="skeleton row"></span>'.repeat(5) + '</div><p class="skeleton-wait muted">' + html(t("ux.loading")) + "</p></div>";
 /** «Too big to load at once»: a friendly amber card instead of a red error; nothing was saved. */
 function uploadCard() {
   const c = state.uploadCard;
@@ -724,9 +726,17 @@ const homeLocale = () => ({ kk: "kk-KZ", en: "en-GB" })[window.I18N.language] ||
 const tn = (key, n) => window.I18N.tn(key, n, fmt);
 /** A day of the site's reporting calendar: the instant shifted by the site offset, read as UTC. */
 const siteDay = (ms, offset) => { const d = new Date(ms + offset * 60000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
-const dayMonth = (year, month, day) => new Intl.DateTimeFormat(homeLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, day));
+// Electron ships ICU without Kazakh data (months come out as «M10»): Kazakh month names are written out.
+const KK_MONTHS = ["қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"];
+function dayMonth(year, month, day) {
+  const at = new Date(Date.UTC(year, month, day));
+  return window.I18N.language === "kk" ? at.getUTCDate() + " " + KK_MONTHS[at.getUTCMonth()] : new Intl.DateTimeFormat(homeLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(at);
+}
+const monthName = (year, month) => window.I18N.language === "kk" ? KK_MONTHS[new Date(Date.UTC(year, month, 1)).getUTCMonth()] :
+  new Intl.DateTimeFormat(homeLocale(), { month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, 1));
 const monthWord = (year, month) => dayMonth(year, month, 1).replace(/^\d+\.?\s*/, "").replace(/\s*\d+$/, "");
-const dayList = (year, month, days) => new Intl.ListFormat(homeLocale(), { type: "conjunction" }).format(days.map(String)) + " " + monthWord(year, month);
+const dayList = (year, month, days) => (window.I18N.language === "kk" && days.length > 1 ? days.slice(0, -1).join(", ") + " және " + days[days.length - 1] :
+  new Intl.ListFormat(homeLocale(), { type: "conjunction" }).format(days.map(String))) + " " + monthWord(year, month);
 const dayRange = (year, month, from, to) => (from === to ? from : from + "–" + to) + " " + monthWord(year, month);
 const shortDate = ms => new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(ms);
 const tonnes = value => new Intl.NumberFormat(window.I18N.language === "en" ? "en-GB" : "ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
@@ -787,7 +797,7 @@ function homeRange(range) {
 function homeModel() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId), site = sites.find(f => f.id === state.facilityId);
   const h = homeSummary(), equipmentOf = new Map((h?.files || []).map(f => [f.id, f.sources]));
-  const c = h?.calendar || null, monthLabel = c ? capitalized(new Intl.DateTimeFormat(homeLocale(), { month: "long", timeZone: "UTC" }).format(Date.UTC(c.year, c.month, 1))) + " " + c.year : "";
+  const c = h?.calendar || null, monthLabel = c ? capitalized(monthName(c.year, c.month)) + " " + c.year : "";
   const periodName = h?.period?.name || monthLabel || state.periods.find(p => p.id === state.periodId)?.name || "";
   const files = state.imports.map(r => ({ id: r.id, name: r.dataset.filename, date: siteDay(Date.parse(r.created_at), state.reportingOffset ?? 300), rows: Number(r.summary?.rows) || 0, bad: badRows(r.summary), equipment: equipmentOf.get(r.id) || [] }));
   const limits = homeLimits(h), over = limits?.find(l => l.emitted > l.limit), stale = h?.limits_stale ? { period: h.limits_period?.name || periodName } : null;
@@ -1160,7 +1170,7 @@ function organizationsView() {
     empty(t("org.first")) + orgForm) + "</section>";
   const limits = state.facilityId ? '<section class="panel settings-card"><h2>' + html(t("limits.title")) + "</h2>" +
     (state.limits.length ? '<div class="table-wrap"><table><thead><tr>' + th("limits.indicator") + th("limits.source") + th("limits.threshold", "num") + "<th></th></tr></thead><tbody>" +
-      state.limits.map((l, i) => "<tr><td>" + html(substanceName(l.indicator, l.indicator)) + "</td><td>" + html(l.source_id || t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
+      state.limits.map((l, i) => "<tr><td>" + html(substanceName(l.indicator, l.indicator)) + "</td><td>" + html(l.source_id ? equipmentName(l.source_id) : t("limits.all")) + '</td><td class="num">' + fmt(l.max_kg_per_observation) +
       '</td><td class="num"><button type="button" class="link" data-limit-remove="' + i + '">' + html(t("limits.remove")) + "</button></td></tr>").join("") +
       "</tbody></table></div>" : "") +
     fold("add-limit", "settings.addLimit", '<form id="limit-form" class="inline-form">' +
@@ -1436,7 +1446,9 @@ function cellText(code, value = "") {
 function fixModel(r) {
   const site = r.site || state.facilities.find(f => f.id === r.facility_id) || null;
   const zoneSet = Number.isInteger(site?.reporting_utc_offset_minutes);
-  const zone = zoneSet ? site.reporting_utc_offset_minutes : 0;
+  // Times are shown in the offset the file was read with (stored with the import); older imports without it fall back
+  // to the site's own zone, then to the default reporting offset (profile), never to UTC.
+  const zone = Number.isInteger(r.reporting_utc_offset_minutes) ? r.reporting_utc_offset_minutes : zoneSet ? site.reporting_utc_offset_minutes : state.reportingOffset ?? 300;
   const remediated = new Set((r.remediations || []).map(e => e.row_number));
   const byRow = new Map();
   for (const issue of r.issues) { if (!byRow.has(issue.row)) byRow.set(issue.row, []); byRow.get(issue.row).push(issue); }
@@ -1477,12 +1489,13 @@ function fixView(r) {
 /** «212 строк · загружен 10.10.2026 · Цементный завод, Актобе». */
 function fixMeta(r) {
   const site = r.site || state.facilities.find(f => f.id === r.facility_id);
-  return [tn("home.rows", Number(r.summary?.rows) || (r.records || []).length), t("fix.meta.loaded", { date: fixTime(r.created_at, Number.isInteger(site?.reporting_utc_offset_minutes) ? site.reporting_utc_offset_minutes : 0).slice(0, 10) }), site?.name].filter(Boolean).join(" · ");
+  return [tn("home.rows", Number(r.summary?.rows) || (r.records || []).length), t("fix.meta.loaded", { date: fixTime(r.created_at, Number.isInteger(site?.reporting_utc_offset_minutes) ? site.reporting_utc_offset_minutes : state.reportingOffset ?? 300).slice(0, 10) }), site?.name].filter(Boolean).join(" · ");
 }
 /** Header button (18.5): «Исправьте N строк» while rows are open, then «Сохранить»; after saving, «Перейти к расчёту». */
 function fixSaveButton(v) {
-  if (fixState.saved || (!fixState.pending.size && !v.fixable.length)) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
-  if (v.fixable.length) return '<button type="button" class="btn primary" id="fix-save" aria-disabled="true">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.fixable.length)) + "</span></button>";
+  if (fixState.saved || (!fixState.pending.size && !v.left.length)) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
+  // Rows that need a corrected file still count: the button names them until nothing is open.
+  if (v.fixable.length || !fixState.pending.size) return '<button type="button" class="btn primary" id="fix-save" aria-disabled="true">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.left.length)) + "</span></button>";
   return '<button type="button" class="btn primary" id="fix-save">' + icon("check") + "<span>" + html(t("fix.saveNow")) + "</span></button>";
 }
 function fixToolbar(v) {
@@ -1514,7 +1527,8 @@ function fixZoneCard(v, fileRow) {
 const fixPlate = text => '<span class="fix-plate">' + icon("triangle-alert", 16) + "<span>" + html(text) + "</span></span>";
 function fixCells(row, v) {
   const rec = row.rec, pending = fixState.pending.get(rec.row), open = v.open(row), fixed = pending || (row.remediated && !row.error);
-  const time = fixTime(rec.observed_at_utc, v.zone);
+  // An Excel date without a zone was taken as UTC: shown as written in the file, with the «no zone» plate.
+  const time = fixTime(rec.observed_at_utc, row.noZone ? 0 : v.zone);
   const timeCell = row.noZone && open ? html(time) + '<span class="fix-plate fix-zone-plate">' + icon("triangle-alert", 16) + "<span>" + html(t("fix.noZone")) + "</span></span>" :
     open && row.field === "observed_at_utc" ? fixPlate(rec.observed_at_utc) : html(time);
   let value = html(fileNumber(rec.value));
@@ -1618,8 +1632,8 @@ function fixMini(row, v, r, fileRow) {
   }
   const target = '<g class="mini-mark" role="button" tabindex="0" data-rove-item data-mini-row="' + rec.row + '" data-mini-bad aria-label="' + html(tip) + '" data-tip="' + html(tip) + '">' + mark + "</g>";
   const last = tn("fix.mini.last", n), substance = formula(rec.indicator);
-  const aria = t("fix.mini.aria", { equipment: rec.source_id, substance, last, range, n: number });
-  return '<figure class="mini"><figcaption>' + html(rec.source_id + " · " + substance + " · " + last) + '</figcaption><svg viewBox="0 0 320 88" width="320" height="88" role="group" data-rove aria-label="' + html(aria) + '">' +
+  const aria = t("fix.mini.aria", { equipment: equipmentName(rec.source_id), substance, last, range, n: number });
+  return '<figure class="mini"><figcaption>' + html(equipmentName(rec.source_id) + " · " + substance + " · " + last) + '</figcaption><svg viewBox="0 0 320 88" width="320" height="88" role="group" data-rove aria-label="' + html(aria) + '">' +
     '<rect class="mini-range" x="8" y="' + y(to).toFixed(1) + '" width="304" height="' + Math.max(2, y(from) - y(to)).toFixed(1) + '" rx="4"></rect>' +
     (bottom < 0 ? '<line class="mini-zero" x1="8" x2="312" y1="' + y(0).toFixed(1) + '" y2="' + y(0).toFixed(1) + '"></line>' : "") +
     '<polyline class="mini-line" points="' + history.map((p, i) => x(i).toFixed(1) + "," + y(p.value).toFixed(1)).join(" ") + '"></polyline>' + points.join("") + target +
@@ -1649,7 +1663,7 @@ function detailsView() {
     const rec = row.rec, c = fixCells(row, v), panel = (v.open(row) && !(row.kind === "upload" && row.field === "observed_at_utc")) || (rec.row === state.fixRow && !row.error && !fixState.pending.has(rec.row));
     const cls = [panel ? "fix-row" : "", v.open(row) ? "open" : "", v.open(row) && !panel ? "warn-row" : "", c.fixed ? "fixed" : "", rec.row === state.flashRow ? "flash" : ""].filter(Boolean).join(" ");
     const line = "<tr" + (cls ? ' class="' + cls + '"' : "") + ' data-fix-line="' + rec.row + '"><td class="c-row"><button type="button" class="row-link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '">' +
-      fmt(fileRow(rec.row)) + '</button></td><td class="c-time">' + c.timeCell + '</td><td class="c-eq">' + (openField(row, v, "source_id") ? fixPlate(rec.source_id) : html(rec.source_id)) + '</td><td class="c-sub">' +
+      fmt(fileRow(rec.row)) + '</button></td><td class="c-time">' + c.timeCell + '</td><td class="c-eq">' + (openField(row, v, "source_id") ? fixPlate(rec.source_id) : html(equipmentName(rec.source_id))) + '</td><td class="c-sub">' +
       (openField(row, v, "indicator") ? fixPlate(rec.indicator) : html(formula(rec.indicator))) + '</td><td class="c-val">' + c.value + '</td><td class="c-unit">' + c.unit + "</td></tr>";
     if (!panel) return line;
     const mini = row.kind === "unit" || row.kind === "value" ? fixMini(row, v, r, fileRow) : "";
@@ -1820,7 +1834,8 @@ document.addEventListener("click", event => {
   if (chip) { fixState.filter[chip.dataset.fixChip] = null; state.recordPage = 0; render(); $(".tab[aria-selected='true']")?.focus(); return; }
   if (target.closest("#fix-save")) {
     const v = fixView(state.detail);
-    if (v.fixable.length) { const first = v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
+    // Nothing typed yet: the button leads to the next open row (a row needing a corrected file when only those are left).
+    if (v.fixable.length || !fixState.pending.size) { const first = v.fixable.length ? v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0] : v.list.find(item => v.open(item)) || v.left[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
     fixState.dialog = true; render();
     $("#fix-reason")?.focus();
     return;

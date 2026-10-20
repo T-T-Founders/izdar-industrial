@@ -85,7 +85,8 @@
       Object.assign(hse, { pack, hash: installed.hash, datasets: latest, runs: mine, run, runPack, carry, replay, ...roster(rows), peopleFrom, error: "" });
       if (!hse.params || hse.paramsFor !== facility) { hse.params = { ...Object.fromEntries(Object.entries(pack.parameters).map(([k, v]) => [k, v.default])), ...(run ? run.parameters : {}) }; hse.paramsFor = facility; }
     } catch (error) { if (sequence === loadSequence) hse.error = errorText(error, t("hse.loadFailed")); }
-    finally { if (sequence === loadSequence) { hse.loading = false; hse.loadedFor = facility; hse.keepRun = false; render(); } }
+    // A load for a site that is no longer chosen marks nothing as loaded: the chosen site loads on the next render.
+    finally { if (sequence === loadSequence) { hse.loading = false; if (facility === state.facilityId) hse.loadedFor = facility; hse.keepRun = false; render(); } }
   }
   /** Called by render() of app.js before a screen is drawn. */
   function beforeRender() {
@@ -96,10 +97,9 @@
     if (!on) return;
     hse.lastView = VIEWS.includes(state.view) ? state.view : hse.lastView;
     if (state.view !== "hseRegisters" && hse.review) { api.rulesCancelDataset(hse.review.token).catch(() => {}); hse.review = null; }
-    if (!hse.loading && hse.loadedFor !== state.facilityId && !state.scopeLoading) {
-      if (hse.facilityId !== state.facilityId) Object.assign(hse, { run: null, fix: null, fixed: new Set(), params: null, review: null });
-      load();
-    }
+    // Another site (or none, while the company changes): what was loaded no longer applies, even if the same site comes back.
+    if (hse.facilityId !== state.facilityId) Object.assign(hse, { facilityId: state.facilityId, loadedFor: "", error: "", datasets: {}, runs: [], run: null, runPack: null, carry: [], replay: null, people: new Map(), rowTab: new Map(), peopleFrom: "", fix: null, fixed: new Set(), params: null, review: null });
+    if (!hse.loading && hse.loadedFor !== state.facilityId && !state.scopeLoading) load();
   }
   function switchModule(module) {
     if (module === state.module) return;
@@ -323,8 +323,9 @@
   const needFacility = () => '<section class="panel">' + empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") }) + "</section>";
   function gate() {
     if (!state.facilityId) return needFacility();
-    if (hse.loading && hse.loadedFor !== state.facilityId) return skeletonScreen();
-    if (hse.error && !hse.pack) return '<section class="panel" role="alert">' + empty(hse.error, '<button type="button" class="btn secondary" data-hse-reload>' + html(t("hse.retry")) + "</button>", { icon: "triangle-alert" }) + "</section>";
+    if (hse.error) return '<section class="panel" role="alert">' + empty(hse.error, '<button type="button" class="btn secondary" data-hse-reload>' + html(t("hse.retry")) + "</button>", { icon: "triangle-alert" }) + "</section>";
+    // Until the chosen site's pack, registers and settings are in, a screen has nothing of its own to show.
+    if (hse.loadedFor !== state.facilityId || !hse.pack || !hse.params) return skeletonScreen();
     return null;
   }
   const expiries = () => (hse.run?.findings || []).filter(f => EXPIRY_RULES[f.ruleId] && f.observed?.kind === "expiring")
@@ -398,7 +399,7 @@
     for (const e of list) byDay.set(e.left, (byDay.get(e.left) || 0) + 1);
     const days = Math.min(31, Math.max(28, window + 1)), cells = Array.from({ length: days }, (_, k) => {
       const at = new Date(Date.UTC(y, m - 1, d + k)), label = at.getUTCDate(), n = byDay.get(k) || 0;
-      const text = new Intl.DateTimeFormat(homeLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(at);
+      const text = dayMonth(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate());
       if (!n) return '<span class="cal-day ' + (k === 0 ? "today" : "future") + '" aria-hidden="true">' + label + "</span>";
       const tip = t("hse.cal.tip", { day: text, n: tn("hse.records", n) });
       return '<button type="button" class="cal-day warn" data-hse-warnings data-rove-item tabindex="-1" aria-label="' + html(tip) + '" data-tip="' + html(tip) + '">' + icon("clock", 14) + "<span>" + label + "</span></button>";
@@ -605,7 +606,7 @@
     const pick = target.closest("[data-hse-pick]");
     if (pick) { startUpload(pick.dataset.hsePick); return; }
     if (target.closest("[data-hse-run]")) { runCheck(); return; }
-    if (target.closest("[data-hse-reload]")) { hse.loadedFor = ""; render(); return; }
+    if (target.closest("[data-hse-reload]")) { hse.loadedFor = ""; hse.error = ""; render(); return; }
     if (target.closest("[data-hse-warnings]")) { Object.assign(hse.filter, { severity: "warning", rule: "" }); setPage("hseCheck"); return; }
     if (target.closest("[data-hse-carry]")) { carryRegisters(); return; }
     const byRule = target.closest("[data-hse-rule]");

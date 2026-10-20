@@ -21,6 +21,17 @@ test("preview requires complete installers, pins provenance and keeps updates di
     assert.throws(()=>createManifest(folder,version+"-preview.1",sha,"preview"),/Unexpected release asset/);
   }finally{fs.rmSync(folder,{recursive:true,force:true});}
 });
+test("a Windows-only preview needs no macOS installers and refuses them",()=>{
+  const folder=fixture();try{
+    for(const name of fs.readdirSync(folder).filter(n=>/macOS/.test(n)))fs.rmSync(path.join(folder,name));
+    assert.throws(()=>createManifest(folder,version+"-preview.1",sha,"preview"),/Missing installer: .*macOS/);
+    const manifest=createManifest(folder,version+"-preview.1",sha,"preview",null,{macos:false});
+    assert.deepEqual(manifest.artifacts.map(a=>a.filename).filter(n=>/Setup|macOS/.test(n)),[`IZDAR-Industrial-${pkg.version}-Windows-x64-Setup.exe`]);
+    assert.throws(()=>createManifest(folder,version,sha,"signed",null,{macos:false}),/signed release includes the macOS/);
+    fs.writeFileSync(path.join(folder,`IZDAR-Industrial-${pkg.version}-macOS-universal.dmg`),"synthetic");
+    assert.throws(()=>createManifest(folder,version+"-preview.1",sha,"preview",null,{macos:false}),/Unexpected release asset/);
+  }finally{fs.rmSync(folder,{recursive:true,force:true});}
+});
 test("signed channel requires stable version and both update manifests",()=>{
   const folder=fixture();try{
     assert.throws(()=>createManifest(folder,version,sha,"signed"),/Missing update manifest/);

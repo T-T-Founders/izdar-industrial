@@ -13,10 +13,13 @@ function median(values) {
 
 // Only accepted, finite, non-negative measurements take part in a baseline.
 function compactRows(records) {
-  const out = [];
+  const out = [], codes = new Map();
+  // Compact rows stay cached for whole site histories: rows naming the same source or indicator share one
+  // string instead of each keeping the copy its record was parsed with (equal strings, so nothing else changes).
+  const shared = text => { if (typeof text !== "string") return text; const known = codes.get(text); if (known !== undefined) return known; codes.set(text, text); return text; };
   for (const r of records) {
     if (r.quality === "error" || r.status === "rejected" || typeof r.value_kg !== "number" || !Number.isFinite(r.value_kg) || r.value_kg < 0) continue;
-    out.push([r.source_id, r.indicator, r.observed_at_utc, r.value_kg]);
+    out.push([shared(r.source_id), shared(r.indicator), r.observed_at_utc, r.value_kg]);
   }
   return out;
 }

@@ -46,6 +46,7 @@ const importIndex = require("./import-index-schema-v17.cjs");
 const { migrateRules, verifyRulesSchema } = require("./rules-schema-v18.cjs");
 const { RulesStore } = require("./rules-store.cjs");
 const { compactRows, rowsDigest, computeHistory } = require("./import-history.cjs");
+const { BoundedCache } = require("./bounded-cache.cjs");
 const intake = require("./intake-v4.cjs");
 const gateway = require("./gateway-evidence-v1.cjs");
 const gatewayChain = require("./gateway-chain.cjs");
@@ -65,8 +66,14 @@ const historyCodes = records => Array.isArray(records)
   ? [...new Set(records.map(r => r?.source_id).filter(code => typeof code === "string" && SOURCE_ID.test(code)))].sort() : [];
 // Above this many codes the source pre-filter is skipped (every earlier import is a candidate).
 const HISTORY_FILTER_CODES = 200;
-// Replays and per-import digests kept in memory (an import's compact rows are small).
-const LOCAL_CACHE_LIMIT = 1024, FINGERPRINT_CACHE_LIMIT = 8192;
+// Replays and per-import digests kept in memory. A replay keeps about 270 bytes per replayed record (compact rows
+// and their history summary), so replays are bounded by records as well as by count: 1024 5000-row imports would
+// need about 1.3 GB, beyond the import worker's 1 GB heap. Past the budget, building a history replays the
+// earlier imports that no longer fit (slower, same result).
+const LOCAL_CACHE_LIMIT = 1024, LOCAL_CACHE_RECORDS = 1000000, FINGERPRINT_CACHE_LIMIT = 8192;
+// Compact rows of earlier ledger states (corrections) and source names re-read from intake-v3 files, bounded the same way.
+const ROWS_CACHE_LIMIT = 64, ROWS_CACHE_RECORDS = 200000;
+const localRecords = entry => (entry.value.shape ?? entry.value.rows)?.length ?? 0;
 const remember = (cache, key, value, limit) => {
   cache.delete(key); cache.set(key, value);
   while (cache.size > limit) cache.delete(cache.keys().next().value);
@@ -681,12 +688,17 @@ class LocalStore {
     // fail verification stops the import instead of silently dropping out of (or poisoning) the
     // baseline. Imports with no source in common cannot reach a baseline and are not read.
     const priors = [], sources = [], damaged = [];
-    for (const prior of this._historyCandidates(facility.id, historyCodes(report.records))) {
+    const candidates = this._historyCandidates(facility.id, historyCodes(report.records)), usable = new Map();
+    for (const prior of this._cachedFirst(candidates, c => c.id)) {
       let local = null;
       try { local = this._local(prior.id); } catch { console.warn("IZDAR: import unreadable while building history (import_unreadable)"); }
       // The replay of an earlier import depends on its own screening snapshot (scale_suspect and
       // duplicate_measurement are errors): a snapshot that does not rebuild changes which of its rows count.
-      if (!local?.inputsOk || this._historyFailed(prior.id)) { damaged.push(String(prior.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60)); continue; }
+      usable.set(prior.id, local?.inputsOk && !this._historyFailed(prior.id) ? local : null);
+    }
+    for (const prior of candidates) {
+      const local = usable.get(prior.id);
+      if (!local) { damaged.push(String(prior.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60)); continue; }
       priors.push({ filename: prior.filename, rows: local.rows });
       sources.push({ id: prior.id, head: local.head, sha256: rowsSha(prior.filename, local.rows) });
     }
@@ -707,7 +719,8 @@ class LocalStore {
   _historyFailed(id) {
     try {
       const local = this._local(id);
-      const records = Array.isArray(local.shape) ? local.shape.map(([source_id, indicator, observed_at_utc]) => ({ source_id, indicator, observed_at_utc })) : null;
+      const shape = local.shape ?? local.rows;
+      const records = Array.isArray(shape) ? shape.map(([source_id, indicator, observed_at_utc]) => ({ source_id, indicator, observed_at_utc })) : null;
       const key = this._verdictKey(id, this._epoch(), records), hit = this._snapshotCache?.get(id);
       if (hit?.key === key) return hit.failed;
       const failed = !records || !this._historyReproducible(id, records);
@@ -868,7 +881,7 @@ class LocalStore {
   }
   _local(id) {
     const { key } = this._fingerprintKey(id);
-    this._localCache ??= new Map();
+    this._localCache ??= new BoundedCache(LOCAL_CACHE_LIMIT, LOCAL_CACHE_RECORDS, localRecords);
     const hit = this._localCache.get(id);
     if (hit?.key === key) { remember(this._localCache, id, hit, LOCAL_CACHE_LIMIT); return hit.value; }
     const fp = this._fingerprintFresh(id);
@@ -933,10 +946,11 @@ class LocalStore {
       timeline: JSON.stringify(recalculated.timeline) === JSON.stringify(saved.timeline),
     };
     const inputsOk = checks.inputs && checks.file_sha256 && checks.canonical_source && checks.remediation_chain && Array.isArray(recalculated.records);
-    return { checks, inputsOk, head: original.remediation_head || GENESIS, legacy: Boolean(legacy),
-      rows: Array.isArray(recalculated.records) ? compactRows(recalculated.records) : null,
+    const rows = Array.isArray(recalculated.records) ? compactRows(recalculated.records) : null;
+    return { checks, inputsOk, head: original.remediation_head || GENESIS, legacy: Boolean(legacy), rows,
       // What a screening history is keyed on (source, indicator, time), as the inputs give it: never from stored results.
-      shape: Array.isArray(recalculated.records) ? recalculated.records.map(r => [r.source_id, r.indicator, r.observed_at_utc]) : null };
+      // When every record became a compact row (in order), those are its first three columns and are not kept twice.
+      shape: rows && rows.length !== recalculated.records.length ? recalculated.records.map(r => [r.source_id, r.indicator, r.observed_at_utc]) : null };
   }
   // An earlier import as it stood when `head` was its ledger tail: the ledger is replayed up to there.
   _rowsAt(id, head) {
@@ -945,15 +959,26 @@ class LocalStore {
     if (head === local.head) return local.rows;
     const events = this.remediationHistory(id), end = events.findIndex(e => e.hash === head);
     if (end < 0 && head !== GENESIS) return null;
-    this._rowsCache ??= new Map();
+    this._rowsCache ??= new BoundedCache(ROWS_CACHE_LIMIT, ROWS_CACHE_RECORDS, rows => rows.length);
     const key = local.key + "|" + head, hit = this._rowsCache.get(key);
     if (hit) return hit;
     const original = selectOne(this.db, "SELECT * FROM imports WHERE id=?", [id]);
     const facility = selectOne(this.db, "SELECT code FROM facilities WHERE id=?", [original.facility_id]);
     let rows = null;
     try { rows = compactRows(this._replayRow(original, facility.code, events.slice(0, end + 1)).records); } catch { rows = null; }
-    if (rows) { this._rowsCache.set(key, rows); if (this._rowsCache.size > 64) this._rowsCache.delete(this._rowsCache.keys().next().value); }
+    if (rows) this._rowsCache.set(key, rows);
     return rows;
+  }
+  /**
+   * `items` with the imports whose replay is still cached first (otherwise in the same order). Reading a site
+   * history in one fixed order when it is larger than the replay cache would drop each replay just before it is
+   * needed again (every one replayed on every import); this way only those that do not fit are. Callers put
+   * what they read back in their own order, so no result depends on this one.
+   */
+  _cachedFirst(items, idOf) {
+    const cache = this._localCache;
+    if (!cache?.size) return items;
+    return [...items].sort((a, b) => Number(cache.has(idOf(b))) - Number(cache.has(idOf(a))));
   }
   /** Rebuilds the stored screening history from the exact earlier states it names. */
   _historyReproducible(id, replayed = null) {
@@ -971,7 +996,7 @@ class LocalStore {
     // a damaged import of other sources neither stops this check nor cascades to later imports.
     const candidates = this._historyCandidates(original.facility_id, historyCodes(records));
     const relevant = new Set(candidates.map(c => c.id));
-    const seen = new Set(), priors = [];
+    const seen = new Set(), named = [];
     for (const s of sources) {
       if (!s || typeof s.id !== "string" || typeof s.head !== "string" || typeof s.sha256 !== "string" || seen.has(s.id) || s.id === id) return false;
       seen.add(s.id);
@@ -979,11 +1004,16 @@ class LocalStore {
       if (!prior || prior.facility_id !== original.facility_id) return false;
       // Recorded before the source filter existed (every earlier import): no row of it can matter.
       if (!relevant.has(s.id)) continue;
+      named.push({ ...s, filename: prior.filename });
+    }
+    const rowsOf = new Map();
+    for (const s of this._cachedFirst(named, s => s.id)) {
       let rows = null;
       try { rows = this._rowsAt(s.id, s.head); } catch { rows = null; }
-      if (!rows || rowsSha(prior.filename, rows) !== s.sha256) return false;
-      priors.push({ filename: prior.filename, rows });
+      if (!rows || rowsSha(s.filename, rows) !== s.sha256) return false;
+      rowsOf.set(s.id, rows);
     }
+    const priors = named.map(s => ({ filename: s.filename, rows: rowsOf.get(s.id) }));
     // Nothing earlier that shares a source may be missing from the history the import was screened with.
     for (const earlier of candidates)
       if (earlier.created_at < original.created_at && earlier.id !== id && !seen.has(earlier.id)) return false;
@@ -1160,7 +1190,7 @@ class LocalStore {
    * name as the code.
    */
   _sourceRegistry(facility, codes) {
-    this._sourceNameCache ??= new Map();
+    this._sourceNameCache ??= new BoundedCache(LOCAL_CACHE_LIMIT, ROWS_CACHE_RECORDS, names => names?.length ?? 0);
     const registry = new Map();
     // Only the codes of the file being checked matter; other imports are skipped without parsing.
     const relevant = text => codes.some(code => String(text).includes('"source_id":' + JSON.stringify(code)));

@@ -12,6 +12,11 @@ on:
         required: false
         default: ''
         type: string
+      macos:
+        description: 'Also build the macOS installers (macOS runners cost 10x; off while macOS is not distributed)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -61,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.macos && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 30 }}
     env:
@@ -139,6 +144,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ inputs.tag }}
       RELEASE_SUMMARY: ${{ inputs.summary }}
+      IZDAR_RELEASE_MACOS: ${{ inputs.macos }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -161,11 +167,11 @@ jobs:
           IZDAR Industrial Desktop $RELEASE_TAG — preview без цифровой подписи.
 
           Windows: скачайте файл *-Windows-x64-Setup.exe.
-          macOS Intel / Apple Silicon: скачайте *-macOS-universal.dmg или ZIP.
+          $( [ "$IZDAR_RELEASE_MACOS" = "true" ] && echo "macOS Intel / Apple Silicon: скачайте *-macOS-universal.dmg или ZIP." || echo "macOS: в этой preview-версии сборки для macOS нет." )
           Шлюз: IZDAR-Gateway-*.pyz требует Python 3.11+. Desktop работает без Python.
           Состав зависимостей: desktop-sbom.cdx.json (npm runtime/build, не полный бинарный SBOM ОС).
 
-          Автоматические обновления отключены. ОС может показывать предупреждение о неизвестном издателе. Эти файлы не имеют Authenticode / Apple notarization; SHA-256 не заменяет подпись.
+          Автоматические обновления отключены. ОС может показывать предупреждение о неизвестном издателе. Эти файлы не имеют Authenticode$( [ "$IZDAR_RELEASE_MACOS" = "true" ] && echo " / Apple notarization" ); SHA-256 не заменяет подпись.
 
           Исходный код: https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA
           Сборка: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
