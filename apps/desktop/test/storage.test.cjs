@@ -87,7 +87,7 @@ test("organizations are isolated by selected facility and backups are separate",
     assert.ok((await fs.readFile(backupFile)).subarray(0, 15).toString().startsWith("SQLite format"));
     const files = await fs.readdir(path.join(folder, "backups"));
     assert.ok(files.some(name => name.startsWith("backup-")));
-    assert.equal(SCHEMA_VERSION, 19);
+    assert.equal(SCHEMA_VERSION, 20);
     await db.close();
   } finally { await fs.rm(folder, { recursive: true, force: true }); }
 });

@@ -28,8 +28,10 @@ class IntakeHub {
     if (status === 'removed' && this.active && this.store.hub.job(this.active).folder_id === id) throw Error('hub.busy');
     return this.store.hub.setFolder(facilityId, id, status);
   }
-  status(facilityId, page = 0) {
-    return { ...this.store.hub.list(facilityId, page), folders: this.store.hub.folders(facilityId).map(f => ({ ...f, error: this.errors.get(f.id) || null })), running: Boolean(this.timer), error: this.globalError || null };
+  async status(facilityId, page = 0) {
+    const result = this.store.hub.list(facilityId, page);
+    result.jobs = await this.worker.run('profiles.decorateJobs',[facilityId,result.jobs.map(job => job.id)]);
+    return { ...result, folders: this.store.hub.folders(facilityId).map(f => ({ ...f, error: this.errors.get(f.id) || null })), running: Boolean(this.timer), error: this.globalError || null };
   }
   tick() {
     if (this.stopped) return Promise.resolve();

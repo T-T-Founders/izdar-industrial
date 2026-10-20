@@ -22,12 +22,14 @@ const OPERATIONS = Object.freeze({
   importCsv: true, importMapped: true, importGateway: true, remediateRow: true,
   verifyImport: false, getImport: false, previewIntake: false, previewMapping: false, previewGateway: false,
   "hub.process": true, "hub.commit": true,
+  "profiles.save": true, "profiles.validate": false, "profiles.preview": false,
+  "profiles.list": false, "profiles.get": false, "profiles.history": false, "profiles.decorateJobs": false,
   // Rule-pack engine (rules-store.cjs, called as store.rules.<name>): storing a table, running, correcting; replay and export read only.
   "rules.installPack": true, "rules.addDataset": true, "rules.carryDataset": true, "rules.run": true, "rules.addCorrections": true,
   "rules.previewDataset": false, "rules.getDatasetRows": false, "rules.getRun": false, "rules.replayRun": false, "rules.exportRunXlsx": false,
 });
 // The object that serves an operation: "rules.<name>" belongs to the rules store, every other name to the LocalStore.
-const handlerOf = (store, operation) => operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : operation.startsWith("hub.") ? [store.hub, operation.slice(4)] : [store, operation];
+const handlerOf = (store, operation) => operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : operation.startsWith("profiles.") ? [store.profiles, operation.slice(9)] : operation.startsWith("hub.") ? [store.hub, operation.slice(4)] : [store, operation];
 
 class ImportWorker {
   /** @param options.username operator name recorded with corrections (the demo's synthetic operator), else the OS login */

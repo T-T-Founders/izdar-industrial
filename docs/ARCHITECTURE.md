@@ -8,7 +8,9 @@ the existing import/conversion/validation worker and historical hashes; queue
 completion and import creation commit atomically. No service, network collector,
 API synchronization or automatic correction/approval is introduced. See
 [Industrial Data Hub](INDUSTRIAL_DATA_HUB.md) for state transitions, trust boundaries
-and capacity limits, and [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
+and capacity limits. [Named import profiles](NAMED_IMPORT_PROFILES.md) add schema 20
+with immutable facility-scoped mapping revisions and import-use provenance, using
+format-v1 exact recognition and the existing intake worker. See [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
 
 ## Current architecture — 1.0 engineering preview
 

@@ -22,7 +22,8 @@
     if (!facility || loading || state.scopeLoading) return;
     const scope = facility, request = generation; loading = true;
     try {
-      const result = await api.hubStatus(scope, page);
+      const [result, profiles] = await Promise.all([api.hubStatus(scope, page), api.profileList(scope)]);
+      result.profiles = profiles;
       if (state.facilityId !== scope || generation !== request) return;
       const changed = JSON.stringify(data) !== JSON.stringify(result);
       data = result; page = result.page;
@@ -41,14 +42,14 @@
       (data.folders.length ? data.folders.map(f => '<article class="hub-folder"><strong>' + html(f.path) + '</strong><p>' + html(label('state.' + f.state)) + '</p>' + (f.error ? '<p role="alert">' + html(errorText(f.error, label('folderUnavailable'))) + '</p>' : '') +
         '<div class="inline-form">' + button(f.state === 'active' ? 'pause' : 'resume', 'data-hub-folder="' + html(f.id) + '" data-hub-state="' + (f.state === 'active' ? 'paused' : 'active') + '"') + button('remove', 'data-hub-folder="' + html(f.id) + '" data-hub-state="removed"') + '</div></article>').join('') : '<p>' + html(label('noFolders')) + '</p>') + '</section>';
     const counts = '<p class="hub-counts">' + data.counts.map(c => html(label('state.' + c.state) + ': ' + fmt(c.n))).join(' · ') + '</p>';
-    const rows = data.jobs.map(job => '<tr><td><strong>' + html(job.filename) + '</strong><small class="muted">' + html(date(job.created_at)) + '</small>' + (job.kind === 'changed_source' ? '<small>' + html(label('changedSource')) + '</small>' : '') + '</td><td>' + html(label('state.' + job.state)) + '<small class="muted">' + html(reasonText(job.reason)) + '</small></td><td><div class="hub-job-actions">' +
+    const rows = data.jobs.map(job => '<tr><td><strong>' + html(job.filename) + '</strong><small class="muted">' + html(date(job.created_at)) + '</small>' + (job.kind === 'changed_source' ? '<small>' + html(label('changedSource')) + '</small>' : '') + '</td><td>' + html(label('state.' + job.state)) + '<small class="muted">' + html(reasonText(job.reason)) + '</small>' + (job.profile_use ? '<small>' + html(job.profile_use.name + ' · ' + job.profile_use.sequence) + '</small>' : '') + '</td><td><div class="hub-job-actions">' +
       (job.import_id ? '<button type="button" class="btn secondary" data-open="' + html(job.import_id) + '">' + html(label('open')) + '</button>' : '') +
       (job.state === 'needs_review' ? button('review', 'data-hub-review="' + html(job.id) + '"') : '') + (job.state === 'failed' ? button('retry', 'data-hub-action="retry" data-hub-job="' + html(job.id) + '"') : '') +
-      (['pending', 'needs_review', 'failed'].includes(job.state) ? button('cancel', 'data-hub-action="cancel" data-hub-job="' + html(job.id) + '"') : '') + button('history', 'data-hub-history="' + html(job.id) + '"') + '</div>' + techDetails([[label('sourceHash'), job.sha256]]) + '</td></tr>').join('');
+      (['pending', 'needs_review', 'failed'].includes(job.state) ? button('cancel', 'data-hub-action="cancel" data-hub-job="' + html(job.id) + '"') : '') + '<button type="button" class="btn secondary" data-profile-job="' + html(job.id) + '">' + html(t('profile.fromFile')) + '</button>' + button('history', 'data-hub-history="' + html(job.id) + '"') + '</div>' + techDetails([[label('sourceHash'), job.sha256]]) + '</td></tr>').join('');
     const queue = '<section class="panel"><h2>' + html(label('queue')) + '</h2>' + counts + '<p class="note">' + html(label('completedNote')) + '</p>' + (rows ? '<div class="table-wrap"><table><thead><tr><th>' + html(t('col.file')) + '</th><th>' + html(t('col.status')) + '</th><th>' + html(label('actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p>' + html(label('noJobs')) + '</p>') +
       '<div class="inline-form">' + button('back', 'data-hub-page="prev"', page === 0) + '<span>' + fmt(page + 1) + ' / ' + fmt(Math.max(1, Math.ceil(data.count / 25))) + '</span>' + button('next', 'data-hub-page="next"', (page + 1) * 25 >= data.count) + '</div><p class="note">' + html(label('capacityNote')) + ' ' + html(fmt(data.capacity.active) + '/' + data.capacity.limits.active + ' · ' + fmt(data.capacity.bytes / 1048576) + '/' + data.capacity.limits.bytes / 1048576 + ' MiB') + '</p></section>';
     const audit = history ? '<section class="panel"><h2>' + html(label('history')) + '</h2><p class="note">' + html(label('attribution')) + '</p><ol>' + history.map(e => '<li>' + html(e.sequence + ' · ' + date(e.created_at) + ' · ' + e.actor + ' · ' + label('state.' + e.state) + ' · ' + reasonText(e.reason)) + '</li>').join('') + '</ol></section>' : '';
-    return intro + (data.error ? '<p role="alert">' + html(errorText(data.error, label('processingFailed'))) + '</p>' : '') + folders + queue + audit;
+    return intro + window.ImportProfiles.view(data.profiles) + (data.error ? '<p role="alert">' + html(errorText(data.error, label('processingFailed'))) + '</p>' : '') + folders + queue + audit;
   }
   document.addEventListener('click', async event => {
     const target = event.target.closest('[id^="hub-"],[data-hub-folder],[data-hub-review],[data-hub-action],[data-hub-history],[data-hub-page]');

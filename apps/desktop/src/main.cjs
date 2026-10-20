@@ -239,7 +239,11 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:readingHistory", guarded((importId, rows) => localStore.readingHistory(importId, rows)));
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
-  const reviewOf = async (token, entry, sheet = null) => ({ token, ...await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, sheet]) });
+  const reviewOf = async (token, entry, sheet = null) => {
+    const review = await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, sheet, { skipProfiles: Boolean(entry.profileEditor) }]);
+    entry.profileRevisionId = review.profile_recognition.revision_id;
+    return { token, ...review, queue_job_id: entry.jobId || null, profile_editor: entry.profileEditor || null };
+  };
   let picking = false;
   ipcMain.handle("izdar:pickImport", guarded(async facilityId => {
     localStore._facilityForIntake(facilityId);
@@ -263,7 +267,7 @@ function bindDesktopApi() {
     pending.clear();
     const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
     const review = await reviewOf(randomUUID(), entry);
-    if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping]) };
+    if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping, { profileRevisionId: entry.profileRevisionId, profileMode: "automatic" }]) };
     pending.clear(); pending.set(review.token, entry);
     return { review };
   }
@@ -291,12 +295,13 @@ function bindDesktopApi() {
   }));
   ipcMain.handle("izdar:commitImport", guarded(async (token, mapping) => {
     const entry = pendingEntry(token);
+    if (entry.profileEditor) throw Error("profile.invalidRequest");
     let imported;
     if (entry.jobId) {
-      const result = await tracked("hub.commit", [entry.jobId, mapping]);
+      const result = await tracked("hub.commit", [entry.jobId, mapping, entry.profileRevisionId]);
       if (!result.import_id) throw Error(localStore.hub.job(entry.jobId, entry.facilityId).reason);
       imported = await importWorker.run("getImport", [result.import_id]);
-    } else imported = await tracked("importMapped", [entry.facilityId, entry.filename, entry.bytes, mapping]);
+    } else imported = await tracked("importMapped", [entry.facilityId, entry.filename, entry.bytes, mapping, { profileRevisionId: entry.profileRevisionId }]);
     pending.delete(token);
     return imported;
   }));
@@ -310,6 +315,23 @@ function bindDesktopApi() {
       const entry = { facilityId: job.facility_id, filename: job.filename, bytes: job.source_bytes, jobId: job.id, expires: Date.now() + 300000 };
       const review = await reviewOf(randomUUID(), entry);
       pending.clear(); pending.set(review.token, entry); return review;
+    },
+  });
+  require("./profile-ipc.cjs").bindProfileIpc(ipcMain, guardedVariadic, localStore, importWorker, {
+    entry: pendingEntry, release: token => pending.delete(token),
+    open: async (job, profile) => {
+      const editor = { profile_id: profile?.profile_id || null, expected: profile?.id || null,
+        name: profile?.name || "", filename_prefix: profile?.filename_prefix || "", enabled: Boolean(profile?.enabled), reason: "" };
+      const entry = { facilityId: job.facility_id, filename: job.filename, bytes: job.source_bytes, jobId: job.id, profileEditor: editor, expires: Date.now() + 300000 };
+      const token = randomUUID(), review = { token,
+        ...await importWorker.run("profiles.preview", [entry.facilityId, entry.jobId, profile?.profile_id || null]),
+        queue_job_id: job.id, profile_editor: editor };
+      pending.clear(); pending.set(token,entry); return review;
+    },
+    apply: async (token, entry, revision) => {
+      const review = await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, null, { selected: revision }]);
+      entry.profileRevisionId = review.profile_recognition.revision_id;
+      return { token, ...review, queue_job_id: entry.jobId || null };
     },
   });
   ipcMain.handle("izdar:exportPek", guarded(async (id,format) => {

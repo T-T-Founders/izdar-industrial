@@ -69,7 +69,7 @@ for (const collision of [false, true])
       db.close();
     }
     s = await LocalStore.open(dir);
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 19);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 20);
     assert.deepEqual(s.getImport(x.importedReport.id), before);
     assert.deepEqual(await s.core.getCoreRun(x.run.id), run);
     assert.deepEqual(await s.core.verifyCoreClosure(x.period.id), closure);
@@ -117,6 +117,6 @@ test("missing report append-only guard fails closed without migrations or source
   await s.close();
   await assert.rejects(LocalStore.open(dir), /report.schemaMismatch/);
   const db = new DatabaseSync(path.join(dir, "izdar-data.sqlite"));
-  assert.equal(db.prepare("PRAGMA user_version").get().user_version, 19);
+  assert.equal(db.prepare("PRAGMA user_version").get().user_version, 20);
   db.close();
 });

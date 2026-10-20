@@ -10,6 +10,7 @@ on:
       - 'apps/desktop/ui/**'
       - 'apps/desktop/test/**'
       - 'apps/desktop/scripts/smoke-hub.cjs'
+      - 'apps/desktop/scripts/smoke-profiles.cjs'
       - 'apps/desktop/scripts/bench-hub.cjs'
       - '.github/workflows/ci-data-hub.yml'
       - '.nvmrc'
@@ -42,13 +43,15 @@ jobs:
         run: npm --prefix apps/desktop ci --prefer-offline --no-audit --no-fund
       - name: Queue, paths, schema upgrades, IPC, security and localization
         working-directory: apps/desktop
-        run: node --test test/hub*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
+        run: node --test test/hub*.test.cjs test/profiles*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
       - name: Syntax and frozen migration/archive guards
         run: |
           npm --prefix apps/desktop run check
           python scripts/check-archive-imports.py
           python scripts/check-migration-manifest.py
       - name: Real Electron workflow without packaging
-        run: node apps/desktop/scripts/smoke-hub.cjs
+        run: |
+          node apps/desktop/scripts/smoke-hub.cjs
+          node apps/desktop/scripts/smoke-profiles.cjs
       - name: Reproducible 50-file synthetic workload
         run: node apps/desktop/scripts/bench-hub.cjs

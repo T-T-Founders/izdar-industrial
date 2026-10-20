@@ -114,7 +114,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules|hub)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules|hub|profile)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -1126,11 +1126,11 @@ function intakeView() {
     '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + icon("triangle-alert", 16) + "<span>" + html(errorText(preview.error, t("intake.previewFailed"))) + "</span></p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
       preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
-  return '<form id="intake-form" class="panel">' + wizard("intake", w, [
+  return '<form id="intake-form" class="panel">' + (window.ImportProfiles?.fields(r) || '') + (window.ImportProfiles?.banner(r) || '') + wizard("intake", w, [
     { title: t("wizard.intake.file"), body: file }, { title: t("wizard.intake.columns"), body: columns },
     { title: t("wizard.intake.zone"), body: zone }, { title: t("wizard.intake.check"), body: check },
   ], { skip: showZone ? [] : [3], cancel: '<button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + "</button>",
-    finish: '<button class="btn primary" type="submit">' + html(t("intake.load")) + "</button>" }) + "</form>";
+    finish: '<button class="btn primary" type="submit">' + html(t(r.profile_editor ? "profile.save" : "intake.load")) + "</button>" }) + "</form>";
 }
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
@@ -1138,7 +1138,7 @@ async function refreshIntakePreview() {
   let preview;
   try { preview = await api.previewMapping(r.token, r.mapping); }
   catch (error) { preview = { rows: [], error: errorText(error, t("intake.previewFailed")) }; }
-  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
+  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; r.profile_validation = null; render(); }
 }
 
 /** Настройки (19.4): company and sites, thresholds, backup, appearance and the trial mode, each in its own card. */
@@ -2111,6 +2111,7 @@ document.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.target, r = state.intake;
     if (!r || form.dataset.pending) return;
+    if (r.profile_editor) { await window.ImportProfiles.save(r, form); return; }
     const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
     const sameContext = contextGuard();
     const current = () => sameContext() && sequence === reloadSequence;
@@ -2241,7 +2242,7 @@ document.addEventListener("change", async event => {
     $("#intake-form")?.setAttribute("data-preview-busy", "true");
     try {
       const review = await api.reviewSheet(r.token, Number(target.value));
-      if (state.intake === r && version === intakePreviewVersion) { state.intake = review; render(); }
+      if (state.intake === r && version === intakePreviewVersion) { state.intake = { ...review, profile_editor: r.profile_editor || null, queue_job_id: r.queue_job_id || null }; render(); }
     } catch (error) {
       $("#intake-form")?.removeAttribute("data-preview-busy");
       if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true);

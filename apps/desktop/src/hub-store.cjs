@@ -140,7 +140,7 @@ class HubStore {
     if (job.sha256 !== sha || job.state !== 'processing') throw Error('hub.integrityMismatch');
   }
   complete(id, importId, reason) { this._append('job', id, 'completed', reason, importId); }
-  async process(id, mapping = null, confirmed = false) {
+  async process(id, mapping = null, confirmed = false, profileRevisionId = null) {
     let job = this.job(id, null, true);
     if (confirmed ? job.state !== 'needs_review' : job.state !== 'pending') throw Error('hub.busy');
     if (this.folder(job.folder_id).state !== 'active') throw Error('hub.folderPaused');
@@ -163,8 +163,9 @@ class HubStore {
           return { id, state: 'needs_review' };
         }
         mapping = preview.mapping;
+        profileRevisionId = preview.profile_recognition.revision_id;
       }
-      const report = await this.store.importMapped(job.facility_id, job.filename, job.source_bytes, mapping, { queueJobId: id, holdOverlaps: !confirmed });
+      const report = await this.store.importMapped(job.facility_id, job.filename, job.source_bytes, mapping, { queueJobId: id, holdOverlaps: !confirmed, profileRevisionId, profileMode: confirmed ? "confirmed" : "automatic" });
       return { id, import_id: report.id };
     } catch (error) {
       const message = String(error?.message || error), reason = userFacing(message) ? message.slice(0, 500) : 'hub.processingFailed';
@@ -177,6 +178,6 @@ class HubStore {
   async interrupted(id) {
     return this.store._mutate(() => { if (this.job(id).state === 'processing') this._append('job', id, 'failed', 'hub.processingFailed'); });
   }
-  commit(id, mapping) { return this.process(id, mapping, true); }
+  commit(id, mapping, profileRevisionId = null) { return this.process(id, mapping, true, profileRevisionId); }
 }
 module.exports = { HubStore, LIMITS, digest, GENESIS };

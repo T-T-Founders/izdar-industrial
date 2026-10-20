@@ -96,8 +96,8 @@ The JSON output includes the full result and measurement boundaries.
 
 ### Remaining development order
 
-1. **Next slice:** named/editable, facility-scoped import profiles and deterministic
-   recognition, using the existing confirmed layouts rather than another converter.
+1. **Implemented in slice 2 below:** named/editable, facility-scoped import profiles
+   and deterministic recognition, using the existing converter.
 2. Measurement history/monitoring with explicit quantity semantics, units,
    duplicate exclusion, gaps and configured internal screens.
 3. Operational issue register, explicit review decisions and audited correction links.
@@ -106,3 +106,36 @@ The JSON output includes the full result and measurement boundaries.
 
 The 50-file intake test is not the full monitoring/issue-register/readiness
 acceptance scenario. Those functions are not implemented by this PR.
+
+
+## 2026-10-20 — Slice 2: named profiles and deterministic recognition
+
+Continues `feat/industrial-data-hub` / Draft PR #93 from `8babe72`. Before coding,
+queue storage limits and duplicate snapshot storage were reviewed and an
+[evidence-first retention proposal](DATA_HUB_RETENTION_PROPOSAL.md) documented.
+No deletion or archival implementation is enabled.
+
+Implemented named, editable, facility-scoped CSV/XLSX mapping profiles using the
+existing wizard. Validation/save creates no import or quality approval. Automatic
+reuse is explicitly enabled; only one exact format-v1 match is eligible. Ambiguous
+matches, changed structure, disabled/unmatched formats and existing content-review
+warnings require confirmation. A changed captured source can explicitly validate
+a new profile revision. Old imports retain their original revision/use evidence.
+
+Schema 20 adds immutable profile roots, chained revisions and import-use links.
+Validation and parsing stay in the import worker. Original hashes, contracts,
+source-row mappings, archived algorithms and schema 19 are unchanged. New uses
+commit atomically with import/queue completion. Profile counts, revision counts
+and serialized definition sizes are bounded. See the [profile contract and limits](NAMED_IMPORT_PROFILES.md).
+
+Local acceptance: 870 Desktop tests pass with zero failures/skips, including
+18 focused profile tests. The real Electron profile workflow passes creation,
+validation/save without import, automatic reuse, rename/disable/history, ambiguity
+resolution, escaping, RU/KK/EN, keyboard focus, 200% zoom and facility isolation.
+Syntax, 59-file archive closure, 12 frozen Alembic revisions and pinned-Node
+cross-engine replay/converter parity pass. Every schema 1–19 upgrades; populated
+schema-19 queue snapshots and correction ledgers remain unchanged after upgrade.
+Profile verification and parsing use the existing worker. Final cross-PR checks
+and exact-head CI are recorded in PR #93. No Windows packaging, merge or release is performed.
+The next functional slice is measurement history/monitoring. Operational issues,
+period readiness and gateway queue handoff remain outstanding.

@@ -1,6 +1,7 @@
 # Industrial Data Hub — approved-folder intake
 
-This is the first functional slice of the IZDAR 1.2 assignment. It adds opt-in
+This is the approved-folder intake slice of the IZDAR 1.2 assignment.
+The second slice adds [named profiles](NAMED_IMPORT_PROFILES.md) in the same Draft PR. It adds opt-in
 CSV/XLSX intake while Desktop runs, not a persistent collection service. It does
 not change the application version or publish a release.
 
@@ -114,13 +115,15 @@ and visible as errors. At capacity,
 originals remain in place and discovery can resume after active work drains.
 Completed/cancelled snapshots still consume retained-byte/job capacity. **There
 is no retention/reclamation mechanism in this slice**; reaching either retained
-limit requires a separately reviewed retention/archive design. Never delete rows
+limit requires a separately reviewed retention/archive design. See the
+[evidence-preserving proposal](DATA_HUB_RETENTION_PROPOSAL.md). Never delete rows
 or weaken append-only guards to work around it. Native filesystem failures and
 parser errors are visible; the queue does not fabricate replacement values.
 
 New queue work does not automatically bind accounting periods, finalize reports,
 resolve findings, approve calculations, or correct observations. Existing
-remembered site layouts are reused; editable/named import profiles are future work.
+remembered site layouts are reused; named, editable mapping profiles now extend
+this workflow through [immutable profile revisions](NAMED_IMPORT_PROFILES.md).
 Gateway JSON remains on the existing explicit evidence-import path. No Desktop
 industrial network access, equipment writes, API/Web synchronization or government
 submission/signing is introduced.

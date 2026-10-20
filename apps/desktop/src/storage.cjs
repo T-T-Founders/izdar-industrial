@@ -40,7 +40,9 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 19;
+const SCHEMA_VERSION = 20;
+const { ImportProfiles } = require("./import-profiles.cjs");
+const { migrateProfiles, verifyProfiles } = require("./profile-schema-v20.cjs");
 const { migrateHub, verifyHubSchema } = require("./hub-schema-v19.cjs");
 const { HubStore } = require("./hub-store.cjs");
 const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
@@ -276,6 +278,7 @@ class LocalStore {
     this.home = new HomeSummary(this);
     this.rules = new RulesStore(this);
     this.hub = new HubStore(this);
+    this.profiles = new ImportProfiles(this);
     // The import worker takes the write lock at BEGIN (its connection is not the one the main process writes on).
     this.beginSql = "BEGIN TRANSACTION";
   }
@@ -499,6 +502,10 @@ class LocalStore {
       try { migrateHub(db); } catch (error) { db.close(); throw error; }
     }
     try { verifyHubSchema(db); } catch (error) { db.close(); throw error; }
+    if (version < 20) {
+      try { migrateProfiles(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyProfiles(db); } catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -1205,11 +1212,33 @@ class LocalStore {
       .map(({ key, name, code }) => ({ key, name, code, known: [...registry.get(code).values()].slice(0, 10) }));
   }
   /** Reads any reasonable CSV/XLSX and proposes a column mapping; nothing is stored. */
-  previewIntake(facilityId, filename, bytes, sheet = null) {
+  previewIntake(facilityId, filename, bytes, sheet = null, { skipProfiles = false, selected = null } = {}) {
     checkedFilename(filename);
     const facility = this._facilityForIntake(facilityId);
     const source = readIntakeSource(bytes, filename);
-    const proposal = intake.suggest(source, facility.code, rememberedLayouts(facility), sheet);
+    let recognition = skipProfiles ? { state: "none", selected: null, candidates: [] } : this.profiles.recognize(facilityId, filename, source, sheet, selected);
+    const proposal = intake.suggest(source, facility.code, recognition.selected ? [this.profiles.layout(recognition.selected, source)] : rememberedLayouts(facility), recognition.selected ? JSON.parse(recognition.selected.mapping_json).sheet : sheet);
+    if (recognition.selected && proposal.mapping.header_row !== JSON.parse(recognition.selected.mapping_json).header_row) {
+      // A new competing table must not move an approved profile to another header silently.
+      recognition = { state: "changed", selected: null, candidates: [] };
+    }
+    if (recognition.selected) {
+      const saved = JSON.parse(recognition.selected.mapping_json);
+      proposal.mapping.source_map = { ...(saved.source_map || {}) };
+      proposal.mapping.excluded_sheets = saved.excluded_sheets;
+      proposal.sourceCollisions = intake.sourceCollisions(intake.sourceIdentities(source, proposal.mapping));
+      if (!proposal.sourceCollisions.length) {
+        proposal.notes = proposal.notes.filter(n => n.code !== "source_collision");
+        proposal.reasons = proposal.reasons.filter(reason => reason !== "source_collision");
+        proposal.needsReview = proposal.reasons.length > 0;
+      }
+    }
+    if (["ambiguous", "changed"].includes(recognition.state)) {
+      proposal.reasons.push("profile_" + recognition.state); proposal.needsReview = true;
+    }
+    proposal.profile_recognition = { state: recognition.state, revision_id: recognition.selected?.id || null,
+      name: recognition.selected?.name || null, sequence: recognition.selected?.sequence || null,
+      candidates: recognition.candidates.map(r => ({ id: r.id, name: r.name, sequence: r.sequence })) };
     // A name this site's operator already gave a code keeps it; a name that would join another
     // source's code is never merged silently: the operator decides (source_map).
     const identities = intake.sourceIdentities(source, proposal.mapping), registry = this._sourceRegistry(facility, identities.map(s => s.code));
@@ -1236,7 +1265,7 @@ class LocalStore {
       return { rows: rows.slice(0, 5), skipped, error };
     } catch (error) { return { rows: [], skipped: [], error: userFacing(String(error?.message || error)) ? error.message : "Неверный запрос" }; }
   }
-  async importMapped(facilityId, filename, originalBytes, mapping, { queueJobId = null, holdOverlaps = false } = {}) {
+  async importMapped(facilityId, filename, originalBytes, mapping, { queueJobId = null, holdOverlaps = false, profileRevisionId = null, profileMode = "confirmed" } = {}) {
     checkedFilename(filename);
     const code = this._facilityForIntake(facilityId).code;
     const source = readIntakeSource(originalBytes, filename);
@@ -1280,6 +1309,7 @@ class LocalStore {
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
       // Queue completion and the original import commit together, including their evidence link.
+      if (profileRevisionId) this.profiles.bind(id, profileRevisionId, facilityId, sha256, JSON.parse(stored), profileMode);
       if (queueJobId) this.hub.complete(queueJobId, id, "imported");
       this._stage("verifying");
       return this.getImport(id);
