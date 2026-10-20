@@ -79,13 +79,13 @@ async function baseline(folder) {
 // ---- statement faults ---------------------------------------------------------------------------
 const INJECTED = "injected statement failure";
 /**
- * Wraps run/exec/prepare of `target` (a DiskDatabase or its prototype): call `at` fails, before the statement
+ * Wraps run/exec/prepare/all of `target` (a DiskDatabase or its prototype): call `at` fails, before the statement
  * runs ("before") or after it ran ("after", statements that change the database only).
  */
 function inject(target, at, mode = "before", seen = null) {
   let count = 0, writes = 0;
   const originals = {};
-  for (const name of ["run", "exec", "prepare"]) {
+  for (const name of ["run", "exec", "prepare", "all"]) {
     originals[name] = Object.prototype.hasOwnProperty.call(target, name) ? target[name] : undefined;
     const call = target[name];
     target[name] = function(...args) {
@@ -139,7 +139,7 @@ async function assertUpgraded(folder, label, imports) {
   const store = await LocalStore.open(folder);
   try {
     assert.deepEqual(temporaries(folder), [], label + ": no temporary file is left");
-    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 16, label);
+    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 18, label);
     const list = store.imports();
     assert.equal(list.length, imports, label + ": every import is kept");
     for (const item of list) assert.equal(store.verifyImport(item.id).status, "verified", label + ": " + item.dataset.filename);

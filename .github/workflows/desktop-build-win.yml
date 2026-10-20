@@ -1,0 +1,174 @@
+name: Desktop Windows build (unsigned QA)
+
+# Unsigned QA installer on a tag or on demand. Default builder: Linux container with wine
+# (1x minutes); the Windows runner (2x) is the fallback. The real installed 0.7 upgrade drill
+# runs on Windows as a separate job. Signed releases stay in desktop-release.yml.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      builder:
+        description: 'ubuntu-wine (cheap, 1x) or windows (2x)'
+        type: choice
+        options: [ubuntu-wine, windows]
+        default: ubuntu-wine
+      compression:
+        description: 'NSIS payload compression (store is faster to build, larger download)'
+        type: choice
+        options: [store, normal]
+        default: store
+      installed_drill:
+        description: 'Run the real installed 0.7 upgrade drill on Windows'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  build-ubuntu-wine:
+    if: github.event_name == 'push' || inputs.builder == 'ubuntu-wine'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      # Node 22.22.2 inside (>= engines 22.16.0); digest pinned.
+      image: electronuserland/builder:22-wine@sha256:b226b27b1a7e95ad25eb3d6414ea90c56c04eb6d8329967f4d721dce50b989ff
+    env:
+      # Container jobs run with HOME=/github/home; keep every download cache at a fixed path.
+      ELECTRON_CACHE: /github/home/.cache/electron
+      ELECTRON_BUILDER_CACHE: /github/home/.cache/electron-builder
+      npm_config_cache: /github/home/.npm
+      # electron-builder fetches the win32 Electron itself; the Linux binary is never run here.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Cache npm, Electron and electron-builder downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /github/home/.cache/electron
+            /github/home/.cache/electron-builder
+            /github/home/.npm
+          key: eb-wine-${{ hashFiles('apps/desktop/package-lock.json') }}
+      - name: Install locked dependencies
+        run: |
+          node -v
+          npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate local-only runtime settings
+        run: node scripts/configure.cjs
+      # The packaged app.asar is verified by installed-drill on Windows (and on every PR by
+      # ci-desktop); this container lacks Chromium's Linux libraries, so no Electron runs here.
+      - name: Build unsigned Windows NSIS installer
+        run: npx electron-builder --win nsis --x64 --publish never -c.compression=${{ inputs.compression || 'normal' }}
+      - name: Checksums
+        run: cd release && sha256sum ./*-Setup.exe | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: izdar-win-setup
+          path: |
+            apps/desktop/release/*-Setup.exe
+            apps/desktop/release/SHA256SUMS.txt
+          retention-days: 3
+          if-no-files-found: error
+
+  build-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.builder == 'windows'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Cache Electron and electron-builder downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: eb-win-${{ hashFiles('apps/desktop/package-lock.json') }}
+      - name: Install locked dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Generate local-only runtime settings
+        run: node scripts/configure.cjs
+      - name: Build unsigned Windows NSIS installer
+        run: npx electron-builder --win nsis --x64 --publish never -c.compression=${{ inputs.compression }}
+      - name: Verify workers inside the packaged app.asar
+        run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"
+      - name: Checksums
+        shell: bash
+        run: cd release && sha256sum ./*-Setup.exe | tee SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: izdar-win-setup
+          path: |
+            apps/desktop/release/*-Setup.exe
+            apps/desktop/release/SHA256SUMS.txt
+          retention-days: 3
+          if-no-files-found: error
+
+  installed-drill:
+    needs: [build-ubuntu-wine, build-windows]
+    if: always() && !failure() && !cancelled() && (github.event_name == 'push' || inputs.installed_drill)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/desktop
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Cache Electron downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~\AppData\Local\electron\Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('apps/desktop/package-lock.json') }}
+      - name: Install locked dependencies (same-version Electron for Node-mode QA)
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: izdar-win-setup
+          path: apps/desktop/release
+      - name: Extract the candidate application from the installer (no install, no profile)
+        run: |
+          $version = node -p "require('./package.json').version"
+          $setup = "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe"
+          $nsis = Join-Path $env:RUNNER_TEMP 'izdar-nsis'
+          $candidate = Join-Path $env:RUNNER_TEMP 'izdar-candidate'
+          7z x $setup "-o$nsis" '$PLUGINSDIR/app-64.7z' -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          7z x (Join-Path $nsis '$PLUGINSDIR/app-64.7z') "-o$candidate" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/smoke-packaged-accounting.cjs (Join-Path $candidate 'IZDAR Industrial.exe')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Fetch pinned published 0.7 Windows baseline installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/izdar-legacy-installer"
+          gh release download v0.7.0-preview.1 --repo "${{ github.repository }}" --pattern IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe --dir "$env:RUNNER_TEMP/izdar-legacy-installer"
+      - name: Real installed Windows 0.7 upgrade, reinstall and isolated restore drills
+        run: |
+          $version = node -p "require('./package.json').version"
+          node scripts/smoke-installed-win.cjs "$env:RUNNER_TEMP/izdar-legacy-installer/IZDAR-Industrial-0.7.0-Windows-x64-Setup.exe" "release/IZDAR-Industrial-$version-Windows-x64-Setup.exe" (Join-Path $env:RUNNER_TEMP 'izdar-candidate/IZDAR Industrial.exe')

@@ -14,7 +14,7 @@ function loadI18n() {
 
 test("every UI key used by the renderer exists in ru, kk and en", () => {
   const i18n = loadI18n();
-  const sources = ["app.js", "index.html"].map(f => fs.readFileSync(path.resolve(__dirname, "../ui", f), "utf8")).join("\n");
+  const sources = ["app.js", "hse.js", "index.html"].map(f => fs.readFileSync(path.resolve(__dirname, "../ui", f), "utf8")).join("\n");
   const keys = new Set([...sources.matchAll(/\bt\("([a-z]+\.[A-Za-z.]+)"/g), ...sources.matchAll(/data-i18n(?:-aria|-title)?="([^"]+)"/g),
     ...sources.matchAll(/\["(stat\.[a-z]+)"/g), ...sources.matchAll(/(?:label|th|fact)\("([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]));
   assert.ok(keys.size > 40, "expected to find renderer keys, found " + keys.size);
@@ -53,7 +53,7 @@ test("known main-process errors are translated and unknown ones pass through", (
   assert.equal(i18n.serverText("Предприятие: необходимо от 1 до 160 символов без служебных знаков"), "Name: 1–160 characters, no control characters");
   assert.equal(i18n.serverText("Совсем новая ошибка"), "Совсем новая ошибка");
   // The Russian field name inside an intake message is translated too.
-  assert.equal(i18n.serverText("Не выбран столбец: Источник"), "No column selected: Source");
+  assert.equal(i18n.serverText("Не выбран столбец: Источник"), "No column selected: Equipment");
   assert.equal(i18n.serverText("Неверный формат экспорта"), "Invalid export format");
   i18n.setLanguage("ru");
   assert.equal(i18n.serverText("Площадка с этим кодом уже существует"), "Площадка с этим кодом уже существует");

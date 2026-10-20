@@ -16,6 +16,9 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy.exc import IntegrityError
 
+# Races, locks and migrations share one PostgreSQL server: one xdist worker runs them in order.
+pytestmark = pytest.mark.xdist_group("pg-serial")
+
 REVISION = Path(__file__).parents[1] / "alembic/versions/20261018_0010_tenant_scoped_email.py"
 TENANTS = ("t-a", "t-b")
 

@@ -15,6 +15,7 @@ const { LocalStore } = require("../src/storage.cjs");
 const { reportFixture } = require("./helpers/report-fixture.cjs");
 const { financeFixture } = require("./helpers/finance-fixture.cjs");
 const { forecastFixture } = require("./helpers/forecast-fixture.cjs");
+const { pack: rulesPack, read: rulesRead } = require("./helpers/rules-fixture.cjs");
 
 const DESKTOP = path.resolve(__dirname, "..");
 const PATHS = resolveRendererPaths(DESKTOP);
@@ -27,8 +28,8 @@ const CHANNELS = {
   status: ["R", 0], organizations: ["R", 0], createOrganization: ["W", 1], facilities: ["R", 1], createFacility: ["W", 3],
   indicators: ["R", 0], facilityLimits: ["R", 1], setFacilityLimits: ["W", 2], setReportingOffset: ["W", 2],
   imports: ["R", 1], importDetails: ["R", 1], verifyImport: ["R", 1], remediateRow: ["W", 5], auditTrail: ["R", 1],
-  importIndex: ["R", 1], pickImport: ["P", 1], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
-  cancelImport: ["T", 1], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],
+  importIndex: ["R", 1], homeSummary: ["R", 2], readingHistory: ["R", 2], pickImport: ["P", 1], importDropped: ["W", 2], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
+  cancelImport: ["T", 1], importProgress: ["R", 0], stopImport: ["T", 0], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],
   backup: ["F", 0], template: ["F", 1], getPreferences: ["R", 0], setPreferences: ["T", 1],
   listEmissionSources: ["R", 1], createEmissionSource: ["W", 1], listReportingPeriods: ["R", 1], createReportingPeriod: ["W", 1],
   listPeriodMeasurements: ["R", 1], createPeriodMeasurement: ["W", 1], getPeriodCoverage: ["R", 1],
@@ -41,6 +42,9 @@ const CHANNELS = {
   listApprovalPackets: ["R", 1], createApprovalPacket: ["W", 1], appendApprovalDecision: ["W", 1], getApprovalPacket: ["R", 1],
   exportApprovalPacket: ["F", 1], signingStatus: ["R", 0], listForecastRuns: ["R", 1], createForecastRun: ["W", 1],
   getForecastRun: ["R", 1], exportForecastRun: ["F", 2], probeNCALayer: ["R", 0],
+  rulesListPacks: ["R", 0], rulesGetPack: ["R", 1], rulesInstallPack: ["W", 1], rulesEnsureBuiltinPack: ["W", 1], rulesListDatasets: ["R", 1], rulesGetDataset: ["R", 1], rulesCarryDataset: ["W", 2], rulesGetDatasetRows: ["R", 2],
+  rulesPickDataset: ["P", 3], rulesDropDataset: ["W", 4], rulesCommitDataset: ["W", 2], rulesCancelDataset: ["T", 1], rulesRun: ["W", 1],
+  rulesListRuns: ["R", 1], rulesGetRun: ["R", 1], rulesReplayRun: ["R", 1], rulesAddCorrections: ["W", 1], rulesExportRun: ["F", 2],
 };
 
 const sha = value => createHash("sha256").update(value).digest("hex");
@@ -112,6 +116,8 @@ function loadPreload() {
   let exposed = null; const calls = [];
   const stub = {
     contextBridge: { exposeInMainWorld: (name, api) => { exposed = { name, api }; } },
+    // Electron's path of a dropped File; a probe that is not a File has none.
+    webUtils: { getPathForFile: file => (file && typeof file === "object" && typeof file.path === "string" ? file.path : "") },
     ipcRenderer: { invoke: (channel, ...args) => { calls.push({ channel, args }); return Promise.resolve(); },
       send() { throw new Error("preload must not use ipcRenderer.send"); }, on() { throw new Error("preload must not subscribe"); } },
   };
@@ -239,7 +245,7 @@ test("every channel refuses calls from an unexpected sender or frame without sid
   assert.equal((await H.invoke("status")).offline, true, "trusted sender positive control");
 });
 
-const USER_FACING = /^[А-ЯЁ]|^(?:accounting|intake|core|report|finance|approval|forecast|gateway|ipc)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
+const USER_FACING = /^[А-ЯЁ]|^(?:accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
 
 test("malformed arguments are refused cleanly on every channel with no state change", async () => {
   // Seed one real organization/facility so lookups can succeed for tolerant read channels.
@@ -329,7 +335,11 @@ async function ensureFixtures() {
   const fin = await financeFixture(s, "FIN"), scenario = await s.finance.createFinanceScenario(fin.scenarioInput);
   const packet = await s.approvals.createApprovalPacket({ report_revision_id: rev.manifest.id, reason: "Synthetic internal packet" });
   const fc = await forecastFixture(s, "FCS"), run = await s.forecasts.createForecastRun(fc.forecastInput);
-  fixtures = { org, facility, importId: picked.imported.id, report, rev, fin, scenario, packet, fc, run };
+  const installed = await s.rules.installPack(rulesPack());
+  const employees = await s.rules.addDataset(facility.id, installed.hash, "employees", "employees.csv", rulesRead("example-employees.csv"));
+  const checkups = await s.rules.addDataset(facility.id, installed.hash, "checkups", "checkups.csv", rulesRead("example-checkups.csv"));
+  const rulesRun = await s.rules.run(installed.hash, { employees: employees.id, checkups: checkups.id }, "2026-02-15");
+  fixtures = { org, facility, importId: picked.imported.id, report, rev, fin, scenario, packet, fc, run, rules: { pack: installed, employees, checkups, run: rulesRun } };
   return fixtures;
 }
 function saveCalls(f) {
@@ -341,6 +351,7 @@ function saveCalls(f) {
     exportFinanceScenario: () => ["exportFinanceScenario", f.scenario.manifest.id, "json"],
     exportApprovalPacket: () => ["exportApprovalPacket", f.packet.root.id],
     exportForecastRun: () => ["exportForecastRun", f.run.manifest.id, "json"],
+    rulesExportRun: () => ["rulesExportRun", f.rules.run.id, "en"],
   };
 }
 
@@ -460,9 +471,128 @@ test("object inputs refuse unknown and prototype keys; the same input without th
 test("source-level guard: each save dialog result is checked against the protected paths before any write", () => {
   const main = fs.readFileSync(path.join(DESKTOP, "src", "main.cjs"), "utf8");
   const saves = (main.match(/showSaveDialog\(/g) || []).length;
-  assert.equal(saves, 7);
+  assert.equal(saves, 8);
   assert.equal((main.match(/assertNotProtected\(/g) || []).length, saves + 1 /* definition */);
-  assert.equal((main.match(/showOpenDialog\(/g) || []).length, 2);
+  assert.equal((main.match(/showOpenDialog\(/g) || []).length, 3);
   // No handler receives a path parameter from the renderer.
   assert.doesNotMatch(main, /guarded\(\s*(?:async\s*)?\(?\s*(?:file|filePath|filename|path|destination|dest|target)\b/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Drag and drop: the dropped file's path (from webUtils.getPathForFile in the preload) is checked in the
+// main process and the file goes through the same import as the dialog's choice.
+// ---------------------------------------------------------------------------------------------
+test("a dropped file is checked in the main process and imported like the dialog's choice, without a dialog", async () => {
+  const f = await ensureFixtures();
+  const header = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n";
+  const good = path.join(H.dirs.outside, "dropped.csv");
+  fs.writeFileSync(good, header + "drop-1,IPC_A,S1,2026-10-02T10:00:00Z,CO2,3,kg,reviewed\n");
+  const directory = path.join(H.dirs.outside, "folder.csv"); fs.mkdirSync(directory, { recursive: true });
+  const notes = path.join(H.dirs.outside, "notes.txt"); fs.writeFileSync(notes, header);
+  const big = path.join(H.dirs.outside, "big-drop.csv"); fs.writeFileSync(big, Buffer.alloc(3 * 1024 * 1024, 0x41));
+  const inside = path.join(H.dirs.userData, "inside.csv"); fs.writeFileSync(inside, header + "drop-2,IPC_A,S1,2026-10-02T11:00:00Z,CO2,3,kg,reviewed\n");
+  const toDatabase = path.join(H.dirs.outside, "db-link.csv"); fs.symlinkSync(H.store.path, toDatabase);
+  const toInside = path.join(H.dirs.outside, "inside-link.csv"); fs.symlinkSync(inside, toInside);
+  const refused = ["dropped.csv", "../dropped.csv", path.join("..", path.basename(H.dirs.outside), "dropped.csv"), "\\\\server\\share\\dropped.csv", "//server/share/dropped.csv",
+    path.join(H.dirs.outside, "missing.csv"), directory, notes, big, inside, toDatabase, toInside, H.store.path, good + "\u0000", "", null, 5, {}, [good], { path: good }];
+  try {
+    const before = state(H);
+    for (const candidate of refused) {
+      await assert.rejects(H.invoke("importDropped", f.facility.id, candidate), error => USER_FACING.test(error.message), String(candidate));
+      assert.deepEqual(state(H), before, String(candidate));
+    }
+    await assert.rejects(H.invoke("importDropped", "missing-site", good), /Площадка не найдена/);
+    await assert.rejects(H.invoke("importDropped", f.facility.id), /invalidRequest|Неверный запрос/);
+    await assert.rejects(H.invoke("importDropped", f.facility.id, good, good), /invalidRequest|Неверный запрос/);
+    assert.deepEqual(state(H), before);
+    const opened = H.dialog.open.length;
+    const result = await H.invoke("importDropped", f.facility.id, good);
+    assert.ok(result.imported?.id, "the dropped file was not imported");
+    assert.equal(H.dialog.open.length, opened, "no file dialog for a dropped file");
+    const detail = H.store.getImport(result.imported.id);
+    assert.equal(detail.dataset.filename, "dropped.csv");
+    assert.equal(detail.dataset.sha256, sha(fs.readFileSync(good)));
+    // The same bytes again are the same import, refused as by the dialog.
+    await assert.rejects(H.invoke("importDropped", f.facility.id, good), error => USER_FACING.test(error.message));
+  } finally {
+    for (const file of [toDatabase, toInside, inside]) fs.rmSync(file, { force: true });
+  }
+});
+
+test("source-level guard: the dropped path is checked before the shared import reads it", () => {
+  const main = fs.readFileSync(path.join(DESKTOP, "src", "main.cjs"), "utf8");
+  const start = main.indexOf('ipcMain.handle("izdar:importDropped"'), handler = main.slice(start, main.indexOf("}));", start));
+  assert.ok(start > 0);
+  const check = handler.indexOf("droppedTablePath(dropped,"), read = handler.indexOf("intakeFile(facilityId, file)");
+  assert.ok(check > 0 && read > check, "droppedTablePath must run before intakeFile");
+  assert.match(handler, /isDatabasePath\(candidate\) \|\| localStore\.isInsideDataFolder\(candidate\)/);
+  // The preload sends only what Electron reports for a dropped File, never a path given by the page.
+  const preload = fs.readFileSync(path.join(DESKTOP, "src", "preload.cjs"), "utf8");
+  assert.match(preload, /importDropped: \(facilityId, file\) => invoke\("importDropped", facilityId, droppedPath\(file\)\)/);
+  assert.match(preload, /webUtils\.getPathForFile\(file\)/);
+});
+
+test("Главная and mini-chart channels answer from stored data and write nothing", async () => {
+  const f = await ensureFixtures();
+  const before = state(H);
+  const home = await H.invoke("homeSummary", f.facility.id, null);
+  assert.equal(home.facility_id, f.facility.id);
+  assert.ok(Array.isArray(home.equipment) && Array.isArray(home.files) && Array.isArray(home.limits));
+  assert.ok(home.files.some(file => file.id === f.importId));
+  const history = await H.invoke("readingHistory", f.importId, [2]);
+  assert.deepEqual(Object.keys(history), ["2"]);
+  assert.deepEqual(state(H), before);
+  await assert.rejects(H.invoke("homeSummary", f.facility.id, "missing-period"), /Период не найден/);
+  await assert.rejects(H.invoke("readingHistory", f.importId, [1]), /Неверный запрос/);
+  await assert.rejects(H.invoke("readingHistory", f.importId, "2"), /Неверный запрос/);
+  assert.deepEqual(state(H), before);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Rule-pack engine channels: files only from the native dialog or a checked drop, results only to the save dialog's path.
+// ---------------------------------------------------------------------------------------------
+test("rules: a table comes from the open dialog or a checked drop, never from a renderer path; the review holds a one-use token", async () => {
+  const f = await ensureFixtures(), r = f.rules;
+  const secret = path.join(H.dirs.outside, "rules-secret.csv"); fs.writeFileSync(secret, "emp_id;name\nSECRET;SECRET\n");
+  const toDatabase = path.join(H.dirs.outside, "rules-db-link.csv"); fs.symlinkSync(H.store.path, toDatabase);
+  const notes = path.join(H.dirs.outside, "rules-notes.txt"); fs.writeFileSync(notes, "emp_id;name\n");
+  const before = state(H);
+  await assert.rejects(H.invoke("rulesPickDataset", f.facility.id, r.pack.hash, "employees", secret), /invalidRequest|Неверный запрос/);
+  await assert.rejects(H.invoke("rulesDropDataset", f.facility.id, r.pack.hash, "employees", secret, "extra"), /invalidRequest|Неверный запрос/);
+  assert.deepEqual(state(H), before);
+  // Dropped paths are checked in the main process (relative, share, other type, the database itself, a link into the data folder).
+  for (const evil of ["rules-secret.csv", "\\\\server\\share\\x.csv", "//server/share/x.csv", notes, H.store.path, toDatabase, "", "a\u0000b.csv"]) {
+    await assert.rejects(H.invoke("rulesDropDataset", f.facility.id, r.pack.hash, "employees", evil), undefined, String(evil));
+  }
+  assert.deepEqual(state(H), before);
+  // The dialog's choice is reviewed; the renderer sees a token and a preview, not bytes.
+  const chosen = path.join(H.dirs.outside, "rules-employees.csv"); fs.writeFileSync(chosen, rulesRead("example-employees.csv"));
+  H.dialog.nextOpen = () => ({ canceled: false, filePaths: [chosen] });
+  const review = await H.invoke("rulesPickDataset", f.facility.id, r.pack.hash, "employees");
+  H.dialog.nextOpen = () => ({ canceled: true, filePaths: [] });
+  assert.deepEqual([review.filename, review.preview.rows, Object.hasOwn(review, "bytes")], ["rules-employees.csv", 7, false]);
+  assert.equal(await H.invoke("rulesCancelDataset", review.token), true);
+  await assert.rejects(H.invoke("rulesCommitDataset", review.token, null), /rules\.expired/);
+  const count = () => H.store.db.native.prepare("SELECT count(*) c FROM rule_datasets").get().c, datasets = count();
+  const drop = await H.invoke("rulesDropDataset", f.facility.id, r.pack.hash, "employees", chosen);
+  const stored = await H.invoke("rulesCommitDataset", drop.token, null);
+  assert.equal(count(), datasets + 1);
+  assert.equal(stored.sha256, sha(rulesRead("example-employees.csv")));
+});
+
+test("rules: a replayed and exported run is written only where the save dialog says, with the report of a verified run", async () => {
+  const f = await ensureFixtures(), r = f.rules;
+  assert.equal((await H.invoke("rulesReplayRun", r.run.id)).status, "verified");
+  const target = path.join(H.dirs.outside, "rules-report.xlsx");
+  H.dialog.save.length = 0;
+  H.dialog.nextSave = () => ({ canceled: false, filePath: target });
+  try {
+    const result = await H.invoke("rulesExportRun", r.run.id, "kk");
+    assert.equal(result.success, true);
+    assert.equal(result.sha256, sha(fs.readFileSync(target)));
+    assert.ok(H.dialog.save[0].defaultPath.startsWith(H.dirs.documents));
+    H.dialog.nextSave = () => ({ canceled: true });
+    assert.equal(await H.invoke("rulesExportRun", r.run.id, "en"), null);
+    for (const lang of ["de", "", "RU", null, 5]) await assert.rejects(H.invoke("rulesExportRun", r.run.id, lang), /invalidRequest|Неверный запрос/);
+  } finally { H.dialog.nextSave = () => ({ canceled: true }); fs.rmSync(target, { force: true }); }
 });

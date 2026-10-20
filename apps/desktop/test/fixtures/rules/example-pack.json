@@ -1,0 +1,46 @@
+{
+  "schema": "izdar.rule-pack/1",
+  "id": "example-mini",
+  "version": "1.0.0",
+  "title": { "ru": "Пример пакета", "kk": "Пакет мысалы", "en": "Example pack" },
+  "parameters": {
+    "checkup_months": { "default": 12, "configure": true, "unit": "months", "title": { "ru": "Периодичность осмотра", "kk": "Тексеру кезеңділігі", "en": "Checkup interval" } },
+    "warn_days": { "default": 30, "configure": true, "unit": "days" }
+  },
+  "datasets": [
+    {
+      "id": "employees",
+      "title": { "ru": "Сотрудники", "kk": "Қызметкерлер", "en": "Employees" },
+      "key": ["emp_id"],
+      "columns": [
+        { "id": "emp_id", "title": { "ru": "Табельный номер", "kk": "Табель нөмірі", "en": "Employee ID" }, "type": "string", "required": true },
+        { "id": "name", "title": { "ru": "ФИО", "kk": "Аты-жөні", "en": "Name" }, "type": "string", "required": true },
+        { "id": "role", "title": { "ru": "Должность", "kk": "Лауазым", "en": "Role" }, "type": "enum", "enum": ["driver", "welder", "clerk"] },
+        { "id": "risk_class", "title": { "ru": "Класс риска", "kk": "Тәуекел сыныбы", "en": "Risk class" }, "type": "integer" },
+        { "id": "hired", "title": { "ru": "Принят", "kk": "Қабылданған", "en": "Hired" }, "type": "date" },
+        { "id": "terminated", "title": { "ru": "Уволен", "kk": "Босатылған", "en": "Terminated" }, "type": "date" },
+        { "id": "license", "title": { "ru": "Права", "kk": "Куәлік", "en": "License" }, "type": "string" }
+      ]
+    },
+    {
+      "id": "checkups",
+      "title": { "ru": "Медосмотры", "kk": "Медтексеру", "en": "Checkups" },
+      "columns": [
+        { "id": "emp_id", "title": { "ru": "Табельный номер", "kk": "Табель нөмірі", "en": "Employee ID" }, "type": "string", "required": true },
+        { "id": "checkup_date", "title": { "ru": "Дата осмотра", "kk": "Тексеру күні", "en": "Checkup date" }, "type": "date", "required": true }
+      ]
+    }
+  ],
+  "rules": [
+    { "id": "E_REQ", "block": "required", "severity": "error", "dataset": "employees", "params": {}, "message": { "ru": "Не заполнено: {column}", "kk": "Толтырылмаған: {column}", "en": "Missing: {column}" } },
+    { "id": "E_TYPE", "block": "type", "severity": "error", "dataset": "employees", "params": {}, "message": { "ru": "Неверное значение {value} в {column}", "kk": "{column} бағанындағы мән дұрыс емес: {value}", "en": "Invalid value {value} in {column}" } },
+    { "id": "E_UNQ", "block": "unique", "severity": "error", "dataset": "employees", "params": { "columns": ["emp_id"] }, "message": { "ru": "Дубликат {value}", "kk": "Қайталану {value}", "en": "Duplicate {value}" } },
+    { "id": "E_RISK", "block": "range", "severity": "warning", "dataset": "employees", "params": { "column": "risk_class", "min": 1, "max": 5 }, "message": { "ru": "Класс риска вне 1..5", "kk": "Тәуекел сыныбы 1..5 аралығынан тыс", "en": "Risk class outside 1..5" } },
+    { "id": "E_ID", "block": "pattern", "severity": "warning", "dataset": "employees", "params": { "column": "emp_id", "regex": "^E\\d{3}$" }, "message": { "ru": "Формат номера", "kk": "Нөмір форматы", "en": "ID format" } },
+    { "id": "E_DATES", "block": "date_order", "severity": "error", "dataset": "employees", "params": { "first": "hired", "second": "terminated" }, "message": { "ru": "Увольнение раньше приема", "kk": "Босату қабылдаудан бұрын", "en": "Terminated before hired" } },
+    { "id": "E_DRV", "block": "when_then", "severity": "error", "dataset": "employees", "params": { "when": { "column": "role", "op": "eq", "value": "driver" }, "then": { "column": "license", "op": "not_empty" } }, "message": { "ru": "У водителя нет прав", "kk": "Жүргізушіде куәлік жоқ", "en": "Driver without license" } },
+    { "id": "C_EXISTS", "block": "lookup_exists", "severity": "error", "dataset": "employees", "params": { "key": ["emp_id"], "with": "checkups", "with_key": ["emp_id"], "where": { "column": "terminated", "op": "empty" } }, "message": { "ru": "Нет осмотра: {value}", "kk": "Тексеру жоқ: {value}", "en": "No checkup: {value}" } },
+    { "id": "C_DUE", "block": "within_interval", "severity": "error", "dataset": "checkups", "params": { "date": "checkup_date", "interval": { "value": { "$param": "checkup_months" }, "unit": "months" } }, "message": { "ru": "Осмотр просрочен: {due}", "kk": "Мерзімі өткен: {due}", "en": "Checkup overdue: {due}" } },
+    { "id": "C_SOON", "block": "expires_within", "severity": "warning", "dataset": "checkups", "params": { "date": "checkup_date", "valid_for": { "value": { "$param": "checkup_months" }, "unit": "months" }, "window": { "value": { "$param": "warn_days" }, "unit": "days" } }, "message": { "ru": "Скоро истекает: {expires_on}", "kk": "Жақында аяқталады: {expires_on}", "en": "Expires soon: {expires_on}" }, "source": { "citation": "Example only - configure for your plant", "verified": false } }
+  ]
+}

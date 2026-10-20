@@ -4,9 +4,9 @@
 
 # IZDAR Industrial
 
-**Industrial environmental data. Traceable by design.**
+**Учёт выбросов предприятия: загрузите таблицу, проверьте, получите черновик отчёта**
 
-Offline-first data integrity, industrial environmental accounting and evidence-backed reporting workflows.
+Emission accounting for an industrial site: upload a table, check it, get a report draft.
 
 **[Official website](https://izdar.org)** · **[Product](docs/PRODUCT.md)** · **[Architecture](docs/ARCHITECTURE.md)** · **[Security](docs/SECURITY.md)** · **[Release notes](docs/releases/1.0.0.md)**
 

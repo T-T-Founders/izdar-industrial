@@ -4,13 +4,14 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
 import { dateTime, number } from "@/lib/format";
 import type { ImportListItem } from "@/lib/types";
+import { StatusPill } from "./ui";
 
 /** Table on desktop, cards on mobile (switched in CSS). */
 export function HistoryTable({ items, codeOf, showFacility = true }: { items: ImportListItem[]; codeOf: (facilityId: string) => string; showFacility?: boolean }) {
   const router = useRouter();
   const { t } = useI18n();
   const open = (id: string) => router.push(`/imports/${id}`);
-  const errors = (n: number) => (n ? <span className="badge error">{number(n)}</span> : "0");
+  const errors = (n: number) => (n ? <StatusPill tone="warn" icon="triangle-alert">{number(n)}</StatusPill> : "0");
   return (
     <>
       <div className="table-scroll history-table">

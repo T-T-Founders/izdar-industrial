@@ -46,7 +46,7 @@ if (!process.versions.electron) {
             const submit = id => document.getElementById(id).dispatchEvent(new Event("submit", {bubbles:true,cancelable:true}));
             const siteId = ${JSON.stringify(site.id)}, importId = ${JSON.stringify(imported.id)};
             await wait(() => document.querySelector('#facility-picker')?.value === siteId);
-            document.querySelector('[data-nav="accounting"]').click();
+            document.querySelector('.nav [data-nav="core"]').click();document.querySelector('[data-nav="accounting"]').click();
             assert(document.getElementById('source-form'), "Accounting screen unavailable");
             field('source-code','S1'); field('source-name','Қазандық <img src=x>'); submit('source-form');
             await wait(async () => (await window.izdar.listEmissionSources(siteId)).length === 1 && document.querySelector('#accounting-source')?.value);
@@ -81,7 +81,7 @@ if (!process.versions.electron) {
             await wait(() => document.querySelector('[data-fix="2"]'));
             document.querySelector('[data-fix="2"]').click(); field('fix-value','6'); field('fix-reason','Synthetic UI correction'); submit('remediation-form');
             await wait(async () => (await window.izdar.importDetails(importId)).remediations.length === 1 && !document.getElementById('remediation-form'));
-            document.querySelector('[data-nav="accounting"]').click(); document.querySelector('[data-action="coverage"]').click();
+            document.querySelector('.nav [data-nav="core"]').click();document.querySelector('[data-nav="accounting"]').click(); document.querySelector('[data-action="coverage"]').click();
             await wait(() => document.querySelector('section[aria-live="polite"]'));
             assert(document.querySelector('section[aria-live="polite"]').textContent.includes('После правки'), "Stale mapping not explained");
             bind();

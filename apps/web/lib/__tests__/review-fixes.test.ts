@@ -54,7 +54,7 @@ test("the demo banner is permanent in mock mode, absent in live mode, and locali
   assert.ok(mock.includes(translate("ru", "demo.banner")));
   assert.match(mock, /role="status"/);
   assert.equal(withI18n(createElement(DemoBanner, { mode: "live" })), "");
-  assert.match(translate("ru", "demo.banner"), /ДЕМО/);
+  assert.match(translate("ru", "demo.banner"), /Пробный режим/);
   for (const lang of LANGS) assert.ok(translate(lang, "demo.banner").length > 10);
   assert.notEqual(translate("en", "demo.banner"), translate("ru", "demo.banner"));
 });
@@ -117,7 +117,7 @@ test("IntegrityPanel shows the verdict's disclaimer, the checks, and nothing gre
   const red = panel({ state: "done", report: integrityReport("mismatch", ["totals"]) });
   assert.ok(red.includes("INTEGRITY-DISCLAIMER-TEXT"));
   assert.match(red, /integrity bad/);
-  assert.ok(red.includes("Итоги по показателям"));
+  assert.ok(red.includes("Итоги по веществам"));
   const green = panel({ state: "done", report: integrityReport("verified") });
   assert.match(green, /integrity ok/);
   const failed = panel({ state: "failed" });
@@ -243,4 +243,62 @@ test("only the newest verification of the same import is applied", async () => {
   releaseOld();
   assert.equal(await old, false);
   assert.equal(shown.state, "failed");
+});
+
+// ---- Review findings 11 and 12 (web batch save, reporting-day drill-down) ----
+import { saveBatch, settlePending, reportingDayRows, retainWhileReloading, type FixRow, type Pending } from "../../components/fix/fix-model";
+import { reportingOffset } from "../../components/charts/home-model";
+
+test("finding 11: a batch that fails midway marks saved rows, keeps the failed and untried rows pending, and reports the error", async () => {
+  const items = [1, 2, 3, 4].map(row => ({ row, action: "replace" as const, value: String(row) }));
+  const calls: number[] = [];
+  const result = await saveBatch(items, async item => { calls.push(item.row); if (item.row === 3) throw new Error("boom"); });
+  assert.deepEqual(result.saved, [1, 2]);
+  assert.equal(result.failedRow, 3);
+  assert.equal((result.error as Error).message, "boom");
+  assert.deepEqual(calls, [1, 2, 3], "stops at the first failure");
+  const pending = new Map<number, Pending>(items.map(i => [i.row, { action: i.action, value: i.value }]));
+  assert.deepEqual([...settlePending(pending, result.saved).keys()], [3, 4]);
+  const ok = await saveBatch(items, async () => undefined);
+  assert.deepEqual(ok.saved, [1, 2, 3, 4]);
+  assert.equal(ok.error, null);
+});
+
+test("finding 11: the correction screen stays mounted (state kept) while the report reloads after a partial save", () => {
+  const prev = { id: "a" }, other = { id: "b" };
+  assert.equal(retainWhileReloading(null, prev, "a"), prev);
+  assert.equal(retainWhileReloading(null, other, "a"), null, "never shows another file's report");
+  const fresh = { id: "a" };
+  assert.equal(retainWhileReloading(fresh, prev, "a"), fresh);
+});
+
+test("finding 12: a day drill-down matches the reporting day, not the UTC day", () => {
+  const rec = (at: string) => ({ rec: { observed_at_utc: at, row: 1 } }) as unknown as FixRow;
+  // 2026-10-01T20:00Z is 2026-10-02 01:00 at UTC+5 (300 min); 2026-10-02T19:30Z is 2026-10-03 00:30.
+  const rows = [rec("2026-10-01T20:00:00Z"), rec("2026-10-02T10:00:00Z"), rec("2026-10-02T19:30:00Z")];
+  assert.deepEqual(reportingDayRows(rows, "2026-10-02", 300).map(r => r.rec.observed_at_utc), ["2026-10-01T20:00:00Z", "2026-10-02T10:00:00Z"]);
+  assert.deepEqual(reportingDayRows(rows, "2026-10-03", 300).map(r => r.rec.observed_at_utc), ["2026-10-02T19:30:00Z"]);
+  assert.equal(reportingDayRows(rows, "2026-10-02", 0).length, 2);
+});
+
+test("finding 12: the reporting offset comes from the report, defaulting to UTC+5", () => {
+  assert.equal(reportingOffset({ reporting_utc_offset_minutes: 180 }), 180);
+  assert.equal(reportingOffset({ reporting_utc_offset_minutes: 0 }), 0);
+  assert.equal(reportingOffset({}), 300);
+  assert.equal(reportingOffset({ reporting_utc_offset_minutes: null }), 300);
+});
+
+// ---- Audit e13aa27 R05: the confirmed unit conversion is the saved one ----
+import { readUnitValue, convertedShown, convertedSaved } from "../../components/fix/fix-model";
+
+test("R05: 1.234567 g in a kg column is confirmed and saved as exactly 0.001234567 kg", () => {
+  const read = readUnitValue("1.234567 g", "kg");
+  assert.ok(read);
+  assert.equal(read.text, "0.001234567");
+  assert.equal(convertedShown(read, "ru"), "0,001234567");
+  assert.equal(convertedShown(read, "en"), "0.001234567");
+  assert.equal(convertedSaved(read), "0,001234567");
+  const rate = readUnitValue("1 кг/ч", "g/s");
+  assert.ok(rate);
+  assert.equal(convertedSaved(rate), convertedShown(rate, "ru"), "a non-decimal factor is rounded once, the same digits shown and saved");
 });

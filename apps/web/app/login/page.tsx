@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
-import { Preferences } from "@/components/ui";
+import { Icon } from "@/components/Icon";
+import { LanguageLinks } from "@/components/ui";
 import { Wordmark } from "@/components/Wordmark";
 import { normalizeTenant } from "@/lib/auth";
 import { ApiError, describeError } from "@/lib/errors";
@@ -15,6 +16,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [tenant, setTenant] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -73,14 +75,16 @@ export default function LoginPage() {
         <form className="login-form" onSubmit={submitCode} noValidate>
           <Wordmark />
           <h1>{t("login.mfaTitle")}</h1>
-          {error !== null && <div role="alert" className="banner error"><span>{describeError(error, "mfa", t)}</span></div>}
+          <p className="muted">{t("login.mfaHint")}</p>
+          {error !== null && <div role="alert" className="banner error"><Icon name="triangle-alert" /><span>{describeError(error, "mfa", t)}</span></div>}
           <label className="field">
             <span>{t("login.mfaCode")}</span>
-            <input type="text" name="code" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} maxLength={64} autoFocus value={code} onChange={e => setCode(e.target.value)} aria-invalid={codeTouched && !codeValid} disabled={busy} />
-            {codeTouched && !codeValid && <div className="field-error">{t("login.mfaRequired")}</div>}
+            <input type="text" name="code" className="code-input" inputMode="numeric" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} maxLength={64} autoFocus value={code} onChange={e => setCode(e.target.value)} aria-invalid={codeTouched && !codeValid} aria-describedby={codeTouched && !codeValid ? "code-error" : undefined} disabled={busy} />
+            {codeTouched && !codeValid && <div className="field-error" id="code-error"><Icon name="triangle-alert" size={16} /><span>{t("login.mfaRequired")}</span></div>}
           </label>
-          <button type="submit" className="btn primary block" disabled={busy}>{busy ? <><span className="spinner" /> {t("login.submitting")}</> : t("login.mfaSubmit")}</button>
+          <button type="submit" className="btn primary block" disabled={busy}>{busy ? t("login.submitting") : t("login.mfaSubmit")}</button>
           <button type="button" className="btn block" onClick={back} disabled={busy}>{t("login.mfaBack")}</button>
+          <LanguageLinks />
         </form>
       </div>
     );
@@ -91,24 +95,27 @@ export default function LoginPage() {
       <form className="login-form" onSubmit={submit} noValidate>
         <Wordmark />
         <h1>{t("login.title")}</h1>
-        {error !== null && <div role="alert" className="banner error"><span>{describeError(error, errorContext, t)}{showTenantHint && <> {t("login.tenantHint")}</>}</span></div>}
+        {error !== null && <div role="alert" className="banner error"><Icon name="triangle-alert" /><span>{describeError(error, errorContext, t)}{showTenantHint && <> {t("login.tenantHint")}</>}</span></div>}
         <label className="field">
           <span>{t("login.email")}</span>
-          <input type="email" name="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} aria-invalid={touched && !emailValid} disabled={busy} />
-          {touched && !emailValid && <div className="field-error">{t("login.emailInvalid")}</div>}
+          <input type="email" name="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} aria-invalid={touched && !emailValid} aria-describedby={touched && !emailValid ? "email-error" : undefined} disabled={busy} />
+          {touched && !emailValid && <div className="field-error" id="email-error"><Icon name="triangle-alert" size={16} /><span>{t("login.emailInvalid")}</span></div>}
         </label>
         <label className="field">
           <span>{t("login.password")}</span>
-          <input type="password" name="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} aria-invalid={touched && !passwordValid} disabled={busy} />
-          {touched && !passwordValid && <div className="field-error">{t("login.passwordRequired")}</div>}
+          <span className="password-field">
+            <input type={showPassword ? "text" : "password"} name="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} aria-invalid={touched && !passwordValid} aria-describedby={touched && !passwordValid ? "password-error" : undefined} disabled={busy} />
+            <button type="button" className="link-button" aria-pressed={showPassword} onClick={() => setShowPassword(v => !v)}>{t(showPassword ? "login.hidePassword" : "login.showPassword")}</button>
+          </span>
+          {touched && !passwordValid && <div className="field-error" id="password-error"><Icon name="triangle-alert" size={16} /><span>{t("login.passwordRequired")}</span></div>}
         </label>
         <label className="field">
           <span>{t("login.tenant")}</span>
-          <input type="text" name="organization" autoComplete="organization" autoCapitalize="off" spellCheck={false} maxLength={64} value={tenant} onChange={e => setTenant(e.target.value)} aria-invalid={touched && !tenantValid} disabled={busy} />
-          {touched && !tenantValid && <div className="field-error">{t("login.tenantInvalid")}</div>}
+          <input type="text" name="organization" autoComplete="organization" autoCapitalize="off" spellCheck={false} maxLength={64} value={tenant} onChange={e => setTenant(e.target.value)} aria-invalid={touched && !tenantValid} aria-describedby={touched && !tenantValid ? "organization-error" : undefined} disabled={busy} />
+          {touched && !tenantValid && <div className="field-error" id="organization-error"><Icon name="triangle-alert" size={16} /><span>{t("login.tenantInvalid")}</span></div>}
         </label>
-        <button type="submit" className="btn primary block" disabled={busy}>{busy ? <><span className="spinner" /> {t("login.submitting")}</> : t("login.submit")}</button>
-        <Preferences />
+        <button type="submit" className="btn primary block btn-lg" disabled={busy}>{busy ? t("login.submitting") : t("login.submit")}</button>
+        <LanguageLinks />
       </form>
     </div>
   );

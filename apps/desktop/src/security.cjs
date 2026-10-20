@@ -2,9 +2,9 @@
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-/** The renderer is restricted to four bundled UI files and its preload. */
+/** The renderer is restricted to the bundled UI files, the Lucide icon set, the local Inter font and its preload. */
 const RENDERER_PARTITION = "izdar-offline-ui";
-const UI_FILES = Object.freeze(["index.html", "styles.css", "i18n.js", "app.js"]);
+const UI_FILES = Object.freeze(["index.html", "styles.css", "icons.js", "i18n.js", "app.js", "hse.js", "fonts/InterVariable.woff2"]);
 
 function resolveRendererPaths(appDirectory) {
   if (typeof appDirectory !== "string" || !path.isAbsolute(appDirectory)) throw new Error("Absolute application directory required");
@@ -20,7 +20,7 @@ function resolveRendererPaths(appDirectory) {
 
 // Messages for people are Russian sentences or domain codes; anything else (a SQLite
 // binding error from a malformed call) is an internal detail and is not shown.
-const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway|ipc)\.[A-Za-z]+(?::\d+)?$/.test(message);
+const userFacing = message => /^[А-ЯЁ]/.test(message) || /^(?:accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules)\.[A-Za-z]+(?::\d+)?$/.test(message);
 
 function isLocalPage(urlString, expectedPath) {
   try {

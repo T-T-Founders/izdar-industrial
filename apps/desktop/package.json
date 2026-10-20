@@ -1,6 +1,6 @@
 {
   "name": "@izdar/desktop",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "IZDAR Industrial — offline local-first workstation",
   "private": true,
   "main": "src/main.cjs",
@@ -8,6 +8,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
+    "demo": "node scripts/dev-demo.cjs",
     "check": "node scripts/check-syntax.cjs",
     "test:ui": "node scripts/smoke-accounting.cjs",
     "test": "node --test --test-concurrency=4 test/*.test.cjs",
@@ -19,6 +20,7 @@
     "test:finance-ui": "node scripts/smoke-finance.cjs",
     "test:approvals-ui": "node scripts/smoke-approvals.cjs",
     "test:forecast-ui": "node scripts/smoke-forecast.cjs",
+    "test:hse-ui": "node scripts/smoke-hse.cjs",
     "build:store": "electron-builder --config electron-builder.store.cjs --win appx --x64 --publish never"
   },
   "dependencies": {
@@ -49,10 +51,19 @@
       "output": "release",
       "buildResources": "build"
     },
+    "npmRebuild": false,
+    "electronLanguages": [
+      "ru",
+      "en-US"
+    ],
     "files": [
       "src/**/*",
       "ui/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/csv-parse/dist/{esm,iife,umd}/**",
+      "!**/*.{map,ts}",
+      "!**/{README,Readme,readme,CHANGELOG,Changelog,changelog,HISTORY,History,history}.md",
+      "!**/{test,tests,__tests__}/**"
     ],
     "publish": [
       {

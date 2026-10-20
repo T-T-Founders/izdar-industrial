@@ -71,7 +71,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   const value = useMemo<I18nApi>(() => ({
     lang, theme, setLang, setTheme,
     t: (key, vars) => translate(lang, key, vars),
-    issueText: (code, fallback) => (lang === "ru" ? fallback : issueMessages[lang][code]) || fallback,
+    issueText: (code, fallback) => issueMessages[lang][code] || fallback,
   }), [lang, theme, setLang, setTheme]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

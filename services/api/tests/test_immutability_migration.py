@@ -17,6 +17,9 @@ from sqlalchemy import text
 
 from app.models import Base
 
+# Races, locks and migrations share one PostgreSQL server: one xdist worker runs them in order.
+pytestmark = pytest.mark.xdist_group("pg-serial")
+
 REVISION = Path(__file__).parents[1] / "alembic/versions/20261018_0012_import_immutability.py"
 TABLES = (
     "tenants",

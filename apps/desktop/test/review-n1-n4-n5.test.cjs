@@ -237,7 +237,7 @@ test("N5: intact imports with corrections, warnings and errors pass the quick de
   assert.deepEqual(cold.imports(site.id)[0].integrity, { status: "unchecked", level: "quick", failed: [] });
 }));
 
-test("N5: the list marks unchecked rows with a neutral badge; ru/kk/en keys exist", async () => {
+test("N5: the list marks unchecked rows with a neutral clock (text in its label); ru/kk/en keys exist", async () => {
   const ui = await i18n();
   for (const lang of ["ru", "kk", "en"]) {
     ui.setLanguage(lang);
@@ -247,6 +247,6 @@ test("N5: the list marks unchecked rows with a neutral badge; ru/kk/en keys exis
   ui.setLanguage("ru");
   assert.equal(ui.t("integrity.unchecked"), "Не проверено");
   const app = await fs.readFile(path.resolve(__dirname, "../ui/app.js"), "utf8");
-  assert.match(app, /status === "unchecked"\) return ' <span class="badge plain" title="' \+ html\(t\("integrity\.uncheckedTitle"\)\)/);
+  assert.match(app, /status === "unchecked"\) return ' <span class="badge-icon" role="img" aria-label="' \+ html\(t\("integrity\.unchecked"\)\)/);
   assert.match(app, /html\(r\.dataset\.filename\) \+\s*"<\/button>" \+ integrityBadge\(r\)/);
 });

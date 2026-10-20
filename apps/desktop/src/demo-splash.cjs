@@ -13,13 +13,13 @@ const PARTITION = "izdar-demo-splash";
 const escape = value => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
 function page(text, dark) {
-  const [bg, fg, mute, track] = dark ? ["#14181f", "#e8ecf3", "#a7b0c0", "#2a3140"] : ["#f5f7fb", "#1e2533", "#5b6577", "#dfe4ee"];
+  const [bg, fg, mute, track] = dark ? ["#141B19", "#E8EEEA", "#A9B6B1", "#2E3A36"] : ["#F7F6F2", "#1B2B28", "#4D5C58", "#DCDAD2"];
   return "<!DOCTYPE html><html><head><meta charset=\"UTF-8\">" +
     "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">" +
     "<title>" + escape(text.title) + "</title><style>" +
     "body{margin:0;font:14px/1.5 system-ui,'Segoe UI',Roboto,Arial,sans-serif;background:" + bg + ";color:" + fg + ";display:grid;place-items:center;height:100vh;user-select:none}" +
     "main{width:360px;display:grid;gap:10px}h1{font-size:18px;margin:0}p{margin:0;color:" + mute + "}" +
-    ".bar{height:6px;border-radius:3px;background:" + track + ";overflow:hidden}.bar i{display:block;height:100%;width:4%;background:#2475FE;transition:width .3s}" +
+    ".bar{height:6px;border-radius:3px;background:" + track + ";overflow:hidden}.bar i{display:block;height:100%;width:100%;transform:scaleX(.04);transform-origin:left;background:#0B6B57;transition:transform .3s}" +
     "</style></head><body><main><h1>" + escape(text.heading) + "</h1><p>" + escape(text.body) + "</p>" +
     "<div class=\"bar\"><i id=\"bar\"></i></div><p id=\"step\">&nbsp;</p></main></body></html>";
 }
@@ -29,7 +29,7 @@ async function showDemoSplash(BrowserWindow, session, language, dark) {
   const text = TEXT[language] || TEXT.ru;
   const win = new BrowserWindow({
     title: text.title, width: 460, height: 220, resizable: false, maximizable: false, fullscreenable: false,
-    backgroundColor: dark ? "#14181f" : "#f5f7fb", autoHideMenuBar: true, show: false,
+    backgroundColor: dark ? "#141B19" : "#F7F6F2", autoHideMenuBar: true, show: false,
     webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
   });
   // Nothing but the page itself may load.
@@ -44,7 +44,7 @@ async function showDemoSplash(BrowserWindow, session, language, dark) {
       if (win.isDestroyed()) return;
       const share = Math.max(0, Math.min(1, n / total)), label = text.step.replace("{n}", n).replace("{total}", total);
       win.setProgressBar(share);
-      win.webContents.executeJavaScript("document.getElementById('bar').style.width=" + JSON.stringify(Math.round(share * 100) + "%") +
+      win.webContents.executeJavaScript("document.getElementById('bar').style.transform=" + JSON.stringify("scaleX(" + Math.max(0.04, share).toFixed(3) + ")") +
         ";document.getElementById('step').textContent=" + JSON.stringify(label) + ";void 0").catch(() => {});
     },
     close() { if (!win.isDestroyed()) win.destroy(); },

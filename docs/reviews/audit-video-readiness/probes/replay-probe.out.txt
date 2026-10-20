@@ -1,0 +1,10 @@
+findings: 1.0.0 v0 = 1 1.0.0 v1 = 0 1.1.0 = 1 1.2.0 = 1
+1.0.0 variant0 stored -> replay verified recomputed= d9b666bef52c stored= d9b666bef52c export bytes 11053
+1.0.0 variant1 stored -> replay verified recomputed= 1312918bd924 stored= 1312918bd924 export bytes 10172
+1.1.0 stored -> replay verified recomputed= 372475f414d2 stored= 372475f414d2 export bytes 11053
+1.2.0 (real run) replay: verified export 10221
+unknown version -> engine_version_unsupported | export: rules.integrity
+summary edited -> result_mismatch
+variant0 findings + variant1 digest -> findings_tampered
+forged empty findings + matching digest -> verified (variant1 legitimately yields 0 findings for this data: is it accepted?)
+forged empty findings on 1.1.0 -> result_mismatch
