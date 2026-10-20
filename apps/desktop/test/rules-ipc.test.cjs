@@ -137,7 +137,7 @@ test("malformed arguments are refused on every rules channel before anything run
 test("the import worker runs rules operations in its own connection: progress, commits visible to the main store, replay and export", async t => {
   const f = await rulesFixture(t, { stored: false });
   const worker = new ImportWorker(f.store);
-  t.after(() => worker.close());
+  f.beforeCleanup = () => worker.close();
   for (const name of ["rules.installPack", "rules.addDataset", "rules.run", "rules.addCorrections"]) assert.equal(OPERATIONS[name], true, name);
   for (const name of ["rules.previewDataset", "rules.getDatasetRows", "rules.getRun", "rules.replayRun", "rules.exportRunXlsx"]) assert.equal(OPERATIONS[name], false, name);
   await assert.rejects(worker.run("rules.nothing", []), /ipc\.invalidRequest/);

@@ -73,10 +73,12 @@ async function boot() {
     static getAllWindows() { return windows; }
   }
   const nativeTheme = { themeSource: "system", shouldUseDarkColors: false };
+  // app.on handlers are kept so that cleanup can run the real shutdown (before-quit closes the import worker, then the store).
+  const appEvents = new Map(), quitting = { done: null };
   const electron = {
     app: {
       isPackaged: false, commandLine: { hasSwitch: () => false }, getLocale: () => "en", getVersion: () => "0.0.0-test",
-      setName() {}, setPath() {}, on() {}, quit() {}, requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(),
+      setName() {}, setPath() {}, on: (name, fn) => appEvents.set(name, fn), quit() { quitting.done?.(); }, requestSingleInstanceLock: () => true, whenReady: () => Promise.resolve(),
       getPath: name => ({ userData: dirs.userData, documents: dirs.documents, downloads: dirs.downloads, appData: dirs.outside })[name] || dirs.outside,
     },
     BrowserWindow, nativeTheme, session: {},
@@ -108,7 +110,9 @@ async function boot() {
   const win = windows[0];
   const event = () => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
   const invoke = (channel, ...args) => handlers.get("izdar:" + channel)(event(), ...args);
-  return { dirs, handlers, otherRegistrations, dialog, win, store, event, invoke, electron };
+  // The application's own shutdown, as Electron would run it on quit; resolves when it calls app.quit() again.
+  const quit = () => new Promise(resolve => { quitting.done = resolve; appEvents.get("before-quit")?.({ preventDefault() {} }) ?? resolve(); });
+  return { dirs, handlers, otherRegistrations, dialog, win, store, event, invoke, electron, quit };
 }
 
 /** Preload exposed to a stub contextBridge: returns { api, frozen, channelOf(name) }. */
@@ -175,8 +179,9 @@ let H;
 test.before(async () => { H = await boot(); });
 test.after(async () => {
   if (!H) return;
-  await H.store.close();
-  for (const dir of Object.values(H.dirs)) fs.rmSync(dir, { recursive: true, force: true });
+  await H.quit();
+  await H.store.close().catch(() => {});
+  for (const dir of Object.values(H.dirs)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 });
 
 test("preload-exposed channels equal registered ipcMain handlers and both equal the reviewed table", () => {
