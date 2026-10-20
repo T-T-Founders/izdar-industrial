@@ -1446,8 +1446,9 @@ function cellText(code, value = "") {
 function fixModel(r) {
   const site = r.site || state.facilities.find(f => f.id === r.facility_id) || null;
   const zoneSet = Number.isInteger(site?.reporting_utc_offset_minutes);
-  // Without a zone of its own the site's times were read with the default reporting offset (profile): shown in it, not in UTC.
-  const zone = zoneSet ? site.reporting_utc_offset_minutes : state.reportingOffset ?? 300;
+  // Times are shown in the offset the file was read with (stored with the import); older imports without it fall back
+  // to the site's own zone, then to the default reporting offset (profile), never to UTC.
+  const zone = Number.isInteger(r.reporting_utc_offset_minutes) ? r.reporting_utc_offset_minutes : zoneSet ? site.reporting_utc_offset_minutes : state.reportingOffset ?? 300;
   const remediated = new Set((r.remediations || []).map(e => e.row_number));
   const byRow = new Map();
   for (const issue of r.issues) { if (!byRow.has(issue.row)) byRow.set(issue.row, []); byRow.get(issue.row).push(issue); }
@@ -1492,8 +1493,9 @@ function fixMeta(r) {
 }
 /** Header button (18.5): «Исправьте N строк» while rows are open, then «Сохранить»; after saving, «Перейти к расчёту». */
 function fixSaveButton(v) {
-  if (fixState.saved || (!fixState.pending.size && !v.fixable.length)) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
-  if (v.fixable.length) return '<button type="button" class="btn primary" id="fix-save" aria-disabled="true">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.left.length)) + "</span></button>";
+  if (fixState.saved || (!fixState.pending.size && !v.left.length)) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
+  // Rows that need a corrected file still count: the button names them until nothing is open.
+  if (v.fixable.length || !fixState.pending.size) return '<button type="button" class="btn primary" id="fix-save" aria-disabled="true">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.left.length)) + "</span></button>";
   return '<button type="button" class="btn primary" id="fix-save">' + icon("check") + "<span>" + html(t("fix.saveNow")) + "</span></button>";
 }
 function fixToolbar(v) {
@@ -1832,7 +1834,8 @@ document.addEventListener("click", event => {
   if (chip) { fixState.filter[chip.dataset.fixChip] = null; state.recordPage = 0; render(); $(".tab[aria-selected='true']")?.focus(); return; }
   if (target.closest("#fix-save")) {
     const v = fixView(state.detail);
-    if (v.fixable.length) { const first = v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
+    // Nothing typed yet: the button leads to the next open row (a row needing a corrected file when only those are left).
+    if (v.fixable.length || !fixState.pending.size) { const first = v.fixable.length ? v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0] : v.list.find(item => v.open(item)) || v.left[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
     fixState.dialog = true; render();
     $("#fix-reason")?.focus();
     return;

@@ -36,7 +36,7 @@ test("Kazakh dates do not depend on the ICU data Electron ships (no «M10»)", (
   assert.equal(ru.monthWord(2026, 9), "октября");
 });
 
-function fixUi({ siteOffset, reportingOffset, issues = [], records }) {
+function fixUi({ siteOffset, reportingOffset, stored, issues = [], records }) {
   const site = { id: "F1", name: "Площадка", ...(siteOffset === undefined ? {} : { reporting_utc_offset_minutes: siteOffset }) };
   const context = {
     state: { facilities: [site], reportingOffset, sources: [{ code: "IZA-0001", name: "Дымовая труба" }] },
@@ -47,7 +47,8 @@ function fixUi({ siteOffset, reportingOffset, issues = [], records }) {
   vm.runInContext(slice("function fixTime", "const fixDay") + slice("// Equipment of a file row", "const catalogCode") +
     slice("function fixModel", "// Rows on screen") + slice("function fixSaveButton", "function fixToolbar") +
     "\nthis.api = { fixTime, fixModel, fixSaveButton, equipmentName };", context);
-  const model = context.api.fixModel({ facility_id: "F1", issues, records, remediations: [] });
+  const model = context.api.fixModel({ facility_id: "F1", issues, records, remediations: [], ...(stored === undefined ? {} : { reporting_utc_offset_minutes: stored }) });
+  context.api.fixState = context.fixState;
   return { ...context.api, model };
 }
 
@@ -62,6 +63,10 @@ test("«Исправить» shows times on the site's clock; a site without its
   assert.equal(own.fixTime(records[0].observed_at_utc, own.model.zone), "01.10.2026 13:00");
   // An explicit UTC site stays UTC.
   assert.equal(fixUi({ siteOffset: 0, reportingOffset: 300, records }).model.zone, 0);
+  // The offset stored with the import wins: changing the site or profile offset later does not move the file's times.
+  const stored = fixUi({ siteOffset: 360, reportingOffset: 240, stored: 300, records });
+  assert.equal(stored.model.zone, 300);
+  assert.equal(stored.fixTime(records[0].observed_at_utc, stored.model.zone), "01.10.2026 12:00");
 });
 
 test("the header button counts the same open rows as the «Нужно исправить» tab", () => {
@@ -77,4 +82,18 @@ test("equipment is shown by its name from Settings; an unnamed code stays a code
   const ui = fixUi({ reportingOffset: 300, records: [] });
   assert.equal(ui.equipmentName("IZA-0001"), "Дымовая труба");
   assert.equal(ui.equipmentName("IZA-0002"), "IZA-0002");
+});
+
+test("only rows needing a corrected file left: the button still counts them instead of «Перейти к расчёту»", () => {
+  const records = [{ row: 2, value: "5", unit: "" }];
+  const issues = [{ row: 2, field: "unit", code: "unsupported_unit", severity: "error" }];
+  const ui = fixUi({ reportingOffset: 300, records, issues });
+  const left = ui.model.rows.filter(row => row.error), fixable = left.filter(row => row.kind !== "upload");
+  assert.deepEqual([left.length, fixable.length], [1, 0]);
+  assert.match(ui.fixSaveButton({ left, fixable }), /fix\.saveCount:1/);
+  // Nothing open: the next step.
+  assert.match(ui.fixSaveButton({ left: [], fixable: [] }), /fix\.toCalc/);
+  // A typed correction waiting with no other fixable row: save.
+  ui.fixState.pending.set(3, { value: "1" });
+  assert.match(ui.fixSaveButton({ left, fixable }), /fix\.saveNow/);
 });

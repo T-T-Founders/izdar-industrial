@@ -224,7 +224,8 @@ input[type=checkbox]{flex:none;width:24px;height:24px;margin:0;accent-color:var(
 .skeleton.title{height:28px;width:40%}
 .skeleton.row{height:52px}
 .skeleton-card{display:grid;gap:var(--s-3)}
-.skeleton-wait{margin:0;animation:fade 1ms linear 10s backwards}
+/* An opacity step, not motion: the 10 s delay stays with reduced motion (the rules there would show it at once). */
+:root .skeleton-screen>.skeleton-wait{margin:0;animation:fade 1ms linear 10s backwards !important}
 @keyframes pulse{
   from{opacity:1}
   to{opacity:.55}
