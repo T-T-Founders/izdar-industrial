@@ -46,6 +46,9 @@ jobs:
       ELECTRON_CACHE: /github/home/.cache/electron
       ELECTRON_BUILDER_CACHE: /github/home/.cache/electron-builder
       npm_config_cache: /github/home/.npm
+      # The container user does not own /github/home, so Wine refuses its default prefix there (electron-builder
+      # runs the NSIS installer under Wine once to produce the uninstaller).
+      WINEPREFIX: /tmp/izdar-wine
       # electron-builder fetches the win32 Electron itself; the Linux binary is never run here.
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     defaults:
