@@ -80,6 +80,12 @@ class IntakeHub {
           candidates.set(entry.name, { fingerprint: checked.fingerprint, since: clock }); continue;
         }
         if (seen.done || clock - seen.since < this.stableMs || clock - Number(checked.stat.mtimeMs) < this.stableMs) continue;
+        // Do not repeatedly read large originals when capture cannot accept them.
+        // enqueue rechecks under the write lock, since an operator may retry meanwhile.
+        const used = this.store.hub.capacity();
+        if (used.jobs >= used.limits.jobs || used.active >= used.limits.active || used.bytes + Number(checked.stat.size) > used.limits.bytes) {
+          this.errors.set(folder.id, 'hub.capacity'); break;
+        }
         const bytes = await paths.readSnapshot(folder, entry.name, seen.fingerprint, this.options);
         const queued = await this.store.hub.enqueue(folder.id, entry.name, bytes, seen.fingerprint);
         if (queued) seen.done = true;

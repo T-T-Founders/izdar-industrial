@@ -34,9 +34,10 @@ transaction; old schemas and evaluators are unmodified. See
 ### Verification
 
 Validation uses pinned Node 22.20.0. The full Desktop regression run passed
-848 tests with no skips/failures; after two additional retry/scope regression cases
-were added, the focused Hub run passed all 23 tests. Final full acceptance is
-reported in the PR. Syntax, real Electron Hub workflow, archive closure (59 files /
+850 tests with no skips/failures. A final pre-read backpressure guard was then
+added and verified by all 24 focused Hub tests, including refusal to read a source
+when capacity is exhausted and successful capture after a slot becomes available.
+Exact-head focused CI is recorded in the PR. Syntax, real Electron Hub workflow, archive closure (59 files /
 72 local edges), all 12 frozen Alembic revisions and cross-engine replay/parity
 also pass. Parity covers 22 legacy cases, 59 v4 cases, 20 typed-cell workbooks,
 452 converter workbooks and 70 v5 cases per supported engine/locale; all 59 frozen
@@ -62,11 +63,11 @@ invalid numbers and missing intervals. Expected result: 52 jobs, 42 completed
 40 saved imports / 1,600 observations / two validation errors. Original files and
 all completed imports are checked after restart/replay.
 
-Initial measured run (Node 22.20.0, Linux, while other validation was running):
-4,486.2 ms for initial discovery/capture/drain/recovery, 11.15 files/s;
-capture-to-completion p50 1,400 ms / p95 3,561 ms; sampled peak process RSS including
-worker threads 141.1 MiB; Node main event-loop p99 67.96 ms / max 130.15 ms;
-queue reopen/recovery 7.7 ms. The injected clock excludes the five-second producer
+Final local measured run (Node 22.20.0, Linux, after the full regression run):
+2,186.7 ms for initial discovery/capture/drain/recovery, 22.87 files/s;
+capture-to-completion p50 1,319 ms / p95 1,994 ms; sampled peak process RSS including
+worker threads 120.8 MiB; Node main event-loop p99 21.35 ms / max 24.85 ms;
+queue reopen/recovery 7.8 ms. The injected clock excludes the five-second producer
 settlement wait. Revision review and final full replay occur after the throughput
 timing window. Numbers are machine/load-specific, not a Windows or scale guarantee.
 The JSON output includes the full result and measurement boundaries.

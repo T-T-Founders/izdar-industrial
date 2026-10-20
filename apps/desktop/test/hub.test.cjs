@@ -169,7 +169,7 @@ test('bounded candidate cache eventually captures every source in a directory la
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await Promise.all(Array.from({ length: 520 }, (_, n) => fs.writeFile(path.join(root, 'file-' + n + '.csv'), csv())));
   const folder = { ...await paths.approveDirectory(root), id: 'synthetic' }, captured = new Map(); let clock = Date.now() + 10000;
-  const hub = new IntakeHub({ hub: { folders: () => [ { ...folder, state: 'active' } ], seen: (_id, name, fingerprint) => captured.get(name) === fingerprint,
+  const hub = new IntakeHub({ hub: { capacity: () => ({ jobs: captured.size, active: 0, bytes: 0, limits: LIMITS }), folders: () => [ { ...folder, state: 'active' } ], seen: (_id, name, fingerprint) => captured.get(name) === fingerprint,
     enqueue: async (_id, name, _bytes, fingerprint) => { assert.ok(!captured.has(name)); captured.set(name, fingerprint); return { id: name }; }, next: () => null } }, {}, { clock: () => clock });
   try {
     for (let round = 0; round < 4; round++) { for (let i = 0; i < 9; i++) await hub.tick(); clock += 6000; }
@@ -199,4 +199,20 @@ test('SQL scope, import linkage, transitions and seals reject mismatched evidenc
   assert.throws(() => x.store.db.run('INSERT INTO hub_jobs SELECT id || ?,folder_id,?,filename,fingerprint,sha256,source_bytes,kind,created_at,actor,input_hash FROM hub_jobs WHERE id=?', ['x', x.b.id, first.id]), /hub job folder scope mismatch/);
   x.store.db.run('DROP TRIGGER hub_jobs_no_update'); x.store.db.run('UPDATE hub_jobs SET filename=? WHERE id=?', ['forged.csv', second.id]);
   assert.throws(() => x.store.hub.job(second.id), /hub.integrityMismatch/);
+});
+
+test('a full queue defers source reads and leaves the incoming file for a later scan', async t => {
+  const x = await fixture(t); let clock = Date.now() + 10000, opens = 0;
+  for (let n = 0; n < LIMITS.active; n++) await x.enqueue('queued-' + n + '.csv', csv('Q' + n));
+  await fs.writeFile(path.join(x.input, 'overflow.csv'), csv('LATER'));
+  const files = { ...fs, open: async (...args) => { opens++; return fs.open(...args); } };
+  const hub = new IntakeHub(x.store, x.worker, { clock: () => clock, files });
+  try {
+    await hub.scan(x.folder); clock += 6000; await hub.scan(x.folder);
+    assert.equal(opens, 0); assert.equal(hub.errors.get(x.folder.id), 'hub.capacity');
+    assert.deepEqual(await fs.readFile(path.join(x.input, 'overflow.csv')), csv('LATER'));
+    await x.store.hub.transition(x.a.id, x.store.hub.next(), 'cancelled');
+    await hub.scan(x.folder); await hub.scan(x.folder);
+    assert.equal(opens, 1); assert.equal(x.store.hub.list(x.a.id).count, LIMITS.active + 1);
+  } finally { await hub.stop(); }
 });

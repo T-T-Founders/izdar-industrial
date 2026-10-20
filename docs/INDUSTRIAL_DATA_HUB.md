@@ -109,7 +109,8 @@ not an OS filesystem-event service.
 
 Limits across the local database: 16 nonremoved folders, 100 active jobs,
 10,000 retained jobs, 256 MiB of queue source bytes, and 1,000 events per job/folder.
-Limits are enforced before capture/append and visible as errors. At capacity,
+Limits are preflighted before reading source bytes, rechecked on capture/retry/append
+and visible as errors. At capacity,
 originals remain in place and discovery can resume after active work drains.
 Completed/cancelled snapshots still consume retained-byte/job capacity. **There
 is no retention/reclamation mechanism in this slice**; reaching either retained
