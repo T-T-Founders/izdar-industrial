@@ -19,7 +19,7 @@ const { readPreferences, writePreferences } = require("../src/preferences.cjs");
 const { context, OPS } = require("./helpers/fault-ops.cjs");
 const {
   useBase, copy, contents, outcome, baseline, inject, measure,
-  CODES, fileFault, WRITE_STEPS, assertCompleteBackup, snapshotFault, SNAPSHOT_STEPS,
+  CODES, fileFault, WRITE_STEPS, assertCompleteBackup, snapshotFault, SNAPSHOT_STEPS, faultPoints,
 } = require("./helpers/write-faults.cjs");
 
 useBase();
@@ -29,7 +29,7 @@ for (const op of Object.keys(OPS)) for (const mode of ["before", "after"]) {
     const total = await measure(op, mode);
     assert.ok(total > 0, "the operation runs statements");
     const seen = new Set();
-    for (let at = 1; at <= total; at++) {
+    for (const at of faultPoints(total)) {
       const folder = await copy(), label = op + " " + mode + " #" + at + "/" + total;
       let store = null;
       try {

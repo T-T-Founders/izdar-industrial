@@ -11,8 +11,9 @@ on:
       - 'data/**'
       - '.nvmrc'
       - '.github/workflows/ci-web.yml'
+  # Not on pushes to main: a merge runs the code its pull request already tested (CI budget).
   push:
-    branches: [main, release/izdar-1.0]
+    branches: [release/izdar-1.0]
     paths:
       - 'apps/web/**'
       - 'data/**'

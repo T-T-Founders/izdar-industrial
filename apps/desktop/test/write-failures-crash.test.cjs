@@ -12,7 +12,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const {
-  useBase, copy, contents, outcome, baseline, v15Folder, openWithFault, assertUpgraded, countOpen, crashSweep,
+  useBase, copy, contents, outcome, baseline, v15Folder, openWithFault, assertUpgraded, countOpen, crashSweep, faultPoints,
 } = require("./helpers/write-faults.cjs");
 
 useBase();
@@ -22,7 +22,7 @@ test("upgrade faults: a failure at any statement of the schema 15 -> 17 upgrade 
   try {
     const before = contents(path.join(source, "izdar-data.sqlite")), total = await countOpen(source);
     assert.ok(total > 10, "the upgrade runs statements: " + total);
-    for (let at = 1; at <= total; at++) {
+    for (const at of faultPoints(total)) {
       const folder = await copy(source), label = "upgrade #" + at + "/" + total;
       try {
         const { error, open } = await openWithFault(folder, at);

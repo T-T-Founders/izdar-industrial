@@ -13,12 +13,12 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
 const { LocalStore } = require("../src/storage.cjs");
-const { temporaries, openWithFault, countOpen } = require("./helpers/write-faults.cjs");
+const { temporaries, openWithFault, countOpen, faultPoints } = require("./helpers/write-faults.cjs");
 
 test("creation faults: a failure at any statement while a new database is created leaves one that opens complete", async () => {
   const total = await countOpen(null);
   assert.ok(total > 50, "creating a database runs statements: " + total);
-  for (let at = 1; at <= total; at++) {
+  for (const at of faultPoints(total)) {
     const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-faults-new-")), label = "create #" + at + "/" + total;
     try {
       const { error, open } = await openWithFault(folder, at);
