@@ -139,3 +139,20 @@ Profile verification and parsing use the existing worker. Final cross-PR checks
 and exact-head CI are recorded in PR #93. No Windows packaging, merge or release is performed.
 The next functional slice is measurement history/monitoring. Operational issues,
 period readiness and gateway queue handoff remain outstanding.
+
+
+Slice-2 compatibility check (nonmutating merge-tree simulation): #91 remains at
+`9f8f5a33094c9591fa4ba1c9cd74bcc351119bba`, #92 at
+`cc18209e782577bc1286d4e224452247ac823b2d`. As in slice 1, #91 conflicts in
+`src/security.cjs` and `ui/i18n.js`; #92 conflicts in `src/security.cjs`.
+Combine all additive UI asset allowlist entries and translation objects on future
+integration. Shared app/HTML/styles changes merge textually, but combined runtime
+acceptance is not claimed. Neither PR nor its branch was edited or merged.
+
+The retained 50-file queue workload also passes under schema 20: 52 jobs including
+two revisions, 40 imports, two duplicate links, eight awaiting review and two
+malformed-workbook failures, with original bytes and replay verified. Latest local
+Linux run: 2,324.6 ms / 21.51 files/s, sampled peak RSS 127.3 MiB, main event-loop
+p99 24.38 ms. This baseline workload has no named profiles; profile behavior is
+covered by the focused cases and real UI test. Settlement waiting is excluded by
+the injected clock; this is not Windows or maximum-capacity performance evidence.

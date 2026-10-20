@@ -33,7 +33,8 @@ profile revisions and their automatic-use links remain append-only and bounded.
    No universal automatic retention period is assumed; enterprise/legal review
    must specify retention and holds for the intended deployment.
 2. Compute a dependency closure: source bytes/digests, queue/folder chains,
-   import/canonical/contract/converter snapshots, remediation chains, profile
+   import/canonical/contract snapshots, the required frozen converter/evaluator
+   module closure and SHA manifest, remediation chains, profile
    revisions/use links, and referenced accounting/report/approval evidence.
    Never archive a profile's sole validation sample without its dependent revisions.
 3. Produce a versioned, checksummed offline package plus manifest in a
