@@ -33,8 +33,14 @@ transaction; old schemas and evaluators are unmodified. See
 
 ### Verification
 
-Validation is run with pinned Node 22.20.0. Results are recorded below after the
-final regression run. Tests explicitly cover schema rollback, missing guards,
+Validation uses pinned Node 22.20.0. The full Desktop regression run passed
+848 tests with no skips/failures; after two additional retry/scope regression cases
+were added, the focused Hub run passed all 23 tests. Final full acceptance is
+reported in the PR. Syntax, real Electron Hub workflow, archive closure (59 files /
+72 local edges), all 12 frozen Alembic revisions and cross-engine replay/parity
+also pass. Parity covers 22 legacy cases, 59 v4 cases, 20 typed-cell workbooks,
+452 converter workbooks and 70 v5 cases per supported engine/locale; all 59 frozen
+replay files are unchanged. Tests explicitly cover schema rollback, missing guards,
 folder identity changes, links/traversal/oversize, concurrent rewriting, facility
 scope, original snapshot retention, unchanged source digests after remediation,
 exact duplicate links, overlap/manual review, retries/cancellation, capacity and
@@ -75,8 +81,11 @@ The JSON output includes the full result and measurement boundaries.
 - Draft #91/#92 touch shared app integration, asset allowlist, localization,
   HTML and styles. Keep their modules and this module together during integration;
   combine script/allowlist entries and UI hooks instead of replacing either file.
-  Each Draft requires its own updated-base UI acceptance; this slice does not merge
-  them or assert that all three branches merge without conflicts.
+  A nonmutating `git merge-tree --write-tree` check found conflicts with #91 in
+  `src/security.cjs` and `ui/i18n.js`, and with #92 in `src/security.cjs`. These
+  are additive asset/translation integration points; other shared files merged
+  textually in that check, which does not prove combined runtime compatibility.
+  Each Draft requires its own updated-base UI acceptance; neither was merged.
 - Quiescence is a conservative check, not proof an arbitrary producer has finished.
   Reliable handoff requires producer close/flush/atomic rename.
 - Retained queue capacity is bounded; archival/retention is not implemented.
