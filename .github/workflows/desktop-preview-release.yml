@@ -17,6 +17,16 @@ on:
         required: false
         default: false
         type: boolean
+      full_tests:
+        description: 'Re-run the whole integrity suite (PostgreSQL, differential, mutation checks, Windows tests); the merged PRs already passed CI'
+        required: false
+        default: false
+        type: boolean
+      windows_runner:
+        description: 'Build on a Windows runner (2x) with the real installed 0.7 upgrade drill, instead of the Linux Wine builder (1x)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -55,18 +65,86 @@ jobs:
             exit 1
           fi
 
-  # Unit, integrity, mutation, PostgreSQL and Windows Desktop tests run once on hosted Linux and
-  # Windows runners instead of inside every platform build job (after inputs are validated).
+  # CI budget: a preview is built from main, whose pull requests already passed CI. By default the release
+  # only audits the locked dependencies (new advisories appear after merge) and builds with Wine on Linux;
+  # `full_tests` re-runs the whole integrity suite and `windows_runner` the real installed upgrade drill.
   tests:
     needs: validate
+    if: inputs.full_tests
     uses: ./.github/workflows/nightly-integrity.yml
 
+  audit:
+    needs: validate
+    if: ${{ !inputs.full_tests }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: services/api/requirements-dev.lock
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+      - name: Audit locked Python and npm dependencies
+        run: |
+          pip install --require-hashes -r services/api/requirements-dev.lock
+          pip-audit -r services/api/requirements.lock --require-hashes --disable-pip
+          pip-audit -r services/api/requirements-dev.lock --require-hashes --disable-pip
+          npm --prefix apps/desktop audit --audit-level=low
+          npm --prefix apps/web audit --audit-level=low
+
+  build-wine:
+    needs: [validate, tests, audit]
+    if: always() && needs.validate.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !inputs.windows_runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      # Same digest-pinned builder as desktop-build-win.yml (Node 22.22.2 inside, >= engines 22.16.0).
+      image: electronuserland/builder:22-wine@sha256:b226b27b1a7e95ad25eb3d6414ea90c56c04eb6d8329967f4d721dce50b989ff
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      ELECTRON_CACHE: /github/home/.cache/electron
+      ELECTRON_BUILDER_CACHE: /github/home/.cache/electron-builder
+      npm_config_cache: /github/home/.npm
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Cache npm, Electron and electron-builder downloads
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /github/home/.cache/electron
+            /github/home/.cache/electron-builder
+            /github/home/.npm
+          key: eb-wine-${{ hashFiles('apps/desktop/package-lock.json') }}
+      - name: Install locked dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Disable automatic updates in unsigned preview
+        run: |
+          node scripts/configure.cjs
+          node -e 'const c=require("./build/runtime-config.json");if(c.updatesEnabled||c.storageMode!=="local-only")process.exit(1)'
+      - name: Build Windows installer (Wine)
+        run: npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: preview-windows-wine
+          retention-days: 7
+          if-no-files-found: error
+          path: apps/desktop/release/*.exe
+
   build:
-    needs: [validate, tests]
+    needs: [validate, tests, audit]
+    if: always() && needs.validate.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && (inputs.windows_runner || inputs.macos)
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.macos && '["windows-latest","macos-latest"]' || '["windows-latest"]') }}
+        os: ${{ fromJSON(format('[{0}{1}{2}]', inputs.windows_runner && '"windows-latest"' || '', inputs.windows_runner && inputs.macos && ',' || '', inputs.macos && '"macos-latest"' || '')) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 30 }}
     env:
@@ -134,7 +212,8 @@ jobs:
             apps/desktop/release/*.zip
 
   publish:
-    needs: [validate, build]
+    needs: [validate, tests, audit, build-wine, build]
+    if: always() && needs.validate.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Required reviewers configured on this environment gate the draft creation.

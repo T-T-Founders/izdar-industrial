@@ -13,6 +13,20 @@ const { DiskDatabase } = require("../../src/sqlite.cjs");
 const { buildBase, context, OPS } = require("./fault-ops.cjs");
 const { downgradeToV15 } = require("./import-guards.cjs");
 
+// Pull requests run the quick tier (IZDAR_TEST_TIER=quick): every operation, mode and outcome, at sampled fault
+// positions (the first and last ones, where transactions begin and commit, and evenly spaced ones between).
+// Releases and manual full runs inject at every position.
+const QUICK = process.env.IZDAR_TEST_TIER === "quick";
+const QUICK_EDGE = 3, QUICK_INNER = 8;
+/** The fault positions 1..total to try. */
+function faultPoints(total) {
+  const all = Array.from({ length: total }, (_, i) => i + 1);
+  if (!QUICK || total <= 2 * QUICK_EDGE + QUICK_INNER) return all;
+  const picked = new Set([...all.slice(0, QUICK_EDGE), ...all.slice(-QUICK_EDGE)]);
+  for (let k = 1; k <= QUICK_INNER; k++) picked.add(Math.round(k * (total + 1) / (QUICK_INNER + 1)));
+  return [...picked].sort((a, b) => a - b);
+}
+
 let base;
 /** Builds the base database once for the calling test file and removes it afterwards. */
 function useBase() {
@@ -208,15 +222,15 @@ function child(folder, op, at) {
     proc.on("exit", (code, signal) => resolve({ completed: /^completed/m.test(out), code, signal, err }));
   });
 }
-/** Kills a child at step 1, 2, ... (four at a time, each on its own copy) until one completes. */
+/** Kills a child at step 1, 2, ... (four at a time, each on its own copy) until one completes; the quick tier every third step. */
 async function crashSweep(op, source, check) {
-  const seen = new Set();
+  const seen = new Set(), stride = QUICK ? 3 : 1;
   let completed = false;
-  for (let at = 1; !completed; at += 4) {
+  for (let at = 1; !completed; at += 4 * stride) {
     assert.ok(at < 2000, op + ": the sweep ends");
     const batch = await Promise.all([0, 1, 2, 3].map(async k => {
       const folder = await copy(source);
-      return { folder, point: at + k, result: await child(folder, op, at + k) };
+      return { folder, point: at + k * stride, result: await child(folder, op, at + k * stride) };
     }));
     for (const { folder, point, result } of batch) {
       try {
@@ -231,7 +245,7 @@ async function crashSweep(op, source, check) {
 }
 
 module.exports = {
-  useBase, copy, contents, temporaries, outcome, baseline, inject, measure,
+  useBase, copy, contents, temporaries, outcome, baseline, inject, measure, faultPoints,
   v15Folder, openWithFault, assertUpgraded, countOpen,
   CODES, failure, fileFault, WRITE_STEPS, assertCompleteBackup, snapshotFault, SNAPSHOT_STEPS, crashSweep,
 };

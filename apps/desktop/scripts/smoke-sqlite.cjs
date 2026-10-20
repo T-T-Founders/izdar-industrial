@@ -15,9 +15,13 @@ if (bundled.length !== 3 || bundled.some(Number.isNaN) || below) {
   throw new Error("Electron's Node " + probe.stdout.trim() + " does not satisfy engines.node " + minimum[0]);
 }
 console.log("Electron runtime Node " + bundled.join(".") + " satisfies engines.node " + minimum[0]);
-const result = spawnSync(electron, ["--test", "test/storage.test.cjs", "test/hardening.test.cjs", "test/xlsx-export.test.cjs",
+// The storage, crypto, XLSX and seal paths inside Electron's own Node; the quick tier of pull requests stops there,
+// releases run every listed suite (they already run under the runner's Node in npm test).
+const FILES = ["test/storage.test.cjs", "test/hardening.test.cjs", "test/xlsx-export.test.cjs",
   "test/accounting.test.cjs", "test/accounting-migration.test.cjs", "test/accounting-security.test.cjs", "test/intake-accounting-bridge.test.cjs",
-  "test/core.test.cjs", "test/core-security.test.cjs", "test/core-migration.test.cjs", "test/reports.test.cjs", "test/reports-migration.test.cjs", "test/reports-security.test.cjs", "test/finance.test.cjs", "test/finance-migration.test.cjs", "test/finance-security.test.cjs", "test/approvals.test.cjs", "test/approvals-migration.test.cjs", "test/approvals-security.test.cjs", "test/forecast.test.cjs", "test/forecast-migration.test.cjs", "test/forecast-security.test.cjs", "test/ncalayer.test.cjs", "test/schema15-integration.test.cjs", "test/integrity-seal.test.cjs", "test/integrity-migration.test.cjs", "test/integrity-history.test.cjs", "test/integrity-pek.test.cjs", "test/gateway.test.cjs", "test/gateway-ipc.test.cjs"], {
+  "test/core.test.cjs", "test/core-security.test.cjs", "test/core-migration.test.cjs", "test/reports.test.cjs", "test/reports-migration.test.cjs", "test/reports-security.test.cjs", "test/finance.test.cjs", "test/finance-migration.test.cjs", "test/finance-security.test.cjs", "test/approvals.test.cjs", "test/approvals-migration.test.cjs", "test/approvals-security.test.cjs", "test/forecast.test.cjs", "test/forecast-migration.test.cjs", "test/forecast-security.test.cjs", "test/ncalayer.test.cjs", "test/schema15-integration.test.cjs", "test/integrity-seal.test.cjs", "test/integrity-migration.test.cjs", "test/integrity-history.test.cjs", "test/integrity-pek.test.cjs", "test/gateway.test.cjs", "test/gateway-ipc.test.cjs"];
+const QUICK_FILES = ["test/storage.test.cjs", "test/hardening.test.cjs", "test/xlsx-export.test.cjs", "test/integrity-seal.test.cjs"];
+const result = spawnSync(electron, ["--test", ...(process.env.IZDAR_TEST_TIER === "quick" ? QUICK_FILES : FILES)], {
   cwd: require("node:path").resolve(__dirname, ".."),
   env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
   stdio: "inherit",

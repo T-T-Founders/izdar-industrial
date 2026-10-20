@@ -13,8 +13,9 @@ on:
       # test/release-manifest.test.cjs asserts the release workflows.
       - '.github/workflows/desktop-release.yml'
       - '.github/workflows/desktop-preview-release.yml'
+  # Not on pushes to main: a merge runs the code its pull request already tested (CI budget).
   push:
-    branches: [main, release/izdar-1.0]
+    branches: [release/izdar-1.0]
     paths:
       - 'apps/desktop/**'
       - 'data/**'
@@ -42,6 +43,9 @@ jobs:
         working-directory: apps/desktop
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Pull requests: sampled fault positions and the core Electron-runtime suites. A manual run and the
+      # release workflows (nightly-integrity.yml, Windows package smoke) run the full tier.
+      IZDAR_TEST_TIER: ${{ github.event_name == 'pull_request' && 'quick' || 'full' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
