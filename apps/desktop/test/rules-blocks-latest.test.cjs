@@ -122,7 +122,9 @@ const cover = (extra = {}) => rule("E", "entitlement_coverage", "p", {
   requirements: { dataset: "n", match: ["pos"], item: ["item"], amount: "qty" },
   supplies: { dataset: "s", key: ["id"], item: ["item"], amount: "qty", date: "day", valid_for: { column: "months", unit: "months" } }, ...extra,
 });
-const three = (people, norms, issues, r) => run([PEOPLE2, NORMS, ISSUES], { p: table(PEOPLE2, people), n: table(NORMS, norms), s: table(ISSUES, issues) }, r);
+const three = (people, norms, issues, r, options) => run([PEOPLE2, NORMS, ISSUES], { p: table(PEOPLE2, people), n: table(NORMS, norms), s: table(ISSUES, issues) }, r, options);
+// The two tests below pin the wear-period reading of rules-engine-1.1.0 (blank period = valid, a missing period column = missing); 1.2.0 follows them.
+const V11 = { engineVersion: "rules-engine-1.1.0" };
 
 test("entitlement_coverage: not issued, expired, short; wear life boundary; quantities add up; largest norm wins", () => {
   const people = [{ id: "a", pos: "welder", on: "да" }, { id: "b", pos: "welder", on: "да" }, { id: "c", pos: "welder", on: "да" }, { id: "d", pos: "welder", on: "нет" }, { id: "e", pos: "clerk", on: "да" }, { id: "f", pos: "welder", on: "да" }];
@@ -133,7 +135,7 @@ test("entitlement_coverage: not issued, expired, short; wear life boundary; quan
     { id: "c", item: "boots", qty: "1", day: "2026-01-01", months: "12" },
     { id: "f", item: "boots", qty: "2", day: "2026-02-15", months: "" }, { id: "f", item: "gloves", qty: "1", day: "2026-02-01", months: "12" },
   ];
-  const res = three(people, norms, issues, cover());
+  const res = three(people, norms, issues, cover(), V11);
   // run date 2026-02-15. a: boots 1 (worn out exactly today, still valid) + 1 = 2 ok; gloves expired a day ago -> "expired".
   // b: boots 2 issued 2025-02-16 valid; gloves without a date are valid. c: boots 1 < 2 -> "short"; gloves never issued. d inactive, e no norm. f ok.
   assert.deepEqual(res.findings.map(f => [f.rows, f.key, f.observed.kind, f.observed.item, f.observed.required, f.observed.valid, f.observed.expired]), [
@@ -145,12 +147,18 @@ test("entitlement_coverage: not issued, expired, short; wear life boundary; quan
   assert.deepEqual(res.findings[2].expected, { min_amount: "1" });
   const expired = three([people[0]], [{ pos: "welder", item: "boots", qty: "2" }], [{ id: "a", item: "boots", qty: "2", day: "2025-02-14", months: "12" }], cover());
   assert.deepEqual(expired.findings.map(f => f.observed.kind), ["expired"], "the whole issue is past its wear life");
+  // 1.2.0: an issue without a wear period (b's gloves, f's boots) or with an unreadable one no longer covers the need.
+  const now = three(people, norms, [...issues, { id: "c", item: "gloves", qty: "1", day: "2026-01-01", months: "abc" }], cover());
+  assert.deepEqual(now.findings.filter(f => f.observed.kind === "unknown_wear_life").map(f => [f.key, f.observed.item]), [["b", "gloves"], ["c", "gloves"], ["f", "boots"]]);
 });
 
 test("entitlement_coverage: missing columns, empty tables, schema errors", () => {
   const partial = table(ISSUES, [{ id: "a", item: "x", qty: "1", day: "", months: "" }], { id: "id", item: "item", qty: "qty" });
-  const res = run([PEOPLE2, NORMS, ISSUES], { p: table(PEOPLE2, [{ id: "a", pos: "w", on: "да" }]), n: table(NORMS, [{ pos: "w", item: "x", qty: "1" }]), s: partial }, cover());
+  const res = run([PEOPLE2, NORMS, ISSUES], { p: table(PEOPLE2, [{ id: "a", pos: "w", on: "да" }]), n: table(NORMS, [{ pos: "w", item: "x", qty: "1" }]), s: partial }, cover(), V11);
   assert.deepEqual(view(res), [[[], null, { missing_columns: ["s.day", "s.months"] }]]);
+  // 1.2.0: the optional period column is "not supplied" (one warning notice); the date column is still missing.
+  const now = run([PEOPLE2, NORMS, ISSUES], { p: table(PEOPLE2, [{ id: "a", pos: "w", on: "да" }]), n: table(NORMS, [{ pos: "w", item: "x", qty: "1" }]), s: partial }, cover());
+  assert.deepEqual(view(now), [[[], null, { missing_columns: ["s.day"] }]]);
   assert.deepEqual(three([], [], [], cover()).findings, []);
   assert.deepEqual(three([{ id: "a", pos: "w", on: "да" }], [], [], cover()).findings, []);
   const check = params => validatePack(pack([PEOPLE2, NORMS, ISSUES], [cover(params)])).errors.map(e => e.path + " | " + e.message);

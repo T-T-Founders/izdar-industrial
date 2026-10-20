@@ -42,6 +42,8 @@ function bindRulesIpc(ipcMain, guarded, service, { pick, droppedPath, read = req
   // The shipped packs are installed from the application's own files by a closed id (never a renderer path or pack body).
   handle("rulesEnsureBuiltinPack", 1, name => { need(typeof name === "string" && BUILTIN_IDS.includes(name)); return service.installPack(loadBuiltinPack(name)); });
   handle("rulesListDatasets", 1, facilityId => { need(uuid(facilityId)); return service.listDatasets(facilityId); });
+  // A stored table carried to a newer pack with the same dataset definition (original bytes and every correction kept).
+  handle("rulesCarryDataset", 2, (datasetRecordId, packHash) => { need(uuid(datasetRecordId) && hash(packHash)); return service.carryDataset(datasetRecordId, packHash); });
   handle("rulesGetDataset", 1, datasetRecordId => { need(uuid(datasetRecordId)); return service.getDataset(datasetRecordId); });
   // Cells of a stored table as they are now (original file plus corrections): `rows` = original row numbers, or null for every row.
   handle("rulesGetDatasetRows", 2, (datasetRecordId, rows) => {

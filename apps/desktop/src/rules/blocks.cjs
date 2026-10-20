@@ -10,6 +10,8 @@ const { blank, parseValue } = require("./table.cjs");
 const { compareText } = require("./canonical.cjs");
 
 const SEP = "\u001f";
+/** 1.2.0 (ctx.sem.safeDates): calendar math that leaves the supported range returns null instead of throwing; earlier versions throw as they did. */
+const addOr = (ctx, iso, value, unit) => { if (!ctx.sem.safeDates) return dates.addInterval(iso, value, unit); try { return dates.addInterval(iso, value, unit); } catch (error) { if (error instanceof RangeError) return null; throw error; } };
 const show = parts => parts.join("|");
 
 // ---- cell helpers ---------------------------------------------------------------------------------------------
@@ -31,6 +33,9 @@ function keyOf(r, cols) {
 const groupOf = (r, cols) => cols.map(c => norm(r, c) ?? "");
 const rowKey = (table, r) => { const cols = table.key.filter(c => table.present.includes(c)); return cols.length ? show(cols.map(c => norm(r, c) ?? rawText(r, c))) : null; };
 const decOf = (r, c) => (r.dec[c] === undefined ? null : dec.parseDecimal(r.dec[c]));
+/** 1.2.0: an optional column the file does not have leaves a per-row check nothing to check. */
+const optionalAbsent = (ctx, t, column) => Boolean(ctx.sem.unknownWear && !t.present.includes(column) && !t.columns[column]?.required);
+const outOfRange = (t, r, date) => ({ rows: [r.row], key: rowKey(t, r), observed: { kind: "date_out_of_range", date }, expected: "date_in_range", params: { value: date, kind: "date_out_of_range" } });
 const rowNums = rows => rows.map(r => r.row).sort((a, b) => a - b);
 const uniq = list => [...new Set(list)].sort();
 
@@ -110,6 +115,7 @@ function type(rule, ctx) {
 
 function range(rule, ctx) {
   const t = ctx.table(rule.dataset), { column, min, max } = rule.params, col = t.columns[column];
+  if (optionalAbsent(ctx, t, column)) return [];
   const miss = missingColumns([[t, [column]]]); if (miss) return miss;
   const lo = min === undefined ? null : literal(col, min), hi = max === undefined ? null : literal(col, max), out = [];
   for (const r of t.rows) {
@@ -125,6 +131,7 @@ function range(rule, ctx) {
 
 function pattern(rule, ctx) {
   const t = ctx.table(rule.dataset), { column, regex: source, flags } = rule.params;
+  if (optionalAbsent(ctx, t, column)) return [];
   const miss = missingColumns([[t, [column]]]); if (miss) return miss;
   const re = regex(source, flags || ""), out = [];
   for (const r of t.rows) {
@@ -153,6 +160,8 @@ function unique(rule, ctx) {
 
 function dateOrder(rule, ctx) {
   const t = ctx.table(rule.dataset), { first, second, allow_equal: allowEqual = true } = rule.params;
+  // 1.1.0: an optional column the file does not have leaves nothing to compare.
+  if (ctx.sem.optionalColumns && [first, second].some(c => !t.present.includes(c) && !t.columns[c]?.required) && [first, second].every(c => t.present.includes(c) || !t.columns[c]?.required)) return [];
   const miss = missingColumns([[t, [first, second]]]); if (miss) return miss;
   const out = [];
   for (const r of t.rows) {
@@ -173,7 +182,8 @@ function withinInterval(rule, ctx) {
   for (const r of t.rows) {
     const base = r.values[date], ref = refDate(reference, ctx, r);
     if (base === null || ref === null) continue;
-    const due = dates.addInterval(base, interval.value, interval.unit);
+    const due = addOr(ctx, base, interval.value, interval.unit);
+    if (due === null) { out.push(outOfRange(t, r, base)); continue; }
     if (due < ref) out.push({ rows: [r.row], key: rowKey(t, r), observed: { [date]: base, due, reference: ref, days_overdue: dates.diffDays(due, ref) }, expected: { due_on_or_after: ref }, params: { column: date, date: base, due, reference: ref, days_overdue: dates.diffDays(due, ref), interval: interval.value + " " + interval.unit } });
   }
   return out;
@@ -186,7 +196,8 @@ function expiresWithin(rule, ctx) {
   for (const r of t.rows) {
     const base = r.values[date], ref = refDate(reference, ctx, r);
     if (base === null || ref === null) continue;
-    const expiry = validFor ? dates.addInterval(base, validFor.value, validFor.unit) : base, limit = dates.addInterval(ref, window.value, window.unit);
+    const expiry = validFor ? addOr(ctx, base, validFor.value, validFor.unit) : base, limit = addOr(ctx, ref, window.value, window.unit);
+    if (expiry === null || limit === null) { out.push(outOfRange(t, r, expiry === null ? base : ref)); continue; }
     if (expiry > limit || (expiry < ref && !includeExpired)) continue;
     const left = dates.diffDays(ref, expiry);
     out.push({ rows: [r.row], key: rowKey(t, r), observed: { [date]: base, expires_on: expiry, reference: ref, days_left: left }, expected: { expires_after: limit }, params: { column: date, expires_on: expiry, reference: ref, days_left: left, window: window.value + " " + window.unit } });
@@ -330,14 +341,15 @@ function countAtLeast(rule, ctx) {
 
 // ---- generic "latest record" and "entitlement" blocks (added after the first 14; additive, existing behaviour untouched) ----------------
 /** The row of `rows` with the greatest (or smallest) value of date/number column `col`; ties go to the highest (lowest) original row. null when no row has a value. */
-function pickRow(rows, col, which) {
+function pickRow(rows, col, which, exact = true) {
   let best = null;
   for (const r of rows) {
     const v = r.values[col];
     if (v === null || v === undefined) continue;
     if (!best) { best = { v, r }; continue; }
     // Numbers compare as exact decimals (r.dec), never as binary floats; dates/datetimes as ISO text.
-    const d = r.dec[col] !== undefined && best.r.dec[col] !== undefined ? dec.cmp(decOf(r, col), decOf(best.r, col)) : v < best.v ? -1 : v > best.v ? 1 : 0;
+    // rules-engine-1.0.0 variant 1 (exact = false) is the original double comparison, kept only so that old runs replay.
+    const d = exact && r.dec[col] !== undefined && best.r.dec[col] !== undefined ? dec.cmp(decOf(r, col), decOf(best.r, col)) : v < best.v ? -1 : v > best.v ? 1 : 0;
     const later = which === "latest" ? d > 0 || (d === 0 && r.row > best.r.row) : d < 0 || (d === 0 && r.row < best.r.row);
     if (later) best = { v, r };
   }
@@ -354,7 +366,9 @@ function pickRow(rows, col, which) {
  */
 function latestDue(rule, ctx) {
   const a = ctx.table(rule.dataset), b = ctx.table(rule.params.with), p = rule.params;
-  const { key, with_key: withKey, date, interval, window, due_column: dueColumn, where, with_where: withWhere, start, grace, report = "both", exclude_future: excludeFuture = false } = p;
+  const { key, with_key: withKey, date, interval, window, where, with_where: withWhere, start, grace, report = "both", exclude_future: excludeFuture = false } = p;
+  // 1.1.0: an optional due column the file does not have means "no own due date": date + interval applies to every record.
+  const dueColumn = p.due_column && (ctx.sem.optionalColumns && !b.present.includes(p.due_column) && !b.columns[p.due_column]?.required ? null : p.due_column);
   const miss = missingColumns([[a, [...key, ...(where ? conditionColumns(where) : []), ...(start ? [start] : [])]], [b, [...withKey, date, ...(dueColumn ? [dueColumn] : []), ...(withWhere ? conditionColumns(withWhere) : [])]]]);
   if (miss) return miss;
   const known = index(b, withKey, withWhere), ref = ctx.runDate, out = [];
@@ -363,28 +377,30 @@ function latestDue(rule, ctx) {
     const k = keyOf(r, key);
     if (!k) continue;
     const group = known.get(k.join(SEP)), usable = group && (excludeFuture ? group.rows.filter(x => x.values[date] === null || x.values[date] === undefined || x.values[date] <= ref) : group.rows);
-    const latest = usable && pickRow(usable, date, "latest");
+    const latest = usable && pickRow(usable, date, "latest", ctx.sem.exactPick);
     const base = { rows: [r.row], key: show(k) };
     if (!latest) {
       if (window || report === "overdue") continue;
       let due = null;
       if (start && grace && r.values[start] !== null) {
-        due = dates.addInterval(r.values[start], grace.value, grace.unit);
+        due = addOr(ctx, r.values[start], grace.value, grace.unit);
+        if (due === null) { out.push(outOfRange(a, r, r.values[start])); continue; }
         if (due >= ref) continue;
       }
       out.push({ ...base, observed: { kind: "missing", due, reference: ref }, expected: { record: "present" }, params: { value: show(k), kind: "missing", latest: "", due: due ?? "", reference: ref, days_overdue: due ? dates.diffDays(due, ref) : "", days_left: "", interval: interval.value + " " + interval.unit } });
       continue;
     }
     const last = latest.values[date], own = dueColumn ? latest.values[dueColumn] : null;
-    const due = own ?? dates.addInterval(last, interval.value, interval.unit);
+    const due = own ?? addOr(ctx, last, interval.value, interval.unit);
+    if (due === null) { if (!window && report !== "missing") out.push({ ...outOfRange(a, r, last), observed: { kind: "date_out_of_range", date: last, with_rows: [latest.row] } }); continue; }
     const shared = { latest: last, due, reference: ref, with_rows: [latest.row] };
     if (!window) {
       if (due >= ref || report === "missing") continue;
       const days = dates.diffDays(due, ref);
       out.push({ ...base, observed: { kind: "overdue", ...shared, days_overdue: days }, expected: { due_on_or_after: ref }, params: { value: show(k), kind: "overdue", latest: last, due, reference: ref, days_overdue: days, days_left: "", interval: interval.value + " " + interval.unit } });
     } else {
-      const limit = dates.addInterval(ref, window.value, window.unit);
-      if (due < ref || due > limit) continue;
+      const limit = addOr(ctx, ref, window.value, window.unit);
+      if (limit === null || due < ref || due > limit) continue;
       const left = dates.diffDays(ref, due);
       out.push({ ...base, observed: { kind: "expiring", ...shared, days_left: left }, expected: { due_after: limit }, params: { value: show(k), kind: "expiring", latest: last, due, reference: ref, days_overdue: "", days_left: left, interval: interval.value + " " + interval.unit, window: window.value + " " + window.unit } });
     }
@@ -415,10 +431,12 @@ function lookupPick(rule, ctx) {
     if (where && !holds(where, r, a)) continue;
     const k = keyOf(r, key), group = k && known.get(k.join(SEP));
     const usable = group && (excludeFuture ? group.rows.filter(x => x.values[pick.column] === null || x.values[pick.column] === undefined || x.values[pick.column] <= ctx.runDate) : group.rows);
-    const picked = usable && pickRow(usable, pick.column, pick.which);
+    const picked = usable && pickRow(usable, pick.column, pick.which, ctx.sem.exactPick);
     if (!picked) continue;
     const base = { rows: [r.row], key: show(k) }, shared = { with: p.with, with_row: picked.row, picked: picked.values[pick.column] };
-    if (then && !holds(then, picked, b)) {
+    // 1.2.0: a picked row whose `then` cell could not be read is not judged (an unreadable result is not a failed one).
+    const unreadable = then && ctx.sem.unknownWear && conditionColumns(then).some(c => !blank(picked.raw[c]) && (picked.values[c] === null || picked.values[c] === undefined));
+    if (then && !unreadable && !holds(then, picked, b)) {
       const cols = uniq(conditionColumns(then));
       out.push({ ...base, observed: { kind: "then", ...shared, values: Object.fromEntries(cols.map(c => [c, blank(picked.raw[c]) ? null : rawText(picked, c)])) }, expected: { then }, params: { value: show(k), kind: "then", with_row: picked.row, picked: shared.picked, column: cols.join(", ") } });
     }
@@ -445,8 +463,11 @@ function lookupPick(rule, ctx) {
 function entitlementCoverage(rule, ctx) {
   const a = ctx.table(rule.dataset), p = rule.params, req = p.requirements, sup = p.supplies;
   const rt = ctx.table(req.dataset), st = ctx.table(sup.dataset);
+  // 1.2.0: an optional wear-period column the file does not have is one notice; quantities are still checked (as if no period were set).
+  const wearAbsent = Boolean(ctx.sem.unknownWear && sup.valid_for && !st.present.includes(sup.valid_for.column) && !st.columns[sup.valid_for.column]?.required);
+  const validFor = wearAbsent ? null : sup.valid_for;
   const miss = missingColumns([[a, [...p.key, ...p.match, ...(p.where ? conditionColumns(p.where) : [])]], [rt, [...req.match, ...req.item, req.amount]],
-    [st, [...sup.key, ...sup.item, sup.amount, ...(sup.date ? [sup.date] : []), ...(sup.valid_for ? [sup.valid_for.column] : [])]]]);
+    [st, [...sup.key, ...sup.item, sup.amount, ...(sup.date ? [sup.date] : []), ...(validFor ? [validFor.column] : [])]]]);
   if (miss) return miss;
   const needs = new Map();
   for (const r of rt.rows) {
@@ -468,23 +489,26 @@ function entitlementCoverage(rule, ctx) {
     supplied.get(id).push(r);
   }
   const out = [], ref = ctx.runDate;
+  if (wearAbsent) out.push({ severity: "warning", rows: [], key: null, observed: { kind: "wear_life_not_checked", column: sup.dataset + "." + sup.valid_for.column }, expected: "column_mapped", params: { kind: "wear_life_not_checked", column: sup.valid_for.column } });
   for (const r of a.rows) {
     if (p.where && !holds(p.where, r, a)) continue;
     const k = keyOf(r, p.key), m = keyOf(r, p.match);
     if (!k || !m) continue;
     for (const need of byMatch.get(m.join(SEP)) || []) {
-      const rows = supplied.get(k.join(SEP) + SEP + SEP + need.item.join(SEP)) || [], good = [], stale = [], invalid = [];
+      const rows = supplied.get(k.join(SEP) + SEP + SEP + need.item.join(SEP)) || [], good = [], stale = [], invalid = [], unknown = [];
       for (const s of rows) {
-        const months = sup.valid_for ? s.values[sup.valid_for.column] : null, from = sup.date ? s.values[sup.date] : null;
+        // 1.2.0: an issue whose wear period is empty does not cover the need: how long it lasts is unknown.
+        if (ctx.sem.unknownWear && validFor && (blank(s.raw[validFor.column]) || s.values[validFor.column] === null || s.values[validFor.column] === undefined)) { unknown.push(s); continue; }
+        const months = validFor ? s.values[validFor.column] : null, from = sup.date ? s.values[sup.date] : null;
         let until = null;
         if (from && months !== null && months !== undefined) {
-          try { until = dates.addInterval(from, months, sup.valid_for.unit); } catch { invalid.push(s); continue; }
+          try { until = dates.addInterval(from, months, validFor.unit); } catch { invalid.push(s); continue; }
         }
         (until !== null && until < ref ? stale : good).push(s);
       }
       const valid = sumOf(good, sup.amount) ?? dec.ZERO, old = sumOf(stale, sup.amount) ?? dec.ZERO;
       if (dec.cmp(valid, need.n) >= 0) continue;
-      const kind = !rows.length ? "not_issued" : invalid.length ? "invalid_wear_life" : stale.length ? "expired" : "short";
+      const kind = !rows.length ? "not_issued" : invalid.length ? "invalid_wear_life" : unknown.length ? "unknown_wear_life" : stale.length ? "expired" : "short";
       const item = show(need.item), shown = { required: dec.toString(need.n), valid: dec.toString(valid), expired: dec.toString(old) };
       out.push({ rows: [r.row], key: show(k), observed: { kind, item, ...shown, with_rows: rowNums(rows) }, expected: { min_amount: shown.required }, params: { value: show(k), kind, item, ...shown } });
     }

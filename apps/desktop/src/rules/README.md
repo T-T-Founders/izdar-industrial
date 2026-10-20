@@ -100,6 +100,23 @@ Timezone-free `YYYY-MM-DD`. Days are exact. Months: keep the day when the target
 
 ## Versioning
 
+Current engine: `rules-engine-1.2.0` (new runs). `engine.cjs` `SEMANTICS` lists every version this build evaluates; `replayRun` uses the run's own
+version. `rules-engine-1.0.0` shipped with two `pickRow` comparisons under one label (doubles before `0e5668f`, exact decimals after); a 1.0.0 run is
+verified when either reproduces its stored digest; `replayRun` returns `variant` (0 = exact decimals, 1 = doubles). Limitation: a "verified"
+1.0.0 run proves only that its findings equal ONE of the two shipped behaviours for its inputs, which is weaker than for later versions. 1.1.0 differences: exact decimals in `pickRow`; an optional column (not `required`) that the file
+does not have is "not supplied": `latest_due.due_column` falls back to date + interval, `date_order` skips. Golden tests pin 1.0.0 digests.
+A missing-column finding renders a generic "column not in the table" text (`renderMessage`), never the rule's own `{placeholders}`.
+1.2.0 adds: a date that leaves 1000–9999 (e.g. 31.12.9999 + grace) is a `date_out_of_range` finding on its row instead of aborting the run;
+`entitlement_coverage`: an empty or unreadable wear period does not cover a need (`unknown_wear_life`), a missing optional wear column is
+one `wear_life_not_checked` notice with severity `warning` while quantities are still checked; `range`/`pattern` skip an optional column
+the file does not have; `lookup_pick` does not judge a picked row whose `then` cell is unreadable. A block may set a finding's severity.
+`RulesStore.carryDataset(id, packHash)` (IPC `rulesCarryDataset`, UI «Перенести реестры») copies a stored register to a pack with an identical
+dataset definition: same bytes and mapping, every correction replayed in a new hash chain with its reason plus `[pack version, author, time]`;
+refused for the same pack, a repeat returns the existing copy, old runs keep their own records and replay.
+
+HSE packs: `hse-kz-v3` (UI default) = v2 + `R3F` (latest knowledge check by date is «не сдал», `lookup_pick`) + `R4N` (warning: active employee's
+position has no PPE norms, `lookup_exists`; their PPE was not checked, so Home shows «Проверено не полностью» instead of green). v1/v2 stay unchanged.
+
 `ENGINE_VERSION` (`engine.cjs`) is part of every `resultDigest`. Any behaviour change (a block, parsing, ordering, tolerance or digest layout) is a NEW version with
 a new resolver; never edit a released evaluator in place (AGENTS.md "Historical compatibility"). Golden tests pin findings and digests so an accidental change fails loudly.
 Packs carry their own `version`; changing a pack changes `packHash`.

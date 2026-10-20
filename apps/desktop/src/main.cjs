@@ -37,8 +37,8 @@ async function openDemo() {
   let splash = null;
   if (demoSeedPending(folder)) {
     const preferences = await readPreferences(folder, app.getLocale());
-    nativeTheme.themeSource = preferences.theme;
-    splash = await require("./demo-splash.cjs").showDemoSplash(BrowserWindow, session, preferences.language, nativeTheme.shouldUseDarkColors);
+    nativeTheme.themeSource = "light";
+    splash = await require("./demo-splash.cjs").showDemoSplash(BrowserWindow, session, preferences.language, false);
   }
   try {
     const store = await openDemoProfile(folder, LocalStore, (step, total) => splash?.progress(step, total));
@@ -121,7 +121,7 @@ function bindDesktopApi() {
     facility: facilityId => localStore._facilityForIntake(facilityId),
     listPacks: () => rules.listPacks(), getPack: hash => rules.getPack(hash), installPack: pack => inWorker("installPack", [pack]),
     listDatasets: facilityId => rules.listDatasets(facilityId), getDataset: id => rules.getDataset(id), getDatasetRows: (id, rowNumbers) => inWorker("getDatasetRows", [id, rowNumbers]),
-    previewDataset: (...args) => inWorker("previewDataset", args), addDataset: (...args) => tracked("rules.addDataset", args),
+    previewDataset: (...args) => inWorker("previewDataset", args), addDataset: (...args) => tracked("rules.addDataset", args), carryDataset: (...args) => inWorker("carryDataset", args),
     run: (...args) => tracked("rules.run", args), listRuns: facilityId => rules.listRuns(facilityId),
     getRun: id => inWorker("getRun", [id]), replayRun: id => inWorker("replayRun", [id]),
     addCorrections: (...args) => inWorker("addCorrections", args), exportRunXlsx: (id, lang) => inWorker("exportRunXlsx", [id, lang]),
@@ -208,7 +208,6 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:setPreferences", guarded(preferences => {
     const write = preferenceWrites.then(async () => {
       const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
-      nativeTheme.themeSource = saved.theme;
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(windowTitle(saved.language));
       return saved;
     });
@@ -332,13 +331,13 @@ function bindDesktopApi() {
 }
 
 async function createWindow(config) {
-  // Native dialogs and the first paint follow the saved theme.
+  // One light theme: native dialogs and the first paint are light whatever the system or an old saved preference says.
   const preferences = await readPreferences(app.getPath("userData"), app.getLocale());
-  nativeTheme.themeSource = preferences.theme;
+  nativeTheme.themeSource = "light";
   const win = new BrowserWindow({
     title: windowTitle(preferences.language),
     width: 1400, height: 890, minWidth: 980, minHeight: 690,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? "#141B19" : "#F7F6F2", autoHideMenuBar: true, show: false,
+    backgroundColor: "#F7F6F2", autoHideMenuBar: true, show: false,
     webPreferences: rendererWebPreferences(rendererPaths.preload, { devTools: !app.isPackaged }),
   });
   mainWindow = win;

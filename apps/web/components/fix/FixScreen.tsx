@@ -12,7 +12,7 @@ import { confirmableCodes } from "@/lib/confirmable";
 import { number } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/locales/ru";
-import { FIX_PAGE, ZONES, fileNumber, fixRows, formula, miniChart, plainNumber, plantDay, plantTime, readUnitValue, readable, valueText, zoneLabel,
+import { FIX_PAGE, ZONES, fileNumber, fixRows, formula, miniChart, plainNumber, plantDay, plantTime, readUnitValue, readable, convertedShown, convertedSaved, zoneLabel,
   reportingDayRows, settlePending, type FixReport, type FixRow, type Pending } from "./fix-model";
 
 export interface FixFilter { errors: boolean; date: string | null; sub: string | null; subName: string }
@@ -139,7 +139,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   }
   function yes(row: FixRow) {
     const read = readUnitValue(typed.get(row.rec.row) || row.rec.value, row.rec.unit);
-    if (read) done(row.rec.row, { action: "replace", value: valueText(read.result) });
+    if (read) done(row.rec.row, { action: "replace", value: convertedSaved(read) });
   }
   function openSave() {
     if (fixable.length) {
@@ -213,7 +213,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
     if (read && !manual.has(r)) return (
       <div className="fix-panel">
         {read.partial && <p className="fix-note">{t("fix.unitNote", { raw: text || row.rec.value, unit: unit(read.from) })}</p>}
-        <p className="fix-ask" id={`fix-ask-${r}`}>{t("fix.unitAsk", { from: readable(read.number, lang) + " " + unit(read.from), to: readable(read.result, lang) + " " + unit(row.rec.unit) })}</p>
+        <p className="fix-ask" id={`fix-ask-${r}`}>{t("fix.unitAsk", { from: readable(read.number, lang) + " " + unit(read.from), to: convertedShown(read, lang) + " " + unit(row.rec.unit) })}</p>
         <div className="fix-actions"><button type="button" className="btn" data-fix-yes={r} data-fix-focus={r} aria-describedby={`fix-ask-${r}`} onClick={() => yes(row)}><Icon name="check" /><span>{t("fix.yes")}</span></button>
           <button type="button" className="btn ghost" onClick={() => { const m = new Set(manual).add(r); setManual(m); const ty = new Map(typed); ty.delete(r); setTyped(ty); focusNext.current = () => document.getElementById(id)?.focus(); }}>{t("fix.manual")}</button>{confirm}</div>
       </div>);

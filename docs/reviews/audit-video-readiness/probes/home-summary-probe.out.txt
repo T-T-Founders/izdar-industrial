@@ -1,0 +1,12 @@
+current, inside period: {"limits":[["run1",2,1,"above_internal_limit"]],"stale":false,"stale_runs":0,"damaged":0,"period":"One hour","scenePeriod":"One hour"}
+current, later (period finished -> fallback): {"limits":[["run1",2,1,"above_internal_limit"]],"stale":false,"stale_runs":0,"damaged":0,"period":"One hour","scenePeriod":null}
+current, explicit period: {"limits":[["run1",2,1,"above_internal_limit"]],"stale":false,"stale_runs":0,"damaged":0,"period":"One hour","scenePeriod":"One hour"}
+isCurrentRun calls: first(uncached)=1 ms uncached=2.1712 ms cached=0.0888 calls after cached=1
+after correction (stale), inside: {"limits":[],"stale":true,"stale_runs":1,"damaged":0,"period":"One hour","scenePeriod":"One hour"} isCurrentRun calls now=2
+after correction, later (fallback to finished period): {"limits":[],"stale":true,"stale_runs":1,"damaged":0,"period":"One hour","scenePeriod":null}
+after correction, explicit: {"limits":[],"stale":true,"stale_runs":1,"damaged":0,"period":"One hour","scenePeriod":"One hour"}
+after recalculation: {"limits":[],"stale":false,"stale_runs":0,"damaged":0,"period":null,"scenePeriod":"One hour"} latest run is run2: false
+tamper refused by trigger: industrial evidence is append-only
+later, with a newer empty finished period: {"limits":[],"stale":false,"stale_runs":0,"damaged":0,"period":null,"scenePeriod":null} p2 Second hour
+explicit empty period p2: {"limits":[],"stale":false,"stale_runs":0,"damaged":0,"period":null,"scenePeriod":"Second hour"}
+isCurrentRun throws -> {"limits":[],"stale":false,"stale_runs":0,"damaged":0,"period":null,"scenePeriod":"One hour"}

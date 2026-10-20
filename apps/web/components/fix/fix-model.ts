@@ -34,7 +34,8 @@ export type FixReport = ImportReport & { history?: EarlierReading[]; demo?: bool
 export interface Pending { action: "replace" | "confirm"; value: string }
 export type Kind = "unit" | "value" | "upload";
 export interface FixRow { rec: MeasurementRecord; kind: Kind | null; field: string | null; code: string | null; noZone: boolean; error: boolean; remediated: boolean; outlier: boolean }
-export interface Read { number: number; from: string; partial: boolean; result: number }
+/** `text`: the recalculated value as a plain decimal ("." separator), both what the question shows and what «Да» saves; `result` its number. */
+export interface Read { number: number; from: string; partial: boolean; result: number; text: string }
 
 export const plainNumber = (text: string | null | undefined): number | null =>
   /^\s*[+-]?\d+(?:[.,]\d+)?\s*$/.test(String(text ?? "")) ? Number(String(text).trim().replace(",", ".")) : null;
@@ -44,13 +45,41 @@ export function readUnitValue(text: string | null | undefined, column: string): 
   const match = /^\s*([+-]?\d+(?:[.,]\d+)?)\s*([^\d\s.,+-][^\d]*?)\s*$/u.exec(String(text ?? ""));
   const code = match ? TOKENS[match[2].toLowerCase().replace(/\s+/g, "")] : undefined;
   if (!match || !code) return null;
-  const number = Number(match[1].replace(",", "."));
+  const literal = match[1].replace(",", "."), number = Number(literal);
   if (RATE[column] !== undefined) {
     const rate = RATE[code] !== undefined ? code : RATE[code + "/s"] !== undefined ? code + "/s" : null;
-    return rate ? { number, from: rate, partial: rate !== code, result: number * RATE[rate] / RATE[column] } : null;
+    return rate ? { number, from: rate, partial: rate !== code, ...converted(literal, RATE[rate], RATE[column]) } : null;
   }
-  return MASS[column] !== undefined && MASS[code] !== undefined ? { number, from: code, partial: false, result: number * MASS[code] / MASS[column] } : null;
+  return MASS[column] !== undefined && MASS[code] !== undefined ? { number, from: code, partial: false, ...converted(literal, MASS[code], MASS[column]) } : null;
 }
+/**
+ * The recalculated value, computed once (same rule as Desktop app.js fixConverted). A power-of-ten factor moves the decimal point
+ * of the cell's own digits (exact: 1.234567 g = 0.001234567 kg); any other factor (кг/ч ↔ г/с) is rounded once by valueText's rule.
+ */
+export function converted(literal: string, from: number, to: number): { result: number; text: string } {
+  const ratio = from / to, power = Math.round(Math.log10(ratio));
+  let text: string;
+  const parts = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(literal);
+  if (parts && Number(ratio.toPrecision(12)) === Number((10 ** power).toPrecision(12))) {
+    const [, sign, whole, fraction = ""] = parts;
+    const digits = whole + fraction, point = whole.length + power;
+    const padded = point <= 0 ? "0".repeat(1 - point) + digits : point > digits.length ? digits + "0".repeat(point - digits.length) : digits;
+    const at = Math.max(point, 1), head = padded.slice(0, at).replace(/^0+(?=\d)/, ""), tail = padded.slice(at).replace(/0+$/, "");
+    text = (sign === "-" && /[1-9]/.test(head + tail) ? "-" : "") + head + (tail ? "." + tail : "");
+  } else {
+    text = valueText(Number(literal) * ratio).replace(",", ".").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    if (/^-0$/.test(text)) text = "0";
+  }
+  return { result: Number(text), text };
+}
+/** The recalculated value as the question shows it: every digit «Да» saves, locale separator, a real minus sign. */
+export const convertedShown = (read: Read, lang: string) => {
+  const [whole, fraction] = read.text.replace(/^-/, "").split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, lang === "en" ? "," : " ");
+  return (read.text.startsWith("-") ? "−" : "") + grouped + (fraction ? (lang === "en" ? "." : ",") + fraction : "");
+};
+/** The value «Да» saves: the digits the question showed, with a decimal comma. */
+export const convertedSaved = (read: Read) => read.text.replace(".", ",");
 /** The value «Да» writes: four decimals («0,0125»), more only when four would round a small value away. */
 export function valueText(value: number): string {
   let digits = 4;

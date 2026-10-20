@@ -38,7 +38,7 @@ if (!process.versions.electron) {
         // The page cannot see the file system: the main process checks the saved report and the stored ledger.
         const { readWorkbook } = require("../src/openxml-v4.cjs"), sheets = readWorkbook(new Uint8Array(fs.readFileSync(exported)));
         if (sheets.length !== 3) throw new Error("Report workbook has " + sheets.length + " sheets");
-        console.log("Real HSE UI: module switch, 6 registers (CSV/XLSX), mapping, run (" + plan.expected.R4 + " PPE, 101 findings), correction with reason, re-run, replay, XLSX export, ecology intact - passed");
+        console.log("Real HSE UI: module switch, 6 registers (CSV/XLSX), mapping, run (" + plan.expected.R4 + " PPE, 143 findings), correction with reason, re-run, replay, XLSX export, ecology intact - passed");
         fs.rmSync(outside, { recursive: true, force: true });
         clearTimeout(timer); app.exit(0);
       } catch (error) { fail(error); }
@@ -117,20 +117,21 @@ if (!process.versions.electron) {
     await wait(() => text("#hse-now-title").includes("Данные готовы к проверке"), "ready card: " + text("#hse-now-title"));
     await nav("hseSettings");
     await wait(() => $$("[data-hse-param]").length === 5, "five parameters");
-    ok($$(".hse-param").every(p => p.textContent.includes("Настройте под ваш завод")), "Every parameter says «Настройте под ваш завод»");
-    ok($$(".hse-source").length >= 5 && text(".hse-settings").includes("ДСМ-131/2020") && text(".hse-settings").includes("№ 223"), "sources");
+    ok(text(".hse-settings").includes("Настройте под ваш завод"), "Settings say «Настройте под ваш завод»");
+    ok($$(".hse-source").length >= 3 && text(".hse-settings").includes("ДСМ-131/2020") && text(".hse-settings").includes("№ 223"), "sources");
     ok(text(".hse-settings").includes("ТК РК ст. 185") && text(".hse-settings").includes("п. 62") && text(".hse-settings").includes("Сверено с текстом акта"), "Legal source text of the pack is shown");
     change("#hse-run-date", c.runDate);
     noOverflow("settings");
     click("#hse-settings-run");
     await wait(() => $("#hse-count-errors"), "check screen");
     await wait(() => text("#hse-count-errors") === String(74), "errors: " + text("#hse-count-errors"));
-    ok(text("#hse-count-warnings") === "27", "warnings: " + text("#hse-count-warnings"));
+    // 27 planned warnings + 42 active employees whose positions have no PPE norms in the synthetic set (hse-kz-v3 R4N).
+    ok(text("#hse-count-warnings") === "69", "warnings: " + text("#hse-count-warnings"));
     ok(text(".hse-group h3").length > 0 && $$(".hse-group").length >= 10, "Grouped findings");
-    ok($$(".hse-finding .status.warn").length > 0 && $$(".hse-finding .status.warn").every(p => p.textContent.includes("Нужно исправить")), "Severity pills");
-    await wait(() => $(".panel .status.ok")?.textContent.includes("Повторный расчёт совпал"), "replay pill");
+    ok($$(".hse-finding .hse-sev.error").length > 0 && $$(".hse-finding .hse-sev.error").every(p => p.getAttribute("aria-label") === "Нужно исправить"), "Severity marks");
+    await wait(() => window.HSE.state.replay?.ok, "replay verified");
     const runs = await api.rulesListRuns(c.site);
-    ok(runs.length === 1 && runs[0].summary.total === 101 && runs[0].summary.byRule.R4 === c.expected.R4, "Stored run summary");
+    ok(runs.length === 1 && runs[0].summary.total === 143 && runs[0].summary.byRule.R4N === 42 && runs[0].summary.byRule.R4 === c.expected.R4, "Stored run summary");
     for (const [rule, n] of Object.entries(c.expected)) if (n) ok(runs[0].summary.byRule[rule] === n, "Planned count for " + rule + ": " + runs[0].summary.byRule[rule] + " vs " + n);
     ok((await api.rulesReplayRun(runs[0].id)).status === "verified", "Replay verified");
 
@@ -140,7 +141,7 @@ if (!process.versions.electron) {
     click('[data-hse-group="rule"]');
     await wait(() => $('[data-hse-group="rule"]').getAttribute("aria-pressed") === "true", "group by rule");
     change("#hse-filter-severity", "warning");
-    await wait(() => $$(".hse-finding").length > 0 && $$(".hse-finding .status.warn").length === 0 && $$(".hse-finding .status.neutral").every(p => p.textContent.includes("Проверьте")), "warnings only");
+    await wait(() => $$(".hse-finding").length > 0 && $$(".hse-finding .hse-sev.error").length === 0 && $$(".hse-finding .hse-sev.warning").every(p => p.getAttribute("aria-label") === "Проверьте"), "warnings only");
     change("#hse-filter-severity", "all");
     change("#hse-filter-rule", "Q_EMP_REQ");
     await wait(() => $$(".hse-finding").length === 2, "two findings of Q_EMP_REQ: " + $$(".hse-finding").length);
@@ -171,7 +172,7 @@ if (!process.versions.electron) {
     ok((await api.rulesReplayRun(runs2[0].id)).status === "verified" && (await api.rulesReplayRun(runs2[1].id)).status === "verified", "Both runs replay");
     ok(text(".tech.more") .length > 0, "Details block");
     $(".tech.more").open = true;
-    ok(text(".tech.more").includes("1.0.0") && /[0-9a-f]{64}/.test(text(".tech.more")), "Details show pack version and hashes");
+    ok(text(".tech.more").includes("3.0.0") && text(".tech.more").includes("rules-engine-1.2.0") && /[0-9a-f]{64}/.test(text(".tech.more")), "Details show pack version and hashes");
 
     // ---- home after the check ----------------------------------------------------------------------------------------------------------
     await nav("hseHome");

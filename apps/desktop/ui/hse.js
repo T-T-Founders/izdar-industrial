@@ -1,22 +1,22 @@
 "use strict";
 /**
- * Модуль «Охрана труда» (HSE): журналы → проверка по правилам пакета hse-kz-v2 → исправление → отчёт.
+ * Модуль «Охрана труда» (HSE): журналы → проверка по правилам пакета hse-kz-v3 → исправление → отчёт.
  * Только отображение и вызовы rules* IPC: движок, хранилище и расчёты находятся в главном процессе (src/rules*).
  * Файл загружается после app.js и использует его общие функции (state, html, t, icon, notify, render, wizard ...).
  * Экологические экраны, id и data-nav не затрагиваются: модуль включается переключателем в верхней части меню.
  */
 (() => {
-  const PACK_ID = "hse-kz-v2";
+  const PACK_ID = "hse-kz-v3";
   const VIEWS = ["hseHome", "hseRegisters", "hseCheck", "hseSettings", "hseReport"];
   const EXPIRY_RULES = { W1: "hse.kind.checkup", W2: "hse.kind.briefing", W3: "hse.kind.knowledge" };
-  const LEGAL_RULES = ["R1", "R1M", "R2", "R2M", "R3", "R3M", "R4", "R5", "R5M", "R6", "W1", "W2", "W3"];
+  const LEGAL_RULES = ["R1", "R1M", "R2", "R2M", "R3", "R3M", "R3F", "R4", "R4N", "R5", "R5M", "R6", "W1", "W2", "W3"];
   const PAGE = 60;
   const GROUP_KEYS = { rule: "hse.group.rule", person: "hse.group.person" }, UNIT_KEYS = { months: "hse.unit.months", days: "hse.unit.days" };
 
   const localDay = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
   const hse = {
     facilityId: "", loadedFor: "", loading: false, error: "", pack: null, hash: "", datasets: {}, runs: [], run: null, replay: null,
-    people: new Map(), params: null, runDate: localDay(), group: "rule", filter: { severity: "all", rule: "", query: "" }, shown: PAGE,
+    people: new Map(), rowTab: new Map(), params: null, runDate: localDay(), group: "person", filter: { severity: "all", rule: "", query: "" }, shown: PAGE,
     fix: null, fixed: new Set(), review: null, busy: false, lastView: "hseHome", over: "",
   };
   let loadSequence = 0;
@@ -28,41 +28,61 @@
   const datasetDef = id => hse.pack?.datasets.find(d => d.id === id);
   const datasetTitle = id => title(datasetDef(id)?.title) || id;
   const columnTitle = (dataset, id) => title(datasetDef(dataset)?.columns.find(c => c.id === id)?.title) || id;
-  const ruleOf = id => hse.pack?.rules.find(r => r.id === id);
-  const isStale = () => {
+  // A check made with an earlier version of the rules is read with that version's rules and texts.
+  const ruleOf = id => (hse.runPack || hse.pack)?.rules.find(r => r.id === id);
+  /** Why the shown result no longer answers the current question: "data" (other tables or corrections), "settings" (check date or intervals), or "". */
+  const staleReason = () => {
     const run = hse.run;
-    if (!run || !hse.pack) return false;
-    return hse.pack.datasets.some(d => { const now = hse.datasets[d.id], used = run.inputs[d.id]; return !now || !used || now.id !== used.dataset_record_id || now.corrections !== used.corrections; });
+    if (!run || !hse.pack) return "";
+    if (run.pack_hash !== hse.hash) return "data";
+    if (hse.pack.datasets.some(d => { const now = hse.datasets[d.id], used = run.inputs[d.id]; return !now || !used || now.id !== used.dataset_record_id || now.corrections !== used.corrections; })) return "data";
+    if (hse.runDate !== run.run_date) return "settings";
+    if (hse.params && Object.keys(hse.pack.parameters).some(k => String(hse.params[k]) !== String(run.parameters[k]))) return "settings";
+    return "";
   };
+  const isStale = () => Boolean(staleReason());
   const uploaded = () => hse.pack ? hse.pack.datasets.filter(d => hse.datasets[d.id]) : [];
   const allUploaded = () => Boolean(hse.pack) && uploaded().length === hse.pack.datasets.length;
   const optionList = (items, selected) => items.map(([value, label]) => '<option value="' + html(value) + '"' + (String(value) === String(selected) ? " selected" : "") + ">" + html(label) + "</option>").join("");
-  const pills = {
-    error: () => statusPill("warn", "triangle-alert", t("status.fix")),
-    warning: () => statusPill("neutral", "info", t("status.check")),
-    info: () => statusPill("neutral", "info", t("hse.severity.info")),
-  };
   const personOf = tab => hse.people.get(tab) || null;
+  /** A person found with an empty name is «ФИО не указано», a number not in the list is «Нет в списке сотрудников». */
+  const personName = tab => { const person = personOf(tab); return person ? person.name || t("hse.noName") : t("hse.unknownPerson"); };
+  /** People by табельный номер and the row → number index of one employee list. */
+  function roster(rows) {
+    const people = new Map(), rowTab = new Map();
+    for (const row of rows?.rows || []) if (row.cells.tab_no) rowTab.set(row.row, row.cells.tab_no);
+    for (const row of rows?.rows || []) if (row.cells.tab_no && !people.has(row.cells.tab_no)) people.set(row.cells.tab_no, { name: row.cells.full_name || "", dept: row.cells.department || "", position: row.cells.position || "", active: row.cells.active });
+    return { people, rowTab };
+  }
 
   // ---- loading -----------------------------------------------------------------------------------------------------------------
   /** Pack (installed on first use), uploaded registers, runs and the newest run of the chosen site. */
   async function load() {
     const facility = state.facilityId, sequence = ++loadSequence;
-    if (!facility) { Object.assign(hse, { facilityId: "", loadedFor: "", loading: false, datasets: {}, runs: [], run: null, replay: null, people: new Map() }); return; }
+    if (!facility) { Object.assign(hse, { facilityId: "", loadedFor: "", loading: false, datasets: {}, runs: [], run: null, replay: null, people: new Map(), rowTab: new Map(), peopleFrom: "" }); return; }
     hse.loading = true; hse.facilityId = facility;
     try {
       const installed = await api.rulesEnsureBuiltinPack(PACK_ID);
-      const [pack, datasets, runs] = await Promise.all([api.rulesGetPack(installed.hash), api.rulesListDatasets(facility), api.rulesListRuns(facility)]);
-      const latest = {};
-      for (const row of datasets.filter(d => d.pack_hash === installed.hash)) latest[row.dataset_id] = row;
-      const mine = runs.filter(r => r.pack_hash === installed.hash);
-      const keep = hse.run && mine.some(r => r.id === hse.run.id) && hse.keepRun ? hse.run.id : mine[0]?.id;
-      const [run, rows] = await Promise.all([keep ? api.rulesGetRun(keep) : null, latest.employees ? api.rulesGetDatasetRows(latest.employees.id, null) : null]);
-      const replay = run ? await api.rulesReplayRun(run.id).catch(() => ({ status: "unavailable", ok: false })) : null;
+      const [pack, datasets, runs, packs] = await Promise.all([api.rulesGetPack(installed.hash), api.rulesListDatasets(facility), api.rulesListRuns(facility), api.rulesListPacks()]);
+      // Every HSE pack ever installed: checks made with an earlier version of the rules stay listed and openable.
+      const hsePacks = new Map(packs.filter(p => /^hse-kz-/.test(p.id)).map(p => [p.hash, p]));
+      const latest = {}, earlier = {};
+      for (const row of datasets) {
+        if (row.pack_hash === installed.hash) latest[row.dataset_id] = row;
+        else if (hsePacks.has(row.pack_hash)) earlier[row.dataset_id] = row;
+      }
+      // Registers uploaded for an earlier version and not yet for this one: they can be carried over with their corrections.
+      const carry = pack.datasets.filter(d => !latest[d.id] && earlier[d.id]).map(d => earlier[d.id]);
+      const mine = runs.filter(r => hsePacks.has(r.pack_hash)).map(r => ({ ...r, packLabel: r.pack_hash === installed.hash ? "" : hsePacks.get(r.pack_hash).version }));
+      const current = mine.filter(r => r.pack_hash === installed.hash);
+      const keep = hse.run && mine.some(r => r.id === hse.run.id) && hse.keepRun ? hse.run.id : current[0]?.id;
+      const run = keep ? await api.rulesGetRun(keep) : null;
+      // The names of a check come from the employee list it was made with, not from a list uploaded later.
+      const peopleFrom = run?.inputs.employees?.dataset_record_id || latest.employees?.id || "";
+      const [rows, runPack, replay] = await Promise.all([peopleFrom ? api.rulesGetDatasetRows(peopleFrom, null) : null, run && run.pack_hash !== installed.hash ? api.rulesGetPack(run.pack_hash) : null,
+        run ? api.rulesReplayRun(run.id).catch(() => ({ status: "unavailable", ok: false })) : null]);
       if (sequence !== loadSequence || facility !== state.facilityId) return;
-      const people = new Map();
-      for (const row of rows?.rows || []) if (row.cells.tab_no && !people.has(row.cells.tab_no)) people.set(row.cells.tab_no, { name: row.cells.full_name || "", dept: row.cells.department || "", position: row.cells.position || "", active: row.cells.active });
-      Object.assign(hse, { pack, hash: installed.hash, datasets: latest, runs: mine, run, replay, people, error: "" });
+      Object.assign(hse, { pack, hash: installed.hash, datasets: latest, runs: mine, run, runPack, carry, replay, ...roster(rows), peopleFrom, error: "" });
       if (!hse.params || hse.paramsFor !== facility) { hse.params = { ...Object.fromEntries(Object.entries(pack.parameters).map(([k, v]) => [k, v.default])), ...(run ? run.parameters : {}) }; hse.paramsFor = facility; }
     } catch (error) { if (sequence === loadSequence) hse.error = errorText(error, t("hse.loadFailed")); }
     finally { if (sequence === loadSequence) { hse.loading = false; hse.loadedFor = facility; hse.keepRun = false; render(); } }
@@ -97,6 +117,10 @@
   function message(f) {
     const rule = ruleOf(f.ruleId);
     if (!rule) return f.ruleId;
+    // The rule could not run because a column it needs is not in the uploaded table: none of its own placeholders exist.
+    if (f.observed?.kind === "date_out_of_range") return t("hse.dateOutOfRange", { date: dmy(f.observed.date) });
+    if (f.observed?.kind === "wear_life_not_checked") return t("hse.wearNotChecked");
+    if (Array.isArray(f.observed?.missing_columns)) return t("hse.missingColumns", { list: f.observed.missing_columns.map(x => { const [d, c] = x.split("."); return datasetTitle(d) + " → " + columnTitle(d, c); }).join(", ") });
     return title(rule.message).replace(/\{([A-Za-z_]\w*)\}/g, (m, k) => (Object.hasOwn(f.params, k) ? formatParam(k, f.params[k], f.dataset) : m));
   }
   function ruleHeading(rule) {
@@ -104,14 +128,30 @@
     const key = "hse.dq." + rule.block;
     return t(key) === key ? title(rule.message).replace(/\s*\{[^}]*\}/g, "").trim() : t(key, { dataset: datasetTitle(rule.dataset) });
   }
+  const DATE_GROUP = "~date";
+  const groupHeading = id => (id === DATE_GROUP ? t("hse.kind.dateOutOfRange") : ruleHeading(ruleOf(id)));
   /** Табельный номер of a finding: the key of a register (whose key is the number), not of the norms table. */
-  const tabOf = f => (datasetDef(f.dataset)?.key?.[0] === "tab_no" && f.key ? f.key.split("|")[0] : null);
+  const tabOf = f => {
+    if (datasetDef(f.dataset)?.key?.[0] !== "tab_no") return null;
+    const ruleKey = ruleOf(f.ruleId)?.params.key;
+    // A rule keyed by another column (R4N: position) names the employee by its row.
+    if (ruleKey && ruleKey[0] !== "tab_no") return f.dataset === "employees" && f.rows.length ? hse.rowTab.get(f.rows[0]) || null : null;
+    return f.key ? f.key.split("|")[0] : null;
+  };
+  const dateOut = f => f.observed?.kind === "date_out_of_range";
+  /** Where the unreadable date is: the other table's record it was read from, else the finding's own row. */
+  const datePlace = f => { const other = ruleOf(f.ruleId)?.params.with, w = f.observed.with_rows; return (other && w?.length ? other + "|" + w[0] : f.dataset + "|" + f.rows[0]) + "|" + f.observed.date; };
+  /** The run's findings as shown: several rules reading the same unreadable date give one row. */
+  function distinct(run) {
+    const seen = new Set();
+    return run.findings.map((f, i) => ({ f, i })).filter(({ f }) => { if (!dateOut(f)) return true; const at = datePlace(f); return !seen.has(at) && Boolean(seen.add(at)); });
+  }
   function findings() {
     const run = hse.run;
     if (!run || !hse.pack) return [];
     const { severity, rule, query } = hse.filter, q = query.trim().toLowerCase();
     const order = new Map(hse.pack.rules.map((r, i) => [r.id, i]));
-    return run.findings.map((f, i) => ({ f, i, tab: tabOf(f) })).filter(({ f, tab }) => {
+    return distinct(run).map(x => ({ ...x, tab: tabOf(x.f) })).filter(({ f, tab }) => {
       if (severity !== "all" && f.severity !== severity) return false;
       if (rule && f.ruleId !== rule) return false;
       if (!q) return true;
@@ -123,27 +163,35 @@
 
   /** Where a finding can be corrected: the row of its own dataset, and the register row it refers to (when it names one). */
   function fixTargets(f) {
+    // A position without norms is added to the norms table; a missing wear-period column is chosen at upload: no row to correct.
+    if (NO_FIX.includes(f.ruleId) || f.observed?.kind === "wear_life_not_checked") return [];
     const targets = [];
     if (f.rows.length) targets.push({ dataset: f.dataset, row: f.rows[0] });
-    const rule = ruleOf(f.ruleId), other = rule?.params.with || rule?.params.supplies?.dataset, rows = f.observed?.with_rows;
+    const rule = ruleOf(f.ruleId), other = rule?.params.with || rule?.params.supplies?.dataset;
+    const rows = f.observed?.with_rows ?? (Number.isInteger(f.observed?.with_row) ? [f.observed.with_row] : null);
     if (other && Array.isArray(rows) && rows.length) targets.push({ dataset: other, row: rows[0] });
     // A table uploaded again after the check has other row numbers: those findings cannot be corrected, only checked again.
     return targets.filter(tg => hse.datasets[tg.dataset] && hse.run.inputs[tg.dataset]?.dataset_record_id === hse.datasets[tg.dataset].id);
   }
-  const FIX_HINT = { R6: "active", R5: "hired", R5M: "active", Q_CHK_EMP: "tab_no", Q_BRF_EMP: "tab_no", Q_KNW_EMP: "tab_no", Q_PPE_EMP: "tab_no" };
+  const NO_FIX = ["R4N"];
+  const FIX_HINT = { R6: "active", R5: "hired", R5M: "active", R1M: "active", R2M: "hired", R3M: "hired", R4: "position", Q_CHK_EMP: "tab_no", Q_BRF_EMP: "tab_no", Q_KNW_EMP: "tab_no", Q_PPE_EMP: "tab_no" };
+  /** Column of the other table's row to open first (lookup_pick rules point at one record of it). */
+  const OTHER_HINT = { R3F: "result", R6: "result" };
+  const WEAR_KINDS = ["unknown_wear_life", "expired", "invalid_wear_life"];
   function hintColumn(f, target, columns) {
-    const observed = f.observed || {};
-    const wanted = (target.dataset === f.dataset && (FIX_HINT[f.ruleId] || observed.column || observed.empty_columns?.[0])) || null;
-    if (wanted && columns.includes(wanted)) return wanted;
-    const rule = ruleOf(f.ruleId), base = target.dataset === f.dataset ? null : rule?.params.date || rule?.params.with_date;
-    return columns.find(c => c === base) || columns[0] || "";
+    const o = f.observed || {}, p = ruleOf(f.ruleId)?.params || {};
+    // An unreadable date: the start date of the row itself, or the date of the record it was read from.
+    const wanted = target.dataset === f.dataset
+      ? (dateOut(f) ? p.start : f.block === "date_order" ? p.second : FIX_HINT[f.ruleId] || o.column || o.empty_columns?.[0])
+      : dateOut(f) ? p.date : f.block === "entitlement_coverage" ? (WEAR_KINDS.includes(o.kind) ? p.supplies?.valid_for?.column : p.supplies?.amount) : OTHER_HINT[f.ruleId] || p.date || p.with_date;
+    return columns.includes(wanted) ? wanted : columns[0] || "";
   }
   async function openFix(index) {
     const f = hse.run.findings[index];
     if (hse.fix?.index === index) { hse.fix = null; render(); return; }
     const targets = fixTargets(f);
     if (!targets.length) return;
-    hse.fix = { index, targets, target: f.block === "latest_due" && targets.length > 1 ? 1 : 0, loading: true, cells: null, column: "", value: "", reason: "", error: "" };
+    hse.fix = { index, targets, target: (f.block === "latest_due" || f.block === "entitlement_coverage" || OTHER_HINT[f.ruleId]) && targets.length > 1 ? 1 : 0, loading: true, cells: null, column: "", value: "", reason: "", error: "" };
     render();
     try {
       const fix = hse.fix;
@@ -154,7 +202,8 @@
       fix.loading = false;
     } catch (error) { if (hse.fix) { hse.fix.loading = false; hse.fix.error = errorText(error, t("hse.fixFailed")); } }
     render();
-    $("#hse-fix-value")?.focus();
+    $("#hse-fix-value")?.focus({ preventScroll: true });
+    $("#hse-f-" + index)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
   async function saveFix() {
     const fix = hse.fix;
@@ -181,16 +230,31 @@
       hse.fixed = new Set(); hse.fix = null; hse.shown = PAGE;
       await load();
       if (goTo && state.view !== goTo) setPage(goTo);
-      notify(result.summary.total ? t("hse.checked", { n: fmt(result.summary.total) }) : t("hse.checkedClean"));
+      if (!result.summary.total) notify(t("hse.checkedClean"));
     } catch (error) { notify(errorText(error, t("hse.checkFailed")), true); }
     finally { hse.busy = false; render(); }
   }
   async function openRun(id) {
     try {
       const [run, replay] = await Promise.all([api.rulesGetRun(id), api.rulesReplayRun(id).catch(() => ({ status: "unavailable", ok: false }))]);
-      Object.assign(hse, { run, replay, fix: null, fixed: new Set(), shown: PAGE }); hse.keepRun = true;
+      const peopleFrom = run.inputs.employees?.dataset_record_id || hse.peopleFrom;
+      const [runPack, rows] = await Promise.all([run.pack_hash !== hse.hash ? api.rulesGetPack(run.pack_hash) : null, peopleFrom !== hse.peopleFrom ? api.rulesGetDatasetRows(peopleFrom, null) : null]);
+      Object.assign(hse, { run, runPack, replay, fix: null, fixed: new Set(), shown: PAGE, ...(rows ? { ...roster(rows), peopleFrom } : {}) }); hse.keepRun = true;
       setPage("hseCheck");
     } catch (error) { notify(errorText(error, t("hse.loadFailed")), true); }
+  }
+
+  /** Carries the registers of an earlier rules version to the current one (original files and every correction with its reason). */
+  async function carryRegisters() {
+    if (hse.busy || !hse.carry?.length) return;
+    hse.busy = true; render();
+    try {
+      for (const row of hse.carry) await api.rulesCarryDataset(row.id, hse.hash);
+      hse.keepRun = true;
+      await load();
+      notify(t("hse.carried", { n: fmt(uploaded().length) }));
+    } catch (error) { notify(errorText(error, t("hse.loadFailed")), true); }
+    finally { hse.busy = false; render(); }
   }
 
   // ---- registers ---------------------------------------------------------------------------------------------------------------
@@ -230,6 +294,8 @@
   function reviewWizard() {
     const r = hse.review, def = datasetDef(r.datasetId), p = r.preview, w = wizardState("hse-upload", state.facilityId + "|" + r.token);
     const unmapped = def.columns.filter(c => c.required && !r.mapping[c.id]);
+    // Every required column was recognised: open on the last step (rows + «Загрузить»); the columns stay one click back.
+    if (!w.opened) { w.opened = true; if (!unmapped.length) w.step = 3; }
     const fileStep = '<div class="panel-head"><h2>' + html(r.filename) + '</h2><span class="quality valid">' + html(datasetTitle(r.datasetId)) + "</span></div>" +
       '<dl class="facts"><div><dt>' + html(t("hse.rows")) + "</dt><dd>" + fmt(p.rows) + "</dd></div><div><dt>" + html(t("hse.columns")) + "</dt><dd>" + fmt(p.headers.length) + "</dd></div></dl>";
     const select = c => '<div class="input-field"><label for="hse-map-' + html(c.id) + '">' + html(title(c.title) + (c.required ? " *" : "")) + '</label><select class="form-input" id="hse-map-' + html(c.id) + '" data-hse-map="' + html(c.id) + '">' +
@@ -238,7 +304,8 @@
     const sample = Object.keys(r.mapping).length === Object.keys(p.suggestedMapping).length && Object.entries(r.mapping).every(([k, v]) => p.suggestedMapping[k] === v);
     const checkStep = '<dl class="facts"><div><dt>' + html(t("hse.rows")) + "</dt><dd>" + fmt(p.rows) + "</dd></div>" +
       (sample ? "<div><dt>" + html(t("hse.unreadable")) + "</dt><dd>" + fmt(p.typeErrors) + "</dd></div>" : "") + "</dl>" +
-      (unmapped.length ? '<ul class="intake-notes">' + unmapped.map(c => "<li>" + html(t("hse.chooseColumn", { name: title(c.title) })) + "</li>").join("") + "</ul>" : "") +
+      (unmapped.length ? '<ul class="intake-notes">' + unmapped.map(c => "<li>" + html(t("hse.chooseColumn", { name: title(c.title) })) + "</li>").join("") + "</ul>" :
+        '<p class="hse-mapped">' + icon("circle-check", 16) + "<span>" + html(t("hse.allColumns", { file: r.filename })) + "</span></p>") +
       '<p class="muted">' + html(t("hse.formats")) + "</p>";
     return '<form id="hse-upload-form" class="panel">' + wizard("hse-upload", w, [
       { title: t("hse.wiz.file"), body: fileStep }, { title: t("hse.wiz.columns"), body: columnsStep }, { title: t("hse.wiz.check"), body: checkStep },
@@ -265,18 +332,28 @@
     const nav = (view, iconName, label) => '<button type="button" class="btn primary btn-lg" data-nav="' + view + '">' + icon(iconName) + "<span>" + html(label) + "</span></button>";
     const lines = items => items.length ? '<ul class="now-details">' + items.join("") + "</ul>" : "";
     const done = uploaded().length, total = hse.pack.datasets.length;
+    if (hse.carry?.length) return card("neutral", "folder-open", t("hse.carry.title"), hse.carry.map(r => "«" + datasetTitle(r.dataset_id) + "»").join(", "), "",
+      '<button type="button" class="btn primary btn-lg" data-hse-carry' + (hse.busy ? " disabled" : "") + ">" + icon("upload") + "<span>" + html(t("hse.carry.action", { n: fmt(hse.carry.length) })) + "</span></button>");
     if (!done) return card("neutral", "folder-open", t("hse.empty.title"), t("hse.empty.text"), "", nav("hseRegisters", "upload", t("hse.uploadRegisters")));
     if (done < total) return card("warn", "folder-open", t("hse.partial.title", { n: done, total }), hse.pack.datasets.filter(d => !hse.datasets[d.id]).map(d => "«" + title(d.title) + "»").join(", "), "", nav("hseRegisters", "upload", t("hse.uploadRegisters")));
     if (!hse.run) return card("ok", "circle-check", t("hse.ready.title"), t("hse.ready.object", { people: tn("plural.people", hse.people.size) }), "", runButton(t("hse.check")));
     const { errors, warnings } = runSummary(hse.run), stamp = t("hse.checkOf", { date: dmy(hse.run.run_date) });
-    if (isStale()) return card("warn", "clock", t("hse.stale.title"), stamp, "", runButton(t("hse.checkAgain")));
+    if (isStale()) return card("warn", "clock", t(staleReason() === "settings" ? "hse.stale.settingsTitle" : "hse.stale.title"), stamp, "", runButton(t("hse.checkAgain")));
     if (errors) {
+      // Unreadable dates are one line of their own (one per date), not counted under the rules that met them.
       const groups = new Map();
-      for (const f of hse.run.findings.filter(x => x.severity === "error")) groups.set(f.ruleId, (groups.get(f.ruleId) || 0) + 1);
+      for (const { f } of distinct(hse.run).filter(x => x.f.severity === "error")) { const id = dateOut(f) ? DATE_GROUP : f.ruleId; groups.set(id, (groups.get(id) || 0) + 1); }
       const top = [...groups].sort((a, b) => b[1] - a[1]).slice(0, 3), rest = groups.size - top.length;
       return card("warn", "triangle-alert", tn("hse.issues.title", errors), stamp,
-        lines([...top.map(([id, n]) => "<li>" + html(ruleHeading(ruleOf(id)) + " — " + fmt(n)) + "</li>"), ...(rest > 0 ? ['<li class="now-more"><button type="button" class="link" data-nav="hseCheck">' + html(t("home.issues.more", { n: fmt(rest) })) + "</button></li>"] : [])]),
+        lines([...top.map(([id, n]) => "<li>" + html(groupHeading(id) + " — " + fmt(n)) + "</li>"), ...(rest > 0 ? ['<li class="now-more"><button type="button" class="link" data-nav="hseCheck">' + html(t("home.issues.more", { n: fmt(rest) })) + "</button></li>"] : [])]),
         nav("hseCheck", "pencil", t("hse.fix")));
+    }
+    // Positions without PPE norms or no wear-period column: that part of PPE was not checked, so the result is not a full green.
+    const unchecked = [...new Set(hse.run.findings.filter(f => f.ruleId === "R4N").map(f => f.key))], wear = hse.run.findings.some(f => f.observed?.kind === "wear_life_not_checked");
+    if (unchecked.length || wear) {
+      return card("warn", "info", t("hse.partialCheck.title"), stamp, lines([...(unchecked.length ? ["<li>" + html(t("hse.partialCheck.text", { list: unchecked.slice(0, 4).join(", ") + (unchecked.length > 4 ? " …" : "") })) + "</li>"] : []),
+        ...(wear ? ["<li>" + html(t("hse.wearNotChecked")) + "</li>"] : [])]),
+        '<button type="button" class="btn primary btn-lg" data-hse-rule="' + (unchecked.length ? "R4N" : "R4") + '">' + icon("chevron-right") + "<span>" + html(t(unchecked.length ? "hse.partialCheck.action" : "hse.partialCheck.show")) + "</span></button>");
     }
     return card("ok", "circle-check", t("hse.ok.title"), [stamp, tn("plural.people", hse.people.size)].join(" · "),
       warnings ? lines(['<li><button type="button" class="link" data-hse-warnings>' + html(t("hse.warnings.count", { n: fmt(warnings) })) + "</button></li>"]) : "", nav("hseReport", "file-text", t("hse.report")));
@@ -319,47 +396,84 @@
       return '<button type="button" class="file-row" data-hse-warnings>' + icon("clock") + '<span class="file-name">' + html((person?.name || e.tab || "") + " — " + t(EXPIRY_RULES[e.f.ruleId])) + '</span><span class="file-date">' + html(dmy(e.due)) +
         '</span><span class="file-rows">' + html(person?.position || "") + "</span>" + statusPill(e.left <= 7 ? "warn" : "neutral", "clock", tn("hse.daysLeft", e.left)) + icon("chevron-right", 16) + "</button>";
     }).join("");
-    return '<section class="home-charts' + (animatingView ? " reveal" : "") + '" aria-labelledby="hse-up-title"><h2 class="sr-only" id="hse-up-title">' + html(t("hse.upcoming")) + '</h2><section class="card chart"><h3>' + html(t("hse.upcoming")) + "</h3>" +
+    return '<section class="home-charts" aria-labelledby="hse-up-title"><h2 class="sr-only" id="hse-up-title">' + html(t("hse.upcoming")) + '</h2><section class="card chart"><h3>' + html(t("hse.upcoming")) + "</h3>" +
       '<div class="cal-grid d' + days + '" role="group" data-rove aria-label="' + html(t("hse.cal.label", { from: dmy(start) })) + '">' + cells.join("") + "</div>" +
       '<ul class="legend"><li><span class="key warn" aria-hidden="true"></span>' + html(t("hse.cal.legend")) + "</li></ul></section></section>" +
       '<section class="home-files"><div class="files-head"><h2 tabindex="-1">' + html(t("hse.dueSoon")) + '</h2><button type="button" class="btn ghost" data-hse-warnings>' + html(t("hse.all")) + icon("chevron-right", 16) + '</button></div><div class="card file-list">' + rows + "</div></section>";
   }
+  /** One status for a check wherever it is listed: errors, else «not fully checked» (positions without PPE norms, no wear period), else OK. */
+  function runStatus(r) {
+    // R4 is an error rule: R4 findings in a run without errors are its «wear period not checked» notice.
+    const errors = r.summary.bySeverity.error || 0, unchecked = r.summary.byRule?.R4N || r.summary.byRule?.R4 || 0;
+    if (errors) return statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(errors) }));
+    if (unchecked) return statusPill("neutral", "info", t("hse.partialCheck.title"));
+    return statusPill("ok", "circle-check", t("status.ok"));
+  }
+  const runName = r => t("hse.checkOf", { date: dmy(r.run_date) }) + (r.packLabel ? " · " + t("hse.oldRules", { version: r.packLabel }) : "");
   function recentRuns() {
     if (!hse.runs.length) return "";
     const rows = hse.runs.slice(0, 4).map(r => {
-      const bad = r.summary.bySeverity.error;
-      return '<button type="button" class="file-row" data-hse-open-run="' + html(r.id) + '">' + icon("file-text") + '<span class="file-name">' + html(t("hse.checkOf", { date: dmy(r.run_date) })) + '</span><span class="file-date">' + html(dayOf(r.created_at)) +
-        '</span><span class="file-rows">' + html(tn("hse.records", r.summary.total)) + "</span>" + (bad ? statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(bad) })) : statusPill("ok", "circle-check", t("status.ok"))) + icon("chevron-right", 16) + "</button>";
+      return '<button type="button" class="file-row" data-hse-open-run="' + html(r.id) + '">' + icon("file-text") + '<span class="file-name">' + html(runName(r)) + '</span><span class="file-date">' + html(dayOf(r.created_at)) +
+        '</span><span class="file-rows">' + html(tn("hse.records", r.summary.total)) + "</span>" + runStatus(r) + icon("chevron-right", 16) + "</button>";
     }).join("");
     return '<section class="home-files" aria-labelledby="hse-recent-title"><div class="files-head"><h2 id="hse-recent-title" tabindex="-1">' + html(t("hse.recent")) + '</h2></div><div class="card file-list">' + rows + "</div></section>";
   }
   function homeView() {
     const blocked = gate();
     if (blocked) return blocked;
-    const deadline = deadlineCard();
-    return trustBanner() + '<div class="now-row' + (deadline ? "" : " single") + '" id="hse-home">' + stepCard() + deadline + "</div>" + steps() + upcoming() + recentRuns();
+    // One next action, the steps, the latest checks; deadlines and the calendar wait under «Подробнее».
+    return '<div class="now-row single" id="hse-home">' + stepCard() + "</div>" + steps() + recentRuns() + moreDetails("hse-home-details", deadlineCard() + upcoming()) + trustBanner();
   }
 
   function registersView() {
     const blocked = gate();
     if (blocked) return blocked;
+    // One accent button: the next register to upload; the others are secondary.
+    const next = hse.pack.datasets.find(d => !hse.datasets[d.id])?.id;
     const cards = hse.pack.datasets.map(d => {
-      const row = hse.datasets[d.id], required = d.columns.filter(c => c.required).map(c => title(c.title)).join(", ");
-      const state_ = row ? statusPill("ok", "circle-check", t("hse.loaded")) : statusPill("neutral", "info", t("hse.notLoaded"));
-      const info = row ? '<p class="hse-file" title="' + html(row.filename) + '">' + icon("file-spreadsheet", 16) + "<span>" + html(row.filename) + "</span></p>" +
-        '<p class="muted">' + html([dayOf(row.created_at), row.corrections ? tn("hse.corrections", row.corrections) : ""].filter(Boolean).join(" · ")) + "</p>" : "";
-      return '<section class="panel hse-reg' + (hse.over === d.id ? " over" : "") + '" data-hse-drop="' + html(d.id) + '" aria-labelledby="hse-reg-' + html(d.id) + '"><div class="panel-head"><h2 id="hse-reg-' + html(d.id) + '">' + html(title(d.title)) + "</h2>" + state_ + "</div>" + info +
-        '<p class="note">' + html(t("hse.needColumns", { list: required })) + '</p><div class="hse-drop-area">' + icon("upload", 24) + '<span>' + html(t("hse.dropHere")) + '</span><button type="button" class="btn ' + (row ? "secondary" : "primary") + '" data-hse-pick="' + html(d.id) + '"' + (hse.busy ? " disabled" : "") + ">" + html(t(row ? "hse.replace" : "hse.pick")) + "</button></div></section>";
+      const row = hse.datasets[d.id], over = hse.over === d.id ? " over" : "", head = '<h2 id="hse-reg-' + html(d.id) + '">' + html(title(d.title)) + "</h2>";
+      // Loaded: the name, a check mark, the file and a quiet «Заменить». The column list and drop box only before the upload.
+      if (row) {
+        return '<section class="panel hse-reg done' + over + '" data-hse-drop="' + html(d.id) + '" aria-labelledby="hse-reg-' + html(d.id) + '"><div class="hse-reg-head">' + head +
+          '<span class="status ok hse-reg-ok" role="img" aria-label="' + html(t("hse.loaded")) + '">' + icon("circle-check", 20) + "</span></div>" +
+          '<p class="hse-file" title="' + html(row.filename) + '">' + html(row.filename + (row.corrections ? " · " + tn("hse.corrections", row.corrections) : "")) + "</p>" +
+          '<button type="button" class="link" data-hse-pick="' + html(d.id) + '"' + (hse.busy ? " disabled" : "") + ">" + html(t("hse.replace")) + "</button></section>";
+      }
+      const required = d.columns.filter(c => c.required).map(c => title(c.title)).join(", ");
+      return '<section class="panel hse-reg' + over + '" data-hse-drop="' + html(d.id) + '" aria-labelledby="hse-reg-' + html(d.id) + '">' + head +
+        '<p class="note">' + html(t("hse.needColumns", { list: required })) + '</p><div class="hse-drop-area">' + icon("upload", 24) + '<span>' + html(t("hse.dropHere")) + '</span><button type="button" class="btn ' + (d.id === next ? "primary" : "secondary") + '" data-hse-pick="' + html(d.id) + '"' + (hse.busy ? " disabled" : "") + ">" + html(t("hse.pick")) + "</button></div></section>";
     }).join("");
-    return (hse.review ? reviewWizard() : "") + '<div class="hse-registers" id="hse-registers">' + cards + "</div>";
+    // All six loaded: the next step is the check, right here.
+    const nextStep = allUploaded() && !hse.review ? '<div class="hse-next">' + runButton(t("hse.check")) + "</div>" : "";
+    return (hse.review ? reviewWizard() : "") + '<div class="hse-registers" id="hse-registers">' + cards + "</div>" + nextStep;
   }
 
+  /** The one fact that matters next to the problem: a date, an amount or the row; the full sentence stays in the tooltip. */
+  function factOf(f) {
+    const p = f.params || {}, o = f.observed || {};
+    if (Array.isArray(o.missing_columns)) return "";
+    if (o.kind === "overdue") return t("hse.fact.overdue", { date: dmy(o.due) });
+    if (o.kind === "expiring") return t("hse.fact.until", { date: dmy(o.due) });
+    if (f.ruleId === "R5") return t("hse.fact.R5", { b: dmy(p.b_value), a: dmy(p.a_value) });
+    if (o.kind === "date_out_of_range") return dmy(o.date);
+    if (o.kind === "wear_life_not_checked") return "";
+    if (o.kind === "unknown_wear_life") return t("hse.fact.ppeUnknown", { item: p.item });
+    if (f.block === "entitlement_coverage") return t("hse.fact.ppe", { item: p.item, need: p.required, has: p.valid });
+    if (o.kind === "then") return dmy(p.picked);
+    if (f.ruleId === "R4N") return f.key || "";
+    return "";
+  }
   function findingItem({ f, i, tab }, by) {
-    const person = tab ? personOf(tab) : null, fixed = hse.fixed.has(i), open = hse.fix?.index === i;
-    const who = by === "rule" ? '<div class="hse-who">' + (tab ? "<b>" + html(person?.name || t("hse.unknownPerson")) + "</b><small>" + html([tab, person?.position].filter(Boolean).join(" · ")) + "</small>" : "<b>" + html(datasetTitle(f.dataset)) + "</b><small>" + html(t("hse.rowN", { n: f.rows[0] ?? "—" })) + "</small>") + "</div>" :
-      '<div class="hse-who"><b>' + html(ruleHeading(ruleOf(f.ruleId))) + "</b></div>";
+    const fixed = hse.fixed.has(i), open = hse.fix?.index === i, full = message(f), o = f.observed || {};
+    // Data-quality rules and notices that are not the rule's own finding: their own sentence; legal rules: the heading plus one fact.
+    // An unreadable date has its own heading whichever rule met it.
+    const legal = LEGAL_RULES.includes(f.ruleId) && !Array.isArray(o.missing_columns) && o.kind !== "wear_life_not_checked";
+    const what = dateOut(f) ? t("hse.kind.dateOutOfRange") : legal ? ruleHeading(ruleOf(f.ruleId)) : full, fact = legal || dateOut(f) ? factOf(f) : "";
+    const who = by === "rule" ? (tab ? html(personName(tab)) : html(datasetTitle(f.dataset) + " · " + t("hse.rowN", { n: f.rows[0] ?? "—" }))) : "";
+    const label = by === "rule" ? who : html(what);
     const action = fixed ? statusPill("ok", "check", t("hse.fixedMark")) : fixTargets(f).length ? '<button type="button" class="btn secondary small" data-hse-fix="' + i + '" aria-expanded="' + String(open) + '">' + icon("pencil", 16) + "<span>" + html(t("fix.button")) + "</span></button>" : "";
-    return '<li class="hse-finding' + (fixed ? " fixed" : "") + '" id="hse-f-' + i + '"><span class="hse-sev">' + pills[f.severity]() + "</span>" + who + '<p class="hse-msg">' + html(message(f)) + '</p><div class="hse-act">' + action + "</div>" + (open ? fixForm(f) : "") + "</li>";
+    const mark = '<span class="hse-sev ' + f.severity + '" role="img" aria-label="' + html(t(f.severity === "error" ? "status.fix" : "status.check")) + '">' + icon(f.severity === "error" ? "triangle-alert" : "info", 18) + "</span>";
+    return '<li class="hse-finding' + (fixed ? " fixed" : "") + '" id="hse-f-' + i + '" title="' + html(full) + '">' + mark + '<p class="hse-msg"><b>' + label + "</b>" + (fact ? ' <span class="hse-fact">' + html(fact) + "</span>" : "") + '</p><div class="hse-act">' + action + "</div>" + (open ? fixForm(f) : "") + "</li>";
   }
   function fixForm(f) {
     const fix = hse.fix;
@@ -368,12 +482,16 @@
     const targetSelect = fix.targets.length > 1 ? '<div class="input-field"><label for="hse-fix-target">' + html(t("hse.fixWhere")) + '</label><select class="form-input" id="hse-fix-target">' +
       optionList(fix.targets.map((tg, k) => [k, datasetTitle(tg.dataset) + " · " + t("hse.rowN", { n: tg.row })]), fix.target) + "</select></div>" : "";
     const options = columns.map(c => [c, columnTitle(target.dataset, c) + ": " + (cells[c] || "—")]);
-    return '<form class="hse-fix" id="hse-fix-form" novalidate><div class="inline-form">' + targetSelect +
-      '<div class="input-field"><label for="hse-fix-column">' + html(t("hse.fixField")) + '</label><select class="form-input" id="hse-fix-column">' + optionList(options, fix.column) + "</select></div>" +
+    // What is there now and where, then the new value; another register or field only on request.
+    const now = '<p class="hse-fix-now">' + html(t("hse.fixNow", { where: datasetTitle(target.dataset) + " · " + t("hse.rowN", { n: target.row }), field: columnTitle(target.dataset, fix.column) })) +
+      " <b>" + html(cells[fix.column] || "—") + "</b></p>";
+    const other = '<details class="more hse-fix-other"' + (fix.other ? " open" : "") + '><summary>' + icon("chevron-down", 16) + html(t("hse.fixOther")) + '</summary><div class="inline-form">' + targetSelect +
+      '<div class="input-field"><label for="hse-fix-column">' + html(t("hse.fixField")) + '</label><select class="form-input" id="hse-fix-column">' + optionList(options, fix.column) + "</select></div></div></details>";
+    return '<form class="hse-fix" id="hse-fix-form" novalidate>' + now + '<div class="inline-form">' +
       '<div class="input-field"><label for="hse-fix-value">' + html(t("hse.fixValue")) + '</label><input class="form-input" id="hse-fix-value" autocomplete="off" value="' + html(fix.value) + '" /></div>' +
       '<div class="input-field"><label for="hse-fix-reason">' + html(t("hse.fixReason")) + '</label><input class="form-input" id="hse-fix-reason" autocomplete="off" required maxlength="1000" value="' + html(fix.reason) + '" /></div>' +
       '<button class="btn primary" type="submit" id="hse-fix-save"' + (hse.busy ? " disabled" : "") + ">" + html(t("fix.save")) + '</button><button class="btn secondary" type="button" id="hse-fix-cancel">' + html(t("fix.cancel")) + "</button></div>" +
-      (fix.error ? '<p class="form-error" role="alert">' + icon("triangle-alert", 16) + "<span>" + html(fix.error) + "</span></p>" : "") + "</form>";
+      (fix.error ? '<p class="form-error" role="alert">' + icon("triangle-alert", 16) + "<span>" + html(fix.error) + "</span></p>" : "") + other + "</form>";
   }
   function groupsHtml(list) {
     let budget = hse.shown;
@@ -386,25 +504,26 @@
     };
     if (hse.group === "rule") {
       const groups = new Map();
-      for (const x of list) { if (!groups.has(x.f.ruleId)) groups.set(x.f.ruleId, []); groups.get(x.f.ruleId).push(x); }
+      for (const x of list) { const id = dateOut(x.f) ? DATE_GROUP : x.f.ruleId; if (!groups.has(id)) groups.set(id, []); groups.get(id).push(x); }
       return [...groups].map(([id, items]) => {
-        const rule = ruleOf(id), source = rule.source ? ' <button type="button" class="link" data-hse-source="' + html(id) + '">' + html(t("hse.source")) + "</button>" : "";
-        return make(id, html(ruleHeading(rule)) + source, items, "rule");
+        const rule = ruleOf(id), source = rule?.source ? ' <button type="button" class="link" data-hse-source="' + html(id) + '">' + html(t("hse.source")) + "</button>" : "";
+        return make(id === DATE_GROUP ? "date" : id, html(groupHeading(id)) + source, items, "rule");
       }).join("");
     }
     const groups = new Map();
     for (const x of list) { const key = x.tab || "~"; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(x); }
     return [...groups].sort(([a], [b]) => (a === "~") - (b === "~") || (personOf(a)?.name || a).localeCompare(personOf(b)?.name || b, "ru")).map(([key, items]) => {
       const person = personOf(key);
-      return make(key, key === "~" ? html(t("hse.other")) : html(person?.name || t("hse.unknownPerson")) + ' <small class="muted">' + html([key, person?.position].filter(Boolean).join(" · ")) + "</small>", items, "person");
+      return make(key, key === "~" ? html(t("hse.other")) : html(personName(key)) + ' <small class="muted">' + html([key, person?.position].filter(Boolean).join(" · ")) + "</small>", items, "person");
     }).join("");
   }
   function details() {
-    const run = hse.run, replay = hse.replay;
+    // The rules the shown check was made with: an earlier version for an earlier check.
+    const run = hse.run, replay = hse.replay, pack = hse.runPack || hse.pack;
     const status = !replay ? "" : replay.ok ? t("hse.replay.ok") : t("hse.replay.bad", { status: replay.status });
-    const files = hse.pack.datasets.map(d => { const u = run.inputs[d.id]; return [title(d.title), u ? u.filename + " · " + u.sha256 + (u.corrections ? " · " + tn("hse.corrections", u.corrections) : "") : "—"]; });
-    return techDetails([[t("hse.d.pack"), title(hse.pack.title) + " " + hse.pack.version], [t("hse.d.packHash"), run.pack_hash], [t("hse.d.engine"), run.engine_version], [t("hse.d.date"), dmy(run.run_date)],
-      [t("hse.d.replay"), status], [t("hse.d.digest"), run.result_digest], [t("hse.d.params"), Object.entries(run.parameters).map(([k, v]) => title(hse.pack.parameters[k]?.title) + ": " + v).join("; ")], ...files]);
+    const files = pack.datasets.map(d => { const u = run.inputs[d.id]; return [title(d.title), u ? u.filename + " · " + u.sha256 + (u.corrections ? " · " + tn("hse.corrections", u.corrections) : "") : "—"]; });
+    return techDetails([[t("hse.d.pack"), title(pack.title) + " " + pack.version], [t("hse.d.packHash"), run.pack_hash], [t("hse.d.engine"), run.engine_version], [t("hse.d.date"), dmy(run.run_date)],
+      [t("hse.d.replay"), status], [t("hse.d.digest"), run.result_digest], [t("hse.d.params"), Object.entries(run.parameters).map(([k, v]) => (title(pack.parameters[k]?.title) || k) + ": " + v).join("; ")], ...files]);
   }
   function checkView() {
     const blocked = gate();
@@ -414,14 +533,15 @@
     }
     const run = hse.run, { errors, warnings } = runSummary(run), stale = isStale();
     const replayPill = hse.replay ? (hse.replay.ok ? statusPill("ok", "circle-check", t("hse.replay.short")) : statusPill("danger", "triangle-alert", t("hse.replay.failed"))) : "";
-    const head = '<section class="panel"><div class="panel-head"><h2>' + html(t("hse.checkOf", { date: dmy(run.run_date) })) + "</h2>" + replayPill + runButtonSmall() + '</div><dl class="facts"><div><dt>' + html(t("status.fix")) + '</dt><dd id="hse-count-errors">' + fmt(errors) +
+    const head = '<section class="panel"><div class="panel-head"><h2>' + html(t("hse.checkOf", { date: dmy(run.run_date) })) + "</h2>" + (hse.replay && !hse.replay.ok ? replayPill : "") + runButtonSmall() + '</div><dl class="facts"><div><dt>' + html(t("status.fix")) + '</dt><dd id="hse-count-errors">' + fmt(errors) +
       '</dd></div><div><dt>' + html(t("status.check")) + '</dt><dd id="hse-count-warnings">' + fmt(warnings) + "</dd></div></dl>" +
-      (stale ? '<p class="hse-stale" role="status">' + icon("clock", 20) + "<span>" + html(t("hse.stale.text")) + "</span></p>" : "") + details() + "</section>";
+      (stale ? '<p class="hse-stale" role="status">' + icon("clock", 20) + "<span>" + html(t(staleReason() === "settings" ? "hse.stale.settingsText" : "hse.stale.text")) + "</span></p>" : "") + details() + "</section>";
     const list = findings(), rules = [...new Set(run.findings.map(f => f.ruleId))];
-    const toolbar = '<div class="hse-toolbar" role="search"><div class="segmented" role="group" aria-label="' + html(t("hse.group.label")) + '">' + ["rule", "person"].map(g => '<button type="button" data-hse-group="' + g + '" aria-pressed="' + String(hse.group === g) + '">' + html(t(GROUP_KEYS[g])) + "</button>").join("") + "</div>" +
+    const filtered = hse.filter.severity !== "all" || hse.filter.rule || hse.filter.query || hse.group !== "person";
+    const toolbar = '<details class="more hse-filters"' + (filtered || hse.filtersOpen ? " open" : "") + '><summary>' + icon("chevron-down", 16) + html(t("hse.filters")) + "</summary>" + '<div class="hse-toolbar" role="search"><div class="segmented" role="group" aria-label="' + html(t("hse.group.label")) + '">' + ["rule", "person"].map(g => '<button type="button" data-hse-group="' + g + '" aria-pressed="' + String(hse.group === g) + '">' + html(t(GROUP_KEYS[g])) + "</button>").join("") + "</div>" +
       '<label class="input-field"><span>' + html(t("hse.filter.severity")) + '</span><select class="form-input" id="hse-filter-severity">' + optionList([["all", t("hse.filter.all")], ["error", t("status.fix")], ["warning", t("status.check")]], hse.filter.severity) + "</select></label>" +
       '<label class="input-field"><span>' + html(t("hse.filter.rule")) + '</span><select class="form-input" id="hse-filter-rule">' + optionList([["", t("hse.filter.all")], ...rules.map(id => [id, ruleHeading(ruleOf(id))])], hse.filter.rule) + "</select></label>" +
-      '<label class="input-field"><span>' + html(t("hse.filter.person")) + '</span><input class="form-input" id="hse-filter-query" type="search" autocomplete="off" value="' + html(hse.filter.query) + '" /></label></div>';
+      '<label class="input-field"><span>' + html(t("hse.filter.person")) + '</span><input class="form-input" id="hse-filter-query" type="search" autocomplete="off" value="' + html(hse.filter.query) + '" /></label></div></details>';
     const body = list.length ? groupsHtml(list) : '<section class="panel">' + empty(run.findings.length ? t("hse.nothingFound") : t("hse.ok.title"), "", { icon: "circle-check" }) + "</section>";
     const more = list.length > hse.shown ? '<div class="actions"><button type="button" class="btn secondary" id="hse-more">' + html(t("hse.showMore", { n: fmt(list.length - hse.shown) })) + "</button></div>" : "";
     return head + (run.findings.length ? toolbar : "") + body + more;
@@ -431,16 +551,17 @@
   function settingsView() {
     const blocked = gate();
     if (blocked) return blocked;
-    const fields = Object.entries(hse.pack.parameters).map(([name, def]) => {
-      const users = hse.pack.rules.filter(r => JSON.stringify(r.params).includes('"$param":"' + name + '"') && r.source);
-      const seen = new Set(), sources = users.filter(r => !seen.has(r.source.citation) && seen.add(r.source.citation));
-      return '<section class="panel hse-param"><div class="inline-form"><div class="input-field"><label for="hse-param-' + html(name) + '">' + html(title(def.title)) + " (" + html(t(UNIT_KEYS[def.unit])) + ')</label><input class="form-input" id="hse-param-' + html(name) +
-        '" data-hse-param="' + html(name) + '" type="number" inputmode="numeric" min="0" max="' + (def.unit === "months" ? 120 : 366) + '" step="1" value="' + html(hse.params[name]) + '" />' +
-        "<small>" + html(t("hse.configure")) + " · " + html(t("hse.default", { n: def.default })) + "</small></div></div>" +
-        sources.map(r => '<p class="hse-source">' + statusPill(r.source.verified ? "ok" : "neutral", r.source.verified ? "badge-check" : "info", t(r.source.verified ? "hse.verified" : "hse.unverified")) + "<span>" + html(r.source.citation) + "</span></p>").join("") + "</section>";
-    }).join("");
-    return '<form id="hse-settings-form" class="hse-settings"><section class="panel"><div class="inline-form"><div class="input-field"><label for="hse-run-date">' + html(t("hse.runDate")) + '</label><input class="form-input" type="date" id="hse-run-date" value="' + html(hse.runDate) + '" required /></div></div></section>' +
-      fields + '<div class="actions"><button type="submit" class="btn primary" id="hse-settings-run"' + (hse.busy ? " disabled" : "") + ">" + icon("shield-check") + "<span>" + html(t("hse.checkWith")) + '</span></button><button type="button" class="btn secondary" id="hse-settings-reset">' + html(t("hse.reset")) + "</button></div></form>";
+    // One compact list: what → number and unit. The legal sources wait under one closed «Источники сроков».
+    const row = (id, label, input, note = "") => '<div class="hse-param"><label for="' + id + '">' + html(label) + '</label><span class="hse-param-input">' + input + "</span>" + (note ? '<small class="muted">' + html(note) + "</small>" : "") + "</div>";
+    const fields = Object.entries(hse.pack.parameters).map(([name, def]) => row("hse-param-" + name, title(def.title),
+      '<input class="form-input" id="hse-param-' + html(name) + '" data-hse-param="' + html(name) + '" type="number" inputmode="numeric" min="0" max="' + (def.unit === "months" ? 120 : 366) + '" step="1" value="' + html(hse.params[name]) + '" /><span class="hse-unit">' + html(t(UNIT_KEYS[def.unit])) + "</span>",
+      String(hse.params[name]) !== String(def.default) ? t("hse.default", { n: def.default }) : "")).join("");
+    const seen = new Set(), sources = hse.pack.rules.filter(r => r.source && Object.keys(hse.pack.parameters).some(n => JSON.stringify(r.params).includes('"$param":"' + n + '"')) && !seen.has(r.source.citation) && seen.add(r.source.citation));
+    const sourceList = sources.map(r => '<p class="hse-source">' + statusPill(r.source.verified ? "ok" : "neutral", r.source.verified ? "badge-check" : "info", t(r.source.verified ? "hse.verified" : "hse.unverified")) + "<span>" + html(r.source.citation) + "</span></p>").join("");
+    return '<form id="hse-settings-form" class="hse-settings"><section class="panel"><p class="muted hse-configure">' + html(t("hse.configure")) + '</p><div class="hse-param-list">' +
+      row("hse-run-date", t("hse.runDate"), '<input class="form-input" type="date" id="hse-run-date" value="' + html(hse.runDate) + '" required />') + fields + "</div>" +
+      '<div class="actions"><button type="submit" class="btn primary" id="hse-settings-run"' + (hse.busy ? " disabled" : "") + ">" + icon("shield-check") + "<span>" + html(t("hse.checkWith")) + '</span></button><button type="button" class="btn ghost" id="hse-settings-reset">' + html(t("hse.reset")) + "</button></div></section>" +
+      (sourceList ? '<details class="more hse-sources"><summary>' + icon("chevron-down", 16) + html(t("hse.sources")) + "</summary>" + sourceList + "</details>" : "") + "</form>";
   }
 
   function reportView() {
@@ -448,9 +569,7 @@
     if (blocked) return blocked;
     if (!hse.runs.length) return '<section class="panel">' + empty(t("hse.noRuns"), allUploaded() ? runButton(t("hse.check")) : '<button type="button" class="btn primary" data-nav="hseRegisters">' + html(t("hse.uploadRegisters")) + "</button>", { icon: "file-text" }) + "</section>";
     const rows = hse.runs.map((r, k) => {
-      const { error, warning } = r.summary.bySeverity;
-      return '<li><div class="hse-run"><span class="hse-run-name"><b>' + html(t("hse.checkOf", { date: dmy(r.run_date) })) + "</b><small>" + html(dayOf(r.created_at)) + "</small></span>" +
-        statusPill(error ? "warn" : "ok", error ? "triangle-alert" : "circle-check", error ? t("status.fixCount", { n: fmt(error) }) : t("status.ok")) + (warning ? statusPill("neutral", "info", t("hse.warnings.count", { n: fmt(warning) })) : "") +
+      return '<li><div class="hse-run"><span class="hse-run-name"><b>' + html(runName(r)) + "</b><small>" + html(dayOf(r.created_at)) + "</small></span>" + runStatus(r) +
         '<button type="button" class="btn ' + (k === 0 ? "primary" : "secondary") + '" data-hse-export="' + html(r.id) + '"' + (hse.busy ? " disabled" : "") + ">" + icon("file-spreadsheet", 16) + "<span>" + html(t("hse.excel")) + "</span></button></div></li>";
     }).join("");
     return '<section class="panel" id="hse-report"><div class="panel-head"><h2>' + html(t("hse.report")) + '</h2></div><ul class="hse-runs">' + rows + "</ul></section>";
@@ -476,6 +595,9 @@
     if (target.closest("[data-hse-run]")) { runCheck(); return; }
     if (target.closest("[data-hse-reload]")) { hse.loadedFor = ""; render(); return; }
     if (target.closest("[data-hse-warnings]")) { Object.assign(hse.filter, { severity: "warning", rule: "" }); setPage("hseCheck"); return; }
+    if (target.closest("[data-hse-carry]")) { carryRegisters(); return; }
+    const byRule = target.closest("[data-hse-rule]");
+    if (byRule) { Object.assign(hse.filter, { severity: "all", rule: byRule.dataset.hseRule, query: "" }); setPage("hseCheck"); return; }
     const open = target.closest("[data-hse-open-run]");
     if (open) { openRun(open.dataset.hseOpenRun); return; }
     const fix = target.closest("[data-hse-fix]");
@@ -497,8 +619,8 @@
     if (el.dataset?.hseMap !== undefined) { const r = hse.review; if (el.value) r.mapping[el.dataset.hseMap] = el.value; else delete r.mapping[el.dataset.hseMap]; render(); return; }
     if (el.id === "hse-filter-severity") { hse.filter.severity = el.value; hse.shown = PAGE; render(); return; }
     if (el.id === "hse-filter-rule") { hse.filter.rule = el.value; hse.shown = PAGE; render(); return; }
-    if (el.id === "hse-fix-target" && hse.fix) { const fix = hse.fix, f = hse.run.findings[fix.index]; fix.target = Number(el.value); fix.column = hintColumn(f, fix.targets[fix.target], fix.columns[fix.target]); fix.value = fix.cells[fix.target][fix.column] ?? ""; fix.error = ""; render(); return; }
-    if (el.id === "hse-fix-column" && hse.fix) { hse.fix.column = el.value; hse.fix.value = hse.fix.cells[hse.fix.target][el.value] ?? ""; hse.fix.error = ""; render(); $("#hse-fix-value")?.focus(); return; }
+    if (el.id === "hse-fix-target" && hse.fix) { hse.fix.other = true; const fix = hse.fix, f = hse.run.findings[fix.index]; fix.target = Number(el.value); fix.column = hintColumn(f, fix.targets[fix.target], fix.columns[fix.target]); fix.value = fix.cells[fix.target][fix.column] ?? ""; fix.error = ""; render(); return; }
+    if (el.id === "hse-fix-column" && hse.fix) { hse.fix.other = true; hse.fix.column = el.value; hse.fix.value = hse.fix.cells[hse.fix.target][el.value] ?? ""; hse.fix.error = ""; render(); $("#hse-fix-value")?.focus(); return; }
     if (el.dataset?.hseParam) {
       const n = Number(el.value);
       if (Number.isInteger(n) && n >= 0 && n <= Number(el.max)) hse.params[el.dataset.hseParam] = n; else el.value = hse.params[el.dataset.hseParam];
@@ -518,6 +640,7 @@
       searchTimer = window.setTimeout(() => { const at = el.selectionStart; render(); const box = $("#hse-filter-query"); box?.focus(); box?.setSelectionRange(at, at); }, 250);
     }
   });
+  document.addEventListener("toggle", event => { if (event.target?.classList?.contains("hse-filters")) hse.filtersOpen = event.target.open; }, true);
   document.addEventListener("submit", event => {
     if (state.module !== "hse") return;
     const id = event.target.id;

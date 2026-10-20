@@ -1,0 +1,25 @@
+setup: v2 run rules-engine-1.2.0 27 corrections employees 2 ppe 1 replay v2: verified
+carried: {"id":"98356828-1c0f-4e64-8b45-65ce7b5a0d48","source_id":"713d6eba-5060-4b54-9811-f2b7ea11aea5","pack_hash":"f08e8161cf4e9de37bc2009cec9fda50d4a1f6dafb635aa37485a8a35af9d0b9","dataset_id":"employees","filename":"employees.csv","corrections":2}
+src corrections: [[1,2,"full_name","Экземпляров Игорь Иванович","Исправлено Раз","первая правка",null,"00000000","b42bee7a"],[2,3,"active","да","нет","вторая правка","run","b42bee7a","bb6b46ef"]]
+dst corrections: [[1,2,"full_name","Экземпляров Игорь Иванович","Исправлено Раз","первая правка [hse-kz-v2 2.0.0, tamer, 2026-10-20T08:26:53.970Z]",null,"00000000","c55fe089"],[2,3,"active","да","нет","вторая правка [hse-kz-v2 2.0.0, tamer, 2026-10-20T08:26:53.995Z]",null,"c55fe089","aa27ae14"]]
+dst reason length: [64,64] dst author/created same? true
+same bytes/sha/mapping/parse options: true true true filename employees.csv pack true
+rows equal after corrections: true versions 2 2
+carry twice: SECOND RECORD CREATED c3304af6-6009-4b56-a971-5a12aa4f8897 datasets on v3 now: 2
+carry to same pack: {"ok":{"id":"1a3ceb99-e003-4f3e-8399-3002af31c52c","source_id":"713d6eba-5060-4b54-9811-f2b7ea11aea5","pack_hash":"358ca975a55059dc3ea523ea5282b595ba44c56470edf13cd10041c8a2317dcb","dataset_id":"employees","filename":"employees.csv","corrections":2}}
+carry carried -> v1: {"ok":{"id":"8d7343fe-7314-4fc9-b971-a6c37d7bb57d","source_id":"98356828-1c0f-4e64-8b45-65ce7b5a0d48","pack_hash":"6aa76d5ed5fe0a724b8f4e7a21f39f442bb7d0386a12fa3a6e5cc931ed18f6cc","dataset_id":"employees","filename":"employees.csv","corrections":2}}
+carry employees -> reorder {"error":"rules.datasetIncompatible"}
+carry employees -> retitle {"error":"rules.datasetIncompatible"}
+carry employees -> decimal {"error":"rules.datasetIncompatible"}
+carry employees -> other dataset changed {"ok":{"id":"ba2baafc-4e05-419a-a144-8bcce4214235","source_id":"713d6eba-5060-4b54-9811-f2b7ea11aea5","pack_hash":"05373c75c11dffb76691578a9e018b72a2719e9ba794479e732e4cfa16141ad7","dataset_id":"employees","filename":"employees.csv","corrections":2}}
+bad source id: {"error":"rules.invalidRequest"}
+unknown source: {"error":"rules.datasetNotFound"}
+bad pack hash: {"error":"rules.invalidRequest"}
+unknown pack hash: {"error":"rules.packNotFound"}
+undefined args: {"error":"rules.invalidRequest"}
+replay v2 after carry: verified
+v3 run: rules-engine-1.2.0 32 byRule R4N 5 replay: verified export bytes: 56799 export v2 bytes: 49114
+atomicity: failure -> {"error":"synthetic disk failure"} counts before/after: {"d":16,"c":14} {"d":16,"c":14} unchanged: true
+store still usable: yes
+update trigger: {"error":"rule corrections are append-only"}
+delete trigger: {"error":"rule dataset is immutable"}

@@ -26,6 +26,6 @@ function pack(datasets, rules, parameters) {
 /** Evaluates one rule over the given tables; returns findings. */
 function run(datasets, tables, r, options = {}) {
   const p = pack(datasets, [r], options.defs);
-  return evaluate(p, tables, { runDate: options.runDate || "2026-02-15", parameters: options.parameters });
+  return evaluate(p, tables, { runDate: options.runDate || "2026-02-15", parameters: options.parameters, engineVersion: options.engineVersion });
 }
 module.exports = { I18N, dataset, table, rule, pack, run };

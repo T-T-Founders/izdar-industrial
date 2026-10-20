@@ -95,7 +95,7 @@ test("malformed arguments are refused on every rules channel before anything run
   const { hash } = await s.invoke("rulesInstallPack", pack());
   const UUID = s.site.id, junk = [undefined, null, true, 0, -1, 1.5, NaN, "", "x", "../../etc/passwd", "a".repeat(5000), [], [[]], {}, { a: 1 }, Object.create(null), new Date(0), Buffer.from("abc"), () => 1, 10n,
     JSON.parse('{"__proto__":{"x":1}}')];
-  const arity = { rulesListPacks: 0, rulesGetPack: 1, rulesInstallPack: 1, rulesEnsureBuiltinPack: 1, rulesListDatasets: 1, rulesGetDataset: 1, rulesGetDatasetRows: 2, rulesPickDataset: 3, rulesDropDataset: 4, rulesCommitDataset: 2,
+  const arity = { rulesListPacks: 0, rulesGetPack: 1, rulesInstallPack: 1, rulesEnsureBuiltinPack: 1, rulesListDatasets: 1, rulesGetDataset: 1, rulesCarryDataset: 2, rulesGetDatasetRows: 2, rulesPickDataset: 3, rulesDropDataset: 4, rulesCommitDataset: 2,
     rulesCancelDataset: 1, rulesRun: 1, rulesListRuns: 1, rulesGetRun: 1, rulesReplayRun: 1, rulesAddCorrections: 1, rulesExportRun: 2 };
   assert.deepEqual([...s.handlers.keys()].map(k => k.slice(6)).sort(), Object.keys(arity).sort());
   const rows = () => s.store.db.native.prepare("SELECT (SELECT count(*) FROM rule_packs)+(SELECT count(*) FROM rule_datasets)+(SELECT count(*) FROM rule_runs)+(SELECT count(*) FROM rule_corrections) c").get().c;

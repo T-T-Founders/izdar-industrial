@@ -287,3 +287,18 @@ test("finding 12: the reporting offset comes from the report, defaulting to UTC+
   assert.equal(reportingOffset({}), 300);
   assert.equal(reportingOffset({ reporting_utc_offset_minutes: null }), 300);
 });
+
+// ---- Audit e13aa27 R05: the confirmed unit conversion is the saved one ----
+import { readUnitValue, convertedShown, convertedSaved } from "../../components/fix/fix-model";
+
+test("R05: 1.234567 g in a kg column is confirmed and saved as exactly 0.001234567 kg", () => {
+  const read = readUnitValue("1.234567 g", "kg");
+  assert.ok(read);
+  assert.equal(read.text, "0.001234567");
+  assert.equal(convertedShown(read, "ru"), "0,001234567");
+  assert.equal(convertedShown(read, "en"), "0.001234567");
+  assert.equal(convertedSaved(read), "0,001234567");
+  const rate = readUnitValue("1 кг/ч", "g/s");
+  assert.ok(rate);
+  assert.equal(convertedSaved(rate), convertedShown(rate, "ru"), "a non-decimal factor is rounded once, the same digits shown and saved");
+});

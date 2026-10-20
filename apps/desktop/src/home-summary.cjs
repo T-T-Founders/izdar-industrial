@@ -127,11 +127,12 @@ class HomeSummary {
   /**
    * Limit comparisons already stored for the Главная: those of the period asked for or running now; when that period has
    * none yet (a period-mass result exists only once the period is fully covered), those of the latest finished period that
-   * has some. The period is returned with them, so the screen names it.
+   * has some. The period is returned with them, so the screen names it. Results whose data changed since (stale) are not
+   * passed on as current: they are only counted, and the period that holds them is still the one named.
    */
   _storedLimits(facility, period, explicit, now) {
     const own = this._limits(period);
-    if (own.rows.length || explicit) return { ...own, period: own.rows.length ? period : null };
+    if (own.rows.length || own.stale || explicit) return { ...own, period: own.rows.length || own.stale ? period : null };
     const iso = new Date(now).toISOString();
     const finished = all(this.db, "SELECT id, name, start_utc, end_utc FROM reporting_periods WHERE facility_id=? AND end_utc<=? ORDER BY end_utc DESC, id LIMIT ?", [facility.id, iso, FINISHED_PERIODS]);
     let damaged = own.damaged;
@@ -139,16 +140,20 @@ class HomeSummary {
       if (candidate.id === period.id) continue;
       const found = this._limits(candidate);
       damaged += found.damaged;
-      if (found.rows.length) return { rows: found.rows, damaged, period: candidate };
+      if (found.rows.length || found.stale) return { rows: found.rows, damaged, stale: found.stale, period: candidate };
     }
-    return { rows: [], damaged, period: null };
+    return { rows: [], damaged, stale: 0, period: null };
+  }
+  /** Whether a stored run still matches the current data (rows, corrections, revisions); unknown counts as changed. */
+  _current(run, result) {
+    try { return this.store.core.isCurrentRun({ ...run, result }); } catch { return false; }
   }
   /** Limit comparisons of calculations already stored for one period (the latest run per source and substance). */
   _limits(period) {
-    if (!period.id) return { rows: [], damaged: 0 };
-    const runs = all(this.db, "SELECT id, source_id, catalog_revision_id, output_sha256, result_json FROM core_runs WHERE period_id=? ORDER BY created_at DESC, id", [period.id]);
+    if (!period.id) return { rows: [], damaged: 0, stale: 0 };
+    const runs = all(this.db, "SELECT id, source_id, period_id, catalog_revision_id, input_sha256, output_sha256, result_json FROM core_runs WHERE period_id=? ORDER BY created_at DESC, id", [period.id]);
     const seen = new Set(), rows = [];
-    let damaged = 0;
+    let damaged = 0, stale = 0;
     for (const run of runs) {
       const stream = run.source_id + "\0" + run.catalog_revision_id;
       if (seen.has(stream)) continue;
@@ -156,7 +161,7 @@ class HomeSummary {
       const result = parsed(run.result_json);
       // A stored result that no longer matches its own digest is not shown.
       if (!result || typeof result !== "object" || a.recordHash(result) !== run.output_sha256) { damaged++; continue; }
-      const manifest = result.input_manifest || {};
+      const manifest = result.input_manifest || {}, found = [];
       for (const status of Array.isArray(result.limit_status) ? result.limit_status : []) {
         const limit = (manifest.limits || []).find(l => l?.id === status?.revision_id), p = limit?.payload;
         if (!p || p.basis !== "period_mass" || !status.compared_value) continue;
@@ -164,13 +169,16 @@ class HomeSummary {
         try { allowed = q.normalize(p.value, p.unit).value; } catch { continue; }
         const emitted = ratio(status.compared_value), limitKg = Number(allowed.n) / Number(allowed.d);
         if (!Number.isFinite(emitted) || !(limitKg > 0)) continue;
-        rows.push({ id: status.revision_id, run_id: run.id, name: text(manifest.catalog?.payload?.name) || text(manifest.catalog?.code),
+        found.push({ id: status.revision_id, run_id: run.id, name: text(manifest.catalog?.payload?.name) || text(manifest.catalog?.code),
           catalog_code: text(manifest.catalog?.code), source: text(manifest.source?.name) || text(manifest.source?.code),
           emitted_kg: emitted, limit_kg: limitKg, status: text(status.status) });
       }
+      // A result calculated before the data changed (new file, correction, new revision) is not shown as current.
+      if (found.length && !this._current(run, result)) { stale++; continue; }
+      rows.push(...found);
     }
     rows.sort((x, y) => x.name.localeCompare(y.name, "ru") || x.source.localeCompare(y.source, "ru") || (x.id < y.id ? -1 : 1));
-    return { rows, damaged };
+    return { rows, damaged, stale };
   }
   /** Names and order of equipment from Settings (emission sources); other codes follow by code. */
   _equipmentNames(facilityId) {
@@ -265,6 +273,7 @@ class HomeSummary {
       calendar, equipment: sortedEquipment, issues, limits: limits.rows, files,
       limits_period: limits.period ? { id: limits.period.id, name: limits.period.name, start_utc: limits.period.start_utc, end_utc: limits.period.end_utc } : null,
       excluded_imports: excluded, unreadable_imports: unreadable, damaged_runs: limits.damaged,
+      limits_stale: limits.stale > 0, stale_runs: limits.stale,
     };
     remember(this.answers, cacheKey, answer, ANSWER_LIMIT);
     return structuredClone(answer);

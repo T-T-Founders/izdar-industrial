@@ -19,9 +19,11 @@ function tables(load = loadCsv) {
 }
 const brief = result => result.findings.map(f => [f.severity, f.ruleId, f.rows, f.key, f.observed]);
 
+// Pinned to the archived engine version: the digest proves rules-engine-1.0.0 still evaluates as it did when the golden was written.
 test("golden: example pack over the synthetic CSV fixtures (run date 2026-02-15)", () => {
-  const result = evaluate(pack, tables(), { runDate: "2026-02-15" });
-  assert.equal(result.engineVersion, ENGINE_VERSION);
+  const result = evaluate(pack, tables(), { runDate: "2026-02-15", engineVersion: "rules-engine-1.0.0" });
+  assert.equal(result.engineVersion, "rules-engine-1.0.0");
+  assert.equal(evaluate(pack, tables(), { runDate: "2026-02-15" }).engineVersion, ENGINE_VERSION);
   assert.equal(result.packHash, canonicalPackHash(pack));
   assert.deepEqual(brief(result), [
     ["error", "C_DUE", [3], null, { checkup_date: "2025-01-15", due: "2026-01-15", reference: "2026-02-15", days_overdue: 31 }],

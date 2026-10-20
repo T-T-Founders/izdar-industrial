@@ -85,6 +85,7 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   rulesEnsureBuiltinPack: name => invoke("rulesEnsureBuiltinPack", name),
   rulesListDatasets: facilityId => invoke("rulesListDatasets", facilityId),
   rulesGetDataset: id => invoke("rulesGetDataset", id),
+  rulesCarryDataset: (id, packHash) => invoke("rulesCarryDataset", id, packHash),
   rulesGetDatasetRows: (id, rows) => invoke("rulesGetDatasetRows", id, rows),
   rulesPickDataset: (facilityId, packHash, datasetId) => invoke("rulesPickDataset", facilityId, packHash, datasetId),
   rulesDropDataset: (facilityId, packHash, datasetId, file) => invoke("rulesDropDataset", facilityId, packHash, datasetId, droppedPath(file)),

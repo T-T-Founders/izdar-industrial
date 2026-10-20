@@ -55,7 +55,7 @@ test("every rule has RU/KK/EN text, legal sources are only claimed where the fac
 test("the small fixture folder is exactly what the generator produces (reproducible), and its findings are pinned", () => {
   const built = gen.build({ date: RUN_DATE, profile: "small" });
   for (const [name, table] of Object.entries(built.tables)) assert.equal(fs.readFileSync(path.join(FIXTURES, name + ".csv")).compare(gen.toCsv(table)), 0, name + ".csv is stale: node scripts/hse-demo-data.cjs test/fixtures/rules/hse --date 2026-10-19 --small");
-  const result = evaluate(pack, fromFolder(FIXTURES), { runDate: RUN_DATE });
+  const result = evaluate(pack, fromFolder(FIXTURES), { runDate: RUN_DATE, engineVersion: "rules-engine-1.0.0" });
   const golden = JSON.parse(fs.readFileSync(path.join(FIXTURES, "expected-findings.json"), "utf8"));
   assert.deepEqual(compact(result), golden.findings);
   assert.deepEqual(result.summary.byRule, golden.byRule);

@@ -6,6 +6,7 @@
 const PACKS = Object.freeze({
   "hse-kz-v1": () => require("./packs/hse-kz-v1.json"),
   "hse-kz-v2": () => require("./packs/hse-kz-v2.json"),
+  "hse-kz-v3": () => require("./packs/hse-kz-v3.json"),
   "acc-esf-kz-v1": () => require("./packs/acc-esf-kz-v1.json"),
 });
 const BUILTIN_IDS = Object.freeze(Object.keys(PACKS));

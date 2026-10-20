@@ -18,7 +18,7 @@ const { randomUUID } = require("node:crypto");
 const { canonicalJson, sha256Hex } = require("./rules/canonical.cjs");
 const { validatePack, canonicalPackHash, PackError } = require("./rules/pack-schema.cjs");
 const { buildTable, suggestMapping, loadCsv, loadXlsx } = require("./rules/table.cjs");
-const { evaluate, renderMessage, ENGINE_VERSION, RuleEngineError } = require("./rules/engine.cjs");
+const { evaluate, renderMessage, SEMANTICS, RuleEngineError } = require("./rules/engine.cjs");
 const { GENESIS } = require("./rules-schema-v18.cjs");
 const { LIMIT_BYTES } = require("./validation.cjs");
 const { writeWorkbook } = require("./openxml.cjs");
@@ -164,6 +164,38 @@ class RulesStore {
       this.db.run("INSERT INTO rule_datasets(id,facility_id,pack_hash,dataset_id,filename,source_format,source_bytes,sha256,mapping_json,parse_options_json,author,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         [id, facilityId, packHash, datasetId, filename, format, data, digest, json(chosen), json(format === "xlsx" ? { sheet } : {}), author, at]);
       return { id, facility_id: facilityId, pack_hash: packHash, dataset_id: datasetId, filename, source_format: format, sha256: digest, mapping: chosen, author, created_at: at, rows: table.rows.length, corrections: 0 };
+    });
+  }
+  /**
+   * A stored table carried to another pack whose dataset definition is the same (a new version of the rules): a new dataset record with the
+   * same original bytes, mapping and parse options, and every correction of the source replayed in order with its own reason plus where it
+   * came from. The source record and its ledger stay as they are, so runs made with the old pack still replay.
+   */
+  async carryDataset(sourceId, targetPackHash) {
+    return this.store._mutate(() => {
+      const src = this._datasetRow(sourceId), from = this.getPack(src.pack_hash), to = this.getPack(targetPackHash);
+      if (src.pack_hash === targetPackHash) fail("samePack");
+      const def = this._datasetDef(to, src.dataset_id);
+      if (json(this._datasetDef(from, src.dataset_id)) !== json(def) || (from.decimal ?? "auto") !== (to.decimal ?? "auto")) fail("datasetIncompatible");
+      const ledger = this._corrections(sourceId);
+      this._table(to, src, ledger); // bytes and ledger hold, and the table builds under the new pack
+      // Carrying the same table again returns the copy already made (same site, pack, register, bytes and number of corrections).
+      const done = this._all("SELECT d.id, (SELECT count(*) FROM rule_corrections c WHERE c.dataset_id=d.id) AS n FROM rule_datasets d WHERE d.facility_id=? AND d.pack_hash=? AND d.dataset_id=? AND d.sha256=? AND d.filename=? ORDER BY d.created_at DESC, d.id",
+        [src.facility_id, targetPackHash, src.dataset_id, src.sha256, src.filename]).find(d => d.n === ledger.length);
+      if (done) return { id: done.id, source_id: sourceId, pack_hash: targetPackHash, dataset_id: src.dataset_id, filename: src.filename, corrections: ledger.length, existing: true };
+      const id = randomUUID(), at = now(), author = this._author();
+      this.db.run("INSERT INTO rule_datasets(id,facility_id,pack_hash,dataset_id,filename,source_format,source_bytes,sha256,mapping_json,parse_options_json,author,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        [id, src.facility_id, targetPackHash, src.dataset_id, src.filename, src.source_format, asBuffer(src.source_bytes), src.sha256, src.mapping_json, src.parse_options_json, author, at]);
+      let previous = GENESIS;
+      ledger.forEach((c, i) => {
+        const entry = { id: randomUUID(), dataset_id: id, sequence: i + 1, run_id: null, row_number: c.row_number, column_id: c.column_id, old_raw: c.old_raw, new_raw: c.new_raw,
+          reason: c.reason + " [" + from.id + " " + from.version + ", " + c.author + ", " + c.created_at + "]", author, created_at: at, previous_hash: previous };
+        entry.hash = correctionHash(entry);
+        this.db.run("INSERT INTO rule_corrections(id,dataset_id,sequence,run_id,row_number,column_id,old_raw,new_raw,reason,author,created_at,previous_hash,hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          [entry.id, id, entry.sequence, null, entry.row_number, entry.column_id, entry.old_raw, entry.new_raw, entry.reason, author, at, previous, entry.hash]);
+        previous = entry.hash;
+      });
+      return { id, source_id: sourceId, pack_hash: targetPackHash, dataset_id: src.dataset_id, filename: src.filename, corrections: ledger.length };
     });
   }
   listDatasets(facilityId) {
@@ -322,7 +354,7 @@ class RulesStore {
     let stored;
     try { stored = sha256Hex(json({ engineVersion: row.engine_version, packHash: row.pack_hash, runDate: row.run_date, parameters, inputDigests, findings })); } catch { return bad("findings_tampered"); }
     if (stored !== row.result_digest) return bad("findings_tampered");
-    if (row.engine_version !== ENGINE_VERSION) return bad("engine_version_unsupported");
+    if (!Object.hasOwn(SEMANTICS, row.engine_version)) return bad("engine_version_unsupported");
     // 2. Inputs: bytes, correction ledger, the n corrections the run used.
     const tables = {};
     for (const d of pack.datasets) {
@@ -341,11 +373,17 @@ class RulesStore {
       catch (error) { return bad(String(error?.message) === "rules.datasetTampered" ? "dataset_tampered" : String(error?.message) === "rules.correctionsTampered" ? "corrections_tampered" : "run_unreadable"); }
     }
     // 3. The same evaluation again.
-    let result;
-    try { result = evaluate(pack, tables, { runDate: row.run_date, parameters }); } catch { return bad("result_mismatch"); }
-    out.recomputed_digest = result.resultDigest;
-    if (result.resultDigest !== row.result_digest || json(result.findings) !== json(findings) || json(result.summary) !== json(summary)) return { ...bad("result_mismatch"), recomputed_digest: result.resultDigest };
-    return out;
+    // The run's own engine version decides the behaviour (a newer engine never re-judges an old run). A version shipped with more than one
+    // behaviour under its label (see engine.cjs SEMANTICS) is verified when one of them reproduces the stored digest, findings and summary.
+    let first = null;
+    for (let variant = 0; variant < SEMANTICS[row.engine_version].length; variant++) {
+      let result;
+      try { result = evaluate(pack, tables, { runDate: row.run_date, parameters, engineVersion: row.engine_version, variant }); } catch { continue; }
+      first ??= result.resultDigest;
+      // `variant` says which behaviour of a multi-behaviour version reproduced the run (audit F-05: a 1.0.0 "verified" is weaker, say which).
+      if (result.resultDigest === row.result_digest && json(result.findings) === json(findings) && json(result.summary) === json(summary)) return { ...out, recomputed_digest: result.resultDigest, engine_version: row.engine_version, variant };
+    }
+    return { ...bad("result_mismatch"), recomputed_digest: first };
   }
 
   // ---- corrections -------------------------------------------------------------------------------------------------
