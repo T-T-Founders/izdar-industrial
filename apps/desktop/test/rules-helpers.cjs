@@ -1,7 +1,7 @@
 "use strict";
 // Shared builders for the rule-engine tests (not a test file: the npm glob only runs *.test.cjs).
 const { buildTable } = require("../src/rules/table.cjs");
-const { evaluate } = require("../src/rules/engine.cjs");
+const { evaluate, tableOptions } = require("../src/rules/engine.cjs");
 
 const I18N = t => ({ ru: t, kk: t, en: t });
 /** columns: { id: type | { type, enum, format, required } }  */
@@ -17,7 +17,7 @@ function dataset(id, columns, key) {
 function table(def, rows, mapping) {
   const m = mapping || Object.fromEntries(def.columns.map(c => [c.id, c.id]));
   const headers = def.columns.map(c => m[c.id]).filter(Boolean);
-  return buildTable(def, { headers, rows }, m);
+  return buildTable(def, { headers, rows }, m, tableOptions());
 }
 const rule = (id, block, dataset, params, severity = "error") => ({ id, block, severity, dataset, params, message: I18N(id + " {value}") });
 function pack(datasets, rules, parameters) {

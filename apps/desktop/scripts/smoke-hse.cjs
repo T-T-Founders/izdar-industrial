@@ -125,14 +125,18 @@ if (!process.versions.electron) {
     click("#hse-settings-run");
     await wait(() => $("#hse-count-errors"), "check screen");
     await wait(() => text("#hse-count-errors") === String(74), "errors: " + text("#hse-count-errors"));
-    // 27 planned warnings + 42 active employees whose positions have no PPE norms in the synthetic set (hse-kz-v3 R4N).
-    ok(text("#hse-count-warnings") === "69", "warnings: " + text("#hse-count-warnings"));
+    // 27 planned warnings + 42 active employees whose positions have no PPE norms in the synthetic set (R4N) + 31 active employees
+    // without hazards filled in (hse-kz-v4 W_HZ) + 8 «no conclusion» warnings for records with unreadable dates (rules-engine-1.3.0).
+    ok(text("#hse-count-warnings") === "108", "warnings: " + text("#hse-count-warnings"));
     ok(text(".hse-group h3").length > 0 && $$(".hse-group").length >= 10, "Grouped findings");
     ok($$(".hse-finding .hse-sev.error").length > 0 && $$(".hse-finding .hse-sev.error").every(p => p.getAttribute("aria-label") === "Нужно исправить"), "Severity marks");
     await wait(() => window.HSE.state.replay?.ok, "replay verified");
     const runs = await api.rulesListRuns(c.site);
-    ok(runs.length === 1 && runs[0].summary.total === 143 && runs[0].summary.byRule.R4N === 42 && runs[0].summary.byRule.R4 === c.expected.R4, "Stored run summary");
-    for (const [rule, n] of Object.entries(c.expected)) if (n) ok(runs[0].summary.byRule[rule] === n, "Planned count for " + rule + ": " + runs[0].summary.byRule[rule] + " vs " + n);
+    ok(runs.length === 1 && runs[0].summary.total === 182 && runs[0].engine_version === "rules-engine-1.3.0" && runs[0].summary.coverage.status === "incomplete" && runs[0].summary.byRule.R4N === 42 && runs[0].summary.byRule.R4 === c.expected.R4, "Stored run summary");
+    // The plan counts violations; «no conclusion» warnings of the same rules (unreadable records) are counted apart.
+    const violations = {};
+    for (const f of window.HSE.state.run.findings) if (!["incomplete", "conflicting_records"].includes(f.observed?.kind)) violations[f.ruleId] = (violations[f.ruleId] || 0) + 1;
+    for (const [rule, n] of Object.entries(c.expected)) if (n) ok(violations[rule] === n, "Planned count for " + rule + ": " + violations[rule] + " vs " + n);
     ok((await api.rulesReplayRun(runs[0].id)).status === "verified", "Replay verified");
 
     // grouping and filters
@@ -172,7 +176,7 @@ if (!process.versions.electron) {
     ok((await api.rulesReplayRun(runs2[0].id)).status === "verified" && (await api.rulesReplayRun(runs2[1].id)).status === "verified", "Both runs replay");
     ok(text(".tech.more") .length > 0, "Details block");
     $(".tech.more").open = true;
-    ok(text(".tech.more").includes("3.0.0") && text(".tech.more").includes("rules-engine-1.2.0") && /[0-9a-f]{64}/.test(text(".tech.more")), "Details show pack version and hashes");
+    ok(text(".tech.more").includes("4.0.0") && text(".tech.more").includes("rules-engine-1.3.0") && /[0-9a-f]{64}/.test(text(".tech.more")), "Details show pack version and hashes");
 
     // ---- home after the check ----------------------------------------------------------------------------------------------------------
     await nav("hseHome");

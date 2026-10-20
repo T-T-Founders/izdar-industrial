@@ -10,7 +10,8 @@ const { droppedTablePath, PATH_LIMIT } = require("../src/dropped-file.cjs");
 const { LIMIT_BYTES } = require("../src/validation.cjs");
 
 function folder(t) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "izdar-drop-")));
+  // The native realpath, like droppedTablePath: on Windows it also expands 8.3 short names (RUNNER~1 -> runneradmin).
+  const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "izdar-drop-")));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }

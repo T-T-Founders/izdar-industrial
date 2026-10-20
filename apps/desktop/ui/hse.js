@@ -1,12 +1,12 @@
 "use strict";
 /**
- * Модуль «Охрана труда» (HSE): журналы → проверка по правилам пакета hse-kz-v3 → исправление → отчёт.
+ * Модуль «Охрана труда» (HSE): журналы → проверка по правилам пакета hse-kz-v4 → исправление → отчёт.
  * Только отображение и вызовы rules* IPC: движок, хранилище и расчёты находятся в главном процессе (src/rules*).
  * Файл загружается после app.js и использует его общие функции (state, html, t, icon, notify, render, wizard ...).
  * Экологические экраны, id и data-nav не затрагиваются: модуль включается переключателем в верхней части меню.
  */
 (() => {
-  const PACK_ID = "hse-kz-v3";
+  const PACK_ID = "hse-kz-v4";
   const VIEWS = ["hseHome", "hseRegisters", "hseCheck", "hseSettings", "hseReport"];
   const EXPIRY_RULES = { W1: "hse.kind.checkup", W2: "hse.kind.briefing", W3: "hse.kind.knowledge" };
   const LEGAL_RULES = ["R1", "R1M", "R2", "R2M", "R3", "R3M", "R3F", "R4", "R4N", "R5", "R5M", "R6", "W1", "W2", "W3"];
@@ -120,6 +120,12 @@
     // The rule could not run because a column it needs is not in the uploaded table: none of its own placeholders exist.
     if (f.observed?.kind === "date_out_of_range") return t("hse.dateOutOfRange", { date: dmy(f.observed.date) });
     if (f.observed?.kind === "wear_life_not_checked") return t("hse.wearNotChecked");
+    // rules-engine-1.3.0: no conclusion drawn (unreadable or contradictory records) — the engine's own wording, not the rule's.
+    const rows = (f.observed?.with_rows || f.observed?.unknown_rows || []).join(", ");
+    if (f.observed?.kind === "incomplete") return t(f.observed.reason === "unreadable_amount" ? "hse.incompleteAmount" : "hse.incomplete", { rows });
+    if (f.observed?.kind === "conflicting_records") return t("hse.conflict", { date: dmy(f.observed.value), rows });
+    if (f.observed?.kind === "unknown_issue" || (f.block === "entitlement_coverage" && f.severity === "warning" && f.observed?.unknown_rows)) return t("hse.ppeUnknownIssue", { item: f.params.item, rows });
+    if (f.observed?.error === "unnamed_column") return t("hse.unnamedColumn", { value: f.observed.raw });
     if (Array.isArray(f.observed?.missing_columns)) return t("hse.missingColumns", { list: f.observed.missing_columns.map(x => { const [d, c] = x.split("."); return datasetTitle(d) + " → " + columnTitle(d, c); }).join(", ") });
     return title(rule.message).replace(/\{([A-Za-z_]\w*)\}/g, (m, k) => (Object.hasOwn(f.params, k) ? formatParam(k, f.params[k], f.dataset) : m));
   }
@@ -323,6 +329,8 @@
   }
   const expiries = () => (hse.run?.findings || []).filter(f => EXPIRY_RULES[f.ruleId] && f.observed?.kind === "expiring")
     .map(f => ({ f, tab: tabOf(f), due: f.observed.due, left: f.observed.days_left })).sort((a, b) => a.left - b.left || (a.f.key < b.f.key ? -1 : 1));
+  /** rules-engine-1.3.0 findings that are «no conclusion», not a violation: unreadable or contradictory records, PPE that cannot be checked, unknown hazards. */
+  const notConcluded = f => ["incomplete", "conflicting_records", "unknown_issue"].includes(f.observed?.kind) || (f.block === "entitlement_coverage" && f.severity === "warning" && Array.isArray(f.observed?.unknown_rows)) || f.ruleId === "W_HZ";
   const runSummary = run => ({ errors: run?.summary.bySeverity.error || 0, warnings: run?.summary.bySeverity.warning || 0 });
   const runButton = (label, extra = "") => '<button type="button" class="btn primary btn-lg" data-hse-run' + (hse.busy ? " disabled" : "") + extra + ">" + icon("shield-check") + "<span>" + html(label) + "</span></button>";
 
@@ -348,11 +356,15 @@
         lines([...top.map(([id, n]) => "<li>" + html(groupHeading(id) + " — " + fmt(n)) + "</li>"), ...(rest > 0 ? ['<li class="now-more"><button type="button" class="link" data-nav="hseCheck">' + html(t("home.issues.more", { n: fmt(rest) })) + "</button></li>"] : [])]),
         nav("hseCheck", "pencil", t("hse.fix")));
     }
-    // Positions without PPE norms or no wear-period column: that part of PPE was not checked, so the result is not a full green.
+    if (hse.run.summary.coverage?.status === "no_data") return card("warn", "folder-open", t("hse.noData"), stamp, "", nav("hseRegisters", "upload", t("hse.uploadRegisters")));
+    // Positions without PPE norms, no wear-period column, or people the data gives no conclusion for: not a full green.
     const unchecked = [...new Set(hse.run.findings.filter(f => f.ruleId === "R4N").map(f => f.key))], wear = hse.run.findings.some(f => f.observed?.kind === "wear_life_not_checked");
-    if (unchecked.length || wear) {
-      return card("warn", "info", t("hse.partialCheck.title"), stamp, lines([...(unchecked.length ? ["<li>" + html(t("hse.partialCheck.text", { list: unchecked.slice(0, 4).join(", ") + (unchecked.length > 4 ? " …" : "") })) + "</li>"] : []),
+    const open = [...new Set(hse.run.findings.filter(notConcluded).map(f => tabOf(f) ?? f.key))];
+    if (unchecked.length || wear || open.length) {
+      return card("warn", "info", t("hse.partialCheck.title"), stamp, lines([...(open.length ? ["<li>" + html(t("hse.notConcluded", { n: fmt(open.length) })) + "</li>"] : []),
+        ...(unchecked.length ? ["<li>" + html(t("hse.partialCheck.text", { list: unchecked.slice(0, 4).join(", ") + (unchecked.length > 4 ? " …" : "") })) + "</li>"] : []),
         ...(wear ? ["<li>" + html(t("hse.wearNotChecked")) + "</li>"] : [])]),
+        open.length && !unchecked.length ? '<button type="button" class="btn primary btn-lg" data-hse-warnings>' + icon("chevron-right") + "<span>" + html(t("hse.notConcluded.action")) + "</span></button>" :
         '<button type="button" class="btn primary btn-lg" data-hse-rule="' + (unchecked.length ? "R4N" : "R4") + '">' + icon("chevron-right") + "<span>" + html(t(unchecked.length ? "hse.partialCheck.action" : "hse.partialCheck.show")) + "</span></button>");
     }
     return card("ok", "circle-check", t("hse.ok.title"), [stamp, tn("plural.people", hse.people.size)].join(" · "),
@@ -404,7 +416,7 @@
   /** One status for a check wherever it is listed: errors, else «not fully checked» (positions without PPE norms, no wear period), else OK. */
   function runStatus(r) {
     // R4 is an error rule: R4 findings in a run without errors are its «wear period not checked» notice.
-    const errors = r.summary.bySeverity.error || 0, unchecked = r.summary.byRule?.R4N || r.summary.byRule?.R4 || 0;
+    const errors = r.summary.bySeverity.error || 0, unchecked = r.summary.byRule?.R4N || r.summary.byRule?.R4 || (r.summary.coverage && r.summary.coverage.status !== "complete") || 0;
     if (errors) return statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(errors) }));
     if (unchecked) return statusPill("neutral", "info", t("hse.partialCheck.title"));
     return statusPill("ok", "circle-check", t("status.ok"));
@@ -467,7 +479,7 @@
     const fixed = hse.fixed.has(i), open = hse.fix?.index === i, full = message(f), o = f.observed || {};
     // Data-quality rules and notices that are not the rule's own finding: their own sentence; legal rules: the heading plus one fact.
     // An unreadable date has its own heading whichever rule met it.
-    const legal = LEGAL_RULES.includes(f.ruleId) && !Array.isArray(o.missing_columns) && o.kind !== "wear_life_not_checked";
+    const legal = LEGAL_RULES.includes(f.ruleId) && !Array.isArray(o.missing_columns) && o.kind !== "wear_life_not_checked" && !notConcluded(f);
     const what = dateOut(f) ? t("hse.kind.dateOutOfRange") : legal ? ruleHeading(ruleOf(f.ruleId)) : full, fact = legal || dateOut(f) ? factOf(f) : "";
     const who = by === "rule" ? (tab ? html(personName(tab)) : html(datasetTitle(f.dataset) + " · " + t("hse.rowN", { n: f.rows[0] ?? "—" }))) : "";
     const label = by === "rule" ? who : html(what);

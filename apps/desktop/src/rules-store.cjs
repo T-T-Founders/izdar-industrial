@@ -16,9 +16,9 @@
 const os = require("node:os");
 const { randomUUID } = require("node:crypto");
 const { canonicalJson, sha256Hex } = require("./rules/canonical.cjs");
-const { validatePack, canonicalPackHash, PackError } = require("./rules/pack-schema.cjs");
+const { validatePack, lintPack, canonicalPackHash, PackError } = require("./rules/pack-schema.cjs");
 const { buildTable, suggestMapping, loadCsv, loadXlsx } = require("./rules/table.cjs");
-const { evaluate, renderMessage, SEMANTICS, RuleEngineError } = require("./rules/engine.cjs");
+const { evaluate, renderMessage, SEMANTICS, RuleEngineError, ENGINE_VERSION, tableOptions } = require("./rules/engine.cjs");
 const { GENESIS } = require("./rules-schema-v18.cjs");
 const { LIMIT_BYTES } = require("./validation.cjs");
 const { writeWorkbook } = require("./openxml.cjs");
@@ -58,7 +58,10 @@ function loadSource(format, bytes, options) {
   catch { return fail("unreadableFile"); }
 }
 /** A copy of the loader output whose cells the corrections may change (the stored bytes are never touched). */
-const workingCopy = source => ({ headers: source.headers, rowNumbers: source.rowNumbers, rows: source.rows.map(record => ({ ...record })) });
+const workingCopy = source => ({ headers: source.headers, rowNumbers: source.rowNumbers, rows: source.rows.map(record => ({ ...record })), kinds: (source.kinds || []).map(kind => ({ ...kind })) });
+/** Table build options of an engine version: the pack's decimal setting plus what that version reads (engine.cjs tableOptions). */
+const buildOptions = (pack, engineVersion = ENGINE_VERSION) => ({ decimal: pack.decimal, ...tableOptions(engineVersion) });
+const PREVIEW_ROWS = 5;
 
 class RulesStore {
   constructor(store) {
@@ -106,6 +109,9 @@ class RulesStore {
     return this.store._mutate(() => {
       const same = this._one("SELECT hash FROM rule_packs WHERE hash=?", [hash]);
       if (same) return { hash, id: pack.id, version: pack.version, created: false };
+      // A new pack must also make sense (min <= max, known placeholders, safe rule ids); installed packs are never re-judged.
+      const lint = lintPack(pack);
+      if (lint.length) { const error = new Error("rules.packInvalid"); error.details = lint; throw error; }
       if (this._one("SELECT hash FROM rule_packs WHERE pack_id=? AND version=?", [pack.id, pack.version])) fail("packVersionConflict");
       this.db.run("INSERT INTO rule_packs(hash,pack_id,version,pack_json,installed_at) VALUES(?,?,?,?,?)", [hash, pack.id, pack.version, canonical, now()]);
       return { hash, id: pack.id, version: pack.version, created: true };
@@ -133,8 +139,12 @@ class RulesStore {
     const pack = this.getPack(packHash), def = this._datasetDef(pack, datasetId);
     this._checkFile(filename, bytes);
     const data = asBuffer(bytes), format = fileFormat(filename, data), source = loadSource(format, data, options);
-    const mapping = suggestMapping(def, source.headers), table = buildTable(def, source, mapping, { decimal: pack.decimal });
-    return { filename, format, sha256: sha256Hex(data), headers: source.headers, suggestedMapping: mapping, rows: table.rows.length, missing: table.missing, typeErrors: table.typeErrors.length };
+    const mapping = suggestMapping(def, source.headers), table = buildTable(def, source, mapping, buildOptions(pack));
+    // How the file was understood: the first rows, each mapped cell as written and as read (or why it could not be read).
+    const errors = new Map(table.typeErrors.map(e => [e.row + ":" + e.column, e.code]));
+    const sample = table.rows.slice(0, PREVIEW_ROWS).map(r => ({ row: r.row, cells: Object.fromEntries(table.present.map(c => [c, { raw: rawText(r.raw[c]), value: r.dec[c] ?? r.values[c] ?? null, ...(r.typed?.[c] ? { numericCell: true } : {}), ...(errors.has(r.row + ":" + c) ? { error: errors.get(r.row + ":" + c) } : {}) }])) }));
+    const outside = table.typeErrors.filter(e => e.column === null).map(e => ({ row: e.row, code: e.code, value: e.raw }));
+    return { filename, format, sha256: sha256Hex(data), headers: source.headers, suggestedMapping: mapping, rows: table.rows.length, missing: table.missing, typeErrors: table.typeErrors.length, sample, outside };
   }
   _mappingFor(def, source, mapping) {
     if (mapping === null || mapping === undefined) return suggestMapping(def, source.headers);
@@ -158,7 +168,7 @@ class RulesStore {
       const pack = this.getPack(packHash), def = this._datasetDef(pack, datasetId);
       const format = fileFormat(filename, data), source = loadSource(format, data, { sheet });
       if (!source.headers.length) fail("unreadableFile");
-      const chosen = this._mappingFor(def, source, mapping), table = buildTable(def, source, chosen, { decimal: pack.decimal });
+      const chosen = this._mappingFor(def, source, mapping), table = buildTable(def, source, chosen, buildOptions(pack));
       const id = randomUUID(), at = now(), digest = sha256Hex(data), author = this._author();
       this.store._stage("saving", table.rows.length);
       this.db.run("INSERT INTO rule_datasets(id,facility_id,pack_hash,dataset_id,filename,source_format,source_bytes,sha256,mapping_json,parse_options_json,author,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -241,13 +251,13 @@ class RulesStore {
     return list;
   }
   /** The table of a dataset after its first `count` corrections (default all). Throws on any mismatch of the stored facts. */
-  _table(pack, row, corrections, count = corrections.length) {
+  _table(pack, row, corrections, count = corrections.length, engineVersion = ENGINE_VERSION) {
     const data = asBuffer(row.source_bytes);
     if (sha256Hex(data) !== row.sha256) fail("datasetTampered");
     const def = this._datasetDef(pack, row.dataset_id), mapping = parse(row.mapping_json);
     const source = workingCopy(loadSource(row.source_format, data, parse(row.parse_options_json)));
     this._apply(source, mapping, corrections.slice(0, count));
-    return buildTable(def, source, mapping, { decimal: pack.decimal });
+    return buildTable(def, source, mapping, buildOptions(pack, engineVersion));
   }
   /** Applies ledger entries to a working copy; an entry that does not match the cell it claims to replace is a damaged ledger. */
   _apply(source, mapping, entries) {
@@ -257,6 +267,8 @@ class RulesStore {
       if (index === undefined || typeof header !== "string") fail("correctionsTampered");
       if ((rawText(source.rows[index][header]) ?? "") !== (c.old_raw ?? "")) fail("correctionsTampered");
       source.rows[index][header] = c.new_raw ?? "";
+      // A corrected cell is typed-in text from now on, read with the pack's decimal setting like any CSV value.
+      if (source.kinds?.[index]) delete source.kinds[index][header];
     }
   }
 
@@ -369,7 +381,7 @@ class RulesStore {
       try { corrections = this._corrections(record.id); } catch { return bad("corrections_tampered"); }
       const head = used.corrections === 0 ? GENESIS : corrections[used.corrections - 1]?.hash;
       if (!Number.isInteger(used.corrections) || used.corrections > corrections.length || head !== used.corrections_head) return bad("corrections_tampered");
-      try { tables[d.id] = this._table(pack, record, corrections, used.corrections); }
+      try { tables[d.id] = this._table(pack, record, corrections, used.corrections, row.engine_version); }
       catch (error) { return bad(String(error?.message) === "rules.datasetTampered" ? "dataset_tampered" : String(error?.message) === "rules.correctionsTampered" ? "corrections_tampered" : "run_unreadable"); }
     }
     // 3. The same evaluation again.
@@ -413,7 +425,7 @@ class RulesStore {
       const source = workingCopy(loadSource(row.source_format, asBuffer(row.source_bytes), parse(row.parse_options_json)));
       this._apply(source, mapping, existing);
       // Rows that exist for the engine (fully blank rows are skipped by the table builder and cannot be corrected).
-      const live = new Set(buildTable(def, source, mapping, { decimal: pack.decimal }).rows.map(r => r.row));
+      const live = new Set(buildTable(def, source, mapping, buildOptions(pack)).rows.map(r => r.row));
       const at = new Map(source.rowNumbers.map((n, i) => [n, i]));
       let previous = existing.at(-1)?.hash ?? GENESIS, sequence = existing.length;
       const created = [], stamp = now(), author = this._author();

@@ -7,6 +7,7 @@ const { parse: parseCsv } = require("csv-parse/sync");
 const dates = require("./dates.cjs");
 const decimal = require("./decimal.cjs");
 const { compareText } = require("./canonical.cjs");
+const { numericCells } = require("./xlsx-kinds.cjs");
 
 const COLUMN_TYPES = ["string", "number", "integer", "date", "datetime", "bool", "enum"];
 const blank = raw => raw === null || raw === undefined || (typeof raw === "string" && raw.trim() === "");
@@ -83,8 +84,11 @@ function parseValue(column, raw, options = {}) {
     case "string": return { ok: true, value: text };
     case "number": case "integer": {
       if (typeof raw === "number" && !Number.isFinite(raw)) return { ok: false, code: "invalid_number" };
-      // A JS number (XLSX cell) is already unambiguous: its canonical text uses "." and is parsed in dot mode.
-      const n = typeof raw === "number" ? parseNumber(decimal.toString(decimal.fromNumber(raw)), "dot") : parseNumber(text, column.decimal ?? options.decimal ?? "auto");
+      // A JS number, or (1.3.0, options.numericCell) the stored text of an XLSX numeric cell, is already unambiguous: its exact decimal is
+      // written with "." and parsed in dot mode, whatever the pack's decimal setting for typed-in text says.
+      const exact = typeof raw === "number" ? decimal.fromNumber(raw) : options.numericCell ? decimal.parseDecimal(text) : null;
+      if (options.numericCell && !exact) return { ok: false, code: "invalid_number" };
+      const n = exact ? parseNumber(decimal.toString(exact), "dot") : parseNumber(text, column.decimal ?? options.decimal ?? "auto");
       if (!n.ok) return n;
       if (column.type === "integer") {
         if (n.hadFraction) return { ok: false, code: "not_integer" };
@@ -120,6 +124,11 @@ function suggestMapping(dataset, headers) {
  *  mapping: { columnId: sourceHeader }. A column is `present` when mapped to a header that exists in the source.
  *  Row numbers: rowNumbers[i] when given, else firstRowNumber + i (header = row 1). Fully blank rows are skipped.
  *  Never throws on bad cells: they become table.typeErrors (reported by the `type` block); the typed value is null.
+ *  Options of rules-engine-1.3.0 (tableOptions(engineVersion) in engine.cjs; earlier versions build tables exactly as before):
+ *   numericCells: a cell the loader marks numeric (source.kinds, XLSX <c t="n">) is read as its exact decimal, never re-read as typed-in text;
+ *   keepCells: a non-empty cell under an empty header is a typeError (code unnamed_column), and a row whose only content lies outside the
+ *     named columns is kept (with its extra_cells / unnamed_column error) instead of being dropped as blank.
+ *  table.parse records the settings the values were read with; the 1.3.0 input digest covers them.
  */
 function buildTable(dataset, source, mapping = {}, options = {}) {
   const sourceRows = Array.isArray(source) ? source : source.rows;
@@ -132,25 +141,33 @@ function buildTable(dataset, source, mapping = {}, options = {}) {
     (typeof header === "string" && headers.includes(header) ? present : missing).push(column.id);
   }
   const mapped = new Set(present), rows = [], typeErrors = [];
+  const numericCells = Boolean(options.numericCells), keepCells = Boolean(options.keepCells), kinds = !Array.isArray(source) && source.kinds;
   sourceRows.forEach((record, i) => {
     const row = numbers ? numbers[i] : first + i;
-    if (headers.every(h => blank(record[h]))) return;
-    const raw = {}, values = {}, dec = {};
+    const unnamed = keepCells && !Array.isArray(source) && Array.isArray(record.__unnamed) && record.__unnamed.length ? record.__unnamed : null;
+    const outside = keepCells && !Array.isArray(source) && (record.__extra || unnamed);
+    if (headers.every(h => blank(record[h])) && !outside) return;
+    const raw = {}, values = {}, dec = {}, typed = {};
     for (const column of dataset.columns) {
       if (!mapped.has(column.id)) continue;
       const cell = record[mapping[column.id]];
       raw[column.id] = cell === undefined ? null : cell;
       values[column.id] = null;
       if (blank(cell)) continue;
-      const parsed = parseValue(column, cell, { decimal: options.decimal });
+      const numericCell = numericCells && kinds && kinds[i] && kinds[i][mapping[column.id]] === "n";
+      if (numericCell) typed[column.id] = "n";
+      const parsed = parseValue(column, cell, { decimal: options.decimal, numericCell: numericCell && (column.type === "number" || column.type === "integer") });
       if (parsed.ok) { values[column.id] = parsed.value; if (parsed.dec !== undefined) dec[column.id] = parsed.dec; }
       else typeErrors.push({ row, column: column.id, raw: typeof cell === "string" ? cell : String(cell), expected: column.type, code: parsed.code });
     }
     if (!Array.isArray(source) && record.__extra) typeErrors.push({ row, column: null, raw: String(record.__extra), expected: "column_count", code: "extra_cells" });
-    rows.push({ row, raw, values, dec });
+    if (unnamed) typeErrors.push({ row, column: null, raw: unnamed.map(u => u.column + ": " + u.value).join("; "), expected: "named_column", code: "unnamed_column" });
+    rows.push(numericCells ? { row, raw, values, dec, typed } : { row, raw, values, dec });
   });
-  typeErrors.sort((a, b) => a.row - b.row || compareText(String(a.column), String(b.column)));
-  return { datasetId: dataset.id, key: [...(dataset.key || [])], columns, mapping: Object.fromEntries(present.map(id => [id, mapping[id]])), present, missing, rows, typeErrors };
+  typeErrors.sort((a, b) => a.row - b.row || compareText(String(a.column), String(b.column)) || compareText(a.code, b.code));
+  const table = { datasetId: dataset.id, key: [...(dataset.key || [])], columns, mapping: Object.fromEntries(present.map(id => [id, mapping[id]])), present, missing, rows, typeErrors };
+  if (numericCells || keepCells) table.parse = { decimal: options.decimal ?? "auto", numericCells, keepCells };
+  return table;
 }
 
 const decodeUtf8 = input => {
@@ -164,9 +181,20 @@ function detectDelimiter(text) {
   for (const ch of first) { if (ch === '"') quoted = !quoted; else if (!quoted) { if (ch === ",") commas++; else if (ch === ";") semis++; } }
   return semis > commas ? ";" : ",";
 }
-function toSource(matrix, numbers, label) {
+/** Spreadsheet column name of a 0-based index: 0 -> A, 26 -> AA. */
+function columnName(index) {
+  let name = "";
+  for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+  return name;
+}
+/**
+ * Matrix -> loader output. Besides headers/rows/rowNumbers: `kinds[i]` = { header: "n" } for the numeric cells of row i (XLSX only, from
+ * `numeric`, a Set of "matrixRow:column"), and record.__unnamed = [{ column, value }] for non-empty cells under an empty header (column =
+ * spreadsheet letter). Tables of engines before 1.3.0 ignore both, so stored runs rebuild exactly as before.
+ */
+function toSource(matrix, numbers, label, numeric = null) {
   const at = matrix.findIndex(r => r.some(c => !blank(c)));
-  if (at < 0) return { headers: [], rows: [], rowNumbers: [] };
+  if (at < 0) return { headers: [], rows: [], rowNumbers: [], kinds: [] };
   const headers = matrix[at].map(h => String(h ?? "").trim());
   const seen = new Set();
   for (const h of headers) {
@@ -174,14 +202,18 @@ function toSource(matrix, numbers, label) {
     if (seen.has(h)) throw new Error("Duplicate header in " + label + ": " + h);
     seen.add(h);
   }
-  const rows = [], rowNumbers = [];
+  const rows = [], rowNumbers = [], kinds = [];
   for (let i = at + 1; i < matrix.length; i++) {
-    const cells = matrix[i], record = {};
-    headers.forEach((h, c) => { if (h !== "") record[h] = cells[c] === undefined ? "" : cells[c]; });
+    const cells = matrix[i], record = {}, kind = {}, unnamed = [];
+    headers.forEach((h, c) => {
+      if (h !== "") { record[h] = cells[c] === undefined ? "" : cells[c]; if (numeric && numeric.has(i + ":" + c)) kind[h] = "n"; }
+      else if (!blank(cells[c])) unnamed.push({ column: columnName(c), value: String(cells[c]) });
+    });
     if (cells.slice(headers.length).some(c => !blank(c))) record.__extra = cells.slice(headers.length).join(",");
-    rows.push(record); rowNumbers.push(numbers[i]);
+    if (unnamed.length) record.__unnamed = unnamed;
+    rows.push(record); rowNumbers.push(numbers[i]); kinds.push(kind);
   }
-  return { headers: headers.filter(h => h !== ""), rows, rowNumbers };
+  return { headers: headers.filter(h => h !== ""), rows, rowNumbers, kinds };
 }
 /** CSV text/Buffer -> { headers, rows, rowNumbers }. UTF-8 only, BOM tolerant, delimiter "," or ";" from the first line. Row number = record position, header = 1, blank lines count but are skipped. */
 function loadCsv(input) {
@@ -197,7 +229,10 @@ function loadXlsx(bytes, options = {}) {
   const sheet = typeof options.sheet === "string" ? sheets.find(s => s[0] === options.sheet) : sheets[options.sheet ?? 0];
   if (!sheet) throw new Error("XLSX sheet not found");
   const matrix = sheet[1].map(r => r || []);
-  return toSource(matrix, matrix.map((_, i) => i + 1), "XLSX");
+  // Numeric cells that openxml-v4 did not turn into dates (sheet[2] = its Excel-date cells).
+  const all = numericCells(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes))[sheets.indexOf(sheet)] || new Set();
+  const numeric = new Set([...all].filter(k => !sheet[2].has(k)));
+  return toSource(matrix, matrix.map((_, i) => i + 1), "XLSX", numeric);
 }
 
 module.exports = { COLUMN_TYPES, DECIMAL_MODES, blank, parseNumber, parseValue, buildTable, suggestMapping, loadCsv, loadXlsx };

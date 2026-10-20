@@ -3,7 +3,7 @@
 // and replay of runs stored by both rules-engine-1.0.0 builds. Synthetic data only.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { evaluate, renderMessage, ENGINE_VERSION } = require("../src/rules/engine.cjs");
+const { evaluate, renderMessage, ENGINE_VERSION, tableOptions } = require("../src/rules/engine.cjs");
 const { buildTable } = require("../src/rules/table.cjs");
 const { loadBuiltinPack } = require("../src/rules/builtin-packs.cjs");
 const { rulesFixture, RUN_DATE } = require("./helpers/rules-fixture.cjs");
@@ -13,7 +13,7 @@ const RUN = "2026-10-20";
 function tablesFor(pack, omitNextDue = true) {
   const mk = (id, rows, omit = []) => {
     const def = pack.datasets.find(d => d.id === id), cols = def.columns.map(c => c.id).filter(c => !omit.includes(c));
-    return buildTable(def, { headers: cols, rows: rows.map(r => Object.fromEntries(cols.map(c => [c, r[c] ?? ""]))) }, Object.fromEntries(cols.map(c => [c, c])));
+    return buildTable(def, { headers: cols, rows: rows.map(r => Object.fromEntries(cols.map(c => [c, r[c] ?? ""]))) }, Object.fromEntries(cols.map(c => [c, c])), tableOptions());
   };
   const omit = omitNextDue ? ["next_due"] : [];
   const emp = [
@@ -36,7 +36,7 @@ const ids = result => result.findings.map(f => f.ruleId + ":" + f.key);
 test("1.1.0: registers without the optional next_due column use date + interval instead of a missing-column finding", () => {
   const pack = loadBuiltinPack("hse-kz-v3"), result = evaluate(pack, tablesFor(pack), { runDate: RUN });
   assert.equal(result.engineVersion, ENGINE_VERSION);
-  assert.equal(ENGINE_VERSION, "rules-engine-1.2.0");
+  assert.equal(ENGINE_VERSION, "rules-engine-1.3.0");
   assert.ok(!result.findings.some(f => f.observed.missing_columns), "no missing-column findings");
   assert.deepEqual(ids(result), ["R1:T1", "R3:T3", "R3F:T1", "R4N:Сварщик-2"]);
   const r1 = result.findings.find(f => f.ruleId === "R1");
@@ -80,11 +80,11 @@ test("replay: runs stored by either rules-engine-1.0.0 build verify; new runs us
   const da = await f.rules.addDataset(f.site.id, installed.hash, "a", "a.csv", Buffer.from("id\nA\n"));
   const db = await f.rules.addDataset(f.site.id, installed.hash, "b", "b.csv", Buffer.from("id,n,status\nA,9007199254740993,bad\nA,9007199254740992,ok\n"));
   const run = await f.rules.run(installed.hash, { a: da.id, b: db.id }, RUN_DATE);
-  assert.equal(run.engine_version, "rules-engine-1.2.0");
+  assert.equal(run.engine_version, "rules-engine-1.3.0");
   assert.equal(run.summary.total, 1);
   assert.equal(f.rules.replayRun(run.id).status, "verified");
   const stored = f.rules.getPack(installed.hash);
-  const tables = { a: f.rules._table(stored, f.rules._datasetRow(da.id), [], 0), b: f.rules._table(stored, f.rules._datasetRow(db.id), [], 0) };
+  const V10 = "rules-engine-1.0.0", tables = { a: f.rules._table(stored, f.rules._datasetRow(da.id), [], 0, V10), b: f.rules._table(stored, f.rules._datasetRow(db.id), [], 0, V10) };
   // The digests the e13aa27 audit recorded for the build before 0e5668f (double comparison) and after it (exact decimals).
   const before = evaluate(stored, tables, { runDate: RUN_DATE, engineVersion: "rules-engine-1.0.0", variant: 1 });
   const after = evaluate(stored, tables, { runDate: RUN_DATE, engineVersion: "rules-engine-1.0.0", variant: 0 });
@@ -93,6 +93,7 @@ test("replay: runs stored by either rules-engine-1.0.0 build verify; new runs us
   for (const old of [before, after]) {
     // Store the run as that build did (same columns, its own digest); immutable rows are inserted, never edited.
     const id = require("node:crypto").randomUUID(), inputs = JSON.parse(f.rules._one("SELECT inputs_json FROM rule_runs WHERE id=?", [run.id]).inputs_json);
+    for (const key of Object.keys(inputs)) inputs[key].input_digest = old.inputDigests[key]; // that build's digest of the same input
     f.store.db.run("INSERT INTO rule_runs(id,facility_id,pack_hash,engine_version,run_date,parameters_json,inputs_json,findings_json,summary_json,result_digest,author,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
       [id, f.site.id, installed.hash, old.engineVersion, RUN_DATE, JSON.stringify(old.parameters), JSON.stringify(inputs), JSON.stringify(old.findings), JSON.stringify(old.summary), old.resultDigest, "synthetic", "2026-10-01T00:00:00.000Z"]);
     assert.equal(f.rules.replayRun(id).status, "verified");
@@ -119,7 +120,7 @@ test("1.2.0: PPE with an empty wear period does not cover the need; a missing we
   assert.deepEqual(r4.map(x => [x.key, x.observed.kind]), [["T1", "unknown_wear_life"]]);
   assert.deepEqual(evaluate(pack, tables, { runDate: RUN, engineVersion: "rules-engine-1.1.0" }).findings.filter(x => x.ruleId === "R4"), [], "1.1.0 kept the old reading");
   const def = pack.datasets.find(d => d.id === "ppe_issues"), cols = def.columns.map(c => c.id).filter(c => c !== "wear_months");
-  tables.ppe_issues = buildTable(def, { headers: cols, rows: [{ tab_no: "T1", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }, { tab_no: "T3", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }] }, Object.fromEntries(cols.map(c => [c, c])));
+  tables.ppe_issues = buildTable(def, { headers: cols, rows: [{ tab_no: "T1", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }, { tab_no: "T3", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }] }, Object.fromEntries(cols.map(c => [c, c])), tableOptions());
   const notes = evaluate(pack, tables, { runDate: RUN }).findings.filter(x => x.ruleId === "R4");
   assert.deepEqual(notes.map(x => x.observed.kind), ["wear_life_not_checked"]);
   assert.match(renderMessage(pack, notes[0], "ru"), /сроки носки не проверены/);
@@ -143,7 +144,7 @@ test("carryDataset: a register moves to a pack with the same definition, with it
 test("audit F-01: a missing wear column is one warning (not an error) and Q_PPE_WEAR does not report the absent optional column", () => {
   const pack = loadBuiltinPack("hse-kz-v3"), tables = tablesFor(pack);
   const def = pack.datasets.find(d => d.id === "ppe_issues"), cols = def.columns.map(c => c.id).filter(c => c !== "wear_months");
-  tables.ppe_issues = buildTable(def, { headers: cols, rows: [{ tab_no: "T1", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }, { tab_no: "T3", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }] }, Object.fromEntries(cols.map(c => [c, c])));
+  tables.ppe_issues = buildTable(def, { headers: cols, rows: [{ tab_no: "T1", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }, { tab_no: "T3", ppe_kind: "Каска", qty: "1", issue_date: "2026-01-01" }] }, Object.fromEntries(cols.map(c => [c, c])), tableOptions());
   const res = evaluate(pack, tables, { runDate: RUN });
   const notice = res.findings.filter(f => f.observed.kind === "wear_life_not_checked");
   assert.deepEqual(notice.map(f => f.severity), ["warning"]);
@@ -155,8 +156,11 @@ test("audit F-02: R3F does not call an unreadable latest result a failed check",
   const pack = loadBuiltinPack("hse-kz-v3"), tables = tablesFor(pack);
   const latest = tables.knowledge_checks.rows.find(r => r.values.tab_no === "T1" && r.values.check_date === "2026-09-01");
   latest.raw.result = "Сдал?"; latest.values.result = null;
+  assert.ok(!evaluate(pack, tables, { runDate: RUN, engineVersion: "rules-engine-1.2.0" }).findings.some(f => f.ruleId === "R3F"));
+  // 1.3.0 says so instead of staying silent: no conclusion for T1, a warning that points at the unreadable record.
   const res = evaluate(pack, tables, { runDate: RUN });
-  assert.ok(!res.findings.some(f => f.ruleId === "R3F"));
+  assert.deepEqual(res.findings.filter(f => f.ruleId === "R3F").map(f => [f.severity, f.observed.kind, f.observed.with_rows]), [["warning", "incomplete", [latest.row]]]);
+  assert.equal(res.summary.coverage.byRule.R3F.status, "incomplete");
   assert.ok(evaluate(pack, tables, { runDate: RUN, engineVersion: "rules-engine-1.1.0" }).findings.some(f => f.ruleId === "R3F"), "1.1.0 keeps its reading");
 });
 

@@ -12,6 +12,8 @@ const PEOPLE = dataset("p", { id: "string", on: "bool", hired: "date", pos: "str
 const LOG = dataset("l", { id: "string", day: "date", next: "date", kind: "string", res: "string" });
 const person = (id, extra = {}) => ({ id, on: "да", hired: "2020-01-01", pos: "welder", hz: "noise", ...extra });
 const entry = (id, day, extra = {}) => ({ id, day, next: "", kind: "a", res: "ok", ...extra });
+// Pins the reading of rules-engine-1.2.0 (an unreadable record is skipped, ties go to the later row); 1.3.0 is in rules-engine-1-3.test.cjs.
+const V12 = { engineVersion: "rules-engine-1.2.0" };
 const due = (extra = {}) => rule("D", "latest_due", "p", { key: ["id"], with: "l", with_key: ["id"], date: "day", interval: { value: 12, unit: "months" }, ...extra });
 
 test("latest_due: only the latest record counts; missing vs overdue; the due date itself passes", () => {
@@ -34,18 +36,18 @@ test("latest_due: where / with_where filters, due_column override, ties, unusabl
   const log = [entry("a", "2025-01-01", { kind: "x" }), entry("a", "2024-06-01", { kind: "y" }), entry("b", "2020-01-01"), entry("m", "bad-date")];
   const active = { all: [{ column: "on", op: "eq", value: true }, { column: "hz", op: "not_empty" }] };
   // only active workers with a hazard: a, n, m; with_where kind = y selects the 2024-06-01 record of a (overdue); n and m have no usable record
-  const res = two(PEOPLE, people, LOG, log, due({ where: active, with_where: { column: "kind", op: "eq", value: "y" } }));
+  const res = two(PEOPLE, people, LOG, log, due({ where: active, with_where: { column: "kind", op: "eq", value: "y" } }), V12);
   assert.deepEqual(res.findings.map(f => [f.key, f.observed.kind]), [["a", "overdue"], ["n", "missing"], ["m", "missing"]]);
   // a grace period after hiring: n (hired 2026-02-01 + 1 month = 2026-03-01 >= run date) is not yet late, m (hired 2025-01-01 + 1 month) is
-  const grace = two(PEOPLE, people, LOG, log, due({ where: active, start: "hired", grace: { value: 1, unit: "months" } }));
+  const grace = two(PEOPLE, people, LOG, log, due({ where: active, start: "hired", grace: { value: 1, unit: "months" } }), V12);
   assert.deepEqual(grace.findings.map(f => [f.key, f.observed.kind, f.observed.due]), [["a", "overdue", "2026-01-01"], ["m", "missing", "2025-02-01"]]);
   // a record may carry its own next date, which replaces latest + interval
-  const own = two(PEOPLE, [person("a")], LOG, [entry("a", "2025-01-01", { next: "2026-03-01" })], due({ due_column: "next" }));
+  const own = two(PEOPLE, [person("a")], LOG, [entry("a", "2025-01-01", { next: "2026-03-01" })], due({ due_column: "next" }), V12);
   assert.deepEqual(own.findings, [], "2025-01-01 + 12 months would be overdue; the record says 2026-03-01");
-  const ownLate = two(PEOPLE, [person("a")], LOG, [entry("a", "2025-12-01", { next: "2026-02-10" })], due({ due_column: "next" }));
+  const ownLate = two(PEOPLE, [person("a")], LOG, [entry("a", "2025-12-01", { next: "2026-02-10" })], due({ due_column: "next" }), V12);
   assert.deepEqual(view(ownLate).map(x => [x[2].kind, x[2].due]), [["overdue", "2026-02-10"]]);
   // ties on the date: the record with the higher row number is the latest
-  const tie = two(PEOPLE, [person("a")], LOG, [entry("a", "2025-01-01", { next: "2026-03-01" }), entry("a", "2025-01-01", { next: "" })], due({ due_column: "next" }));
+  const tie = two(PEOPLE, [person("a")], LOG, [entry("a", "2025-01-01", { next: "2026-03-01" }), entry("a", "2025-01-01", { next: "" })], due({ due_column: "next" }), V12);
   assert.deepEqual(view(tie).map(x => x[2].with_rows), [[3]], "the later row (no own date) decides: 2025-01-01 + 12 months is overdue");
   assert.deepEqual(two(PEOPLE, [], LOG, [], due()).findings, []);
 });
@@ -81,10 +83,10 @@ const pick = (extra = {}) => rule("K", "lookup_pick", "p", { key: ["id"], with: 
 test("lookup_pick then: the latest record of the person is checked, older records and persons without records are not", () => {
   const people = [person("a"), person("b"), person("c", { on: "нет" }), person("d"), person("e")];
   const log = [entry("a", "2024-01-01", { res: "bad" }), entry("a", "2025-01-01", { res: "ok" }), entry("b", "2024-01-01", { res: "ok" }), entry("b", "2025-01-01", { res: "bad" }), entry("c", "2025-01-01", { res: "bad" }), entry("e", "bad-date", { res: "bad" })];
-  const res = two(PEOPLE, people, LOG, log, pick({ where: { column: "on", op: "eq", value: true }, then: { column: "res", op: "ne", value: "bad" } }));
+  const res = two(PEOPLE, people, LOG, log, pick({ where: { column: "on", op: "eq", value: true }, then: { column: "res", op: "ne", value: "bad" } }), V12);
   assert.deepEqual(view(res), [[[3], "b", { kind: "then", with: "l", with_row: 5, picked: "2025-01-01", values: { res: "bad" } }]]);
   assert.deepEqual(res.findings[0].expected, { then: { column: "res", op: "ne", value: "bad" } });
-  const earliest = two(PEOPLE, people, LOG, log, pick({ pick: { column: "day", which: "earliest" }, then: { column: "res", op: "ne", value: "bad" } }));
+  const earliest = two(PEOPLE, people, LOG, log, pick({ pick: { column: "day", which: "earliest" }, then: { column: "res", op: "ne", value: "bad" } }), V12);
   assert.deepEqual(earliest.findings.map(f => f.key), ["a", "c"], "the earliest record of a is bad; b's earliest is fine");
 });
 
@@ -148,7 +150,7 @@ test("entitlement_coverage: not issued, expired, short; wear life boundary; quan
   const expired = three([people[0]], [{ pos: "welder", item: "boots", qty: "2" }], [{ id: "a", item: "boots", qty: "2", day: "2025-02-14", months: "12" }], cover());
   assert.deepEqual(expired.findings.map(f => f.observed.kind), ["expired"], "the whole issue is past its wear life");
   // 1.2.0: an issue without a wear period (b's gloves, f's boots) or with an unreadable one no longer covers the need.
-  const now = three(people, norms, [...issues, { id: "c", item: "gloves", qty: "1", day: "2026-01-01", months: "abc" }], cover());
+  const now = three(people, norms, [...issues, { id: "c", item: "gloves", qty: "1", day: "2026-01-01", months: "abc" }], cover(), { engineVersion: "rules-engine-1.2.0" });
   assert.deepEqual(now.findings.filter(f => f.observed.kind === "unknown_wear_life").map(f => [f.key, f.observed.item]), [["b", "gloves"], ["c", "gloves"], ["f", "boots"]]);
 });
 
