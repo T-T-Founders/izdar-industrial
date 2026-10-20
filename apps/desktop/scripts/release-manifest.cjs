@@ -36,17 +36,18 @@ function signatureEvidence(evidenceDir, artifacts) {
   return matched;
 }
 
-function createManifest(directory, tag, sourceSha, mode, evidenceDir = null) {
+// `macos: false` builds a Windows-only preview (macOS installers are not built for now); a signed release always has both.
+function createManifest(directory, tag, sourceSha, mode, evidenceDir = null, { macos = true } = {}) {
   if (!/^[a-f0-9]{40}$/.test(sourceSha)) throw Error("An exact source commit SHA is required");
   if (!["preview", "signed"].includes(mode)) throw Error("Unknown release mode");
   const base = "v" + pkg.version;
   if (mode === "signed" ? tag !== base : !new RegExp("^" + base.replace(/\./g, "\\.") + "-preview\\.[1-9][0-9]*$").test(tag)) {
     throw Error("Release tag must match the package version and release mode");
   }
+  if (mode === "signed" && !macos) throw Error("A signed release includes the macOS installers");
   const expected = [
     `IZDAR-Industrial-${pkg.version}-Windows-x64-Setup.exe`,
-    `IZDAR-Industrial-${pkg.version}-macOS-universal.dmg`,
-    `IZDAR-Industrial-${pkg.version}-macOS-universal.zip`,
+    ...(macos ? [`IZDAR-Industrial-${pkg.version}-macOS-universal.dmg`, `IZDAR-Industrial-${pkg.version}-macOS-universal.zip`] : []),
     "desktop-sbom.cdx.json",
     `IZDAR-Gateway-${pkg.version}.pyz`,
   ];
@@ -81,7 +82,7 @@ function createManifest(directory, tag, sourceSha, mode, evidenceDir = null) {
 }
 if (require.main === module) {
   const [directory, tag, sha, mode, evidenceDir] = process.argv.slice(2);
-  const manifest = createManifest(directory, tag, sha, mode, evidenceDir);
+  const manifest = createManifest(directory, tag, sha, mode, evidenceDir || null, { macos: process.env.IZDAR_RELEASE_MACOS !== "false" });
   fs.writeFileSync(path.join(directory, "release-manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
   const assets = [...manifest.artifacts, {filename:"release-manifest.json",sha256:createHash("sha256").update(fs.readFileSync(path.join(directory,"release-manifest.json"))).digest("hex")}];
   fs.writeFileSync(path.join(directory, "SHA256SUMS.txt"), assets.map(a => `${a.sha256}  ${a.filename}\n`).join(""));
