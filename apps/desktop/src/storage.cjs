@@ -688,12 +688,17 @@ class LocalStore {
     // fail verification stops the import instead of silently dropping out of (or poisoning) the
     // baseline. Imports with no source in common cannot reach a baseline and are not read.
     const priors = [], sources = [], damaged = [];
-    for (const prior of this._historyCandidates(facility.id, historyCodes(report.records))) {
+    const candidates = this._historyCandidates(facility.id, historyCodes(report.records)), usable = new Map();
+    for (const prior of this._cachedFirst(candidates, c => c.id)) {
       let local = null;
       try { local = this._local(prior.id); } catch { console.warn("IZDAR: import unreadable while building history (import_unreadable)"); }
       // The replay of an earlier import depends on its own screening snapshot (scale_suspect and
       // duplicate_measurement are errors): a snapshot that does not rebuild changes which of its rows count.
-      if (!local?.inputsOk || this._historyFailed(prior.id)) { damaged.push(String(prior.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60)); continue; }
+      usable.set(prior.id, local?.inputsOk && !this._historyFailed(prior.id) ? local : null);
+    }
+    for (const prior of candidates) {
+      const local = usable.get(prior.id);
+      if (!local) { damaged.push(String(prior.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60)); continue; }
       priors.push({ filename: prior.filename, rows: local.rows });
       sources.push({ id: prior.id, head: local.head, sha256: rowsSha(prior.filename, local.rows) });
     }
@@ -964,6 +969,17 @@ class LocalStore {
     if (rows) this._rowsCache.set(key, rows);
     return rows;
   }
+  /**
+   * `items` with the imports whose replay is still cached first (otherwise in the same order). Reading a site
+   * history in one fixed order when it is larger than the replay cache would drop each replay just before it is
+   * needed again (every one replayed on every import); this way only those that do not fit are. Callers put
+   * what they read back in their own order, so no result depends on this one.
+   */
+  _cachedFirst(items, idOf) {
+    const cache = this._localCache;
+    if (!cache?.size) return items;
+    return [...items].sort((a, b) => Number(cache.has(idOf(b))) - Number(cache.has(idOf(a))));
+  }
   /** Rebuilds the stored screening history from the exact earlier states it names. */
   _historyReproducible(id, replayed = null) {
     const original = selectOne(this.db, "SELECT id,facility_id,created_at,validation_ruleset,contract_snapshot_json,contract_sha256,screening_options_json,records_json FROM imports WHERE id=?", [id]);
@@ -980,7 +996,7 @@ class LocalStore {
     // a damaged import of other sources neither stops this check nor cascades to later imports.
     const candidates = this._historyCandidates(original.facility_id, historyCodes(records));
     const relevant = new Set(candidates.map(c => c.id));
-    const seen = new Set(), priors = [];
+    const seen = new Set(), named = [];
     for (const s of sources) {
       if (!s || typeof s.id !== "string" || typeof s.head !== "string" || typeof s.sha256 !== "string" || seen.has(s.id) || s.id === id) return false;
       seen.add(s.id);
@@ -988,11 +1004,16 @@ class LocalStore {
       if (!prior || prior.facility_id !== original.facility_id) return false;
       // Recorded before the source filter existed (every earlier import): no row of it can matter.
       if (!relevant.has(s.id)) continue;
+      named.push({ ...s, filename: prior.filename });
+    }
+    const rowsOf = new Map();
+    for (const s of this._cachedFirst(named, s => s.id)) {
       let rows = null;
       try { rows = this._rowsAt(s.id, s.head); } catch { rows = null; }
-      if (!rows || rowsSha(prior.filename, rows) !== s.sha256) return false;
-      priors.push({ filename: prior.filename, rows });
+      if (!rows || rowsSha(s.filename, rows) !== s.sha256) return false;
+      rowsOf.set(s.id, rows);
     }
+    const priors = named.map(s => ({ filename: s.filename, rows: rowsOf.get(s.id) }));
     // Nothing earlier that shares a source may be missing from the history the import was screened with.
     for (const earlier of candidates)
       if (earlier.created_at < original.created_at && earlier.id !== id && !seen.has(earlier.id)) return false;

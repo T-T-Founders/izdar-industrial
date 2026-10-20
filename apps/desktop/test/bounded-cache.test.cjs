@@ -132,3 +132,29 @@ test("the Главная reads the rows of files with rows in its period only, w
   assert.deepEqual(store.home.readingHistory(newest, rows), history);
   assert.ok(store.home.compacts.weight <= 30);
 });
+
+test("a site history larger than the replay budget replays only what does not fit, not every earlier import", async t => {
+  const { store, site } = await openStore(t);
+  const first = await store.importCsv(site.id, "h1.csv", dayOf(8, 1));
+  store.verifyImport(first.id);
+  store._localCache.budget = 3 * 24; // three 24-row replays
+  const replay = store._verifyLocal.bind(store);
+  let replays = 0;
+  store._verifyLocal = (...args) => { replays++; return replay(...args); };
+  const counts = [];
+  for (let d = 2; d <= 9; d++) {
+    replays = 0;
+    const imported = await store.importCsv(site.id, "h" + d + ".csv", dayOf(8, d));
+    counts.push(replays);
+    assert.equal(store.verifyImport(imported.id).status, "verified");
+    assert.ok(store._localCache.weight <= 3 * 24);
+  }
+  // An import reads the earlier replays three times (its screening, the newest earlier import's snapshot check,
+  // its own verification), each with three cached: only the ones that do not fit are replayed. Reading in one
+  // fixed order replays all of them every time once the history no longer fits (3 per earlier import: 24 here).
+  counts.forEach((n, i) => {
+    const earlier = i + 1;
+    assert.ok(n <= 3 * Math.max(0, earlier - 3) + 2, "import " + (i + 2) + ": " + counts.join(","));
+  });
+  assert.ok(counts.at(-1) < 3 * 8, counts.join(","));
+});
