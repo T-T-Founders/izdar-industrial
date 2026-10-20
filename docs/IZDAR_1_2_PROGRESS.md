@@ -98,14 +98,14 @@ The JSON output includes the full result and measurement boundaries.
 
 1. **Implemented in slice 2 below:** named/editable, facility-scoped import profiles
    and deterministic recognition, using the existing converter.
-2. Measurement history/monitoring with explicit quantity semantics, units,
-   duplicate exclusion, gaps and configured internal screens.
+2. **Implemented in slice 3 below:** measurement history/monitoring with explicit
+   quantity semantics, duplicate exclusion, gaps and configured internal screens.
 3. Operational issue register, explicit review decisions and audited correction links.
 4. Period readiness and explicit candidate accounting bindings/report evidence.
 5. Controlled gateway file handoff and a complete 1.2 end-to-end acceptance scenario.
 
 The 50-file intake test is not the full monitoring/issue-register/readiness
-acceptance scenario. Those functions are not implemented by this PR.
+acceptance scenario. At this checkpoint, those functions were not implemented.
 
 
 ## 2026-10-20 — Slice 2: named profiles and deterministic recognition
@@ -156,3 +156,75 @@ Linux run: 2,324.6 ms / 21.51 files/s, sampled peak RSS 127.3 MiB, main event-lo
 p99 24.38 ms. This baseline workload has no named profiles; profile behavior is
 covered by the focused cases and real UI test. Settlement waiting is excluded by
 the injected clock; this is not Windows or maximum-capacity performance evidence.
+
+## 2026-10-20 — Slice 3: industrial measurement history and monitoring
+
+Continues `feat/industrial-data-hub` / Draft PR #93 from `e8996f4`. The working
+Desktop view is **My files → Measurement history**. It provides facility-scoped
+verified imported observations; source/substance/quantity/UTC-range/quality
+filters; a single-stream scatter plot with explicit coverage; complete 25-row
+pagination; original evidence links and existing audited correction navigation.
+Returning after a correction refreshes the view and clamps pagination. RU/KK/EN,
+keyboard focus and 200% zoom are covered by the real Electron workflow.
+
+The screen reuses full import/history/correction replay, the existing worker,
+Core exact physical quantities and the Rules Engine duplicate-grouping block.
+No emission total or new historical validator is introduced. Unknown/censored
+values remain visible without invented exact values. Repeated/conflicting
+observations remain visible but are all excluded from charts, interval coverage
+and change baselines. Queue links to existing imports add no measurements.
+Missing source mappings disable row navigation rather than guessing a title-row
+offset; original import IDs and hashes remain available.
+
+Optional internal per-stream intervals, upper thresholds and relative-change
+screens require an explicit save and reason. Additive schema 21 stores immutable
+settings revisions with predecessor/hash checks and stale-save protection. No
+existing migration, source hash, correction chain, import or accounting result is
+rewritten. Missing intervals cover only completed UTC buckets; zero-baseline
+changes are explicit review signals. Quality/heuristic findings are not legally
+verified regulatory violations. See [the monitoring contract](MEASUREMENT_MONITORING.md)
+for exact comparison semantics and limits.
+
+Local verification on pinned Node 22.20.0:
+
+- **885 Desktop tests passed**, no failures/skips, including **14 monitoring**
+  tests. Coverage includes exact units, duplicates and queue links, more than 150
+  reachable observations, the explicit 500-point chart cap, independent gap
+  pagination, empty/invalid inputs, unknown times, heuristic errors, facility
+  isolation, settings rollback/staleness/tampering, source-row mappings and
+  correction-driven refresh with unchanged original SHA-256.
+- Every schema **1–20** upgrades with unchanged historical meaning. A new schema-20
+  fixture is written by its own `e8996f4` code. Existing fixtures and migrations
+  are unchanged; populated imports and correction ledgers survive 20→21. The
+  complete existing creation/upgrade/crash fault sweeps also pass.
+- Real Electron monitoring, named-profile and folder-intake workflows pass.
+  The monitoring smoke uses the actual existing correction form and required
+  reason. Folder-smoke waits now require enabled controls and settled scope;
+  assertions and production settlement checks are retained.
+- Syntax/security/IPC/localization checks, 59-file frozen archive closure,
+  12 frozen Alembic revisions and pinned-Node cross-engine replay/converter
+  parity pass. The retained 50-file queue workload still verifies all original
+  files and replays: 40 imports, 1600 observations and two exact duplicate links.
+- `Data Hub / Linux` now includes monitoring tests, existing Rules Engine
+  regression cases and the real monitoring smoke. Exact-head CI evidence is
+  recorded in PR #93. No Windows installer or release workflow is requested.
+
+Nonmutating merge-tree checks against the staged slice confirm #91
+(`9f8f5a33094c9591fa4ba1c9cd74bcc351119bba`) conflicts in `src/security.cjs` and
+`ui/i18n.js`; #92 (`cc18209e782577bc1286d4e224452247ac823b2d`) conflicts in
+`src/security.cjs`. New monitoring files have no name collision. Preserve all
+asset allowlist entries, dictionary additions and UI hooks during a later
+integration; a clean textual merge of other shared UI files does not prove
+combined runtime behavior. Neither Draft was edited or merged. Main remains
+`0de339f1a2d18a2be8a1941d10945e9235e5ca35`.
+
+Remaining limitations: native Windows acceptance is pending; replay at maximum
+facility capacity is not benchmarked; fixed UTC buckets are not a site-calendar
+sampling schedule. Existing import contracts and Core fact/period semantics are
+not expanded or reclassified. The workspace is refreshed on entry or explicitly,
+not a live equipment connection. Queue archival/retention remains a proposal;
+no evidence is evicted. No merge, release, version bump or installer build.
+
+**Next slice:** operational issue register with explicit review decisions,
+source/correction links and immutable decision history. Period readiness,
+explicit candidate Core bindings and controlled gateway handoff follow it.

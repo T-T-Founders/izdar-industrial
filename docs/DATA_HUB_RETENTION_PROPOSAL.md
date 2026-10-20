@@ -63,3 +63,8 @@ retention or independently authenticated employee identity is claimed.
 
 This slice implements named profiles only. It does not implement archival,
 eviction, content-addressed storage or automatic cleanup.
+
+Monitoring adds immutable settings revisions (schema 21). Future archive dependency
+closure must also retain settings chains and any deliberately exported/persisted
+view manifests that reference import/contract/correction hashes. Current monitoring
+views do not persist copies of measurements or evict queue/import evidence.

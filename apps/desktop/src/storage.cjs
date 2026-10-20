@@ -40,7 +40,9 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 20;
+const SCHEMA_VERSION = 21;
+const { MonitoringStore } = require("./monitoring-store.cjs");
+const { migrateMonitoring, verifyMonitoring } = require("./monitoring-schema-v21.cjs");
 const { ImportProfiles } = require("./import-profiles.cjs");
 const { migrateProfiles, verifyProfiles } = require("./profile-schema-v20.cjs");
 const { migrateHub, verifyHubSchema } = require("./hub-schema-v19.cjs");
@@ -279,6 +281,7 @@ class LocalStore {
     this.rules = new RulesStore(this);
     this.hub = new HubStore(this);
     this.profiles = new ImportProfiles(this);
+    this.monitor = new MonitoringStore(this);
     // The import worker takes the write lock at BEGIN (its connection is not the one the main process writes on).
     this.beginSql = "BEGIN TRANSACTION";
   }
@@ -506,6 +509,10 @@ class LocalStore {
       try { migrateProfiles(db); } catch (error) { db.close(); throw error; }
     }
     try { verifyProfiles(db); } catch (error) { db.close(); throw error; }
+    if (version < 21) {
+      try { migrateMonitoring(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyMonitoring(db); } catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }

@@ -139,7 +139,7 @@ async function assertUpgraded(folder, label, imports) {
   const store = await LocalStore.open(folder);
   try {
     assert.deepEqual(temporaries(folder), [], label + ": no temporary file is left");
-    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 20, label);
+    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 21, label);
     const list = store.imports();
     assert.equal(list.length, imports, label + ": every import is kept");
     for (const item of list) assert.equal(store.verifyImport(item.id).status, "verified", label + ": " + item.dataset.filename);

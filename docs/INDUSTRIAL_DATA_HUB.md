@@ -164,3 +164,8 @@ CI uses focused Linux checks on Draft PRs, caches locked dependencies, cancels
 superseded runs and uploads no installers/large artifacts. Release/package
 workflows and their gates are unchanged. Focused native Windows filesystem and UI
 acceptance remains required before release; no installer build is needed for it.
+
+Slice 3 adds [measurement history and monitoring](MEASUREMENT_MONITORING.md):
+verified facility observations, explicit quantities, internal quality screens and
+evidence navigation. Queue links to an existing import never become additional
+measurements. This is a current operational view, not a regulatory conclusion.

@@ -10,7 +10,11 @@ API synchronization or automatic correction/approval is introduced. See
 [Industrial Data Hub](INDUSTRIAL_DATA_HUB.md) for state transitions, trust boundaries
 and capacity limits. [Named import profiles](NAMED_IMPORT_PROFILES.md) add schema 20
 with immutable facility-scoped mapping revisions and import-use provenance, using
-format-v1 exact recognition and the existing intake worker. See [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
+format-v1 exact recognition and the existing intake worker.
+[Measurement monitoring](MEASUREMENT_MONITORING.md) adds a read-only verified
+history workspace using Core quantities and Rules Engine duplicate grouping;
+schema 21 stores only append-only internal monitoring settings. No historical
+accounting totals, imported records or archived algorithms change. See [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
 
 ## Current architecture — 1.0 engineering preview
 

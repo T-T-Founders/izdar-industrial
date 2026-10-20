@@ -16,7 +16,7 @@ const journal = Buffer.from("Журнал ПЭК;;;;\r\nИсточник;Дат�
 const strip = ({ integrity, ...detail }) => detail;
 
 test("schema 15 → 16 keeps every import readable, verified and exportable, and records which were sealed by the upgrade", async t => {
-  assert.equal(SCHEMA_VERSION, 20);
+  assert.equal(SCHEMA_VERSION, 21);
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-v16-"));
   let store = await LocalStore.open(folder);
   t.after(async () => { await store?.close(); await fs.rm(folder, { recursive: true, force: true }); });
@@ -37,7 +37,7 @@ test("schema 15 → 16 keeps every import readable, verified and exportable, and
   await store.close(); store = null;
 
   store = await LocalStore.open(folder);
-  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 20);
+  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 21);
   for (const id of ids) {
     assert.equal(store.verifyImport(id).status, "verified", id);
     assert.deepEqual(strip(store.getImport(id)), before.get(id).detail, id);

@@ -28,6 +28,7 @@ const CHANNELS = {
   status: ["R", 0], organizations: ["R", 0], createOrganization: ["W", 1], facilities: ["R", 1], createFacility: ["W", 3],
   indicators: ["R", 0], facilityLimits: ["R", 1], setFacilityLimits: ["W", 2], setReportingOffset: ["W", 2],
   profileList: ["R", 1], profileHistory: ["R", 2], profileOpen: ["R", 3], profileValidate: ["R", 2], profileSave: ["W", 2], profileApply: ["R", 2],
+  monitorQuery: ["R", 2], monitorSave: ["W", 5], monitorHistory: ["R", 2],
   hubStatus: ["R", 2], hubPickFolder: ["P", 1], hubSetFolder: ["W", 3], hubJobAction: ["W", 3], hubReviewJob: ["R", 2], hubJobHistory: ["R", 2], hubScan: ["W", 1],
   imports: ["R", 1], importDetails: ["R", 1], verifyImport: ["R", 1], remediateRow: ["W", 5], auditTrail: ["R", 1],
   importIndex: ["R", 1], homeSummary: ["R", 2], readingHistory: ["R", 2], pickImport: ["P", 1], importDropped: ["W", 2], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
@@ -252,7 +253,7 @@ test("every channel refuses calls from an unexpected sender or frame without sid
   assert.equal((await H.invoke("status")).offline, true, "trusted sender positive control");
 });
 
-const USER_FACING = /^[А-ЯЁ]|^(?:profile|hub|accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
+const USER_FACING = /^[А-ЯЁ]|^(?:monitor|profile|hub|accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
 
 test("malformed arguments are refused cleanly on every channel with no state change", async () => {
   // Seed one real organization/facility so lookups can succeed for tolerant read channels.
