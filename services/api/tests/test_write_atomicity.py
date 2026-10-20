@@ -370,7 +370,8 @@ CREATE CONSTRAINT TRIGGER qa_fail_at_commit AFTER INSERT ON import_batches
 
 @pytest.mark.parametrize(
     "code, answer",
-    [("23505", 409), ("40001", None)],
+    # A serialization failure is contention, not a fault: 503 + Retry-After (test_db_pool.py).
+    [("23505", 409), ("40001", 503)],
     ids=["unique_violation_at_commit", "serialization_failure_at_commit"],
 )
 def test_a_commit_refused_by_the_server_leaves_nothing_and_the_connection_reusable(
