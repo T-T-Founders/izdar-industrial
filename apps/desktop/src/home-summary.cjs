@@ -12,12 +12,15 @@
  * import or a correction re-reads that one import only. Whole answers are kept per database write as well.
  */
 const { CONTRACT } = require("./validation.cjs");
+const { BoundedCache } = require("./bounded-cache.cjs");
 const a = require("./accounting.cjs");
 const q = require("./quantity-v1.cjs");
 
 const DAY_MS = 86400000;
-// Compact rows of this many imports stay in memory (about 100 kB per 5000-row import).
-const COMPACT_LIMIT = 512;
+// Compact rows of at most this many imports and rows stay in memory (about 160 bytes per row: 0.8 MB per
+// 5000-row import, so a count bound alone could keep about 400 MB). The Главная reads the rows of the files
+// that have rows in its period only; what it needs of every other file is kept without rows (heads).
+const COMPACT_LIMIT = 512, COMPACT_ROWS = 500000, HEAD_LIMIT = 8192;
 // Answers kept per database write (several sites or periods may be looked at in turn).
 const ANSWER_LIMIT = 16;
 // Problem rows sent for the «now» card: two are shown, the rest is «ещё N».
@@ -38,6 +41,7 @@ function all(db, sql, args = []) {
 }
 const one = (db, sql, args) => all(db, sql, args)[0] || null;
 const parsed = text => { try { return JSON.parse(text); } catch { return undefined; } };
+const headOf = value => { const head = { ...value }; delete head.rows; delete head.byRow; return head; };
 const remember = (cache, key, value, limit) => {
   cache.delete(key); cache.set(key, value);
   while (cache.size > limit) cache.delete(cache.keys().next().value);
@@ -53,7 +57,8 @@ const ratio = value => { try { return Number(BigInt(value.numerator)) / Number(B
 class HomeSummary {
   constructor(store) {
     this.store = store;
-    this.compacts = new Map();
+    this.compacts = new BoundedCache(COMPACT_LIMIT, COMPACT_ROWS, entry => entry.value.rows.length);
+    this.heads = new Map();
     this.answers = new Map();
   }
   get db() { return this.store.db; }
@@ -73,14 +78,15 @@ class HomeSummary {
    * The stored rows of one import in a compact form: time, equipment, substance, value as written, unit,
    * whether the row is an error and whether it was accepted. Re-read only when the import's fingerprint changes.
    */
-  _compact(id, epoch) {
+  _compact(id, epoch, keepRows = () => true) {
     let key = null;
     try { key = this.store._fingerprintKey(id, epoch).key; } catch { key = null; }
     const hit = this.compacts.get(id);
     if (key && hit?.key === key) { remember(this.compacts, id, hit, COMPACT_LIMIT); return hit.value; }
     const row = one(this.db, "SELECT records_json, issues_json, source_rows_json FROM imports WHERE id=?", [id]);
     const records = parsed(row?.records_json), issues = parsed(row?.issues_json), sourceRows = parsed(row?.source_rows_json);
-    const value = { readable: Array.isArray(records) && Array.isArray(issues), rows: [], byRow: new Map(), sources: [], problems: [], problemRows: 0 };
+    // first/last: the earliest and latest readable time of its rows (none: Infinity/-Infinity).
+    const value = { readable: Array.isArray(records) && Array.isArray(issues), rows: [], byRow: new Map(), sources: [], problems: [], problemRows: 0, first: Infinity, last: -Infinity };
     if (value.readable) {
       const sources = new Set();
       for (const r of records) {
@@ -89,6 +95,8 @@ class HomeSummary {
         const item = { row: r.row, at: Number.isFinite(at) ? at : NaN, source: text(r.source_id), indicator: text(r.indicator), value: text(r.value), unit: text(r.unit),
           error: r.quality === "error", accepted: r.quality !== "error" && r.status !== "rejected" };
         value.rows.push(item); value.byRow.set(item.row, item); sources.add(item.source);
+        if (item.at < value.first) value.first = item.at;
+        if (item.at > value.last) value.last = item.at;
       }
       value.sources = [...sources].sort();
       // First finding of each row with an error, rows in file order: a finding of another column before the value (as «Исправить»).
@@ -106,8 +114,26 @@ class HomeSummary {
         return { row: issue.row, file_row: fileRow, field: text(issue.field), code: text(issue.code), value: rec ? rec.value : "", unit: rec ? rec.unit : "" };
       });
     }
-    if (key) remember(this.compacts, id, { key, value }, COMPACT_LIMIT);
+    if (key) {
+      if (keepRows(value)) remember(this.compacts, id, { key, value }, COMPACT_LIMIT);
+      remember(this.heads, id, { key, value: headOf(value) }, HEAD_LIMIT);
+    }
     return value;
+  }
+  /**
+   * _compact without the rows (readable, equipment, first problems, time span of the rows), kept for many more
+   * imports than rows are; with the rows when `wantRows(head)` (each import is read once either way).
+   */
+  _head(id, epoch, wantRows = () => false) {
+    let key = null;
+    try { key = this.store._fingerprintKey(id, epoch).key; } catch { key = null; }
+    const hit = this.heads.get(id);
+    if (key && hit?.key === key) {
+      remember(this.heads, id, hit, HEAD_LIMIT);
+      return wantRows(hit.value) ? this._compact(id, epoch) : hit.value;
+    }
+    const value = this._compact(id, epoch, wantRows);
+    return wantRows(value) ? value : headOf(value);
   }
   /** The period the Главная speaks about: the one asked for, else the one running now, else the current month of the site. */
   _period(facility, periodId, now, offset) {
@@ -206,10 +232,14 @@ class HomeSummary {
     const files = [];
     // Newest first: a day links to the newest file that holds it.
     for (const item of [...imports].reverse()) {
-      const compact = this._compact(item.id, epoch);
+      // A file without a readable time in the period adds nothing (its rows without a time count only when one
+      // is in it): its rows are not read.
+      const counted = head => head.readable && item.integrity !== "mismatch" && head.last >= start && head.first < end;
+      const compact = this._head(item.id, epoch, counted);
       files.push({ id: item.id, sources: compact.sources });
       if (!compact.readable) { unreadable++; continue; }
       if (item.integrity === "mismatch") { excluded++; continue; }
+      if (!counted(compact)) continue;
       const inPeriod = compact.rows.some(r => r.at >= start && r.at < end);
       for (const r of compact.rows) {
         const timed = Number.isFinite(r.at);
@@ -234,8 +264,8 @@ class HomeSummary {
     if (!expected.length) {
       for (const item of [...imports].reverse()) {
         if (item.integrity === "mismatch") continue;
-        const compact = this._compact(item.id, epoch);
-        if (compact.readable && compact.sources.length) { expected = compact.sources.filter(Boolean); break; }
+        const head = this._head(item.id, epoch);
+        if (head.readable && head.sources.length) { expected = head.sources.filter(Boolean); break; }
       }
     }
     expected.sort((x, y) => (names.get(x)?.order ?? Infinity) - (names.get(y)?.order ?? Infinity) || (x < y ? -1 : x > y ? 1 : 0));
@@ -259,9 +289,9 @@ class HomeSummary {
     // The «now» card: the newest file with rows to fix.
     let issues = null;
     for (const item of [...imports].reverse()) {
-      const compact = this._compact(item.id, epoch);
-      if (!compact.readable || !compact.problemRows) continue;
-      issues = { fileId: item.id, file: item.filename, rows: compact.problemRows, lines: compact.problems };
+      const head = this._head(item.id, epoch);
+      if (!head.readable || !head.problemRows) continue;
+      issues = { fileId: item.id, file: item.filename, rows: head.problemRows, lines: head.problems };
       break;
     }
     const sortedEquipment = [...equipment.values()].sort((x, y) => (names.get(x.id)?.order ?? Infinity) - (names.get(y.id)?.order ?? Infinity) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
@@ -297,9 +327,12 @@ class HomeSummary {
     const pair = r => r.source + "\0" + r.indicator, keys = new Set(wanted.map(pair));
     // One pass over the earlier files: per equipment and substance, one reading per instant (the newest file's), in time order.
     const series = new Map([...keys].map(key => [key, new Map()]));
+    const wantedSources = new Set(wanted.map(r => r.source)), latest = Math.max(...wanted.map(r => r.at));
     for (const item of earlier) {
-      const prior = this._compact(item.id, epoch);
-      if (!prior.readable) continue;
+      // A file without the equipment, or whose rows are all at or after the last asked time, gives no reading shown.
+      const shown = head => head.readable && head.sources.some(source => wantedSources.has(source)) && head.first < latest;
+      const prior = this._head(item.id, epoch, shown);
+      if (!shown(prior)) continue;
       for (const r of prior.rows) {
         const readings = r.accepted && Number.isFinite(r.at) ? series.get(pair(r)) : null;
         if (readings && !readings.has(r.at)) readings.set(r.at, { file: item.filename, source_id: r.source, indicator: r.indicator, unit: r.unit, value: r.value, observed_at_utc: new Date(r.at).toISOString() });
