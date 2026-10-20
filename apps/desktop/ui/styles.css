@@ -714,3 +714,12 @@ td .pct{margin-left:var(--s-2)}
 @media (forced-colors:active){
   .hse-reg.over,.hse-drop-area,.hse-fix,.hse-stale{border:1.5px solid CanvasText}
 }
+
+/* Functional intake queue: existing design tokens and responsive table scrolling. */
+.hub-folder{padding:var(--s-3) 0;border-bottom:1px solid var(--c-line);overflow-wrap:anywhere}
+.hub-folder:last-child{border-bottom:0}
+.hub-counts{line-height:1.8}
+.hub-job-actions{display:flex;flex-wrap:wrap;gap:var(--s-2)}
+.hub-job-actions .btn{white-space:normal;text-align:left}
+.hub-folder strong{overflow-wrap:anywhere}
+#content .hub-job-actions+details{margin-top:var(--s-2)}

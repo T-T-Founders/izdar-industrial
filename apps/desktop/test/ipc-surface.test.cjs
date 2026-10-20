@@ -27,6 +27,7 @@ const TRUSTED_URL = pathToFileURL(PATHS.entrypoint).href;
 const CHANNELS = {
   status: ["R", 0], organizations: ["R", 0], createOrganization: ["W", 1], facilities: ["R", 1], createFacility: ["W", 3],
   indicators: ["R", 0], facilityLimits: ["R", 1], setFacilityLimits: ["W", 2], setReportingOffset: ["W", 2],
+  hubStatus: ["R", 2], hubPickFolder: ["P", 1], hubSetFolder: ["W", 3], hubJobAction: ["W", 3], hubReviewJob: ["R", 2], hubJobHistory: ["R", 2], hubScan: ["W", 1],
   imports: ["R", 1], importDetails: ["R", 1], verifyImport: ["R", 1], remediateRow: ["W", 5], auditTrail: ["R", 1],
   importIndex: ["R", 1], homeSummary: ["R", 2], readingHistory: ["R", 2], pickImport: ["P", 1], importDropped: ["W", 2], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
   cancelImport: ["T", 1], importProgress: ["R", 0], stopImport: ["T", 0], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],
@@ -250,7 +251,7 @@ test("every channel refuses calls from an unexpected sender or frame without sid
   assert.equal((await H.invoke("status")).offline, true, "trusted sender positive control");
 });
 
-const USER_FACING = /^[А-ЯЁ]|^(?:accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
+const USER_FACING = /^[А-ЯЁ]|^(?:hub|accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
 
 test("malformed arguments are refused cleanly on every channel with no state change", async () => {
   // Seed one real organization/facility so lookups can succeed for tolerant read channels.
@@ -478,7 +479,7 @@ test("source-level guard: each save dialog result is checked against the protect
   const saves = (main.match(/showSaveDialog\(/g) || []).length;
   assert.equal(saves, 8);
   assert.equal((main.match(/assertNotProtected\(/g) || []).length, saves + 1 /* definition */);
-  assert.equal((main.match(/showOpenDialog\(/g) || []).length, 3);
+  assert.equal((main.match(/showOpenDialog\(/g) || []).length, 4 /* including approved-folder picker */);
   // No handler receives a path parameter from the renderer.
   assert.doesNotMatch(main, /guarded\(\s*(?:async\s*)?\(?\s*(?:file|filePath|filename|path|destination|dest|target)\b/);
 });

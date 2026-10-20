@@ -1,0 +1,98 @@
+# IZDAR 1.2 — Industrial Data Hub progress
+
+## 2026-10-20 — Slice 1: approved folders and durable intake queue
+
+Branch: `feat/industrial-data-hub`; target: `main`; Draft review only.
+Base inspected: `0de339f1a2d18a2be8a1941d10945e9235e5ca35`.
+PR #90 is merged at this base (head `0fca51f`), including the Windows test fixes
+and rule-engine 1.3.0 changes. Those changes are reused, not duplicated.
+PRs #91 (data workspace) and #92 (guided findings) remain separate Draft PRs.
+
+### Existing components reused
+
+- LocalStore disk SQLite/WAL, serialized mutations, upgrade snapshots/backups.
+- Long-lived import worker, canonical intake-v4 conversion, remembered site layouts,
+  deterministic source identity decisions and original file-row mappings.
+- Existing versioned validation, quality screening, immutable imports, SHA-256
+  replay, append-only corrections, PEK exports and source-history index.
+- Core source/period/methodology, exact accounting, report drafts, approvals and
+  forecast modules remain unchanged. Gateway FC04 acquisition and explicit Desktop
+  evidence import remain separate; API/Web are not synchronized with Desktop.
+
+### Implemented
+
+Native opt-in local folder approval per facility; pause/resume/removal;
+nonrecursive bounded polling; stable open-handle CSV/XLSX capture; persistent
+source snapshots; automatic processing; explicit mapping review; errors/retry;
+waiting-job cancellation; recovery after restart; exact duplicate links;
+changed-file/overlap review; paged queue and chained history in RU/KK/EN.
+
+Schema 19 adds four append-only queue tables. Completion/import insertion is one
+transaction; old schemas and evaluators are unmodified. See
+[architecture, limits and trust boundaries](INDUSTRIAL_DATA_HUB.md).
+
+### Verification
+
+Validation is run with pinned Node 22.20.0. Results are recorded below after the
+final regression run. Tests explicitly cover schema rollback, missing guards,
+folder identity changes, links/traversal/oversize, concurrent rewriting, facility
+scope, original snapshot retention, unchanged source digests after remediation,
+exact duplicate links, overlap/manual review, retries/cancellation, capacity and
+real child-process interruption before and after commit. A 520-file traversal
+case checks bounded discovery does not starve larger folders.
+
+The real Electron smoke covers actual main/preload/renderer controls, automatic
+validation, the existing mapping wizard, errors, event history, escaping,
+RU/KK/EN, keyboard focus, 200% zoom and site changes. Only the native picker is
+stubbed; the production five-second stability wait is exercised.
+
+### Benchmark
+
+Run `node apps/desktop/scripts/bench-hub.cjs` (`hub-50-v1`). Synthetic Linux workload:
+50 incoming files over two facilities plus two changed revisions; 40 measurements
+per canonical file, CSV/XLSX and unfamiliar journal layouts, known/new sources,
+invalid numbers and missing intervals. Expected result: 52 jobs, 42 completed
+(including two exact-duplicate links), eight awaiting review, two parser failures,
+40 saved imports / 1,600 observations / two validation errors. Original files and
+all completed imports are checked after restart/replay.
+
+Initial measured run (Node 22.20.0, Linux, while other validation was running):
+4,486.2 ms for initial discovery/capture/drain/recovery, 11.15 files/s;
+capture-to-completion p50 1,400 ms / p95 3,561 ms; sampled peak process RSS including
+worker threads 141.1 MiB; Node main event-loop p99 67.96 ms / max 130.15 ms;
+queue reopen/recovery 7.7 ms. The injected clock excludes the five-second producer
+settlement wait. Revision review and final full replay occur after the throughput
+timing window. Numbers are machine/load-specific, not a Windows or scale guarantee.
+The JSON output includes the full result and measurement boundaries.
+
+### Outstanding acceptance gates and integration
+
+- Native Windows filesystem/junction/identity/locked-file and real UI checks before
+  release, without packaging. Linux tests are not Windows acceptance.
+- Independent review of the new queue schema, source capture and atomic link.
+- No installer builds, version bump, release publication or merge is authorized
+  by this slice. Existing release gates/workflows are preserved.
+- Draft #91/#92 touch shared app integration, asset allowlist, localization,
+  HTML and styles. Keep their modules and this module together during integration;
+  combine script/allowlist entries and UI hooks instead of replacing either file.
+  Each Draft requires its own updated-base UI acceptance; this slice does not merge
+  them or assert that all three branches merge without conflicts.
+- Quiescence is a conservative check, not proof an arbitrary producer has finished.
+  Reliable handoff requires producer close/flush/atomic rename.
+- Retained queue capacity is bounded; archival/retention is not implemented.
+  At retained-byte/job/event capacity, stop and design a reviewed archive policy.
+- OS attribution is not independently authenticated employee identity. Nothing
+  claims legal certification, equipment attestation or environmental compliance.
+
+### Remaining development order
+
+1. **Next slice:** named/editable, facility-scoped import profiles and deterministic
+   recognition, using the existing confirmed layouts rather than another converter.
+2. Measurement history/monitoring with explicit quantity semantics, units,
+   duplicate exclusion, gaps and configured internal screens.
+3. Operational issue register, explicit review decisions and audited correction links.
+4. Period readiness and explicit candidate accounting bindings/report evidence.
+5. Controlled gateway file handoff and a complete 1.2 end-to-end acceptance scenario.
+
+The 50-file intake test is not the full monitoring/issue-register/readiness
+acceptance scenario. Those functions are not implemented by this PR.

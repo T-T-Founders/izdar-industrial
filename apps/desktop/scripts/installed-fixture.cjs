@@ -27,7 +27,7 @@ async function seed() {
   console.log("Genuine installed 0.7 / SQLite 5 source, correction and audit reference produced.");
 }
 async function verify() {
-  assert.equal(SCHEMA_VERSION, 18, "1.1.0 upgrades an installed 0.7 database to schema 18");
+  assert.equal(SCHEMA_VERSION, 19, "1.1.0 upgrades an installed 0.7 database to schema 19");
   const receipt = JSON.parse(await fs.readFile(receiptFile, "utf8"));
   const check = async (store, extended = true, wal = true) => {
     assert.equal(store.verifyImport(receipt.id).status, "verified");

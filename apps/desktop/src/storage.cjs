@@ -40,7 +40,9 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 19;
+const { migrateHub, verifyHubSchema } = require("./hub-schema-v19.cjs");
+const { HubStore } = require("./hub-store.cjs");
 const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
 const importIndex = require("./import-index-schema-v17.cjs");
 const { migrateRules, verifyRulesSchema } = require("./rules-schema-v18.cjs");
@@ -273,6 +275,7 @@ class LocalStore {
     this.forecasts = new ForecastStore(this);
     this.home = new HomeSummary(this);
     this.rules = new RulesStore(this);
+    this.hub = new HubStore(this);
     // The import worker takes the write lock at BEGIN (its connection is not the one the main process writes on).
     this.beginSql = "BEGIN TRANSACTION";
   }
@@ -492,6 +495,10 @@ class LocalStore {
       try { migrateRules(db); } catch (error) { db.close(); throw error; }
     }
     try { verifyRulesSchema(db); } catch (error) { db.close(); throw error; }
+    if (version < 19) {
+      try { migrateHub(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyHubSchema(db); } catch (error) { db.close(); throw error; }
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -1229,7 +1236,7 @@ class LocalStore {
       return { rows: rows.slice(0, 5), skipped, error };
     } catch (error) { return { rows: [], skipped: [], error: userFacing(String(error?.message || error)) ? error.message : "Неверный запрос" }; }
   }
-  async importMapped(facilityId, filename, originalBytes, mapping) {
+  async importMapped(facilityId, filename, originalBytes, mapping, { queueJobId = null, holdOverlaps = false } = {}) {
     checkedFilename(filename);
     const code = this._facilityForIntake(facilityId).code;
     const source = readIntakeSource(originalBytes, filename);
@@ -1246,11 +1253,14 @@ class LocalStore {
     return this._mutate(() => {
       // Settings and history are read inside the serialized write (see importCsv).
       const facility = this._facilityForIntake(facilityId);
+      if (queueJobId) this.hub.assertProcessing(queueJobId, facilityId, sha256);
       // Checked inside the serialized write: two files racing cannot both claim a code.
       if (this._sourceConflicts(facility, source, mapping).length) throw new Error("intake.sourceConflict");
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       const createdAt = now();
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
+      // Automated queue intake holds overlaps for human review. The saved validator and manual path are unchanged.
+      if (holdOverlaps && report.issues.some(issue => ["duplicate_import", "conflicting_import"].includes(issue.code))) throw Error("hub.overlapReview");
       const prior = selectOne(this.db, "SELECT intake_mapping_json FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256]);
       // One stored copy per file: another sheet of the same workbook is saved as its own file.
       if (prior) throw new Error(parsed(prior.intake_mapping_json)?.sheet !== undefined && parsed(prior.intake_mapping_json).sheet !== mapping.sheet
@@ -1269,6 +1279,8 @@ class LocalStore {
       const same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
+      // Queue completion and the original import commit together, including their evidence link.
+      if (queueJobId) this.hub.complete(queueJobId, id, "imported");
       this._stage("verifying");
       return this.getImport(id);
     });

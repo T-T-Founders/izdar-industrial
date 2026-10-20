@@ -114,7 +114,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules|hub)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -326,6 +326,8 @@ function setPage(view) {
   clearNotice();
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
+  if (view === "hub") window.DataHub?.refresh();
+  if (view === "imports") window.DataHub?.refreshImports().catch(() => {});
   if (view === "forecast") openForecastScreen().catch(() => {});
   // Leaving the forecast puts back the period it switched away from (unless one was chosen there).
   else if (state.periodBeforeForecast) {
@@ -353,6 +355,7 @@ async function openForecastScreen() {
 }
 function render(animate = false) {
   window.HSE?.beforeRender();
+  window.DataHub?.beforeRender();
   const focus = captureContentFocus();
   const section = NAV_PARENT[state.view] || state.view;
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
@@ -379,7 +382,7 @@ function render(animate = false) {
   $(".page-actions").classList.toggle("hidden", cardUploads || !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   scopeHeader();
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
+  const views = { hub: () => window.DataHub.view(), overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
   setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   // A new screen or site whose data is still loading shows placeholders of the coming layout;
@@ -513,10 +516,10 @@ function showUploadLimit(error, name = "") {
   return true;
 }
 // ---- Five sections (SCREENS.md 16, PLAN.md 4.1–4.2): the screens keep their state.view; the menu marks their section. ----
-const NAV_PARENT = { details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
+const NAV_PARENT = { hub: "imports", details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
 /** Tabs inside a section carry the same data-nav as the screens they open; «Расчёт» keeps two more under «Дополнительно». */
 const TABS = {
-  imports: [["imports", "tab.files"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
+  imports: [["imports", "tab.files"], ["hub", "nav.hub"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
   core: [["core", "tab.result"], ["accounting", "nav.accounting"]],
   reports: [["reports", "tab.drafts"], ["approvals", "nav.approvals"]],
 };
@@ -2083,7 +2086,7 @@ document.addEventListener("click", async event => {
     control?.focus({ preventScroll: true }); control?.select?.();
     return;
   }
-  if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
+  if (event.target.closest("#intake-cancel")) { setPage(state.intake?.queue_job_id ? "hub" : "imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "coverage") { await checkCoverage(); return; }
   if (action === "cancel-fix") { const row = state.fixRow; state.fixRow = null; fixState.draft.delete(row); fixState.errors.delete(row); render(); return; }

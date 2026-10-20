@@ -39,7 +39,13 @@ function legacyEdit(store, sql, params = []) {
   });
 }
 /** Turns the open database into what a release before schema 16 left on disk (call before close). */
+function dropHub(db) {
+  const schema = require("../../src/hub-schema-v19.cjs");
+  for (const name of Object.keys(schema.TRIGGERS)) db.run("DROP TRIGGER IF EXISTS " + name);
+  for (const name of ["hub_job_events", "hub_jobs", "hub_folder_events", "hub_folders"]) db.run("DROP TABLE IF EXISTS " + name);
+}
 function downgradeToV15(store) {
+  dropHub(store.db);
   // Schema 18 (rule-pack storage) and schema 17 (the import source index) did not exist either.
   dropRules(store.db);
   dropIndex(store.db);
@@ -47,4 +53,4 @@ function downgradeToV15(store) {
   store.db.run("DROP TABLE IF EXISTS import_legacy_seals");
   store.db.run("PRAGMA user_version=15");
 }
-module.exports = { unguard, reguard, raw, rawRun, legacyEdit, downgradeToV15 };
+module.exports = { dropHub, unguard, reguard, raw, rawRun, legacyEdit, downgradeToV15 };

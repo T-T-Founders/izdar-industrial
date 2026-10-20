@@ -18,8 +18,8 @@ const sha = value => sha256Hex(value);
 
 test("schema 18 creates the rule tables, indexes and immutability triggers", async t => {
   const { store } = await rulesFixture(t, { stored: false });
-  assert.equal(SCHEMA_VERSION, 18);
-  assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 18);
+  assert.equal(SCHEMA_VERSION, 19);
+  assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 19);
   const names = type => store.db.native.prepare("SELECT name FROM sqlite_master WHERE type=?").all(type).map(r => r.name);
   for (const name of Object.keys(TABLES)) assert.ok(names("table").includes(name), name);
   for (const name of Object.keys(INDEXES)) assert.ok(names("index").includes(name), name);
@@ -75,11 +75,12 @@ test("upgrade 17 -> 18 keeps every ecology row and creates empty rule tables; a 
   const before = JSON.stringify(f.store.db.native.prepare("SELECT * FROM facilities ORDER BY id").all());
   // Back to what schema 17 left on disk: no rule objects, version 17.
   const { dropRules } = require("../src/rules-schema-v18.cjs");
+  require("./helpers/import-guards.cjs").dropHub(f.store.db);
   dropRules(f.store.db); f.store.db.run("PRAGMA user_version=17");
   await f.store.close();
   const store = await LocalStore.open(f.folder);
   try {
-    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 18);
+    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 19);
     assert.equal(JSON.stringify(store.db.native.prepare("SELECT * FROM facilities ORDER BY id").all()), before);
     assert.equal(store.organizations()[0].id, org.id);
     for (const table of Object.keys(TABLES)) assert.equal(store.db.native.prepare(`SELECT count(*) c FROM ${table}`).get().c, 0);
@@ -92,7 +93,7 @@ test("upgrade 17 -> 18 keeps every ecology row and creates empty rule tables; a 
   } finally { await store.close(); }
   const upgraded = await LocalStore.open(f.folder);
   try {
-    assert.equal(upgraded.db.native.prepare("PRAGMA user_version").get().user_version, 18);
+    assert.equal(upgraded.db.native.prepare("PRAGMA user_version").get().user_version, 19);
     assert.equal(upgraded.rules.listPacks().length, 0);
   } finally { await upgraded.close(); }
 });

@@ -1,5 +1,15 @@
 # IZDAR Industrial architecture
 
+## Industrial Data Hub development slice
+
+The isolated 1.2 intake slice adds approved local CSV/XLSX folders and a durable,
+facility-scoped queue while Desktop runs. Additive SQLite schema 19 preserves
+the existing import/conversion/validation worker and historical hashes; queue
+completion and import creation commit atomically. No service, network collector,
+API synchronization or automatic correction/approval is introduced. See
+[Industrial Data Hub](INDUSTRIAL_DATA_HUB.md) for state transitions, trust boundaries
+and capacity limits, and [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
+
 ## Current architecture — 1.0 engineering preview
 
 **Website:** https://izdar.org
