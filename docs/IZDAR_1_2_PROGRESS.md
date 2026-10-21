@@ -360,7 +360,7 @@ Verification on pinned Node **22.20.0**:
   survive upgrade. DDL failures roll back; missing guards fail on reopen.
 - Real Electron readiness workflow passes insufficient-to-ready assessment,
   explicit scope/issue scans, source-row focus, escaped evidence text, proposal,
-  acceptance, separate draft confirmation, existing Core total, stale repeat
+  acceptance, separate draft confirmation, existing Core total and direct saved-run navigation, stale repeat
   protection, original issue navigation, RU/KK/EN, keyboard focus, 200% zoom and
   facility isolation. The Linux workflow now runs all five Hub/profile/monitoring/
   issue/readiness smokes. Exact-head CI evidence is recorded in PR #93.

@@ -65,7 +65,9 @@ not approve or erase its outstanding issues. Creating a draft requires a separat
 confirmation. Core facts, calculations and the readiness receipt commit atomically
 using the existing Core contracts and calculation engine. Partial Core coverage
 remains a partial result with no period total, according to that existing engine.
-No finalized record is modified, period closed, report submitted or document signed.
+Created runs open directly in the existing Core result/history workspace without
+creating another calculation. No finalized record is modified, period closed,
+report submitted or document signed.
 
 The append-only schema, IPC contract, capacity limits, verification results and
 remaining industrial acceptance gates are recorded with implementation below.

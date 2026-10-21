@@ -700,8 +700,27 @@
         ? '<section class="panel"><h3>' +
           html(L("createdDrafts")) +
           "</h3>" +
-          d.drafts.map((e) => showJSON(e)).join("") +
-          button("data-readiness-setup", L("openCore")) +
+          d.drafts
+            .map(
+              (e) =>
+                e.runs
+                  .map((run) => {
+                    const scope = d.scope.find(
+                      (s) =>
+                        s.key === run.source_id + ":" + run.catalog_revision_id,
+                    );
+                    return button(
+                      'data-readiness-core="' + run.id + '"',
+                      L("openCore") +
+                        " · " +
+                        (scope
+                          ? scope.source + " · " + scope.substance
+                          : run.id),
+                    );
+                  })
+                  .join("") + showJSON(e),
+            )
+            .join("") +
           "</section>"
         : "")
     );
@@ -850,7 +869,7 @@
   });
   document.addEventListener("click", (event) => {
     const target = event.target.closest(
-      "#readiness-refresh,#readiness-back,#readiness-scan,#readiness-cancel-proposal,[data-readiness-add-scope],[data-readiness-open],[data-readiness-page],[data-readiness-section],[data-readiness-propose],[data-readiness-file],[data-readiness-issue],[data-readiness-setup]",
+      "#readiness-refresh,#readiness-back,#readiness-scan,#readiness-cancel-proposal,[data-readiness-add-scope],[data-readiness-open],[data-readiness-page],[data-readiness-section],[data-readiness-propose],[data-readiness-file],[data-readiness-issue],[data-readiness-setup],[data-readiness-core]",
     );
     if (
       !target ||
@@ -861,6 +880,30 @@
     )
       return;
     void act(async (scope, same) => {
+      if (target.dataset.readinessCore) {
+        const run = await api.getCoreRun(target.dataset.readinessCore);
+        if (!same() || run.facility_id !== scope) return;
+        state.sourceId = run.source_id;
+        state.periodId = run.period_id;
+        state.coreCatalogId = run.catalog_revision_id;
+        const still = contextGuard();
+        await reload();
+        if (
+          still() &&
+          state.facilityId === scope &&
+          state.view === "readiness"
+        ) {
+          state.coreResult = run;
+          setPage("core");
+          const result = document.getElementById("core-result");
+          if (result) {
+            result.tabIndex = -1;
+            result.focus();
+            result.scrollIntoView({ block: "start" });
+          }
+        }
+        return;
+      }
       if (target.hasAttribute("data-readiness-setup")) {
         setPage("accounting");
         return;
