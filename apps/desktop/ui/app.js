@@ -707,13 +707,20 @@ function integrityBadge(r) {
   return "";
 }
 function reportTable(imports) {
-  // One row = the file (date under its name), how many rows were accepted, and one status: fix, check or OK.
-  const status = r => r.summary.errors ? statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(r.summary.errors) })) :
-    r.summary.warnings ? statusPill("neutral", "info", t("status.checkCount", { n: fmt(r.summary.warnings) })) : statusPill("ok", "circle-check", t("status.ok"));
-  return listIntegrityBanner(imports) + '<div class="table-wrap"><table class="files-table"><thead><tr>' + th("col.file") + th("col.accepted", "num") + th("col.status") + "</tr></thead><tbody>" +
+  // Findings are counts, not rows. A file can have both errors and warnings.
+  const status = r => {
+    const q = window.EnvironmentalWorkspace.quality(r);
+    if (q.mismatch) return statusPill("danger", "triangle-alert", t("integrity.badge"));
+    if (!q.available) return statusPill("neutral", "info", t("workspace.unavailable"));
+    const parts = [];
+    if (q.errors) parts.push(statusPill("warn", "triangle-alert", t("workspace.errorCount", { n: fmt(q.errors) })));
+    if (q.warnings) parts.push(statusPill("neutral", "info", t("workspace.warningCount", { n: fmt(q.warnings) })));
+    return parts.join(" ") || statusPill("ok", "circle-check", t("workspace.noFindings"));
+  };
+  return '<div class="table-wrap"><table class="files-table"><thead><tr>' + th("col.file") + th("col.accepted", "num") + th("col.status") + "</tr></thead><tbody>" +
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
     "</button>" + integrityBadge(r) + '<small class="file-when">' + html(date(r.created_at)) + "</small></td>" +
-    '<td class="num">' + fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) + "</td><td>" + status(r) + "</td></tr>"
+    '<td class="num">' + (window.EnvironmentalWorkspace.quality(r).available ? fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) : "—") + '</td><td><div class="workspace-status">' + status(r) + "</div></td></tr>"
     ).join("") + "</tbody></table></div>";
 }
 
@@ -1214,10 +1221,42 @@ document.addEventListener("click", event => {
 applyUiPreferences();
 
 const templateAction =() => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
+const importWorkspace = { scope: null, query: "", filter: "all", page: 0 };
 function importsView() {
-  return '<div class="panel">' + (state.imports.length ? '<div class="panel-head"><h2 class="sr-only">' + html(t("title.imports")) + '</h2><span class="count">' + fmt(state.imports.length) + "</span>" + templateAction() + "</div>" + reportTable(state.imports) :
-    filesEmpty('<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
+  const scope = state.orgId + "|" + state.facilityId;
+  if (importWorkspace.scope !== scope) Object.assign(importWorkspace, { scope, query: "", filter: "all", page: 0 });
+  if (!state.imports.length) return '<div class="panel">' + filesEmpty('<div class="actions">' + importAction() + templateAction() + "</div>") + "</div>";
+  const view = window.EnvironmentalWorkspace.select(state.imports, importWorkspace);
+  importWorkspace.page = view.page;
+  const filterKeys = { all: "workspace.filter.all", errors: "workspace.filter.errors", warnings: "workspace.filter.warnings", integrity: "workspace.filter.integrity" };
+  const filters = window.EnvironmentalWorkspace.FILTERS.map(key => '<button type="button" class="btn secondary" data-workspace-filter="' + key + '" aria-pressed="' + (view.filter === key) + '">' +
+    html(t(filterKeys[key])) + ' <span class="count">' + html(fmt(view.counts[key])) + "</span></button>").join("");
+  const reset = '<button type="button" class="btn ghost" data-workspace-clear>' + html(t("workspace.clear")) + "</button>";
+  const results = '<p id="workspace-results" class="muted" role="status" aria-live="polite" aria-atomic="true">' + html(t("workspace.results", { from: fmt(view.from), to: fmt(view.to), matched: fmt(view.matched), total: fmt(view.total) })) + "</p>";
+  const pager = view.pages > 1 ? '<div class="workspace-pager" role="group" aria-label="' + html(t("workspace.pages")) + '"><button type="button" class="btn secondary" data-workspace-page="prev"' + (view.page === 0 ? " disabled" : "") + ">" + html(t("fix.pageBack")) +
+    '</button><span>' + html(t("workspace.page", { n: fmt(view.page + 1), total: fmt(view.pages) })) + '</span><button type="button" class="btn secondary" data-workspace-page="next"' + (view.page === view.pages - 1 ? " disabled" : "") + ">" + html(t("fix.pageNext")) + "</button></div>" : "";
+  return '<section class="panel"><div class="panel-head"><h2 class="sr-only">' + html(t("title.imports")) + '</h2><span class="count">' + html(fmt(state.imports.length)) + "</span>" + templateAction() + '</div><div class="workspace-search" role="search" aria-label="' + html(t("workspace.search")) + '"><label class="input-field" for="workspace-query">' +
+    html(t("workspace.search")) + '<input type="search" class="form-input" id="workspace-query" maxlength="160" value="' + html(importWorkspace.query) + '" aria-controls="workspace-files" /></label>' + reset + '</div>' + listIntegrityBanner(state.imports) + '<div class="workspace-filters" role="group" aria-label="' + html(t("workspace.filters")) + '">' + filters + '</div><p class="panel-note">' + html(t("workspace.countHelp")) +
+    '</p><details class="more"><summary>' + icon("info", 16) + html(t("workspace.explain")) + '</summary><p>' + html(t("workspace.validationHelp")) + '</p><p>' + html(t("workspace.integrityHelp")) + "</p></details>" + results + '<div id="workspace-files">' +
+    (view.items.length ? reportTable(view.items) : empty(t("workspace.noMatches"), reset, { icon: "folder-open", text: t("workspace.noMatchesHelp") })) + "</div>" + pager + "</section>";
 }
+
+function searchImports(event) {
+  if (event.target.id !== "workspace-query" || event.isComposing || state.view !== "imports" || state.scopeLoading) return;
+  importWorkspace.query = event.target.value.slice(0, 160); importWorkspace.page = 0; render();
+}
+document.addEventListener("input", searchImports);
+document.addEventListener("compositionend", searchImports);
+document.addEventListener("click", event => {
+  if (state.view !== "imports" || state.scopeLoading) return;
+  const filter = event.target.closest("[data-workspace-filter]"), page = event.target.closest("[data-workspace-page]"), clear = event.target.closest("[data-workspace-clear]");
+  if (filter && window.EnvironmentalWorkspace.FILTERS.includes(filter.dataset.workspaceFilter)) { importWorkspace.filter = filter.dataset.workspaceFilter; importWorkspace.page = 0; }
+  else if (page) importWorkspace.page += page.dataset.workspacePage === "next" ? 1 : -1;
+  else if (clear) Object.assign(importWorkspace, { query: "", filter: "all", page: 0 });
+  else return;
+  render();
+  if (clear) $("#workspace-query")?.focus();
+});
 
 function auditTable(entries) {
   return '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +

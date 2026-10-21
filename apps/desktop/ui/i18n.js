@@ -3019,6 +3019,49 @@ const HSE_COPY = {
 };
 for (const lang of Object.keys(HSE_COPY)) Object.assign(DICTIONARIES[lang], HSE_COPY[lang]);
 
+const WORKSPACE_COPY = {
+  ru: {
+    "workspace.search": "Найти файл по названию", "workspace.filters": "Какие файлы показать",
+    "workspace.filter.all": "Все файлы", "workspace.filter.errors": "С ошибками", "workspace.filter.warnings": "С предупреждениями", "workspace.filter.integrity": "Сбой целостности",
+    "workspace.clear": "Сбросить поиск и фильтр", "workspace.countHelp": "Числа в фильтрах — количество файлов. Один файл может содержать и ошибки, и предупреждения.",
+    "workspace.explain": "Что означают результаты проверки?",
+    "workspace.validationHelp": "Ошибки означают, что некоторые записи не прошли проверку данных. Предупреждения требуют просмотра и могут быть эвристическими: они не подтверждают нарушение нормативов. Откройте файл, чтобы изучить замечания и внести исправления.",
+    "workspace.integrityHelp": "Это сохранённые результаты проверки, не повторная проверка исходника. Значок часов означает, что целостность ещё не перепроверена. При открытии файла программа проверяет исходник и историю исправлений. При сбое целостности счётчики записей и замечаний скрыты как недостоверные.",
+    "workspace.results": "Показаны файлы {from}–{to} из {matched} найденных · Всего на площадке: {total}",
+    "workspace.pages": "Страницы списка файлов", "workspace.page": "Страница {n} из {total}",
+    "workspace.noMatches": "Подходящих файлов нет", "workspace.noMatchesHelp": "Измените название или выберите другую группу. Загруженные файлы остаются на месте.",
+    "workspace.errorCount": "Ошибок: {n}", "workspace.warningCount": "Предупреждений: {n}",
+    "workspace.noFindings": "Нет замечаний к данным", "workspace.unavailable": "Результат проверки недоступен",
+  },
+  kk: {
+    "workspace.search": "Файлды атауы бойынша табу", "workspace.filters": "Көрсетілетін файлдар",
+    "workspace.filter.all": "Барлық файлдар", "workspace.filter.errors": "Қателері бар", "workspace.filter.warnings": "Ескертулері бар", "workspace.filter.integrity": "Тұтастық қатесі",
+    "workspace.clear": "Іздеу мен сүзгіні қалпына келтіру", "workspace.countHelp": "Сүзгілердегі сандар — файлдар саны. Бір файлда қателер де, ескертулер де болуы мүмкін.",
+    "workspace.explain": "Тексеру нәтижелері нені білдіреді?",
+    "workspace.validationHelp": "Қателер кейбір жазбалардың деректер тексеруінен өтпегенін білдіреді. Ескертулерді қарап шығу қажет, олар эвристикалық болуы мүмкін және норматив бұзылғанын растамайды. Ескертулерді қарап, түзетулер енгізу үшін файлды ашыңыз.",
+    "workspace.integrityHelp": "Бұл — сақталған тексеру нәтижелері, бастапқы файлды қайта тексеру емес. Сағат белгісі тұтастықтың әлі қайта тексерілмегенін білдіреді. Файл ашылғанда бағдарлама бастапқы деректер мен түзетулер тарихын тексереді. Тұтастық қатесі болса, жазбалар мен ескертулер саны сенімсіз болғандықтан жасырылған.",
+    "workspace.results": "Табылған {matched} файлдың {from}–{to} аралығы көрсетілген · Алаңдағы барлық файлдар: {total}",
+    "workspace.pages": "Файлдар тізімінің беттері", "workspace.page": "{total} беттің {n}-беті",
+    "workspace.noMatches": "Сәйкес файлдар жоқ", "workspace.noMatchesHelp": "Атауды өзгертіңіз немесе басқа топты таңдаңыз. Жүктелген файлдар сақталады.",
+    "workspace.errorCount": "Қателер: {n}", "workspace.warningCount": "Ескертулер: {n}",
+    "workspace.noFindings": "Деректерге ескерту жоқ", "workspace.unavailable": "Тексеру нәтижесі қолжетімсіз",
+  },
+  en: {
+    "workspace.search": "Find a file by name", "workspace.filters": "Files to show",
+    "workspace.filter.all": "All files", "workspace.filter.errors": "With errors", "workspace.filter.warnings": "With warnings", "workspace.filter.integrity": "Integrity issues",
+    "workspace.clear": "Clear search and filter", "workspace.countHelp": "Filter counts are files. A file can have both errors and warnings.",
+    "workspace.explain": "What do the check results mean?",
+    "workspace.validationHelp": "Errors mean some records failed data validation. Warnings need review and may be heuristic; they do not establish a regulatory violation. Open a file to investigate findings and make corrections.",
+    "workspace.integrityHelp": "These are saved check results, not a new check of the original. The clock means integrity has not yet been rechecked. Opening a file checks the original and correction history. Record and finding counts are hidden when integrity fails because they cannot be trusted.",
+    "workspace.results": "Showing files {from}–{to} of {matched} matching · Site total: {total}",
+    "workspace.pages": "File list pages", "workspace.page": "Page {n} of {total}",
+    "workspace.noMatches": "No matching files", "workspace.noMatchesHelp": "Change the name or choose another group. Your imported files are still saved.",
+    "workspace.errorCount": "Errors: {n}", "workspace.warningCount": "Warnings: {n}",
+    "workspace.noFindings": "No data findings", "workspace.unavailable": "Check result unavailable",
+  },
+};
+for (const lang of Object.keys(WORKSPACE_COPY)) Object.assign(DICTIONARIES[lang], WORKSPACE_COPY[lang]);
+
 window.I18N = Object.freeze({
   LANGUAGES, setLanguage, t, tn, formatNumber, formatDecimal, formatDate, issueText, serverText, serverLimit, applyStatic,
   get language() { return language; },
