@@ -926,7 +926,7 @@
             target.dataset.readinessMapped === "1" &&
             state.detail.integrity?.status === "verified"
           ) {
-            fileTab.history = false;
+            fileTab.active = "data";
             fixState.filter = {
               errors: false,
               date: null,

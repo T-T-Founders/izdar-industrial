@@ -79,7 +79,7 @@
     if(!target||state.view!=='monitoring'||busy||loading||state.scopeLoading)return;
     const current=contextGuard();
     try {
-      if(target.dataset.monitorRow!==undefined){const r=data.rows[Number(target.dataset.monitorRow)];if(!r||r.file_row===null)return;await openDetails(r.import_id);if(state.detail?.id===r.import_id&&state.facilityId===facility){fileTab.history=false;fixState.filter={errors:false,date:null,sub:null,subName:''};render();showFixRow(r.row,true);}return;}
+      if(target.dataset.monitorRow!==undefined){const r=data.rows[Number(target.dataset.monitorRow)];if(!r||r.file_row===null)return;await openDetails(r.import_id);if(state.detail?.id===r.import_id&&state.facilityId===facility){fileTab.active="data";fixState.filter={errors:false,date:null,sub:null,subName:''};render();showFixRow(r.row,true);}return;}
       if(target.id==='monitor-history'){const found=await api.monitorHistory(facility,data.chart.stream.key);if(current()){history=found;render();$('#monitor-history')?.focus();}return;}
       if(target.dataset.monitorPage)filter.page=Math.max(0,filter.page+(target.dataset.monitorPage==='next'?1:-1));
       if(target.dataset.monitorGap)filter.gap_page=Math.max(0,filter.gap_page+(target.dataset.monitorGap==='next'?1:-1));

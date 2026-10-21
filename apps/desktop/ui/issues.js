@@ -835,7 +835,7 @@
               })),
             ];
           }
-          fileTab.history = !row;
+          fileTab.active = row ? "data" : "history";
           fixState.filter = {
             errors: false,
             date: null,
