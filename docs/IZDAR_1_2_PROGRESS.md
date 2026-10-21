@@ -230,7 +230,7 @@ source/correction links and immutable decision history. Period readiness,
 explicit candidate Core bindings and controlled gateway handoff follow it.
 
 
-## 2026-10-20 — Slice 4: environmental issue register and audited review
+## 2026-10-21 — Slice 4: environmental issue register and audited review
 
 Continues `feat/industrial-data-hub` / Draft PR #93 from `6112791`. The dedicated
 **Data issues** workspace captures existing validation findings, monitoring
@@ -266,7 +266,7 @@ old monitoring evaluator and Core quantity converter are unchanged.
 
 Verification on pinned Node 22.20.0:
 
-- Full Desktop regression: **905 tests**, including **16 issue-register/IPC/schema
+- Full Desktop regression: **905/905 tests passed**, no failures or skips, including **16 issue-register/IPC/schema
   tests** and **3 monitoring-v2 regressions**. Coverage includes explicit review,
   multiple findings per record, unknown rules, >150 issues, history/manifest
   pagination, missing/title-row CSV/XLSX mappings, duplicate links, gap identities,
@@ -290,9 +290,10 @@ Nonmutating integration simulations preserve #91 at `9f8f5a3` and #92 at
 `cc18209`. #91 still conflicts in `src/security.cjs` and `ui/i18n.js`; #92 conflicts
 in `src/security.cjs`. Combine additive asset allowlists/dictionaries and test
 shared UI hooks at future integration. Neither Draft nor its branch was modified.
-Main advanced independently through #94 to `86c0931`: the simulated combination
-has no textual conflicts, and **44 focused issue/monitoring/cache/QA tests pass**
-in an isolated tree. This is not a branch merge or full combined-runtime acceptance.
+Main advanced independently through #94/#96/#97 to `1409b9b`: the simulated
+combination has no textual conflicts, and **53 focused issue/monitoring/cache/QA/
+localization tests plus the real Electron issue workflow pass** in an isolated
+tree. This is not a branch merge or full combined-runtime acceptance.
 
 Limits: 10000 issues, 100000 events, 1000 scans, 128 MiB retained JSON/text evidence,
 64 KiB per-event evidence; database/WAL/index/backup overhead is additional. No
