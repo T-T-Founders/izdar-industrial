@@ -741,3 +741,10 @@ td .pct{margin-left:var(--s-2)}
 #issues-detail-title { overflow-wrap: anywhere; }
 
 .issues-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.readiness-scope { display: flex; flex-wrap: wrap; gap: 1rem; max-height: 14rem; overflow: auto; }
+.readiness-scope label { overflow-wrap: anywhere; }
+.readiness-json { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; }
+.readiness-period, .readiness-reasons li { overflow-wrap: anywhere; }
+#readiness-proposal-form .field, #readiness-assess-form .field { min-width: 0; max-width: 100%; }
+#readiness-assess-form fieldset { min-width: 0; }

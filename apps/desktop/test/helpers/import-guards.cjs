@@ -39,7 +39,13 @@ function legacyEdit(store, sql, params = []) {
   });
 }
 /** Turns the open database into what a release before schema 16 left on disk (call before close). */
+function dropReadiness(db) {
+  const {OBJECTS}=require("../../src/readiness-schema-v23.cjs");
+  for(const [name,sql]of Object.entries(OBJECTS))if(sql.startsWith("CREATE TRIGGER"))db.run("DROP TRIGGER IF EXISTS "+name);
+  db.run("DROP TABLE IF EXISTS readiness_heads");db.run("DROP TABLE IF EXISTS readiness_events");
+}
 function dropIssues(db) {
+  dropReadiness(db);
   const schema = require("../../src/issues-schema-v22.cjs");
   for (const name of Object.keys(schema.TRIGGERS)) db.run("DROP TRIGGER IF EXISTS " + name);
   for (const name of ["issue_heads", "issue_scan_heads", "issue_events", "operational_issues", "issue_scans"]) db.run("DROP TABLE IF EXISTS " + name);
@@ -71,4 +77,4 @@ function downgradeToV15(store) {
   store.db.run("DROP TABLE IF EXISTS import_legacy_seals");
   store.db.run("PRAGMA user_version=15");
 }
-module.exports = { dropIssues, dropMonitoring, dropProfiles, dropHub, unguard, reguard, raw, rawRun, legacyEdit, downgradeToV15 };
+module.exports = { dropReadiness, dropIssues, dropMonitoring, dropProfiles, dropHub, unguard, reguard, raw, rawRun, legacyEdit, downgradeToV15 };

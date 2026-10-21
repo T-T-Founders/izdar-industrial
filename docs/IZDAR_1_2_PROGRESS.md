@@ -306,3 +306,89 @@ contract](ENVIRONMENTAL_ISSUE_REGISTER.md). No merge, version bump or release.
 **Next slice:** period-readiness review with explicit candidate Core bindings,
 evidence completeness and unresolved operational issues; controlled gateway
 handoff remains later work. No automatic accounting or regulatory approval.
+
+## 2026-10-21 — Slice 5: reporting readiness and controlled Core bindings
+
+Continues `feat/industrial-data-hub` / Draft PR #93 from `5197430`. The dedicated
+**Reporting readiness** workspace uses an explicitly selected existing period and
+expected Core source/catalog pairs. It shows the saved original timezone/offsets
+and start-inclusive, end-exclusive UTC comparison. Reproducible **Ready for Review,
+Attention Required, Blocked and Insufficient Evidence** outcomes retain every
+reason, coverage breakdown and evidence/issue link. These are technical outcomes,
+not legal compliance, regulatory approval or a signed report.
+
+Coverage, missing intervals, exact quantities and duplicate screening reuse the
+existing monitoring/Core/Rules Engine paths. Unknown source/substance rows cannot
+silently disappear from scope. Missing schedules or a current issue scan are
+insufficient evidence; integrity/invalid/duplicate inputs block. Quality warnings,
+missing configured intervals and unresolved operational issues remain explicit.
+Browsing writes nothing. Later source, mapping/profile, correction, issue decision,
+Core allocation or configuration changes stale old snapshots without rewriting them.
+
+Core inspection confirmed that the import contract provides point observations;
+it does not establish interval mass, duration, rate context, gas flow or counter
+classification. The new guided route therefore supports **explicit interval mass
+only**. It requires compatible original mass units, source identity/validity,
+current reviewed Core context/method, user-entered endpoints and semantic evidence.
+Proposal, acceptance and separately confirmed internal-draft creation are distinct
+actions with required reasons. Other contextual methods remain in existing Core
+tools. No concentration/rate inference, automatic correction or fact supersession.
+
+Additive schema **23** retains assessment/proposal/acceptance/draft events and a
+forward-only facility head. Seven fixed IPC methods use the existing serialized
+worker. Snapshot replay, source/currentness checks, stale heads, strict scope,
+append-only guards and retained Core fact/run verification fail closed. Draft
+facts, existing-engine calculations and the receipt commit atomically. The live
+Core store shares its original fact validator and run persistence for transaction
+composition; no second accounting engine or archived rule is introduced. Partial
+Core coverage still has no period total. Finalized records and period closures
+are untouched; no report is approved, submitted or signed.
+
+Verification on pinned Node **22.20.0**:
+
+- **927/927 Desktop tests passed**, no failures/skips: **20 focused readiness,
+  binding, IPC and schema tests**, plus new localization coverage and schema-22
+  historical fixture. Cases include all four outcomes, UTC/Almaty boundaries,
+  missing/unknown evidence, duplicate links, original title-row mappings and named
+  profile provenance, corrections/issue/configuration staleness, unsupported and
+  censored values, unchanged signed-zero semantics, explicit review/confirmation,
+  partial Core results, closed periods, rollback, CAS, receipt-link tampering and
+  immutable source/correction evidence. Existing full crash/fault sweeps pass.
+- Historical schemas **1–22** upgrade to 23. The new schema-22 fixture is written
+  by its own `5197430` code; older fixtures and migrations are unchanged. Populated
+  issue decisions, monitoring settings, original bytes and correction ledgers
+  survive upgrade. DDL failures roll back; missing guards fail on reopen.
+- Real Electron readiness workflow passes insufficient-to-ready assessment,
+  explicit scope/issue scans, source-row focus, escaped evidence text, proposal,
+  acceptance, separate draft confirmation, existing Core total, stale repeat
+  protection, original issue navigation, RU/KK/EN, keyboard focus, 200% zoom and
+  facility isolation. The Linux workflow now runs all five Hub/profile/monitoring/
+  issue/readiness smokes. Exact-head CI evidence is recorded in PR #93.
+- Syntax/security/IPC/localization, the **59-file** archive closure, **12** frozen
+  Alembic revisions and pinned-Node cross-engine replay/converter parity pass.
+- Synthetic reporting workload: **8 sources, 7 days, 1344 hourly observations**,
+  complete selected coverage and unchanged source replay. During a concurrent full
+  regression run: cold 1412.6 ms, warm 449.4 ms, sampled process peak RSS 176.5 MiB,
+  main-loop p99 50.69 ms. These are environment-specific observations, not maximum
+  capacity or Windows acceptance. The existing intake workload remains in CI.
+
+Nonmutating merge-tree checks keep #91 (`9f8f5a3`) and #92 (`cc18209`) unchanged.
+#91 conflicts in `src/security.cjs` and `ui/i18n.js`; #92 in `src/security.cjs`.
+Preserve combined asset allowlists, dictionaries and shared UI hooks at future
+integration. Current main `1409b9b` combines textually without conflicts; the
+isolated combined tree passes **96 focused tests plus the real readiness smoke**.
+No branch was merged; full combined product acceptance remains a later gate.
+
+Limits and blockers: native Windows and maximum-capacity acceptance remain pending.
+Readiness is bounded and has no eviction/archive implementation. Supporting-document
+references/digests and internal methodology reviews are operator declarations,
+not independently certified evidence. Fixed UTC schedules do not implement a
+regulatory/site calendar. See [the detailed contract](REPORTING_READINESS.md).
+No version bump, Windows packaging, publication or merge.
+
+**Remaining Gateway slice:** controlled offline handoff of verified Gateway
+artifacts into the durable intake queue, preserving original envelopes, hashes,
+source identity, mapping provenance, review gates and recovery. Reuse existing
+manual Gateway preview/import and acquisition contracts; do not imply hardware
+acceptance, live automatic acquisition, automatic Core binding or regulatory
+submission. This handoff is not implemented by Slice 5.

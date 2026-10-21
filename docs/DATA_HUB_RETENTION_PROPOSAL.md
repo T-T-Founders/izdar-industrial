@@ -73,3 +73,10 @@ Schema 22 issue roots, scan manifests/chains, investigation/review events and
 forward-only ledger heads are required archive dependencies, together with every
 referenced import, correction head and monitoring revision. The register has
 explicit backpressure; a resolved or dismissed issue is never an eviction signal.
+
+
+Slice-5 archive dependency closure also includes readiness assessments, proposals,
+acceptances, draft receipts and their facility chain/head, plus referenced Core
+facts/runs, issue decisions/scans and original mapping/profile evidence. A stale,
+closed, resolved or superseded object is still historical evidence; none becomes
+eligible for automatic deletion under the current implementation.

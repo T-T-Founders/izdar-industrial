@@ -147,3 +147,17 @@ inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
 Package consistency is not device attestation or proof of the full external
 journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
 and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).
+
+
+### IZDAR 1.2 reporting readiness (Slice 5)
+
+Desktop's Reporting readiness workspace assesses explicit existing periods and
+source/catalog scope using verified monitoring capture and the issue ledger.
+`reporting-readiness-v1` produces reproducible technical outcomes; it computes no
+emissions total. Additive schema 23 retains immutable assessment/proposal/acceptance/
+draft events with a facility chain and forward-only head. Seven controlled IPC
+methods reuse the existing worker. Explicit interval-mass proposals require
+reviewed Core context, compatible original units, semantic evidence, acceptance
+and separate draft confirmation. Core's existing fact validator, manifest v3 and
+`industrial-accounting-v2` run in one transaction with the receipt. No finalized
+record changes. See [contracts, limitations and retention](REPORTING_READINESS.md).

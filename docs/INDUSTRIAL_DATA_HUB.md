@@ -173,3 +173,9 @@ measurements. This is a current operational view, not a regulatory conclusion.
 Slice 4 adds the dedicated [environmental issue register](ENVIRONMENTAL_ISSUE_REGISTER.md).
 Validation, monitoring, duplicate and coverage findings retain stable identities;
 explicit decisions and reevaluations append evidence without changing measurements.
+
+
+Slice 5 adds [Reporting readiness and controlled Core bindings](REPORTING_READINESS.md):
+explicit reporting scope, immutable readiness snapshots, separate proposal/acceptance/
+confirmed draft steps and existing Core calculations. Point observations never
+implicitly become interval emissions; technical readiness is not legal compliance.

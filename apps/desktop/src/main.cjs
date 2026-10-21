@@ -239,6 +239,7 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:readingHistory", guarded((importId, rows) => localStore.readingHistory(importId, rows)));
   require("./monitoring-ipc.cjs").bindMonitoringIpc(ipcMain, guardedVariadic, importWorker);
   require("./issues-ipc.cjs").bindIssuesIpc(ipcMain, guardedVariadic, importWorker);
+  require("./readiness-ipc.cjs").bindReadinessIpc(ipcMain, guardedVariadic, importWorker);
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
   const reviewOf = async (token, entry, sheet = null) => {

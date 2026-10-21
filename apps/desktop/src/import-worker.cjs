@@ -19,6 +19,7 @@ const CHECKPOINT_ROWS = 1000;
 
 // Requests the worker serves: name -> whether it writes (and is queued behind the main process's writes).
 const OPERATIONS = Object.freeze({
+  "readiness.options":false,"readiness.list":false,"readiness.detail":false,"readiness.assess":true,"readiness.propose":true,"readiness.accept":true,"readiness.createDraft":true,
   importCsv: true, importMapped: true, importGateway: true, remediateRow: true,
   verifyImport: false, getImport: false, previewIntake: false, previewMapping: false, previewGateway: false,
   "hub.process": true, "hub.commit": true,
@@ -31,7 +32,7 @@ const OPERATIONS = Object.freeze({
   "rules.previewDataset": false, "rules.getDatasetRows": false, "rules.getRun": false, "rules.replayRun": false, "rules.exportRunXlsx": false,
 });
 // Domain-prefixed operations belong to their existing worker-backed stores; other names belong to LocalStore.
-const handlerOf = (store, operation) => operation.startsWith("issues.") ? [store.issues, operation.slice(7)] : operation.startsWith("monitor.") ? [store.monitor, operation.slice(8)] : operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : operation.startsWith("profiles.") ? [store.profiles, operation.slice(9)] : operation.startsWith("hub.") ? [store.hub, operation.slice(4)] : [store, operation];
+const handlerOf = (store, operation) => operation.startsWith("readiness.") ? [store.readiness, operation.slice(10)] : operation.startsWith("issues.") ? [store.issues, operation.slice(7)] : operation.startsWith("monitor.") ? [store.monitor, operation.slice(8)] : operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : operation.startsWith("profiles.") ? [store.profiles, operation.slice(9)] : operation.startsWith("hub.") ? [store.hub, operation.slice(4)] : [store, operation];
 
 class ImportWorker {
   /** @param options.username operator name recorded with corrections (the demo's synthetic operator), else the OS login */
