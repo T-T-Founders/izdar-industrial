@@ -129,3 +129,11 @@ instrument identities or legally prescribed sampling frequencies. Those require
 explicit requirements and a new version if semantics change. Native Windows UI,
 locked-file behavior and independent industrial/legal acceptance remain separate
 gates. Linux CI builds no installer and publishes no release.
+
+## Slice 4 follow-up
+
+Current operational monitoring uses `measurement-monitoring-v2` to normalize only
+accepted exact signed zero (`-0`) without changing source text. Negative nonzero
+values remain excluded; zero/change boundaries stay exact. The v1 module is
+unchanged. [The issue register](ENVIRONMENTAL_ISSUE_REGISTER.md) captures explicit
+versioned assessment evidence and retains review decisions across reevaluation.

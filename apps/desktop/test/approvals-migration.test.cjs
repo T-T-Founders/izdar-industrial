@@ -88,7 +88,7 @@ for (const collision of [false, true])
     s = await LocalStore.open(dir);
     writer.close();
     writer = null;
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 21);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 22);
     async function check(store) {
       assert.deepEqual(store.getImport(x.importedReport.id), before.original);
       assert.deepEqual(

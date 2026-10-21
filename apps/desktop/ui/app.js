@@ -114,7 +114,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules|hub|profile|monitor)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules|hub|profile|monitor|issues)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -326,6 +326,7 @@ function setPage(view) {
   clearNotice();
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
+  if (view === "issues") window.Issues?.refresh();
   if (view === "monitoring") window.Monitoring?.refresh();
   if (view === "hub") window.DataHub?.refresh();
   if (view === "imports") window.DataHub?.refreshImports().catch(() => {});
@@ -358,6 +359,7 @@ function render(animate = false) {
   window.HSE?.beforeRender();
   window.DataHub?.beforeRender();
   window.Monitoring?.beforeRender();
+  window.Issues?.beforeRender();
   const focus = captureContentFocus();
   const section = NAV_PARENT[state.view] || state.view;
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
@@ -384,8 +386,8 @@ function render(animate = false) {
   $(".page-actions").classList.toggle("hidden", cardUploads || !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   scopeHeader();
   const content = $("#content");
-  const views = { monitoring: () => window.Monitoring.view(), hub: () => window.DataHub.view(), overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
-  setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
+  const views = { issues: () => window.Issues.view(), monitoring: () => window.Monitoring.view(), hub: () => window.DataHub.view(), overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
+  setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading || (state.view === "issues" && window.Issues?.isBusy())));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   // A new screen or site whose data is still loading shows placeholders of the coming layout;
   // the screen itself is drawn (and announced) when the data arrives.

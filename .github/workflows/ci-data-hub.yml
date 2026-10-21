@@ -12,6 +12,8 @@ on:
       - 'apps/desktop/scripts/smoke-hub.cjs'
       - 'apps/desktop/scripts/smoke-profiles.cjs'
       - 'apps/desktop/scripts/smoke-monitoring.cjs'
+      - 'apps/desktop/scripts/smoke-issues.cjs'
+      - 'docs/ENVIRONMENTAL_ISSUE_REGISTER.md'
       - 'docs/MEASUREMENT_MONITORING.md'
       - 'docs/IZDAR_1_2_PROGRESS.md'
       - 'apps/desktop/scripts/bench-hub.cjs'
@@ -46,7 +48,7 @@ jobs:
         run: npm --prefix apps/desktop ci --prefer-offline --no-audit --no-fund
       - name: Queue, paths, schema upgrades, IPC, security and localization
         working-directory: apps/desktop
-        run: node --test test/hub*.test.cjs test/profiles*.test.cjs test/monitoring*.test.cjs test/rules-engine*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
+        run: node --test test/hub*.test.cjs test/profiles*.test.cjs test/monitoring*.test.cjs test/issues*.test.cjs test/rules-engine*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
       - name: Syntax and frozen migration/archive guards
         run: |
           npm --prefix apps/desktop run check
@@ -57,5 +59,6 @@ jobs:
           node apps/desktop/scripts/smoke-hub.cjs
           node apps/desktop/scripts/smoke-profiles.cjs
           node apps/desktop/scripts/smoke-monitoring.cjs
+          node apps/desktop/scripts/smoke-issues.cjs
       - name: Reproducible 50-file synthetic workload
         run: node apps/desktop/scripts/bench-hub.cjs

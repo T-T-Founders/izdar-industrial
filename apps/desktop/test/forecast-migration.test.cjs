@@ -100,7 +100,7 @@ for (const collision of [false, true])
     writer.close();
     writer = null;
     async function check(store) {
-      assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 21);
+      assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 22);
       assert.deepEqual(store.getImport(x.importedReport.id), before.original);
       assert.deepEqual(
         store.remediationHistory(x.importedReport.id),

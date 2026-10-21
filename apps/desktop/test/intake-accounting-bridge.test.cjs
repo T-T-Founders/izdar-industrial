@@ -29,7 +29,7 @@ for(const version of [6,7])test(`real intake/accounting schema ${version} upgrad
   assert.equal(store.verifyImport(imported.id).status,"verified");
   assert.deepEqual(strip(store.getImport(imported.id)),before);assert.deepEqual(store.remediationHistory(imported.id),events);
   assert.equal(store.getImport(imported.id).remediation_head,fixed.remediation_head);
-  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 21);
+  assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 22);
   assert.ok((await fs.readdir(store.backups)).some(f=>f.startsWith("before-upgrade-v"+version+"-")));
  }finally{if(store)await store.close();await fs.rm(dir,{recursive:true,force:true});}
 });

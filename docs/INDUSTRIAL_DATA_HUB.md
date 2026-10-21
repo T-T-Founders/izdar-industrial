@@ -169,3 +169,7 @@ Slice 3 adds [measurement history and monitoring](MEASUREMENT_MONITORING.md):
 verified facility observations, explicit quantities, internal quality screens and
 evidence navigation. Queue links to an existing import never become additional
 measurements. This is a current operational view, not a regulatory conclusion.
+
+Slice 4 adds the dedicated [environmental issue register](ENVIRONMENTAL_ISSUE_REGISTER.md).
+Validation, monitoring, duplicate and coverage findings retain stable identities;
+explicit decisions and reevaluations append evidence without changing measurements.

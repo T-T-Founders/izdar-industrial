@@ -733,3 +733,11 @@ td .pct{margin-left:var(--s-2)}
 #monitor-settings summary { cursor: pointer; font-weight: 600; }
 #monitor-filter-form .field, #monitor-settings-form .field { min-width: 0; max-width: 100%; }
 #monitor-filter-form input, #monitor-filter-form select, #monitor-settings-form input { max-width: 100%; }
+
+/* Review controls wrap at enterprise desktop zoom levels; tables scroll inside their panel. */
+.issues-filters { flex-basis: 100%; }
+#issues-review-form textarea { min-width: 0; width: 100%; max-width: 100%; }
+#issues-review-form .field { min-width: 0; max-width: 100%; }
+#issues-detail-title { overflow-wrap: anywhere; }
+
+.issues-note { white-space: pre-wrap; overflow-wrap: anywhere; }

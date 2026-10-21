@@ -167,7 +167,7 @@ test("a first start that is interrupted leaves no empty database, and the next s
   const store = await LocalStore.open(directory);
   try {
     assert.deepEqual((await fs.readdir(directory)).filter(name => name.includes(".tmp")), []);
-    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 21);
+    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 22);
     const org = await store.addOrganization("Synthetic first start");
     assert.equal(store.organizations()[0].id, org.id);
   } finally { await store.close(); }

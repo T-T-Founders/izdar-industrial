@@ -3,7 +3,7 @@ const {randomUUID} = require('node:crypto'), os = require('node:os');
 const d = require('./core-domain.cjs'), q = require('./quantity-v1.cjs');
 const {canonicalJson,sha256Hex} = require('./rules/canonical.cjs');
 const {verifyMonitoring} = require('./monitoring-schema-v21.cjs');
-const m = require('./monitoring.cjs');
+const m = require('./monitoring-v2.cjs');
 const ZERO = '0'.repeat(64), PAGE=25, MAX_ROWS=100000, MAX_IMPORTS=2000, MAX_REVISIONS=10000;
 const fail = code => {throw Error('monitor.'+code);};
 const need = v => {if(!v) fail('invalidRequest');};
@@ -25,6 +25,7 @@ function settings(value, dimension, unit) {
   return value;
 }
 class MonitoringStore {
+  get version() {return m.VERSION;}
   constructor(store) {this.store=store;this.db=store.db;}
   facility(id) {try{d.id(id);}catch{fail('invalidRequest');}const f=this.db.all('SELECT id,code FROM facilities WHERE id=?',[id])[0];if(!f)fail('notFound');return f;}
   history(facility, key) {
@@ -51,7 +52,7 @@ class MonitoringStore {
       return {...row,payload};
     });
   }
-  query(facility,filter,now=Date.now()) {
+  query(facility,filter,now=Date.now(),capture=false) {
     this.facility(facility);object(filter,['source','substance','parameter','start','end','quality','page','gap_page']);
     for(const key of ['source','substance','parameter'])need(typeof filter[key]==='string' && filter[key].length<=160);
     need(['all','ok','warning','error','duplicate'].includes(filter.quality));
@@ -60,18 +61,19 @@ class MonitoringStore {
     let start=filter.start===null?null:Date.parse(d.time(filter.start)),end=filter.end===null?null:Date.parse(d.time(filter.end));
     if(start!==null)need(end>start && end-start<=366*86400000);
     this.db.run('SAVEPOINT monitor_read');
-    try {const result=this._query(facility,filter,start,end,now);this.db.run('RELEASE monitor_read');return result;}
+    try {const result=this._query(facility,filter,start,end,now,capture);this.db.run('RELEASE monitor_read');return result;}
     catch(error){this.db.run('ROLLBACK TO monitor_read');this.db.run('RELEASE monitor_read');throw error;}
   }
-  _query(facility,filter,start,end,now) {
+  _query(facility,filter,start,end,now,capture=false) {
     verifyMonitoring(this.db);
     const imports=this.db.all('SELECT id,conversion_version FROM imports WHERE facility_id=? ORDER BY created_at,id LIMIT 2001',[facility]);
     if(imports.length>MAX_IMPORTS)fail('tooMuchData');
-    const rows=[], excluded=[],manifest=[],options=new Map();
+    const rows=[], excluded=[],manifest=[],options=new Map(),validation=[];
     for(const {id,conversion_version} of imports) {
       let report;try{report=this.store.getImport(id);}catch{excluded.push(id);continue;}
       if(report.integrity.status!=='verified') {excluded.push(id);continue;}
       manifest.push({id,sha256:report.dataset.sha256,canonical_sha256:report.dataset.canonical_sha256,remediation_head:report.remediation_head,contract_sha256:report.contract_sha256,validation_ruleset:report.validation_ruleset});
+      if(capture) validation.push({import_id:id,filename:report.dataset.filename,source_format:report.dataset.source_format,source_rows:report.source_rows,conversion_version,sha256:report.dataset.sha256,contract_sha256:report.contract_sha256,validation_ruleset:report.validation_ruleset,remediation_head:report.remediation_head,findings:report.issues});
       const byRow=new Map(), corrected=new Set(report.remediations.map(e=>e.row_number));
       for(const issue of report.issues){if(!byRow.has(issue.row))byRow.set(issue.row,[]);byRow.get(issue.row).push(issue);}
       for(const rec of report.records) {
@@ -109,7 +111,9 @@ class MonitoringStore {
       rows:visible.slice(page*PAGE,(page+1)*PAGE),count:visible.length,page,gap_page:gapPage,gaps:screened.gaps.slice(gapPage*PAGE,(gapPage+1)*PAGE),gap_ranges:screened.gaps.length,
       summary:{observations:selected.length,eligible:selected.filter(r=>r.eligible).length,errors:selected.filter(r=>r.status==='error').length,warnings:selected.filter(r=>r.status==='warning').length,duplicate_groups:screened.duplicate_groups,missing_intervals:screened.missing,unknown_times:selected.filter(r=>r.at===null).length},
       chart:{stream:matching.length===1?matching[0]:null,points,total:plotted.length,shown:points.length},settings:[...configs.values()],excluded_imports:excluded,manifest};
-    result.snapshot_sha256=sha256Hex(canonicalJson(result));return result;
+    result.snapshot_sha256=sha256Hex(canonicalJson(result));
+    if(capture) result.capture={effective_end:Math.min(end,now),rows,gaps:screened.gaps,validation,selected};
+    return result;
   }
 }
 module.exports={MonitoringStore,MAX_ROWS,MAX_IMPORTS,MAX_REVISIONS};

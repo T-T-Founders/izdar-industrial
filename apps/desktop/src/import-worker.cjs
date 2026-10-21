@@ -22,6 +22,7 @@ const OPERATIONS = Object.freeze({
   importCsv: true, importMapped: true, importGateway: true, remediateRow: true,
   verifyImport: false, getImport: false, previewIntake: false, previewMapping: false, previewGateway: false,
   "hub.process": true, "hub.commit": true,
+  "issues.list": false, "issues.detail": false, "issues.scanEvidence": false, "issues.scan": true, "issues.reevaluate": true, "issues.review": true,
   "monitor.query": false, "monitor.history": false, "monitor.save": true,
   "profiles.save": true, "profiles.validate": false, "profiles.preview": false,
   "profiles.list": false, "profiles.get": false, "profiles.history": false, "profiles.decorateJobs": false,
@@ -30,7 +31,7 @@ const OPERATIONS = Object.freeze({
   "rules.previewDataset": false, "rules.getDatasetRows": false, "rules.getRun": false, "rules.replayRun": false, "rules.exportRunXlsx": false,
 });
 // Domain-prefixed operations belong to their existing worker-backed stores; other names belong to LocalStore.
-const handlerOf = (store, operation) => operation.startsWith("monitor.") ? [store.monitor, operation.slice(8)] : operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : operation.startsWith("profiles.") ? [store.profiles, operation.slice(9)] : operation.startsWith("hub.") ? [store.hub, operation.slice(4)] : [store, operation];
+const handlerOf = (store, operation) => operation.startsWith("issues.") ? [store.issues, operation.slice(7)] : operation.startsWith("monitor.") ? [store.monitor, operation.slice(8)] : operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : operation.startsWith("profiles.") ? [store.profiles, operation.slice(9)] : operation.startsWith("hub.") ? [store.hub, operation.slice(4)] : [store, operation];
 
 class ImportWorker {
   /** @param options.username operator name recorded with corrections (the demo's synthetic operator), else the OS login */

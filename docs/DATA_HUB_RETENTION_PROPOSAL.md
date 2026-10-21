@@ -68,3 +68,8 @@ Monitoring adds immutable settings revisions (schema 21). Future archive depende
 closure must also retain settings chains and any deliberately exported/persisted
 view manifests that reference import/contract/correction hashes. Current monitoring
 views do not persist copies of measurements or evict queue/import evidence.
+
+Schema 22 issue roots, scan manifests/chains, investigation/review events and
+forward-only ledger heads are required archive dependencies, together with every
+referenced import, correction head and monitoring revision. The register has
+explicit backpressure; a resolved or dismissed issue is never an eviction signal.

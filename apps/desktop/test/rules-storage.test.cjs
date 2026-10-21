@@ -18,8 +18,8 @@ const sha = value => sha256Hex(value);
 
 test("schema 18 creates the rule tables, indexes and immutability triggers", async t => {
   const { store } = await rulesFixture(t, { stored: false });
-  assert.equal(SCHEMA_VERSION, 21);
-  assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 21);
+  assert.equal(SCHEMA_VERSION, 22);
+  assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 22);
   const names = type => store.db.native.prepare("SELECT name FROM sqlite_master WHERE type=?").all(type).map(r => r.name);
   for (const name of Object.keys(TABLES)) assert.ok(names("table").includes(name), name);
   for (const name of Object.keys(INDEXES)) assert.ok(names("index").includes(name), name);
@@ -80,7 +80,7 @@ test("upgrade 17 -> 18 keeps every ecology row and creates empty rule tables; a 
   await f.store.close();
   const store = await LocalStore.open(f.folder);
   try {
-    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 21);
+    assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 22);
     assert.equal(JSON.stringify(store.db.native.prepare("SELECT * FROM facilities ORDER BY id").all()), before);
     assert.equal(store.organizations()[0].id, org.id);
     for (const table of Object.keys(TABLES)) assert.equal(store.db.native.prepare(`SELECT count(*) c FROM ${table}`).get().c, 0);
@@ -93,7 +93,7 @@ test("upgrade 17 -> 18 keeps every ecology row and creates empty rule tables; a 
   } finally { await store.close(); }
   const upgraded = await LocalStore.open(f.folder);
   try {
-    assert.equal(upgraded.db.native.prepare("PRAGMA user_version").get().user_version, 21);
+    assert.equal(upgraded.db.native.prepare("PRAGMA user_version").get().user_version, 22);
     assert.equal(upgraded.rules.listPacks().length, 0);
   } finally { await upgraded.close(); }
 });

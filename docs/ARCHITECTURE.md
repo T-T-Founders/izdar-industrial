@@ -14,7 +14,12 @@ format-v1 exact recognition and the existing intake worker.
 [Measurement monitoring](MEASUREMENT_MONITORING.md) adds a read-only verified
 history workspace using Core quantities and Rules Engine duplicate grouping;
 schema 21 stores only append-only internal monitoring settings. No historical
-accounting totals, imported records or archived algorithms change. See [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
+accounting totals, imported records or archived algorithms change.
+[The environmental issue register](ENVIRONMENTAL_ISSUE_REGISTER.md) adds schema 22
+for stable issue identities, immutable scan/review chains and guarded ledger heads.
+Detection and review states are independent; reevaluation is explicit and corrections
+reuse the existing audited workflow. Monitoring v2 fixes accepted signed-zero
+normalization while keeping its v1 evaluator intact. See [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
 
 ## Current architecture — 1.0 engineering preview
 
