@@ -549,3 +549,44 @@ filesystem/device power loss and real antivirus interference are not certified
 by Linux fault injection. No merge, version bump, installer, signing or publication
 was performed; #93 remains Draft. The next work is acceptance and separately
 authorized integration, not more features.
+
+## Authorized integration — 2026-10-21 (UTC)
+
+The user subsequently authorized combining #93, #91 and #92 into the dedicated
+`integration/izdar-1.2` branch, while explicitly prohibiting a main merge,
+modification/closure of the source PRs, versions, installers and publication.
+The branch starts at main `1409b9b`; ordinary merge commits are `14b715b` (#93),
+`9ae4817` (#91) and `d574d3a` (#92). All original heads remain reachable as exact
+second parents. Source PRs remain Draft/open and their branches are unchanged.
+
+Both imported-file triage and guided Findings review coexist with all six Hub
+workflows. Conflicts preserve exact asset allowlists, both deferred presentation
+models, every independent RU/KK/EN catalog, IPC restrictions and source/audit
+semantics. No squash, rebase, algorithm, schema or dependency change.
+
+Actual cross-workspace testing reproduced stale legacy tab assignments: opening
+the same measurement from Monitoring after Findings lost row focus; Readiness
+selected the wrong tab; issue file links failed to select correction history.
+Three callers now use the named Data/History tabs, with stronger Electron checks.
+The broader UX smoke also reproduced page overflow at 200% zoom in the smallest
+supported window. A workspace-only grid constraint fixes it without changing
+viewport/assertions. Smoke fixtures now select the intended facility explicitly
+and assert/exercise the combined seven-link ecology navigation after HSE.
+
+Combined runtime/test candidate: `ccfbfdab53a4efc304b272edd2306ba4b361f819`.
+Initial actual-branch Desktop regression: **968 passed, zero failures/skips**;
+full regression and Linux CI are repeated on the delivery commit, with exact-head
+results appended only to the new integration Draft PR. Existing product and all
+eight new workspace flows, embedded Electron SQLite, Python Gateway, replay/
+archive/migration/parity guards, production audit and three synthetic benchmarks
+are included in the integration receipt. No temporary-tree test substitutes for
+actual-branch acceptance.
+
+See [integration commits, resolutions and reproduction](IZDAR_1_2_INTEGRATION_PLAN.md),
+[release gates](IZDAR_1_2_RELEASE_READINESS.md),
+[native Windows/target-machine procedure](IZDAR_1_2_WINDOWS_ACCEPTANCE.md) and
+[the combined Linux receipt](reviews/izdar-1.2-integration/acceptance-linux.json).
+Native Windows and target-PC capacity/latency remain BLOCKED; no installed-package,
+device, legal or production certification is claimed. The branch is for independent
+review; **NO-GO for main merge/release** until mandatory gates close and separate
+authorization is given.

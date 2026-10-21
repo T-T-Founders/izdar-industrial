@@ -1,0 +1,521 @@
+{
+  "kind": "izdar-1.2-actual-integration-linux-v1",
+  "recorded_at_utc": "2026-10-21T19:56:31.501735+00:00",
+  "repository": "T-T-Founders/izdar-industrial",
+  "branch": "integration/izdar-1.2",
+  "runtime_candidate": "ccfbfdab53a4efc304b272edd2306ba4b361f819",
+  "desktop_tree": "e95de625e6c1da76e97c861b4a9e0e0701232e46",
+  "inputs": {
+    "91": {
+      "number": 91,
+      "title": "feat: improve environmental data review workflow",
+      "state": "open",
+      "draft": true,
+      "html_url": "https://github.com/T-T-Founders/izdar-industrial/pull/91",
+      "updated_at": "2026-10-20T11:26:30Z",
+      "head": "9f8f5a33094c9591fa4ba1c9cd74bcc351119bba",
+      "branch": "feat/environmental-data-workspace",
+      "base": "0939b3f4d874f696f24accf578c1f61955bbd4a9",
+      "checks": [
+        {
+          "name": "desktop",
+          "status": "completed",
+          "conclusion": "success",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39414241997/job/118599251469"
+        },
+        {
+          "name": "api",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39414221077/job/118599220203"
+        },
+        {
+          "name": "desktop",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39414221157/job/118599181223"
+        },
+        {
+          "name": "CodeQL / ${{ matrix.language }}",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39414221129/job/118599180638"
+        }
+      ]
+    },
+    "92": {
+      "number": 92,
+      "title": "feat: add guided environmental finding review",
+      "state": "open",
+      "draft": true,
+      "html_url": "https://github.com/T-T-Founders/izdar-industrial/pull/92",
+      "updated_at": "2026-10-20T12:00:35Z",
+      "head": "cc18209e782577bc1286d4e224452247ac823b2d",
+      "branch": "feat/environmental-findings-review",
+      "base": "0939b3f4d874f696f24accf578c1f61955bbd4a9",
+      "checks": [
+        {
+          "name": "api",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39418411531/job/118613054252"
+        },
+        {
+          "name": "desktop",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39418411661/job/118613052115"
+        },
+        {
+          "name": "desktop",
+          "status": "completed",
+          "conclusion": "success",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39418425425/job/118613046409"
+        },
+        {
+          "name": "CodeQL / ${{ matrix.language }}",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39418411532/job/118612999955"
+        }
+      ]
+    },
+    "93": {
+      "number": 93,
+      "title": "feat: add offline Industrial Data Hub workflows",
+      "state": "open",
+      "draft": true,
+      "html_url": "https://github.com/T-T-Founders/izdar-industrial/pull/93",
+      "updated_at": "2026-10-21T17:33:07Z",
+      "head": "ad48037fc2fce2493718f5e5710b31f4e344c79d",
+      "branch": "feat/industrial-data-hub",
+      "base": "0de339f1a2d18a2be8a1941d10945e9235e5ca35",
+      "checks": [
+        {
+          "name": "api",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39643939878/job/119374500119"
+        },
+        {
+          "name": "CodeQL / ${{ matrix.language }}",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39643939777/job/119374441457"
+        },
+        {
+          "name": "desktop",
+          "status": "completed",
+          "conclusion": "skipped",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39643939747/job/119374440939"
+        },
+        {
+          "name": "Data Hub / Linux",
+          "status": "completed",
+          "conclusion": "success",
+          "details_url": "https://github.com/T-T-Founders/izdar-industrial/actions/runs/39643939828/job/119374440736"
+        }
+      ]
+    },
+    "main": "1409b9b3cff7fae39de86842b6c8d15259668e61"
+  },
+  "ordinary_merges": [
+    {
+      "pr": 93,
+      "merge": "14b715b82189dab4f0c9e76c865239a59e0f87f9",
+      "parents": [
+        "1409b9b3cff7fae39de86842b6c8d15259668e61",
+        "ad48037fc2fce2493718f5e5710b31f4e344c79d"
+      ]
+    },
+    {
+      "pr": 91,
+      "merge": "9ae4817590ac2bbb8d2e3e17d156dff908012c07",
+      "parents": [
+        "14b715b82189dab4f0c9e76c865239a59e0f87f9",
+        "9f8f5a33094c9591fa4ba1c9cd74bcc351119bba"
+      ]
+    },
+    {
+      "pr": 92,
+      "merge": "d574d3a46cf0fb6ff2b5272a2f0298b2da0e0d7f",
+      "parents": [
+        "9ae4817590ac2bbb8d2e3e17d156dff908012c07",
+        "cc18209e782577bc1286d4e224452247ac823b2d"
+      ]
+    }
+  ],
+  "traceability": "All input heads are ancestors; exact second parents checked; git fsck --connectivity-only --no-dangling passes; both presentation model files remain byte-identical.",
+  "initial_integrated_regression": {
+    "tests": {
+      "tests": 968,
+      "pass": 968,
+      "fail": 0,
+      "skipped": 0
+    },
+    "candidate_at_start": "4f1e16c540a08351b91daac34e9a6e4015d567d1",
+    "status": "PASS",
+    "note": "Before final layout/fixture fixes; full delivery-commit rerun is required and recorded in the integration Draft PR.",
+    "stdout_sha256": "de8fc4956200a50b3a8de307293f86b5a8e77c77e99f72e0fe3f32ac58c035e7"
+  },
+  "electron_checks": [
+    {
+      "name": "accounting",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 8.96,
+      "stdout_sha256": "b70c53fb19194e80f0fe8de6cb66b680b84c1c3ea79fe840af4cf20f60cdaea0",
+      "summary": [
+        "Accounting UI: create source/period, local error, bind, worker coverage/gaps, RU/KK/EN, trace, correction, supersession, real-window IPC denial: passed"
+      ]
+    },
+    {
+      "name": "intake",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 4.72,
+      "stdout_sha256": "d16a5d403673c788cff96cadd2b0e614bb969a50947fa1149d19c237eb4d0bf7",
+      "summary": [
+        "Real intake UI: localized mapping, explicit timezone, preview, canonical commit and replay passed"
+      ]
+    },
+    {
+      "name": "intake-v4",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 7.97,
+      "stdout_sha256": "84eba289a77ab5c0ebaf785e2305c6d683f7fff9749a0588f3de05758eeed895",
+      "summary": [
+        "Intake v4 UI case passed: ambiguous.csv",
+        "Intake v4 UI case passed: broken.xlsx",
+        "Intake v4 UI case passed: conflict.csv",
+        "Intake v4 UI case passed: collision.csv"
+      ]
+    },
+    {
+      "name": "core",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 8.59,
+      "stdout_sha256": "40e1268c629d4c8d006c2fd5dc963f0c5f91e512f030a420c7302051751038bf",
+      "summary": [
+        "Core UI: seven typed entity forms, internal review, rate binding, worker mass, unreviewed limit, provenance, RU/KK/EN, closure replay and real-window IPC denial passed"
+      ]
+    },
+    {
+      "name": "reports",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 22.2,
+      "stdout_sha256": "24833a2641e88cc52f5c49a7c650c3a0c72e8406a9282175894c1a428ba769d5",
+      "summary": [
+        "Report UI: three real synthetic draft workflows, missing fields, immutable revisions, internal review, RU/KK/EN, native-picker XLSX/canonical JSON and foreign-window denial passed"
+      ]
+    },
+    {
+      "name": "finance",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 18.41,
+      "stdout_sha256": "e98c29611a570f10a47ac64988d2b06349653c06ca7e3fe7a5400bdb54995466",
+      "summary": [
+        "Finance UI: typed inactive assumptions, exact Core scenario, stale rules, immutable native XLSX/JSON, RU/KK/EN, facility isolation, cancellation/protected DB/foreign-window guards passed"
+      ]
+    },
+    {
+      "name": "approvals",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 24.11,
+      "stdout_sha256": "cf0e4d35442dcbca4ca1fd6d5d2b6b9a1a7bfa0eabaf65e418b77eea4090ef18",
+      "summary": [
+        "Approval UI: exact-report pin, immutable lifecycle/export, stale successor, blocked EDS, RU/KK/EN, delayed-replay scope isolation, cancellation/protected DB/foreign-window guards passed"
+      ]
+    },
+    {
+      "name": "forecast",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 18.88,
+      "stdout_sha256": "27d5f2078abb28fa6c2c78be6c5155abda6d72d4300dc4240ec3d56715432919",
+      "summary": [
+        "Forecast UI: exact scenarios/bounds, insufficient-data null, internal threshold time, stale remediation, immutable native XLSX/JSON, RU/KK/EN, delayed scope, cancellation/protected DB/foreign window passed"
+      ]
+    },
+    {
+      "name": "gateway",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 5.9,
+      "stdout_sha256": "0d2febf5e2552b1df0ce82e3d720ae5cfb8d258ec680bc4ffa01adc382b44cb5",
+      "summary": [
+        "Gateway UI: native JSON preview/manual acknowledgement, original SHA/replay/remediation, quality/quantity/duplicate/site guards, RU/KK/EN, delayed scope, cancellation and foreign-window isolation passed"
+      ]
+    },
+    {
+      "name": "ux",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 5.65,
+      "stdout_sha256": "5f9a1ca1e232547aac2ad286385eae55b8d3f3ec0b4777368e6b0d146e91586f",
+      "summary": [
+        "Stage 7 UI: scoped route/provenance, keyboard skip/focus, error associations, complete RU/KK/EN labels/tables, 200% zoom, delayed detail/picker/correction isolation and historical hashes passed"
+      ]
+    },
+    {
+      "name": "environmental-workspace",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 1.29,
+      "stdout_sha256": "5f1c3e9d94c4d9c44c6101351d163167b2794f93663f150a8caf5129f70f6834",
+      "summary": [
+        "Environmental workspace UI: pagination, overlapping severities, Cyrillic search, escaping, focus, back navigation, integrity, empty/site states, RU/KK/EN and 200% zoom passed; imports and ledgers unchanged"
+      ]
+    },
+    {
+      "name": "environmental-findings",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 2.27,
+      "stdout_sha256": "2ef2d1dea0cd822c62caa128654cb1157e6a2ef628e7061bf4685a43bac4bcbd",
+      "summary": [
+        "Environmental findings Electron UI: 181-row paging, filters/search, source-row focus, correction replay, original SHA/audit, untrusted import lock, site reset, RU/KK/EN and 200% zoom passed"
+      ]
+    },
+    {
+      "name": "demo-startup",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 1.3,
+      "stdout_sha256": "622f76524ffe6e19da427c32935b6ee356d58624ce8ca55dd99d4f93e0af040d",
+      "summary": [
+        "Actual --demo main startup, files, active DB/WAL/SHM/journal IPC protection and production witness passed; source 266c90c9223dc532f148ef79709b7ac736430e44342db109803c7fc2c5baac65"
+      ]
+    },
+    {
+      "name": "hse",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 8.93,
+      "stdout_sha256": "9c30cbf8cb24830c22a2cf4390ae1938a1afef0f3c05b6e02caefeca119e0409",
+      "summary": [
+        "Real HSE UI: module switch, 6 registers (CSV/XLSX), mapping, run (14 PPE, 143 findings), correction with reason, re-run, replay, XLSX export, ecology intact - passed"
+      ]
+    },
+    {
+      "name": "hub",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 11.95,
+      "stdout_sha256": "767056b9bfb999b1560eed79ddc421d4ba07a20f6e1ffa135d716b3bd6763f0e",
+      "summary": [
+        "Real Data Hub UI: approval, pause/resume, automatic validation, explicit mapping, audit, original preservation, escaping, RU/KK/EN, keyboard, 200% zoom and site isolation passed"
+      ]
+    },
+    {
+      "name": "profiles",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 1.56,
+      "stdout_sha256": "4a7cf888eb270937adadbfe9d0bb0a19b079bf1dfc9daa690a6f0a7e45824d8e",
+      "summary": [
+        "Real profile workflow: create/name/validate/save without import, unique automatic reuse, provenance, rename/disable/history, ambiguous explicit choice, escaping, RU/KK/EN, 200% zoom and site isolation passed"
+      ]
+    },
+    {
+      "name": "monitoring",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 1.35,
+      "stdout_sha256": "f07fa07ce504ef7619c3766c5c2fd9e5645e1ffeda9676f6e8734c63ac745175",
+      "summary": [
+        "Real monitoring workflow: pagination, filters, exact units, chart, internal settings/reason/history, original-row navigation/focus, audited correction refresh, escaping, RU/KK/EN, 200% zoom and facility isolation passed"
+      ]
+    },
+    {
+      "name": "issues",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 2.28,
+      "stdout_sha256": "3f8f14d80c1886d10d9d2a591c126e1c1acfef8816948204765b27bae4f5319f",
+      "summary": [
+        "Real Issues workflow: explicit scan, >150 findings/pagination, filters/search, evidence/manifest, status transitions, multiline investigation notes, audited correction/focus, stale-resolution guard, explicit reevaluation, unchanged SHA, RU/KK/EN, 200% zoom and facility isolation passed"
+      ]
+    },
+    {
+      "name": "readiness",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 1.57,
+      "stdout_sha256": "4e62e00e5a8a11a04e7119b60010a9f8b0cd7a529e7ceb790b54c8147b5c0b69",
+      "summary": [
+        "Real readiness workflow passed: insufficient-to-ready, explicit scope and issue scan, original-row focus, mass proposal/acceptance/separate draft confirmation, existing Core result, stale repeat protection, unchanged SHA/audit, escaping, RU/KK/EN, keyboard and 200% zoom, facility isolation"
+      ]
+    },
+    {
+      "name": "gateway-hub",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 6.82,
+      "stdout_sha256": "65a896e342d338145c9ee9422b2cbe971ce63d711e56e503eed536993d719f93",
+      "summary": [
+        "Packaged Python Gateway -> real Electron approved folder -> durable queue -> explicit synthetic/source review -> saved import -> monitoring/readiness; audit receipts, RU/KK/EN, keyboard, 200% zoom, facility isolation passed"
+      ]
+    },
+    {
+      "name": "sqlite",
+      "status": "PASS",
+      "exit_code": 0,
+      "seconds": 60.35,
+      "stdout_sha256": "c00b8e5756dd12d0769310144a106b5db6c3c3dace12fd5346126333a28bdad0",
+      "summary": [],
+      "embedded_suite": {
+        "tests": 189,
+        "pass": 189,
+        "fail": 0,
+        "skipped": 0
+      }
+    }
+  ],
+  "closed_reproductions": {
+    "same_import_findings_to_monitoring": {
+      "stdout_sha256": "7d550c5be6a32c782ec3ff6d4613d11b9324f38cad3d16d7b8ac5152ea9e1449",
+      "failure": [
+        "[Error: Monitor UI wait phase 2/open: undefined undefined undefined  Fix needed 1DataData findings 1HistoryData findingsTotal: 1 · affected records: 1Search row, source, substance or explanationSeverityAny severityErrorWarningCheck basisAny basisData validationHeuristic checkConfigured quality screenUnknown check typeErrorData validation ruleSource rowS1 · Carbon dioxide (CO₂)The reading must be a number, e.g. 12.5Compare the indicated field with the original row and expected data format.Show rowMatches: 1More detailsDownload:PEK sheet · ExcelPEK sheet for import (CSV)Check fileAccepted61 / 62Needs fixing1Check0]"
+      ]
+    },
+    "readiness_named_tab": {
+      "stdout_sha256": "069f1f4798494f65e116362e98fcb7bc0ac1faed560fc1929cc7a925eb0b8aeb",
+      "failure": [
+        "[Error: Readiness evidence did not select Data tab]"
+      ]
+    },
+    "workspace_minimum_window_200_percent": {
+      "stdout_sha256": "a5901c14827ea04d54447cb7c62ac89174c793773181d14ab18d349cedc03e6e",
+      "failure": [
+        "[Error: Page overflows at 200% zoom: imports [[\"DIV\",\"table-wrap\",\"\",286.859375,503.859375],[\"TABLE\",\"files-table\",\"\",389.515625,606.515625],[\"THEAD\",\"\",\"\",389.515625,606.515625],[\"TR\",\"\",\"\",389.515625,606.515625],[\"TH\",\"\",\"\",178,606.515625],[\"TBODY\",\"\",\"\",389.515625,606.515625],[\"TR\",\"\",\"\",389.515625,606.515625],[\"TD\",\"\",\"\",178,606.515625],[\"DIV\",\"workspace-status\",\"\",150,590.515625],[\"SPAN\",\"status ok\",\"\",150,590.515625],[\"SPAN\",\"\",\"\",102,578.515625]]]"
+      ]
+    }
+  },
+  "fixture_fixes": [
+    "Select intended facility explicitly; do not assume default UUID order.",
+    "Assert all seven ecology navigation items and open Issues/Readiness after HSE. All original assertions retained."
+  ],
+  "gateway_through_core_and_restore": {
+    "status": "PASS",
+    "synthetic": true,
+    "platform": "linux",
+    "observations": 3,
+    "pages": 2,
+    "duplicate_links": 1,
+    "explicit_core_facts": 1,
+    "core_mass_kg": "10",
+    "corrections": 1,
+    "late_draft_rollback": true,
+    "stale_draft_refused": true,
+    "offline_restore": "all Hub/issue/readiness/receipt rows and source/correction/Core hashes verified",
+    "native_windows": false
+  },
+  "python_gateway": {
+    "tests": 54,
+    "status": "PASS"
+  },
+  "guards": {
+    "syntax": "PASS",
+    "archive": "Archived closure verified: 59 files, 72 local import edges, 9 allowlisted",
+    "migrations": "OK: 12 Alembic revisions match the frozen manifest",
+    "parity": [
+      "Python/Desktop/Web parity: 22 cases and shared event hash",
+      "Python/Desktop v4 parity: 59 cases",
+      "Typed cells (API openxml-v4 / Desktop intake-v4 / Web openxml-v4): 20 workbooks",
+      "Converter acceptance (Python/Desktop/Web v3, API openxml-v4 / Web v4): 452 workbooks, 66 accepted v3, 64 accepted v4",
+      "Python/Desktop v5 parity: 70 cases",
+      "Python/Web v5 parity: 70 cases (2 pinned against Python only)",
+      "Python/Desktop v5 parity (tr_TR locale): 70 cases",
+      "Python/Web v5 parity (tr_TR locale): 70 cases (2 pinned against Python only)",
+      "Verified 59 frozen replay files"
+    ],
+    "production_npm_audit": "found 0 vulnerabilities"
+  },
+  "benchmarks": {
+    "intake": {
+      "scenario": "hub-50-v1",
+      "node": "22.20.0",
+      "platform": "linux",
+      "initialFiles": 50,
+      "changedRevisions": 2,
+      "sourceBytes": 94626,
+      "elapsedMs": 4090.9,
+      "processedFilesPerSecond": 12.22,
+      "captureToCompletionP50Ms": 2521,
+      "captureToCompletionP95Ms": 3709,
+      "sampledPeakProcessRssMiB": 145.9,
+      "mainEventLoopP99Ms": 43.55,
+      "mainEventLoopMaxMs": 206.83,
+      "recoveryMs": 22.2,
+      "durableJobs": 52,
+      "completed": 42,
+      "review": 8,
+      "failed": 2,
+      "exactDuplicateLinks": 2,
+      "imports": 40,
+      "observations": 1600,
+      "validationErrors": 2,
+      "originalsUnchanged": true,
+      "replayVerified": true,
+      "stabilityClock": "Injected +6s per observation round; production is 5s wall-clock; settlement wait excluded",
+      "limits": "40 rows per canonical file; Linux synthetic run, not Windows acceptance or the complete 1.2 monitoring/issue/readiness scenario"
+    },
+    "gateway": {
+      "synthetic": true,
+      "sources": 8,
+      "observations": 480,
+      "pages": 3,
+      "duplicate_links": 1,
+      "pyz_export_ms": 863.6,
+      "capture_review_commit_ms": 571.6,
+      "complete_workflow_ms": 3060.7,
+      "sampled_peak_rss_mib": 161.8,
+      "main_event_loop_p99_ms": 53.74,
+      "readiness": "attention",
+      "core_reference_preserved": true,
+      "native_windows": false
+    },
+    "readiness": {
+      "sources": 8,
+      "days": 7,
+      "observations": 1344,
+      "cold_ms": 445.2,
+      "warm_ms": 254.7,
+      "sampled_peak_rss_mib": 177.3,
+      "main_event_loop_p99_ms": 23.58,
+      "result": "ready",
+      "source_replay": "verified",
+      "native_windows": false
+    }
+  },
+  "environment": {
+    "platform": "linux",
+    "arch": "x86_64",
+    "node": "22.20.0",
+    "electron": "44.7.1",
+    "python": "3.12.14",
+    "native_windows": false
+  },
+  "evidence_scope": "Real actual-branch runs using disposable synthetic profiles. Timing is an observation under test load, not an SLA or a native Windows result. Final delivery SHA and post-commit CI/full-regression receipts belong to the new integration Draft PR.",
+  "blockers": [
+    "Independent review",
+    "Native Windows NTFS/reparse/mapped-drive/sharing/AV/picker/scaling",
+    "Combined target-PC latency, memory and maximum-capacity recovery acceptance",
+    "Enterprise retention, backup/deployment policy"
+  ],
+  "not_tested": [
+    "Physical filesystem exhaustion/device power loss",
+    "Installers/installed packages/signing (prohibited)",
+    "Legal/regulatory or device certification"
+  ],
+  "decision": {
+    "independent_review": "GO",
+    "main_merge_release": "NO-GO"
+  }
+}

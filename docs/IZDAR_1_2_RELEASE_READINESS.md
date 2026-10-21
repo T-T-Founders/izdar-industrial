@@ -1,20 +1,31 @@
 # IZDAR 1.2 Industrial Data Hub — release acceptance
 
-**Recommendation: NO-GO for integration or release.** Linux engineering evidence
-is available; native Windows, target-machine performance and independent review
-remain mandatory blocked gates. No merge, version bump, installer, signing or
-publication is authorized or performed. PR #93 remains Draft.
+**Recommendation: ready for independent integration review; NO-GO for main merge
+or release.** The user authorized ordinary merges into `integration/izdar-1.2`.
+Main and original PRs #91/#92/#93 remain unchanged. Native Windows, target-machine
+performance and independent review remain blocked. No version bump, installer,
+signing or publication is authorized/performed.
 
-Scope: all six slices, starting at `4f04714a4c069985b8322461e7ed0b5b6d797c03`.
-Final commit, exact-head regression result and CI run URL are recorded in the PR
-receipt to avoid changing the validated SHA just to record its own status.
-Reproducible probe results and component hashes are in the
-[Linux acceptance receipt](reviews/izdar-1.2-stabilization/acceptance-linux.json).
+Combined runtime candidate: `ccfbfdab53a4efc304b272edd2306ba4b361f819` on main
+`1409b9b3cff7fae39de86842b6c8d15259668e61`. Ordinary merge commits are recorded
+in the [integration plan](IZDAR_1_2_INTEGRATION_PLAN.md). The integration adds both
+the Environmental Data Workspace (#91) and guided Findings Review (#92) to all
+six Hub slices (#93). Source heads, merge parents and local acceptance evidence
+are recorded in [the integration receipt](reviews/izdar-1.2-integration/acceptance-linux.json).
+The earlier [stabilization receipt](reviews/izdar-1.2-stabilization/acceptance-linux.json)
+remains historical evidence, not a substitute for integrated-branch testing.
+
+This static receipt precedes its documentation commit. Full regression and CI
+are run on the delivery commit afterward; their exact SHA/results/run URL are
+appended in the new integration Draft PR without rewriting the original PRs.
+Skipped, missing or failed checks are never counted as successful execution.
 
 ## Connected-system review
 
 | Slice | Boundaries reviewed |
 | --- | --- |
+| Imported-file workspace (#91) | Literal filename search, overlapping severity groups, 25-file pages, untrusted-count hiding, site reset and preserved back-navigation state. |
+| Guided Findings (#92) | Every finding reachable, severity separate from basis, saved source-row mapping, filter preservation, audited corrections and integrity mismatch restrictions. |
 | Durable intake | Native folder permission, stable bounded snapshots, path identity, serialized writes, source/job seals, duplicate links and atomic completion. |
 | Named profiles | Facility-scoped immutable revisions, deterministic format recognition, explicit ambiguity/changed-format review and saved mapping-use evidence. |
 | Monitoring | Verified imports, duplicate exclusion, quantity-aware exact units, explicit interval/internal screens and original-row navigation. No heuristic is a legal finding. |
@@ -27,7 +38,7 @@ facility lookups, transaction rollback, chain verification and resource limits.
 No renderer filesystem/process/network capability was added. Frozen acquisition,
 validation, historical monitoring and accounting algorithms remain unchanged.
 No migration, dependency, application version or packaging configuration changed
-in stabilization. Local SHA chains do not authenticate an external actor, clock
+by integration fixes. Local SHA chains do not authenticate an external actor, clock
 or complete database replacement.
 
 Three reproduced defects are fixed: exhausted job-event chains could strand
@@ -36,6 +47,12 @@ invalid Gateway files could starve valid packages. Fixes reserve terminal capaci
 and retire only ephemeral discovery candidates. Original bytes and old event
 hashes are unchanged. See [storage evidence](IZDAR_1_2_STORAGE_ACCEPTANCE.md).
 
+Integration also reproduced and fixed stale old-tab assignments in Monitoring,
+Issues and Readiness, plus file-workspace overflow at 200% zoom in the smallest
+supported window. Named tabs and original-row focus now agree; table overflow
+stays local and accessible. Stronger Electron assertions remain enabled. Neither
+feature set, viewport, security restriction nor correction permission was removed.
+
 ## Engineering gates
 
 PASS means the stated scope was actually exercised. BLOCKED means an external
@@ -43,18 +60,18 @@ requirement/environment is missing; NOT TESTED is not equivalent to success.
 
 | Gate | Status | Reproduction/evidence and limit |
 | --- | --- | --- |
-| Linux regression and security boundaries | PASS | Desktop regression plus focused Gateway/Hub, IPC, facility, security and localization suites. Exact final-commit count/status is in PR #93. |
+| Linux regression and security boundaries | PASS | Desktop regression plus focused Gateway/Hub, IPC, facility, security and localization suites. Initial actual-branch run: 968/968, zero failures/skips. Full delivery-commit rerun and CI results are in the integration Draft PR. No temporary-tree result is substituted for it. |
 | Historical migrations, hashes and replay | PASS | Historical SQLite 1–23 upgrade to 24, populated evidence/corrections, failed DDL rollback; archive closure, migration manifest and cross-engine parity guards. No historical migration was edited. |
 | Full six-slice user workflow | PASS | `acceptance-hub-workflow.cjs`: packaged Python JSON → approved folder/queue → explicit review/import → monitoring/issues → readiness proposal → acceptance → separately confirmed existing Core draft; correction and offline restore. |
 | Failure and duplicate workflow | PASS | Foreign facility, failed/unsupported samples, corrupt/changed/overlapping pages, exact-link duplicate exclusion, stale draft refusal, SIGKILL recovery and late draft rollback. |
-| Real Electron and accessibility on Linux | PASS | All six Hub flows plus isolated #91/#92 flows; RU/KK/EN, escaping, keyboard/focus, site changes and 200% Electron zoom. This does not certify Windows display scaling or screen readers. |
-| Queue/history capacity, WAL and backup | PASS | Real limits, 100,000 issue events, near-full readiness, pinned WAL, actual SQLITE_FULL and restored evidence; measured costs in storage receipt. Correctness only, not a latency SLA. |
-| Current-main and cross-PR simulation | PASS | Disposable combined tree with explicit allowlist/localization/HTML resolutions, full Desktop regression and eight Electron flows. No branch/PR modified. [Integration plan](IZDAR_1_2_INTEGRATION_PLAN.md). |
-| Focused Linux CI on final head | NOT TESTED in this static receipt | Exact final-head Actions result must be checked in PR #93 before acceptance. A missing/skipped/failed run is never green evidence. No installer workflow is dispatched. |
+| Real Electron and accessibility on Linux | PASS | All six Hub flows, actual integrated #91/#92 flows and the broader existing product workflows; RU/KK/EN, escaping, keyboard/focus, site changes and 200% Electron zoom. This does not certify Windows display scaling or screen readers. |
+| Combined maximum-capacity/WAL acceptance | NOT TESTED at combined maximum | Prior #93 stabilization passed real limits, 100,000 issue events, near-full readiness, pinned WAL and SQLITE_FULL. Integration repeats benchmarks, rollback/restore and ordinary boundary regression; maximum-capacity target-PC acceptance remains mandatory. Prior measurements are in the storage receipt, not a new combined latency SLA. |
+| Actual main/#93/#91/#92 integration and traceability | PASS | Three ordinary two-parent merge commits; original heads remain reachable, model files preserved, exact asset/localization/HTML resolutions and named-tab fixes. Original PRs unchanged. [Integration plan](IZDAR_1_2_INTEGRATION_PLAN.md). |
+| Focused Linux CI on final head | NOT TESTED in this static receipt | Exact final-head Actions result must be checked in the integration Draft PR before acceptance. Ten real Electron flows and both model suites are included. A missing/skipped/failed run is never green evidence. No installer workflow is dispatched. |
 | Native Windows engineering acceptance | BLOCKED | No native Windows host available. [Exact commands, manual steps and expected results](IZDAR_1_2_WINDOWS_ACCEPTANCE.md). NTFS, locks, junctions, mapped drives, real picker, antivirus and 200% display scaling remain open. |
 | Target-hardware capacity/latency | BLOCKED | Large replay histories consume substantial RAM and multiple seconds; joint pressure has reached roughly 2.3 GiB process RSS in development. Measure the actual Windows target and agreed operator latency. |
 | Physical full disk/controller power loss | NOT TESTED | SQLite page allocation exhaustion, injected ENOSPC and process kill are narrower tests. Disposable-volume/device acceptance required; never fill the operator system disk. |
-| Independent human review | BLOCKED | Author tests and temporary integration are not independent review. Keep Draft until mandatory engineering gates close. |
+| Independent human review | BLOCKED | Author tests and branch integration are not independent review. Keep Draft until mandatory engineering gates close. |
 
 ## Deployment and external acceptance
 
@@ -73,15 +90,15 @@ records and archived algorithms are untouched.
 
 ## Acceptance sequence
 
-1. Independently review #93; execute the documented native Windows and target-PC
-   capacity/recovery gates, recording exact commit and platform evidence.
-2. Refresh #91/#92/main heads and repeat the proposed integration simulation.
-   Resolve exact asset catalogs and both HTML loaders; retain all sender guards
-   and correction permissions. Perform separately authorized integration only.
-3. Run complete regression/replay/parity and native acceptance on the integrated
-   tree, then close or explicitly accept enterprise deployment limitations.
+1. Independently review the actual integration branch, all three merge resolutions
+   and the two reproduced renderer fixes. Confirm final-head tests and Linux CI.
+2. Execute the documented native Windows and target-PC capacity/recovery gates,
+   recording exact commit/platform evidence and agreed latency/memory criteria.
+3. Recheck main/source-PR heads before a separately authorized main merge; rerun
+   affected acceptance if they changed. Resolve deployment/retention decisions.
 4. Obtain separate versioning, packaging, signing and publication authorization.
 
 Engineering readiness is distinct from legal, regulatory, hardware and production
-certification. Six feature slices are implemented; this phase adds stabilization
-and evidence only, not additional product features.
+certification. Both workspace contributions and six Hub slices are integrated. This phase adds
+merge resolutions, verified defect fixes and acceptance evidence; no additional
+product features, accounting algorithms or thresholds.

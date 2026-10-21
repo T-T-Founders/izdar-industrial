@@ -16,7 +16,7 @@ execution policy.
 PowerShell, repository root, with Node **22.20.0**, npm and Python 3.12 installed:
 
 ```powershell
-git switch feat/industrial-data-hub
+git switch integration/izdar-1.2
 git status --short
 git rev-parse HEAD
 node --version
@@ -31,6 +31,8 @@ python scripts/check-validator-parity.py
 python -m services.gateway.tests.ci_run
 node apps/desktop/scripts/acceptance-hub-workflow.cjs
 node apps/desktop/scripts/acceptance-hub-capacity.cjs
+node apps/desktop/scripts/smoke-environmental-workspace.cjs
+node apps/desktop/scripts/smoke-environmental-findings.cjs
 node apps/desktop/scripts/smoke-hub.cjs
 node apps/desktop/scripts/smoke-profiles.cjs
 node apps/desktop/scripts/smoke-monitoring.cjs
@@ -39,7 +41,8 @@ node apps/desktop/scripts/smoke-readiness.cjs
 node apps/desktop/scripts/smoke-gateway-hub.cjs
 ```
 
-Use the exact stabilization commit from PR #93's verification receipt. Refuse
+Use the exact integration candidate/delivery head from the integration Draft PR's
+verification receipt (runtime candidate `ccfbfdab53a4efc304b272edd2306ba4b361f819`). Refuse
 uncommitted files before testing; do not reset or discard another developer's work.
 Every command must exit zero. Capacity scripts may take several minutes and need
 2 GiB scratch space; they use fresh disposable databases with all guards enabled.
@@ -134,4 +137,41 @@ SHA-256 values (`Get-FileHash -Algorithm SHA256`). Any wrong-facility access,
 network-folder acceptance, lost source/correction/history, partial draft or
 unrecoverable state is FAIL and prevents release. This is source/runtime
 acceptance; installed-package QA, signing, device pilots and legal certification
-remain separate gates. Keep PR #93 Draft pending independent acceptance.
+remain separate gates. Keep the integration PR and original PRs Draft pending independent acceptance.
+
+
+## Combined workspace/Findings acceptance
+
+The native candidate includes #91, #92 and all six Hub slices. In the fresh QA
+profile, also approve a separate tabular folder and import more than 25 synthetic
+files and one file with more than 150 findings. The automated workspace/findings
+smokes provide reproducible synthetic fixtures; do not use plant data.
+
+- Filename search, overlapping error/warning groups, 25-file paging and reset must
+  work. Opening a dataset and returning preserves filters within a facility;
+  changing facilities resets them. Untrusted counts stay hidden.
+- Findings must expose every finding in 25-item pages, separate severity/basis and
+  distinct record counts, retain literal search/filters, and navigate through the
+  saved CSV/XLSX original-row mappings. Missing mappings disable navigation.
+- Open Findings, return to Monitoring, then open the same dataset's measurement:
+  **Data** must be selected and the correct original row focused. Repeat from
+  Issues and Reporting Readiness. Issue file links must select **History** and
+  show the recorded correction reason. Returning to Findings retains its filters.
+- Make only an explicit synthetic correction with a reason. The existing
+  append-only ledger must grow once, source SHA must stay identical, and issue/
+  readiness reevaluation/currentness rules must hold. Integrity-mismatched imports
+  must offer no correction or confirmation path from Findings.
+- Repeat keyboard navigation and search in RU/KK/EN at OS 200% scaling and separate
+  Electron 200% zoom. Screen-reader and native Kazakh wording review need their
+  own receipts; automated locale coverage is not linguistic certification.
+
+## Target-machine performance receipt
+
+Run the three `bench-*.cjs` commands in the integration plan, then the opt-in
+`acceptance-hub-capacity.cjs` on a disposable local NTFS profile. Record OS/CPU/RAM,
+free space, power/EDR policy, process/renderer working sets, elapsed query times,
+UI responsiveness and backup/restore duration. Do not compare a concurrent Linux
+stress run directly with an idle Windows target. Agree acceptable operator latency
+and memory headroom before declaring this gate PASS; no SLA is invented here.
+Large immutable histories have shown multi-second queries and substantial memory
+use. Record failure/refusal without deleting evidence or raising caps to pass.

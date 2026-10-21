@@ -1,90 +1,135 @@
-# IZDAR 1.2 — nonmutating integration acceptance
+# IZDAR 1.2 — integrated branch acceptance
 
-No PR or branch has been merged, rebased, closed or marked ready by this work.
-PR #93 remains Draft. These are disposable-tree compatibility results, not
-authorization to integrate or a substitute for independent review.
+The user authorized an integration branch, **not a merge into main or a release**.
+Branch: `integration/izdar-1.2`, created from main
+`1409b9b3cff7fae39de86842b6c8d15259668e61`.
+Combined runtime candidate: `ccfbfdab53a4efc304b272edd2306ba4b361f819`.
+Acceptance-document commits after this candidate do not change runtime/test bytes;
+the delivery head and post-commit CI receipt are recorded in the new integration
+Draft PR. Original #91, #92 and #93 remain untouched, Draft and open.
 
-## Inspected heads
+## Inputs, review and history
 
-| Ref | Inspected commit |
-| --- | --- |
-| main | `1409b9b3cff7fae39de86842b6c8d15259668e61` |
-| #91, environmental-data-workspace | `9f8f5a33094c9591fa4ba1c9cd74bcc351119bba` |
-| #92, environmental-findings-review | `cc18209e782577bc1286d4e224452247ac823b2d` |
-| #93 starting point | `4f04714a4c069985b8322461e7ed0b5b6d797c03` |
-
-#91 and #92 independently start from `0939b3f4d874f696f24accf578c1f61955bbd4a9`.
-They are not stacked. Current main includes the separate Windows test work; this
-stabilization does not edit that developer's branches or release workflows.
-The exact final #93 commit and CI URL are recorded in its PR receipt.
-
-## Conflicts and resolution policy
-
-| Combination | Conflicts | Explicit resolution |
+| Contribution | Original head | Observed successful check |
 | --- | --- | --- |
-| Current main + #93 | None textual | Retain current-main QA/CI changes; run regression rather than infer compatibility. |
-| Then #91 | `src/security.cjs`, `ui/i18n.js` | Union exact allowed UI asset names. Retain independent workspace and Hub localization catalogs for all three languages. |
-| #92 separately against main + #93 | `src/security.cjs` | Add the findings asset without dropping any Hub/HSE/workspace allowlist entry. |
-| #92 after #91 in the combined tree | `src/security.cjs`, `ui/index.html` | Retain both deferred `environmental-workspace.js` and `environmental-findings.js` loaders before `app.js`, plus the existing Hub loaders in their original order. |
+| #93 Industrial Data Hub + stabilization | `ad48037fc2fce2493718f5e5710b31f4e344c79d` | Data Hub / Linux, run 39643939828 |
+| #91 Environmental Data Workspace | `9f8f5a33094c9591fa4ba1c9cd74bcc351119bba` | Desktop, run 39414241997 |
+| #92 Environmental Findings Review | `cc18209e782577bc1286d4e224452247ac823b2d` | Desktop, run 39418425425 |
 
-Do not broaden the file protocol allowlist, weaken sender/frame guards, disable
-CSP, change remediation authorization or resolve a conflict by keeping one whole
-side. The combined `app.js` and styles merge textually, but navigation/state is a
-shared runtime concern: site changes, Findings → original row, return filters,
-correction refresh, Hub review and stale context guards must all still work.
-Preserve independent review and source-row mappings from #92, dataset overview
-from #91 and all six Hub workspaces. Keep keyboard focus, escaping, RU/KK/EN and
-200% zoom assertions.
+Other Draft/private-repository skipped checks are not counted as executed.
+Both older contributions were reviewed in full: renderer changes, pure selection/
+presentation models, translations/styles, asset loading, tests, real Electron
+flows and #91's progress document. #92's Desktop workflow addition is retained.
+No contribution was replaced with a newer Hub screen.
 
-## Simulation method
+| Order | Ordinary merge commit | First parent | Second parent |
+| --- | --- | --- | --- |
+| #93 | `14b715b82189dab4f0c9e76c865239a59e0f87f9` | `1409b9b` | `ad48037` |
+| #91 | `9ae4817590ac2bbb8d2e3e17d156dff908012c07` | `14b715b` | `9f8f5a3` |
+| #92 | `d574d3a46cf0fb6ff2b5272a2f0298b2da0e0d7f` | `9ae4817` | `cc18209` |
 
-Use a separate index/tree and detached worktree, never the live branch index for
-conflict resolution. `merge-tree` exit 1 means conflicts requiring inspection;
-it is not a successful merge. For a committed candidate:
+No squash, rebase or history rewriting. `git merge-base --is-ancestor` succeeds for
+all three input heads; each merge has the exact original head as second parent.
+`git fsck --connectivity-only --no-dangling` passes. Both original presentation
+model files are byte-identical to their respective PRs. Authors/commits remain
+reachable; branch integration neither closes nor modifies the source PRs.
+
+## Conflict resolutions
+
+| Merge | Conflict | Resolution |
+| --- | --- | --- |
+| #93 | No textual conflict | Retain main's later storage/QA fixes and the complete Hub contribution. |
+| #91 | `src/security.cjs` | Exact union of required assets; retain Hub/profile/monitor/issues/readiness/HSE and add workspace. |
+| #91 | `ui/i18n.js` | Retain every independent Hub catalog and WORKSPACE_COPY in RU/KK/EN. |
+| #92 | `src/security.cjs` | Add findings asset while retaining every existing entry. No wildcard. |
+| #92 | `ui/index.html` | Both deferred workspace/findings loaders precede app.js; all Hub loaders remain. |
+
+CSP, sender/frame/IPC guards, facility checks, corrections, source mappings and
+immutable ledgers remain intact. `app.js` and styles merge textually; runtime
+acceptance is still necessary. Dataset search, severity groups, paging and
+integrity precedence coexist with the paginated Findings tab and six Hub flows.
+
+## Reproduced integration regression and fix
+
+The old Hub screens assigned `fileTab.history`; #92 uses `fileTab.active`.
+A real Electron reproduction selected Findings, returned through Monitoring to
+that same dataset and failed to display/focus the row. Readiness also reproduced
+a wrong selected tab. Issue file links could fail to show correction history.
+The earlier disposable-tree smoke checks did not assert these named-tab states.
+
+Commit `4f1e16c` updates only the three evidence callers: Monitoring/Readiness
+select Data, issue row links select Data and issue file links select History.
+Findings filters remain saved. Existing permissions, mapping eligibility, audit
+loading and stale-context guards are unchanged. Three strengthened Electron
+scripts assert named tabs, same-import return from Findings and actual correction
+history after an issue review. The reproduced failures pass after the fix.
+The complete UX smoke also reproduced file-workspace page overflow at the
+smallest supported window (980×690) and 200% zoom. Commit `d7704d4` constrains
+only the workspace grid column; scrolling remains local to the accessible table.
+No viewport or assertion was relaxed. The unchanged UX acceptance now passes.
+
+Focused Linux CI includes both presentation model suites, both older UI flows
+and the complete UX/HSE smokes alongside the six Hub flows; no installer job is enabled.
+
+The wider run also exposed two obsolete fixture expectations: #91 assumed the
+populated facility was the default, and HSE asserted the old five-link ecology
+navigation. Commit `ccfbfda` explicitly selects the intended facility, asserts all
+seven combined navigation entries, and actually opens Issues/Readiness after HSE.
+All original workspace/HSE assertions and security checks remain.
+
+## Reproduction on the actual integration branch
+
+Use Node 22.20.0 from `.nvmrc`, pinned Desktop/Web dependencies and Python 3.12.
+Refuse a dirty checkout; never reset another developer's files.
 
 ```sh
-git fetch origin main feat/environmental-data-workspace feat/environmental-findings-review
-git merge-tree --write-tree --merge-base="$(git merge-base CANDIDATE origin/main)" CANDIDATE origin/main
-# Inspect the emitted tree and conflict stages. For subsequent simulations use
-# the documented common ancestor of the PRs, rather than inventing a new base.
-git merge-tree --write-tree --merge-base=0939b3f4d874f696f24accf578c1f61955bbd4a9 MAIN_AND_HUB_TREE origin/feat/environmental-data-workspace
-# Resolve only the listed conflicts into a disposable index; write-tree, then:
-git merge-tree --write-tree --merge-base=0939b3f4d874f696f24accf578c1f61955bbd4a9 RESOLVED_TREE origin/feat/environmental-findings-review
-git worktree add --detach /tmp/izdar-combined-acceptance CANDIDATE
-git -C /tmp/izdar-combined-acceptance read-tree FINAL_RESOLVED_TREE
-git -C /tmp/izdar-combined-acceptance checkout-index --all --force
-```
-
-Replace uppercase placeholders with inspected SHAs/trees. Refuse an existing
-destination directory. Review all resolutions and install pinned dependencies in
-the isolated tree; do not commit it to any of the PR branches. Execute:
-
-```sh
-npm --prefix apps/desktop test
-node apps/desktop/scripts/smoke-environmental-workspace.cjs
-node apps/desktop/scripts/smoke-environmental-findings.cjs
-for s in hub profiles monitoring issues readiness gateway-hub; do
-  node "apps/desktop/scripts/smoke-$s.cjs"
+git fetch origin refs/heads/integration/izdar-1.2:refs/remotes/origin/integration/izdar-1.2
+git switch integration/izdar-1.2
+git status --short
+git rev-parse HEAD
+git log --first-parent --format='%H %P %s' -5
+for head in ad48037fc2fce2493718f5e5710b31f4e344c79d 9f8f5a33094c9591fa4ba1c9cd74bcc351119bba cc18209e782577bc1286d4e224452247ac823b2d; do
+  git merge-base --is-ancestor "$head" HEAD || exit 1
 done
+npm --prefix apps/desktop test
+npm --prefix apps/desktop run check
+python scripts/check-archive-imports.py
+python scripts/check-migration-manifest.py
+python scripts/check-validator-parity.py
+python -m services.gateway.tests.ci_run
+for s in accounting intake intake-v4 core reports finance approvals forecast gateway ux environmental-workspace environmental-findings demo-startup hse hub profiles monitoring issues readiness gateway-hub sqlite; do
+  node "apps/desktop/scripts/smoke-$s.cjs" || exit 1
+done
+node apps/desktop/scripts/acceptance-hub-workflow.cjs
+node apps/desktop/scripts/bench-hub.cjs
+node apps/desktop/scripts/bench-gateway-hub.cjs
+node apps/desktop/scripts/bench-readiness.cjs
 ```
 
-The Linux receipt records combined tree `38f873bffaac0ca3e216b43e72b5606832cabccf`: **968/968** Desktop tests, zero failures/skips, and all eight real Electron
-workflows pass. It includes all three stabilization fixes and the added regressions.
-Tests execute real Electron using its pinned runtime and disposable synthetic
-profiles, not mocks of the renderer. Native Windows is a separate blocked gate.
-The resulting tree predates documentation-only acceptance receipts, so compare
-runtime hashes when reproducing from the final commit.
+Local actual-branch evidence: initial Desktop regression **968/968**, **20 real
+Electron UI flows**, **189/189 embedded Electron SQLite tests**, **54 Python
+Gateway tests**, source/correction/Core restore, production audit (zero known
+vulnerabilities), archive/migration/parity guards and all three benchmarks pass.
+Full regression and Linux CI are repeated after the delivery documentation commit,
+with exact-head results appended to its new integration Draft PR.
 
-## Proposed future order (requires separate integration authorization)
+Actual integrated-branch counts, output hashes, merge parents and runtime hashes
+are recorded in `docs/reviews/izdar-1.2-integration/acceptance-linux.json`.
+These results supersede the earlier disposable-tree simulation for integration
+acceptance. They do not establish native Windows acceptance. No installed-package
+or signing test is claimed; installers are deliberately not built.
 
-1. Independent review of #93 and native Windows/target-capacity acceptance; refresh
-   all refs and repeat simulation if any head changes.
-2. Integrate reviewed #93 with current main, preserving ordinary merge history.
-3. Integrate reviewed #91, resolving allowlist and localization deliberately.
-4. Integrate reviewed #92, resolving allowlist and both HTML loaders deliberately.
-5. Run full regression, archive/migration/parity guards, all eight real Electron
-   flows, facility/correction acceptance and native Windows on that final tree.
+## Remaining controlled-merge gates
 
-This is the order actually simulated, not a mandate to merge now. No source
-SHA-256 chain, historical algorithm or migration should be rewritten during
-integration. Release/version/signing authorization remains separate.
+1. Independent review of the complete branch and conflict resolutions.
+2. Native Windows NTFS/path/sharing/AV, real dialogs and OS 200% display acceptance;
+   agreed target-machine latency/memory checks and physical-volume recovery.
+3. Enterprise retention/holds, backup custody, recovery targets and deployment
+   trust decisions. No automatic archive/eviction exists.
+4. Recheck main and source-PR heads before a separately authorized merge; rerun
+   affected acceptance if they change. Preserve ordinary merge history.
+5. Separate authorization for versions, packaging, signing and publication.
+
+**Ready for independent engineering review; NO-GO for main merge/release while
+mandatory gates remain blocked.** Legal/methodology/device certification is a
+separate scope and is never inferred from synthetic engineering tests.
