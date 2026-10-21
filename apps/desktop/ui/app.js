@@ -1649,6 +1649,53 @@ function fixDialog(v) {
     '<p class="field-error" id="fix-reason-error" hidden>' + icon("triangle-alert", 16) + "<span>" + html(t("fix.reasonEmpty")) + "</span></p></div>" +
     '<div class="dialog-actions"><button type="button" class="btn secondary" data-fix-dialog-close>' + html(t("fix.cancel")) + '</button><button type="submit" class="btn primary">' + html(t("fix.saveNow")) + "</button></div></form></div>";
 }
+function findingsView(r) {
+  const model = window.EnvironmentalFindings;
+  const settings = fileTab.findings;
+  const basisKeys = { data: "findings.basis.data", heuristic: "findings.basis.heuristic", screen: "findings.basis.screen", unknown: "findings.basis.unknown" };
+  const nextKeys = { data: "findings.next.data", heuristic: "findings.next.heuristic", screen: "findings.next.screen", unknown: "findings.next.unknown" };
+  const severityKeys = { error: "findings.severityLabel.error", warning: "findings.severityLabel.warning", unknown: "findings.severityLabel.unknown" };
+  const records = new Map((r.records || []).map(record => [record.row, record]));
+  const items = (r.issues || []).map(issue => {
+    const rec = Number.isSafeInteger(issue.row) ? records.get(issue.row) || null : null;
+    const originalRow = model.fileRow(r.source_rows, issue.row);
+    const basis = model.basis(r.validation_ruleset ?? null, issue.code);
+    const explanation = basis === "unknown" ? t(nextKeys.unknown) : issueText(issue.code, issue.message);
+    const source = rec?.source_id || "";
+    const indicator = rec?.indicator || "";
+    const substance = indicator ? substanceName(indicator, formula(indicator)) : "";
+    const searchText = [originalRow, source, indicator, substance, explanation].filter(value => value !== "").join(" ");
+    return { issue, rec, originalRow, basis, explanation, source, substance, searchText,
+      severity: issue.severity === "error" || issue.severity === "warning" ? issue.severity : "unknown" };
+  });
+  const counts = model.summary(items.map(item => item.issue));
+  const selected = model.select(items, { severity: settings.severity, kind: settings.kind, query: settings.query, page: settings.page });
+  settings.page = selected.page;
+  const options = (values, chosen) => values.map(([value, label]) => '<option value="' + value + '"' + (chosen === value ? " selected" : "") + ">" + html(t(label)) + "</option>").join("");
+  const controls = '<div class="finding-filters"><label class="finding-search"><span>' + html(t("findings.search")) + '</span><input class="form-input" type="search" id="findings-search" maxlength="200" autocomplete="off" value="' + html(settings.query) + '" /></label>' +
+    '<label><span>' + html(t("findings.severity")) + '</span><select class="form-input" id="findings-severity">' + options([["all", "findings.allSeverities"], ["error", "findings.error"], ["warning", "findings.warning"]], settings.severity) + '</select></label>' +
+    '<label><span>' + html(t("findings.kind")) + '</span><select class="form-input" id="findings-kind">' + options([["all", "findings.allKinds"], ["data", "findings.data"], ["heuristic", "findings.heuristic"], ["screen", "findings.screen"], ["unknown", "findings.unknown"]], settings.kind) + '</select></label></div>';
+  const cards = selected.items.map(item => {
+    const issue = item.issue, sev = item.severity;
+    const severity = t(severityKeys[sev]);
+    const row = item.originalRow === null ? t("findings.fileLevel") : t("issues.row", { n: fmt(item.originalRow) });
+    const integrityBlocked = r.integrity?.status === "mismatch";
+    const canNavigate = !integrityBlocked && item.rec && item.originalRow !== null;
+    const rowAction = canNavigate ? '<button type="button" class="btn secondary finding-row-button" data-finding-row="' + issue.row + '">' + html(t("findings.showRow")) + '</button>' : '<span class="muted">' + html(integrityBlocked ? t("findings.untrusted") : t("findings.rowUnavailable")) + '</span>';
+    const subject = [item.source, item.substance].filter(Boolean).join(" · ");
+    const basisLabel = t(basisKeys[item.basis]);
+    const evidence = item.basis === "unknown" ? "" : issueEvidence(issue);
+    const code = item.basis === "unknown" ? '<p class="finding-code"><span>' + html(t("findings.code")) + ":</span> <code>" + html(issue.code || "unknown") + "</code></p>" : "";
+    return '<article class="finding-card"><div class="finding-card-head"><span class="finding-severity ' + html(sev) + '">' + html(severity) + '</span><span class="finding-basis ' + html(item.basis) + '">' + html(basisLabel) + '</span></div>' +
+      '<div class="finding-subhead"><strong>' + html(row) + '</strong>' + (subject ? '<span>' + html(subject) + '</span>' : "") + '</div>' +
+      '<p class="finding-explanation">' + html(item.explanation) + evidence + '</p><p class="finding-next">' + html(t(nextKeys[item.basis])) + '</p>' + code + '<div class="finding-actions">' + rowAction + '</div></article>';
+  }).join("");
+  const noResults = selected.matched === 0 ? (items.length ? empty(t("findings.empty.title"), "", { icon: "info", text: t("findings.empty.text") }) : empty(t("findings.none.title"), "", { icon: "circle-check", text: t("findings.none.text") })) : "";
+  const pager = selected.matched > model.PAGE_SIZE ? '<div class="finding-pager"><span role="status" aria-live="polite">' + html(t("findings.matched", { matched: fmt(selected.matched) })) + '</span><button type="button" class="btn secondary" data-findings-page="prev"' + (selected.page === 0 ? " disabled" : "") + ">" + html(t("findings.pageBack")) + '</button><span class="finding-page-count" aria-label="' + html(t("findings.pageStatus", { page: fmt(selected.page + 1), pages: fmt(selected.pages) })) + '">' + fmt(selected.page + 1) + " / " + fmt(selected.pages) + '</span><button type="button" class="btn secondary" data-findings-page="next"' + (selected.page >= selected.pages - 1 ? " disabled" : "") + ">" + html(t("findings.pageNext")) + "</button></div>" : selected.matched ? '<p class="finding-pager muted" role="status" aria-live="polite">' + html(t("findings.matched", { matched: fmt(selected.matched) })) + "</p>" : "";
+  return '<section class="findings-workspace" aria-labelledby="findings-heading"><div class="panel finding-summary"><h2 id="findings-heading">' + html(t("findings.heading")) + '</h2><p>' + html(t("findings.summary", { findings: fmt(counts.findings), records: fmt(counts.records) })) + '</p></div>' +
+    (r.integrity?.status === "mismatch" ? '<p class="finding-untrusted" role="alert">' + html(t("findings.untrusted")) + '</p>' : "") + controls +
+    (selected.items.length ? '<div class="finding-list">' + cards + "</div>" : '<div role="status" aria-live="polite">' + noResults + "</div>") + pager + '</section>';
+}
 function detailsView() {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
@@ -1675,7 +1722,7 @@ function detailsView() {
   const table = '<div class="card fix-table"><div class="table-wrap fix-wrap"><table><caption class="sr-only">' + html(t("fix.caption", { name: r.dataset.filename })) + "</caption><thead><tr>" +
     th("fix.col.row", "c-row") + th("fix.col.time", "c-time", { zone: zoneLabel(v.zone) }) + th("fix.col.equipment", "c-eq") + th("fix.col.substance", "c-sub") + th("fix.col.value", "c-val") + th("fix.col.unit", "c-unit") +
     "</tr></thead><tbody>" + (body || '<tr><td colspan="6" class="fix-none">' + html(t("fix.noRows")) + "</td></tr>") + "</tbody></table></div>" + pager + "</div>";
-  // «Мои файлы → файл» (19.1): the PEK statement to download; the check, its code and the findings list under «Подробнее».
+  // Downloads and technical import evidence remain secondary; all findings are available in their own review tab.
   const downloads = '<div class="file-downloads"><span>' + html(t("file.download")) + '</span><button type="button" class="btn secondary" data-pek="xlsx">' + icon("file-spreadsheet") + "<span>" + html(t("details.pekXlsx")) +
     '</span></button><button type="button" class="btn ghost" data-pek="csv">' + html(t("details.pekCsv")) + "</button></div>";
   const more = '<details class="more fix-more" id="file-more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" + downloads +
@@ -1685,27 +1732,26 @@ function detailsView() {
       techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]]) : '') +
     '<dl class="facts">' + "<div><dt>" + html(t("details.accepted")) + "</dt><dd>" + html(fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) + "</dd></div>" +
     "<div><dt>" + html(t("details.errors")) + "</dt><dd>" + html(fmt(r.summary.errors)) + "</dd></div><div><dt>" + html(t("details.warnings")) + "</dt><dd>" + html(fmt(r.summary.warnings)) + "</dd></div></dl></div>" +
-    skippedPanel(r) + (r.issues.length ? '<div class="panel"><h2>' + html(t("issues.title")) + '</h2><div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
-      const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + icon(sev === "error" ? "triangle-alert" : "info", 16) + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
-    }).join("") + "</div>" + (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") + "</div>" : "") + "</details>";
-  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, history: false });
+    skippedPanel(r) + "</details>";
+  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   const tab = (key, label, selected) => '<button type="button" role="tab" class="tab" data-file-tab="' + key + '" aria-selected="' + String(selected) + '" tabindex="' + (selected ? "0" : "-1") + '">' + label + "</button>";
   const tabs = '<div class="tabs" role="tablist" aria-label="' + html(r.dataset.filename) + '">' +
-    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), !fileTab.history && fixState.filter.errors) +
-    tab("data", html(t("file.dataTab")), !fileTab.history && !fixState.filter.errors) + tab("history", html(t("file.historyTab")), fileTab.history) + "</div>";
+    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), fileTab.active === "fix") +
+    tab("data", html(t("file.dataTab")), fileTab.active === "data") + tab("findings", html(t("file.findingsTab")) + (r.issues.length ? ' <span class="tab-count">' + html(fmt(r.issues.length)) + "</span>" : ""), fileTab.active === "findings") +
+    tab("history", html(t("file.historyTab")), fileTab.active === "history") + "</div>";
   const history = state.audit.filter(e => e.import_id === r.id);
-  const content = fileTab.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
+  const content = fileTab.active === "findings" ? findingsView(r) : fileTab.active === "history" ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
     fixToolbar(v) + fixZoneCard(v, fileRow) + table;
   return integrityBanner(r) + tabs + content + more + fixDialog(v);
 }
-/** The tab of the open file (19.1): «Нужно исправить» and «Данные» are the rows filter of «Исправить», «История» the file's corrections. */
-const fileTab = { id: null, history: false };
+/** Tabs for correction, source data, findings, and the append-only correction history. */
+const fileTab = { id: null, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } };
 document.addEventListener("click", event => {
   const tab = event.target.closest("[data-file-tab]");
   if (!tab || state.view !== "details") return;
-  fileTab.history = tab.dataset.fileTab === "history";
-  if (!fileTab.history) fixState.filter.errors = tab.dataset.fileTab === "fix";
+  fileTab.active = tab.dataset.fileTab;
+  if (fileTab.active === "fix") fixState.filter.errors = true;
+  else if (fileTab.active === "data") fixState.filter.errors = false;
   state.recordPage = 0; render();
   $('[data-file-tab="' + tab.dataset.fileTab + '"]')?.focus();
 });
@@ -2071,7 +2117,30 @@ async function verifyIntegrity() {
 document.addEventListener("invalid", event => { if (event.target.validity?.valueMissing) event.target.setCustomValidity(t("msg.fieldRequired")); }, true);
 document.addEventListener("input", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("change", event => event.target.setCustomValidity?.(""), true);
+document.addEventListener("input", event => {
+  if (event.target.id !== "findings-search" || state.view !== "details") return;
+  fileTab.findings.query = event.target.value; fileTab.findings.page = 0; render();
+});
+document.addEventListener("change", event => {
+  if (state.view !== "details" || !["findings-severity", "findings-kind"].includes(event.target.id)) return;
+  if (event.target.id === "findings-severity") fileTab.findings.severity = event.target.value;
+  else fileTab.findings.kind = event.target.value;
+  fileTab.findings.page = 0; render();
+});
 document.addEventListener("click", async event => {
+  const findingPage = event.target.closest("[data-findings-page]");
+  if (findingPage && state.view === "details" && fileTab.active === "findings") {
+    fileTab.findings.page += findingPage.dataset.findingsPage === "next" ? 1 : -1;
+    render(); $('[data-findings-page="' + findingPage.dataset.findingsPage + '"]')?.focus(); return;
+  }
+  const findingRow = event.target.closest("[data-finding-row]");
+  if (findingRow && state.view === "details" && state.detail?.integrity?.status !== "mismatch") {
+    const row = Number(findingRow.dataset.findingRow);
+    if (!Number.isSafeInteger(row) || !state.detail.records.some(record => record.row === row)) return;
+    fileTab.active = "data";
+    Object.assign(fixState.filter, { errors: false, date: null, sub: null });
+    state.recordPage = 0; render(); showFixRow(row, true); return;
+  }
   if (event.target.closest("#notice-close")) { dismissNotice(); return; }
   if (event.target.closest(".skip-link")) { $("#page-title").focus(); return; }
   const lang = event.target.closest("[data-lang]");
@@ -2328,6 +2397,7 @@ $("#facility-picker").addEventListener("change", async event => {
 });
 async function changeSiteScope() {
   detailRequest++; navigationSequence++;
+  Object.assign(fileTab, { id: null, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   discardGatewayReview();
   if (state.intake) api.cancelImport(state.intake.token).catch(() => {});
   if (["details", "intake"].includes(state.view)) state.view = "imports";
