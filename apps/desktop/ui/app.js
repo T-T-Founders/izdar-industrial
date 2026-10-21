@@ -52,7 +52,8 @@ function gatewayView() {
   if (!r) { revealOnce("gateway", null); return controls; }
   const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd>' + html(value) + '</dd>';
   const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td class="nowrap">' + html(date(s.observed_at_utc)) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
-  return controls + '<section class="panel' + revealOnce("gateway", r.token) + '" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
+  const handoffNote=r.queue_job_id?'<p class="note">'+html(t('hub.gatewayPolicy'))+'</p><ul>'+r.source_mapping.map(m=>'<li>'+html(m.gateway_source_id+' → '+m.canonical_source_id+' · '+t(m.accounting_source_id?'hub.gatewaySourceKnown':'hub.gatewaySourceUnassigned'))+'</li>').join('')+'</ul>':'';
+  return controls + handoffNote + '<section class="panel' + revealOnce("gateway", r.token) + '" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
     fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) + fact('chain', chainStatus(r.chain)) + '</dl><ul>' +
     r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
     ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
@@ -114,7 +115,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules|hub|profile|monitor|issues|readiness)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -328,6 +329,11 @@ function setPage(view) {
   clearNotice();
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
+  if (view === "readiness") window.Readiness?.refresh();
+  if (view === "issues") window.Issues?.refresh();
+  if (view === "monitoring") window.Monitoring?.refresh();
+  if (view === "hub") window.DataHub?.refresh();
+  if (view === "imports") window.DataHub?.refreshImports().catch(() => {});
   if (view === "forecast") openForecastScreen().catch(() => {});
   // Leaving the forecast puts back the period it switched away from (unless one was chosen there).
   else if (state.periodBeforeForecast) {
@@ -355,6 +361,10 @@ async function openForecastScreen() {
 }
 function render(animate = false) {
   window.HSE?.beforeRender();
+  window.DataHub?.beforeRender();
+  window.Monitoring?.beforeRender();
+  window.Issues?.beforeRender();
+  window.Readiness?.beforeRender();
   const focus = captureContentFocus();
   const section = NAV_PARENT[state.view] || state.view;
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
@@ -381,8 +391,8 @@ function render(animate = false) {
   $(".page-actions").classList.toggle("hidden", cardUploads || !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   scopeHeader();
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
-  setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
+  const views = { readiness: () => window.Readiness.view(), issues: () => window.Issues.view(), monitoring: () => window.Monitoring.view(), hub: () => window.DataHub.view(), overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
+  setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading || (state.view === "issues" && window.Issues?.isBusy()) || (state.view === "readiness" && window.Readiness?.isBusy())));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   // A new screen or site whose data is still loading shows placeholders of the coming layout;
   // the screen itself is drawn (and announced) when the data arrives.
@@ -515,10 +525,10 @@ function showUploadLimit(error, name = "") {
   return true;
 }
 // ---- Five sections (SCREENS.md 16, PLAN.md 4.1–4.2): the screens keep their state.view; the menu marks their section. ----
-const NAV_PARENT = { details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
+const NAV_PARENT = { monitoring: "imports", hub: "imports", details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
 /** Tabs inside a section carry the same data-nav as the screens they open; «Расчёт» keeps two more under «Дополнительно». */
 const TABS = {
-  imports: [["imports", "tab.files"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
+  imports: [["imports", "tab.files"], ["hub", "nav.hub"], ["monitoring", "monitor.title"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
   core: [["core", "tab.result"], ["accounting", "nav.accounting"]],
   reports: [["reports", "tab.drafts"], ["approvals", "nav.approvals"]],
 };
@@ -1133,11 +1143,11 @@ function intakeView() {
     '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + icon("triangle-alert", 16) + "<span>" + html(errorText(preview.error, t("intake.previewFailed"))) + "</span></p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
       preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
-  return '<form id="intake-form" class="panel">' + wizard("intake", w, [
+  return '<form id="intake-form" class="panel">' + (window.ImportProfiles?.fields(r) || '') + (window.ImportProfiles?.banner(r) || '') + wizard("intake", w, [
     { title: t("wizard.intake.file"), body: file }, { title: t("wizard.intake.columns"), body: columns },
     { title: t("wizard.intake.zone"), body: zone }, { title: t("wizard.intake.check"), body: check },
   ], { skip: showZone ? [] : [3], cancel: '<button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + "</button>",
-    finish: '<button class="btn primary" type="submit">' + html(t("intake.load")) + "</button>" }) + "</form>";
+    finish: '<button class="btn primary" type="submit">' + html(t(r.profile_editor ? "profile.save" : "intake.load")) + "</button>" }) + "</form>";
 }
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
@@ -1145,7 +1155,7 @@ async function refreshIntakePreview() {
   let preview;
   try { preview = await api.previewMapping(r.token, r.mapping); }
   catch (error) { preview = { rows: [], error: errorText(error, t("intake.previewFailed")) }; }
-  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
+  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; r.profile_validation = null; render(); }
 }
 
 /** Настройки (19.4): company and sites, thresholds, backup, appearance and the trial mode, each in its own card. */
@@ -2098,7 +2108,7 @@ document.addEventListener("click", async event => {
     control?.focus({ preventScroll: true }); control?.select?.();
     return;
   }
-  if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
+  if (event.target.closest("#intake-cancel")) { setPage(state.intake?.queue_job_id ? "hub" : "imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "coverage") { await checkCoverage(); return; }
   if (action === "cancel-fix") { const row = state.fixRow; state.fixRow = null; fixState.draft.delete(row); fixState.errors.delete(row); render(); return; }
@@ -2123,6 +2133,7 @@ document.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.target, r = state.intake;
     if (!r || form.dataset.pending) return;
+    if (r.profile_editor) { await window.ImportProfiles.save(r, form); return; }
     const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
     const sameContext = contextGuard();
     const current = () => sameContext() && sequence === reloadSequence;
@@ -2253,7 +2264,7 @@ document.addEventListener("change", async event => {
     $("#intake-form")?.setAttribute("data-preview-busy", "true");
     try {
       const review = await api.reviewSheet(r.token, Number(target.value));
-      if (state.intake === r && version === intakePreviewVersion) { state.intake = review; render(); }
+      if (state.intake === r && version === intakePreviewVersion) { state.intake = { ...review, profile_editor: r.profile_editor || null, queue_job_id: r.queue_job_id || null }; render(); }
     } catch (error) {
       $("#intake-form")?.removeAttribute("data-preview-busy");
       if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true);

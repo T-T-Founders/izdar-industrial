@@ -34,7 +34,7 @@ for (const fail of [false, true]) test(`schema 14→15 preserves corrected impor
     assert.ok(!writer.prepare("PRAGMA table_info(imports)").all().some(c => ["input_seal", "source_rows_json"].includes(c.name)));
   }
   const check = async s => {
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 18);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 24);
     assert.equal(s.verifyImport(x.imported.id).status, "verified");
     assert.deepEqual(s.getImport(x.imported.id), before.source);
     assert.deepEqual(s.remediationHistory(x.imported.id), before.events);

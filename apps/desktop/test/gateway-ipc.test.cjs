@@ -88,3 +88,15 @@ test("the renderer refreshes the kept review on the acknowledgement error instea
   assert.match(preload, /reviewGateway: \(token, facilityId\) => invoke\("reviewGateway", token, facilityId\)/);
   assert.match(app, /gateway\\.unverifiedLinksAcknowledgement\/\.test\(String\(error\?\.message \|\| error\)\)\) \{\s*try \{ const refreshed = await api\.reviewGateway\(review\.token, scope\.facility\); if \(current\(\)\) state\.gatewayReview = refreshed; \}/);
 });
+
+test('durable queue reviews use scoped single-use Gateway tokens and refresh the queue CAS after a chain acknowledgement failure',async()=>{
+ const handlers=new Map(),calls=[];let head='first',fail=true;
+ const store={async previewQueue(facility,id){assert.equal(facility,'A');assert.equal(id,'job');return {queue_head:head,queue_job_id:id,filename:'evidence.json'};},async commitQueue(...args){calls.push(args);if(fail){fail=false;head='second';throw Error('gateway.unverifiedLinksAcknowledgement');}return 'saved';}};
+ const review=bindGatewayIpc({handle:(k,v)=>handlers.set(k,v)},fn=>fn,store,async()=>null);
+ const invoke=(name,...args)=>handlers.get('izdar:'+name)(...args),p=await review.reviewQueue({facility_id:'A',id:'job',filename:'evidence.json'});
+ await assert.rejects(invoke('commitGateway',p.token,'B',true,false),/expired/);
+ await assert.rejects(invoke('commitGateway',p.token,'A',true,false),/unverifiedLinksAcknowledgement/);
+ const updated=await invoke('reviewGateway',p.token,'A');assert.equal(updated.queue_head,'second');
+ assert.equal(await invoke('commitGateway',p.token,'A',true,true),'saved');assert.deepEqual(calls,[['A','job','first',true,false],['A','job','second',true,true]]);
+ await assert.rejects(invoke('commitGateway',p.token,'A',true,true),/expired/);
+});

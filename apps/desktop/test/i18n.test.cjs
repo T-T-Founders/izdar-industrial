@@ -14,7 +14,7 @@ function loadI18n() {
 
 test("every UI key used by the renderer exists in ru, kk and en", () => {
   const i18n = loadI18n();
-  const sources = ["app.js", "hse.js", "index.html"].map(f => fs.readFileSync(path.resolve(__dirname, "../ui", f), "utf8")).join("\n");
+  const sources = ["app.js", "hse.js", "data-hub.js", "import-profiles.js", "monitoring.js", "issues.js", "readiness.js", "index.html"].map(f => fs.readFileSync(path.resolve(__dirname, "../ui", f), "utf8")).join("\n");
   const keys = new Set([...sources.matchAll(/\bt\("([a-z]+\.[A-Za-z.]+)"/g), ...sources.matchAll(/data-i18n(?:-aria|-title)?="([^"]+)"/g),
     ...sources.matchAll(/\["(stat\.[a-z]+)"/g), ...sources.matchAll(/(?:label|th|fact)\("([a-z]+\.[A-Za-z]+)"/g)].map(m => m[1]));
   assert.ok(keys.size > 40, "expected to find renderer keys, found " + keys.size);
@@ -112,4 +112,14 @@ test("ru, kk and en dictionaries define the same keys and no signing control is 
   assert.deepEqual(keys("kk"), keys("ru"));
   assert.deepEqual(keys("en"), keys("ru"));
   assert.doesNotMatch(fs.readFileSync(path.resolve(__dirname, "../ui/app.js"), "utf8"), /id="approval-sign"/);
+});
+
+test("readiness workflow labels, outcomes and reason codes exist in RU/KK/EN",()=>{
+ const i18n=loadI18n(),source=fs.readFileSync(path.resolve(__dirname,'../ui/readiness.js'),'utf8');
+ const keys=new Set([...source.matchAll(/\bL\(['"]([^'"]+)['"]/g)].map(m=>'readiness.'+m[1]).filter(k=>!k.endsWith('.')));
+ const dynamic={outcome:['ready','attention','blocked','insufficient'],grade:['blocked','insufficient','attention'],section:['reasons','coverage','observations','issues','sources','bindings','history'],event:['binding','acceptance','draft'],bindingReason:['unknown_time','validation_error','duplicate_observation','unsupported_unit','core_quantity_unsupported','explicit_context_required','catalog_unit_required','core_review_required','method_review_required','already_allocated','core_row_limit']};
+ const engine=fs.readFileSync(path.resolve(__dirname,'../src/readiness-v1.cjs'),'utf8');for(const m of engine.matchAll(/add\(["']([^"']+)["']/g))keys.add('readiness.reason.'+m[1]);
+ for(const [prefix,values]of Object.entries(dynamic))for(const value of values)keys.add('readiness.'+prefix+'.'+value);
+ for(const status of ["new","under_review","awaiting_confirmation","resolved","dismissed"])keys.add("issues.status."+status);for(const quality of ["ok","warning","error"])keys.add("monitor.quality."+quality);
+ assert.ok(keys.size>90);for(const language of i18n.LANGUAGES){i18n.setLanguage(language);for(const key of keys)assert.notEqual(i18n.t(key),key,language+' misses '+key);}
 });

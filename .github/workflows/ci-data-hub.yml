@@ -1,0 +1,88 @@
+name: CI / Data Hub
+
+# Focused development checks, including Draft PRs. No packaging, installers or artifacts.
+# Existing release/package gates are intentionally unchanged.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'apps/desktop/src/**'
+      - 'apps/desktop/ui/**'
+      - 'apps/desktop/test/**'
+      - 'apps/desktop/scripts/smoke-hub.cjs'
+      - 'apps/desktop/scripts/smoke-profiles.cjs'
+      - 'apps/desktop/scripts/smoke-monitoring.cjs'
+      - 'apps/desktop/scripts/smoke-issues.cjs'
+      - 'apps/desktop/scripts/smoke-readiness.cjs'
+      - 'apps/desktop/scripts/bench-readiness.cjs'
+      - 'apps/desktop/scripts/smoke-gateway-hub.cjs'
+      - 'apps/desktop/scripts/gateway-hub-fixture.cjs'
+      - 'apps/desktop/scripts/bench-gateway-hub.cjs'
+      - 'apps/desktop/scripts/acceptance-hub-workflow.cjs'
+      - 'apps/desktop/scripts/acceptance-hub-capacity.cjs'
+      - 'apps/desktop/scripts/manual-hub-windows.cjs'
+      - 'docs/IZDAR_1_2_WINDOWS_ACCEPTANCE.md'
+      - 'docs/IZDAR_1_2_STORAGE_ACCEPTANCE.md'
+      - 'docs/IZDAR_1_2_INTEGRATION_PLAN.md'
+      - 'docs/GATEWAY_INTAKE_HANDOFF.md'
+      - 'docs/IZDAR_1_2_RELEASE_READINESS.md'
+      - 'docs/REPORTING_READINESS.md'
+      - 'docs/ENVIRONMENTAL_ISSUE_REGISTER.md'
+      - 'docs/MEASUREMENT_MONITORING.md'
+      - 'docs/IZDAR_1_2_PROGRESS.md'
+      - 'apps/desktop/scripts/bench-hub.cjs'
+      - '.github/workflows/ci-data-hub.yml'
+      - '.nvmrc'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: data-hub-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  data-hub:
+    name: Data Hub / Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Preserve historical fixture bytes
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/electron
+          key: hub-electron-${{ runner.os }}-${{ hashFiles('apps/desktop/package-lock.json') }}
+      - name: Install pinned Desktop dependencies
+        run: npm --prefix apps/desktop ci --prefer-offline --no-audit --no-fund
+      - name: Queue, paths, schema upgrades, IPC, security and localization
+        working-directory: apps/desktop
+        run: node --test test/gateway*.test.cjs test/hub*.test.cjs test/profiles*.test.cjs test/monitoring*.test.cjs test/issues*.test.cjs test/readiness*.test.cjs test/core*.test.cjs test/rules-engine*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
+      - name: Syntax and frozen migration/archive guards
+        run: |
+          npm --prefix apps/desktop run check
+          python scripts/check-archive-imports.py
+          python scripts/check-migration-manifest.py
+      - name: Real Electron workflow without packaging
+        run: |
+          node apps/desktop/scripts/smoke-hub.cjs
+          node apps/desktop/scripts/smoke-profiles.cjs
+          node apps/desktop/scripts/smoke-monitoring.cjs
+          node apps/desktop/scripts/smoke-issues.cjs
+          node apps/desktop/scripts/smoke-readiness.cjs
+          node apps/desktop/scripts/smoke-gateway-hub.cjs
+      - name: Reproducible 50-file synthetic workload
+        run: node apps/desktop/scripts/bench-hub.cjs
+      - name: Frozen Python Gateway regression suite
+        run: python -m services.gateway.tests.ci_run
+      - name: Complete synthetic Gateway-to-readiness workload
+        run: node apps/desktop/scripts/bench-gateway-hub.cjs
+      - name: Synthetic multi-source reporting-period workload
+        run: node apps/desktop/scripts/bench-readiness.cjs
+      - name: Controlled synthetic Gateway through reviewed Core draft and offline restore
+        run: node apps/desktop/scripts/acceptance-hub-workflow.cjs

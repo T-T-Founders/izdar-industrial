@@ -132,7 +132,10 @@ class CoreStore {
   }
   createCoreFact(input) {
     const v=d.fact(input);
-    return this.store._mutate(()=>{
+    return this.store._mutate(()=>this._createCoreFact(v));
+  }
+  // Internal transaction composition: the public route still owns its normal mutation.
+  _createCoreFact(v) {
       const {source,period}=this.accounting.context(v);this.openPeriod(period.id);
       const catalog=this.head(v.catalog_revision_id,"catalog",source.facility_id);
       if(v.method_revision_id)this.head(v.method_revision_id,"method",source.facility_id);
@@ -170,7 +173,15 @@ class CoreStore {
       const fields=Object.fromEntries(["id","facility_id","source_id","period_id","import_id","row_number","supersedes_id","catalog_revision_id","method_revision_id","actor","created_at"].map(k=>[k,entry[k]]));
       insert(this.db,"core_facts",{...fields,payload_json:JSON.stringify(entry),payload_sha256:a.recordHash(entry)});
       return entry;
-    });
+  }
+  // Used only by the worker-backed readiness transaction after explicit acceptance.
+  // Reuses the exact fact validation and existing accounting engine; no finalized rows change.
+  createReviewedDraft(inputs) {
+    if(!this.db.native?.isTransaction || !Array.isArray(inputs) || !inputs.length || inputs.length>100)d.fail();
+    const facts=inputs.map(input=>this._createCoreFact(d.fact(input)));
+    const scopes=new Map(facts.map(f=>[f.source_id+":"+f.catalog_revision_id,{source_id:f.source_id,period_id:f.period_id,catalog_revision_id:f.catalog_revision_id}]));
+    const runs=[...scopes.values()].map(scope=>this._persistRun(engine.calculate(this.snapshot(scope))));
+    return {facts:facts.map(f=>({id:f.id,import_id:f.import_id,row_number:f.row_number,sha256:a.recordHash(f)})),runs:runs.map(r=>({id:r.id,source_id:r.source_id,period_id:r.period_id,catalog_revision_id:r.catalog_revision_id,output_sha256:r.output_sha256,status:r.result.status,mass:r.result.accounted_mass_display}))};
   }
   snapshot(input,schemaVersion=SNAPSHOT_VERSION) {
     if(!SNAPSHOT_VERSIONS.includes(schemaVersion))d.fail("integrityMismatch");
@@ -229,10 +240,13 @@ class CoreStore {
   async calculateCore(input) {
     const v=d.scope(input);this.head(v.catalog_revision_id,"catalog",this.accounting.context(v).source.facility_id);
     const result=await require("./core-worker.cjs").runCore(this.store.path,v);
-    const {source,period}=result.input_manifest;
-    const entry={...stamp(),facility_id:source.facility_id,source_id:source.id,period_id:period.id,catalog_revision_id:v.catalog_revision_id,
+    return this.store._mutate(()=>this._persistRun(result));
+  }
+  _persistRun(result) {
+    const {source,period,catalog}=result.input_manifest;
+    const entry={...stamp(),facility_id:source.facility_id,source_id:source.id,period_id:period.id,catalog_revision_id:catalog.id,
       algorithm_version:engine.VERSION,parameter_sha256:result.parameter_sha256,input_sha256:result.input_sha256,output_sha256:a.recordHash(result),result_json:JSON.stringify(result)};
-    await this.store._mutate(()=>insert(this.db,"core_runs",entry));
+    insert(this.db,"core_runs",entry);
     return {...entry,result_json:undefined,result};
   }
   getCoreRun(runId) { return require("./core-worker.cjs").runCore(this.store.path,d.id(runId),"replay"); }

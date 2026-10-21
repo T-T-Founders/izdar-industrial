@@ -13,6 +13,7 @@ let mainWindow = null;
 let localStore = null;
 // Imports, corrections, previews and full verification (import-worker.cjs); created with the store.
 let importWorker = null;
+let intakeHub = null;
 // `--demo` opens a separate synthetic demo database; plant data is never touched.
 const DEMO = process.argv.includes("--demo");
 const { isMicrosoftStore, storeProfile } = require("./distribution.cjs");
@@ -93,6 +94,12 @@ function runtimeConfig() {
 function bindDesktopApi() {
   const { ImportWorker } = require("./import-worker.cjs");
   importWorker = new ImportWorker(localStore, { username: DEMO ? require("node:os").userInfo().username : null });
+  const { IntakeHub } = require("./intake-hub.cjs");
+  intakeHub = new IntakeHub(localStore, importWorker, { isProtected: candidate => {
+    const relative = path.relative(path.resolve(__dirname, ".."), candidate);
+    return localStore.isInsideDataFolder(candidate) || relative === "" || (!path.isAbsolute(relative) && relative !== ".." && !relative.startsWith(".." + path.sep));
+  } });
+  intakeHub.start().catch(() => { intakeHub.globalError = "hub.integrityMismatch"; console.error("IZDAR: intake queue recovery failed"); });
   // The import in progress, as the renderer polls it (the preload never subscribes to pushed messages).
   let progress = { running: false, stage: null, rows: null };
   const tracked = async (operation, args) => {
@@ -107,8 +114,10 @@ function bindDesktopApi() {
     _facilityForIntake: facilityId => localStore._facilityForIntake(facilityId),
     previewGateway: (facilityId, bytes) => importWorker.run("previewGateway", [facilityId, bytes]),
     importGateway: (...args) => tracked("importGateway", args),
+    previewQueue:(...args)=>importWorker.run("hub.gatewayPreview",args),
+    commitQueue:(...args)=>tracked("hub.commitGateway",args),
   };
-  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, gatewayStore, async () => {
+  const gatewayReview = require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, gatewayStore, async () => {
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "IZDAR — Gateway evidence / Пакет шлюза",
       properties: ["openFile"], filters: [{ name: "IZDAR gateway JSON", extensions: ["json"] }],
@@ -230,9 +239,16 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:importIndex", guarded(facilityId => localStore.importIndex(facilityId)));
   ipcMain.handle("izdar:homeSummary", guarded((facilityId, periodId) => localStore.homeSummary(facilityId, periodId)));
   ipcMain.handle("izdar:readingHistory", guarded((importId, rows) => localStore.readingHistory(importId, rows)));
+  require("./monitoring-ipc.cjs").bindMonitoringIpc(ipcMain, guardedVariadic, importWorker);
+  require("./issues-ipc.cjs").bindIssuesIpc(ipcMain, guardedVariadic, importWorker);
+  require("./readiness-ipc.cjs").bindReadinessIpc(ipcMain, guardedVariadic, importWorker);
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
-  const reviewOf = async (token, entry, sheet = null) => ({ token, ...await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, sheet]) });
+  const reviewOf = async (token, entry, sheet = null) => {
+    const review = await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, sheet, { skipProfiles: Boolean(entry.profileEditor) }]);
+    entry.profileRevisionId = review.profile_recognition.revision_id;
+    return { token, ...review, queue_job_id: entry.jobId || null, profile_editor: entry.profileEditor || null };
+  };
   let picking = false;
   ipcMain.handle("izdar:pickImport", guarded(async facilityId => {
     localStore._facilityForIntake(facilityId);
@@ -256,7 +272,7 @@ function bindDesktopApi() {
     pending.clear();
     const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
     const review = await reviewOf(randomUUID(), entry);
-    if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping]) };
+    if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping, { profileRevisionId: entry.profileRevisionId, profileMode: "automatic" }]) };
     pending.clear(); pending.set(review.token, entry);
     return { review };
   }
@@ -284,11 +300,46 @@ function bindDesktopApi() {
   }));
   ipcMain.handle("izdar:commitImport", guarded(async (token, mapping) => {
     const entry = pendingEntry(token);
-    const imported = await tracked("importMapped", [entry.facilityId, entry.filename, entry.bytes, mapping]);
+    if (entry.profileEditor) throw Error("profile.invalidRequest");
+    let imported;
+    if (entry.jobId) {
+      const result = await tracked("hub.commit", [entry.jobId, mapping, entry.profileRevisionId]);
+      if (!result.import_id) throw Error(localStore.hub.job(entry.jobId, entry.facilityId).reason);
+      imported = await importWorker.run("getImport", [result.import_id]);
+    } else imported = await tracked("importMapped", [entry.facilityId, entry.filename, entry.bytes, mapping, { profileRevisionId: entry.profileRevisionId }]);
     pending.delete(token);
     return imported;
   }));
   ipcMain.handle("izdar:cancelImport", guarded(token => { pending.delete(token); return true; }));
+  require("./hub-ipc.cjs").bindHubIpc(ipcMain, guardedVariadic, intakeHub, {
+    pick: async () => {
+      const selected = await dialog.showOpenDialog(mainWindow, { title: "IZDAR — approve local intake folder", properties: ["openDirectory"] });
+      return selected.canceled ? null : selected.filePaths[0] || null;
+    },
+    review: async job => {
+      if(job.protocol==="gateway-evidence-v1")return gatewayReview.reviewQueue(job);
+      const entry = { facilityId: job.facility_id, filename: job.filename, bytes: job.source_bytes, jobId: job.id, expires: Date.now() + 300000 };
+      const review = await reviewOf(randomUUID(), entry);
+      pending.clear(); pending.set(review.token, entry); return review;
+    },
+  });
+  require("./profile-ipc.cjs").bindProfileIpc(ipcMain, guardedVariadic, localStore, importWorker, {
+    entry: pendingEntry, release: token => pending.delete(token),
+    open: async (job, profile) => {
+      const editor = { profile_id: profile?.profile_id || null, expected: profile?.id || null,
+        name: profile?.name || "", filename_prefix: profile?.filename_prefix || "", enabled: Boolean(profile?.enabled), reason: "" };
+      const entry = { facilityId: job.facility_id, filename: job.filename, bytes: job.source_bytes, jobId: job.id, profileEditor: editor, expires: Date.now() + 300000 };
+      const token = randomUUID(), review = { token,
+        ...await importWorker.run("profiles.preview", [entry.facilityId, entry.jobId, profile?.profile_id || null]),
+        queue_job_id: job.id, profile_editor: editor };
+      pending.clear(); pending.set(token,entry); return review;
+    },
+    apply: async (token, entry, revision) => {
+      const review = await importWorker.run("previewIntake", [entry.facilityId, entry.filename, entry.bytes, null, { selected: revision }]);
+      entry.profileRevisionId = review.profile_recognition.revision_id;
+      return { token, ...review, queue_job_id: entry.jobId || null };
+    },
+  });
   ipcMain.handle("izdar:exportPek", guarded(async (id,format) => {
     if(!["xlsx","csv"].includes(format))throw new Error("Неверный формат экспорта");
     const artifact=localStore.exportPek(id,format);
@@ -412,7 +463,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("before-quit", event => {
     if (closing || !localStore) return;
     closing = true; event.preventDefault();
-    Promise.resolve(importWorker?.close()).catch(() => {}).then(() => localStore.close()).catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
+    Promise.resolve(intakeHub?.stop()).catch(() => {}).then(() => importWorker?.close()).catch(() => {}).then(() => localStore.close()).catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
   });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }
