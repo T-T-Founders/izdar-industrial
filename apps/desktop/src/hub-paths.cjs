@@ -36,7 +36,7 @@ async function verifyDirectory(folder, options = {}) {
   return approved;
 }
 function childPath(folder, name) {
-  if (typeof name !== 'string' || !name || name.length > 240 || /[\\/:\x00-\x1f]/.test(name) || !/\.(csv|xlsx)$/i.test(name)) throw Error('hub.unsafePath');
+  if (typeof name !== 'string' || !name || name.length > 240 || /[\\/:\x00-\x1f]/.test(name) || !(folder.protocol==='gateway-evidence-v1'?/\.json$/i:/\.(csv|xlsx)$/i).test(name)) throw Error('hub.unsafePath');
   return path.join(folder.path, name);
 }
 async function inspectFile(folder, name, options = {}) {

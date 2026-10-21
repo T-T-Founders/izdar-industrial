@@ -179,3 +179,13 @@ Slice 5 adds [Reporting readiness and controlled Core bindings](REPORTING_READIN
 explicit reporting scope, immutable readiness snapshots, separate proposal/acceptance/
 confirmed draft steps and existing Core calculations. Point observations never
 implicitly become interval emissions; technical readiness is not legal compliance.
+
+## Gateway evidence folders (Slice 6)
+
+**Approve Gateway evidence folder** creates a separate facility-scoped permission
+for canonical JSON packages, not arbitrary JSON or an extension of old CSV/XLSX
+permissions. Every captured page requires existing Gateway review, including
+synthetic/link acknowledgements where required. Immutable receipts bind the
+review, original SHA, source identity and completed import; exact links do not
+add observations. See [the handoff contract](GATEWAY_INTAKE_HANDOFF.md) and
+[all-six-slice stabilization checklist](IZDAR_1_2_RELEASE_READINESS.md).

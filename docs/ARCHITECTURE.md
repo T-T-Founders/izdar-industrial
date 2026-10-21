@@ -161,3 +161,17 @@ reviewed Core context, compatible original units, semantic evidence, acceptance
 and separate draft confirmation. Core's existing fact validator, manifest v3 and
 `industrial-accounting-v2` run in one transaction with the receipt. No finalized
 record changes. See [contracts, limitations and retention](REPORTING_READINESS.md).
+
+### IZDAR 1.2 controlled Gateway handoff (Slice 6)
+
+Separately approved local Gateway folders feed the existing durable Hub queue.
+Only exact canonical packages accepted by frozen `gateway-evidence-v1` are
+captured; all wait for explicit existing Gateway review. SQLite 24 adds immutable
+folder permissions and review receipts, leaving schemas 1–23 unchanged. The
+existing worker/converter/import transaction preserves JSON and canonical CSV;
+import/source/completion/receipt commit atomically. Historical anchors, overlaps,
+quality, quantity and acknowledgements are rechecked under serialization. Exact
+links add no measurements. Monitoring/issues/readiness reuse saved imports;
+no automatic Core facts, equipment access, Python execution or submission.
+See [handoff contract](GATEWAY_INTAKE_HANDOFF.md) and
+[stabilization gates](IZDAR_1_2_RELEASE_READINESS.md).

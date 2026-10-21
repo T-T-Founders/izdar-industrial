@@ -3,6 +3,8 @@ const { randomUUID } = require('node:crypto');
 const os = require('node:os');
 const { canonicalJson, sha256Hex } = require('./rules/canonical.cjs');
 const { userFacing } = require('./security.cjs');
+const handoff = require('./gateway-handoff.cjs');
+const gatewayVerify = bytes => require('./gateway-evidence-v1.cjs').readSource(bytes);
 const GENESIS = '0'.repeat(64);
 const LIMITS = Object.freeze({ events: 1000, folders: 16, active: 100, jobs: 10000, bytes: 256 * 1024 * 1024, fileBytes: 2097152 });
 const now = () => new Date().toISOString();
@@ -41,13 +43,14 @@ class HubStore {
     if (!row || facilityId && row.facility_id !== facilityId) throw Error('hub.notFound');
     const { config_hash, ...body } = row;
     if (digest(body, 'hub-folder-v1') !== config_hash) throw Error('hub.integrityMismatch');
-    return { ...row, state: this._verifyEvents('folder', id).state };
+    return { ...row, protocol: handoff.protocol(this,row), state: this._verifyEvents('folder', id).state };
   }
   folders(facilityId = null) {
     if (facilityId) this.facility(facilityId);
     return this.db.all('SELECT id FROM hub_folders x WHERE ' + folderState + "<>'removed'" + (facilityId ? ' AND facility_id=?' : '') + ' ORDER BY created_at,id', facilityId ? [facilityId] : []).map(r => this.folder(r.id));
   }
-  async addFolder(facilityId, approved) {
+  async addFolder(facilityId, approved, protocol = "tabular") {
+    if(!["tabular",handoff.PROTOCOL].includes(protocol))throw Error("hub.invalidRequest");
     this.facility(facilityId);
     return this.store._mutate(() => {
       const folders = this.folders();
@@ -57,6 +60,7 @@ class HubStore {
       const row = { ...body, config_hash: digest(body, 'hub-folder-v1') }, keys = Object.keys(row);
       this.db.run(`INSERT INTO hub_folders(${keys.join(',')}) VALUES(${keys.map(() => '?').join(',')})`, keys.map(k => row[k]));
       this._append('folder', row.id, 'active', 'approved_local_folder');
+      if(protocol===handoff.PROTOCOL)handoff.approve(this,row);
       return this.folder(row.id);
     });
   }
@@ -79,11 +83,14 @@ class HubStore {
     return { ...used, limits: LIMITS };
   }
   async enqueue(folderId, filename, bytes, fingerprint) {
-    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > LIMITS.fileBytes || typeof filename !== 'string' || filename.length > 240 || /[\\/:\x00-\x1f]/.test(filename) || !/\.(csv|xlsx)$/i.test(filename)) throw Error('hub.invalidRequest');
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > LIMITS.fileBytes || typeof filename !== 'string' || filename.length > 240 || /[\\/:\x00-\x1f]/.test(filename) || !/\.(csv|xlsx|json)$/i.test(filename)) throw Error('hub.invalidRequest');
     const sha = sha256Hex(bytes);
     return this.store._mutate(() => {
       const folder = this.folder(folderId);
       if (folder.state !== 'active') return null;
+      const isGateway=folder.protocol===handoff.PROTOCOL;
+      if(isGateway?!/\.json$/i.test(filename):!/\.(csv|xlsx)$/i.test(filename))throw Error('hub.invalidRequest');
+      if(isGateway)gatewayVerify(bytes);
       const prior = one(this.db, 'SELECT id FROM hub_jobs WHERE folder_id=? AND filename=? AND sha256=?', [folderId, filename, sha]);
       if (prior) return { id: prior.id, known: true };
       const used = this.capacity();
@@ -93,7 +100,7 @@ class HubStore {
         source_bytes: bytes, kind: changed ? 'changed_source' : 'new_source', created_at: now(), actor: actor() };
       const row = { ...body, input_hash: digest(Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'source_bytes')), 'hub-job-v1') }, keys = Object.keys(row);
       this.db.run(`INSERT INTO hub_jobs(${keys.join(',')}) VALUES(${keys.map(() => '?').join(',')})`, keys.map(k => row[k]));
-      this._append('job', row.id, changed ? 'needs_review' : 'pending', changed ? 'hub.changedSource' : 'captured');
+      this._append('job', row.id, changed || isGateway ? 'needs_review' : 'pending', changed ? 'hub.changedSource' : isGateway ? 'hub.gatewayReview' : 'captured');
       return { id: row.id, known: false };
     });
   }
@@ -104,7 +111,9 @@ class HubStore {
     if (digest(body, 'hub-job-v1') !== input_hash || this.folder(row.folder_id).facility_id !== row.facility_id) throw Error('hub.integrityMismatch');
     const event = this._verifyEvents('job', id);
     if (source) { row.source_bytes = Buffer.from(row.source_bytes); if (sha256Hex(row.source_bytes) !== row.sha256) throw Error('hub.integrityMismatch'); }
-    return { ...row, state: event.state, reason: event.reason, import_id: event.import_id };
+    const result={ ...row, protocol:this.folder(row.folder_id).protocol, state: event.state, reason: event.reason, import_id: event.import_id };
+    if(result.protocol===handoff.PROTOCOL&&result.state==='completed')result.gateway_receipt=handoff.verifyReceipt(this,result);
+    return result;
   }
   list(facilityId, page = 0) {
     this.facility(facilityId);
@@ -150,6 +159,7 @@ class HubStore {
       this._append('job', id, 'processing', confirmed ? 'operator_confirmed_mapping' : 'automatic_intake');
     });
     try {
+      if(job.protocol===handoff.PROTOCOL){await this.store._mutate(()=>this._append('job',id,'needs_review','hub.gatewayReview'));return {id,state:'needs_review'};}
       const duplicate = one(this.db, 'SELECT id FROM imports WHERE facility_id=? AND sha256=?', [job.facility_id, job.sha256]);
       if (duplicate) return await this.store._mutate(() => {
         const report = this.store.getImport(duplicate.id);
@@ -178,6 +188,9 @@ class HubStore {
   async interrupted(id) {
     return this.store._mutate(() => { if (this.job(id).state === 'processing') this._append('job', id, 'failed', 'hub.processingFailed'); });
   }
+  gatewayCapture(folderId,filename,bytes,fingerprint){return this.enqueue(folderId,filename,bytes,fingerprint);}
+  gatewayPreview(facility,id){return handoff.preview(this,facility,id);}
+  commitGateway(...args){return handoff.commit(this,...args);}
   commit(id, mapping, profileRevisionId = null) { return this.process(id, mapping, true, profileRevisionId); }
 }
 module.exports = { HubStore, LIMITS, digest, GENESIS };

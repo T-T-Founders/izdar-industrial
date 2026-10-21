@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld("izdar", Object.freeze({
   monitorHistory: (facility, stream) => invoke("monitorHistory", facility, stream),
   hubStatus: (facilityId, page) => invoke("hubStatus", facilityId, page),
   hubPickFolder: facilityId => invoke("hubPickFolder", facilityId),
+  hubPickGatewayFolder: facilityId => invoke("hubPickGatewayFolder", facilityId),
   hubSetFolder: (facilityId, id, state) => invoke("hubSetFolder", facilityId, id, state),
   hubJobAction: (facilityId, id, action) => invoke("hubJobAction", facilityId, id, action),
   hubReviewJob: (facilityId, id) => invoke("hubReviewJob", facilityId, id),

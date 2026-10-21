@@ -14,6 +14,12 @@ function bindHubIpc(ipcMain, guarded, hub, { pick, review }) {
     try { const selected = await pick(); return selected ? await hub.addFolder(facility, selected) : null; }
     finally { picking = false; }
   });
+  handle('hubPickGatewayFolder',1,async facility=>{
+    need(uuid(facility));hub.store.hub.facility(facility);
+    if(picking)throw Error('hub.busy');picking=true;
+    try{const selected=await pick();return selected?await hub.addFolder(facility,selected,'gateway-evidence-v1'):null;}
+    finally{picking=false;}
+  });
   handle('hubSetFolder', 3, (facility, id, state) => { need(uuid(facility) && uuid(id) && ['active', 'paused', 'removed'].includes(state)); return hub.setFolder(facility, id, state); });
   handle('hubJobAction', 3, (facility, id, action) => { need(uuid(facility) && uuid(id) && ['retry', 'cancel'].includes(action)); return hub.store.hub.transition(facility, id, action === 'retry' ? 'pending' : 'cancelled'); });
   handle('hubReviewJob', 2, (facility, id) => { need(uuid(facility) && uuid(id)); const job = hub.store.hub.job(id, facility, true); need(job.state === 'needs_review'); return review(job); });

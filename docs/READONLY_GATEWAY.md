@@ -196,3 +196,12 @@ root is explicitly labelled as declared, since intervening entries may belong
 to other runs/pages. No digital signature, regulator submission, automatic Core
 fact binding or background service is enabled. See
 [Stage 6b progress](progress/STAGE6_GATEWAY_DESKTOP.md).
+
+## IZDAR 1.2 durable local handoff
+
+Desktop can explicitly approve a dedicated facility Gateway folder. Canonical
+JSON pages are bounded, verified with the existing frozen reader and captured
+in the durable intake queue; every page still requires manual Gateway review.
+No Gateway executable/collector, listener or equipment connection is started.
+Import and its immutable queue review receipt commit atomically, with original
+bytes and hashes preserved. See [the complete contract](GATEWAY_INTAKE_HANDOFF.md).

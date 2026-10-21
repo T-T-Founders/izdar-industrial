@@ -40,7 +40,7 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 23;
+const SCHEMA_VERSION = 24;
 const {ReadinessStore}=require("./readiness-store.cjs");
 const {migrateReadiness,verifyReadiness}=require("./readiness-schema-v23.cjs");
 const { IssuesStore } = require("./issues-store.cjs");
@@ -525,6 +525,7 @@ class LocalStore {
     try { verifyIssues(db); } catch (error) { db.close(); throw error; }
     if (version < 23) { try { migrateReadiness(db); } catch (error) { db.close(); throw error; } }
     try { verifyReadiness(db); } catch (error) { db.close(); throw error; }
+    try { const handoff=require("./gateway-handoff-schema-v24.cjs"); if(version<24)handoff.migrate(db);handoff.verify(db); } catch(error){db.close();throw error;}
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -1147,23 +1148,36 @@ class LocalStore {
   previewGateway(facilityId, bytes) {
     return this._gatewayReview(facilityId, bytes);
   }
-  async importGateway(facilityId, filename, originalBytes, allowSynthetic, acceptUnverifiedLinks = false) {
+  async importGateway(facilityId, filename, originalBytes, allowSynthetic, acceptUnverifiedLinks = false, options = {}) {
     checkedFilename(filename);
     // Detach caller-owned bytes before waiting for the serialized write.
     const bytes = Buffer.from(originalBytes), source = gateway.readSource(bytes);
     const mapping = { allow_synthetic: allowSynthetic };
     return this._mutate(() => {
       const facility = this._facilityForIntake(facilityId);
+      if(options.queueJobId){
+        this.hub.assertProcessing(options.queueJobId,facilityId,createHash("sha256").update(bytes).digest("hex"));
+        const job=this.hub.job(options.queueJobId,facilityId);
+        if(job.protocol!==gateway.VERSION)throw Error("hub.integrityMismatch");
+        if(this.hub.folder(job.folder_id).state!=="active")throw Error("hub.folderPaused");
+        require("./gateway-handoff.cjs").verifyHistory(this,facilityId);
+      }
       const canonical = gateway.convert(source, mapping, facility.code);
       const refused = canonicalProfileError(canonical);
       if (refused) throw new Error(refused);
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       const createdAt = now(), sha256 = createHash("sha256").update(bytes).digest("hex");
-      if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw Error("gateway.duplicate");
-      // Read history inside the serialized write: a racing page cannot slip past.
-      const chain = this._gatewayAssess(facilityId, source);
+      const exact=selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256]);
+      if(exact && !options.queueJobId)throw Error("gateway.duplicate");
+      const chain = this._gatewayAssess(facilityId, source, options.queueJobId ? exact?.id || null : null);
       if (chain.blockers.length) throw Error(chain.blockers[0]);
       if (gatewayChain.needsAcknowledgement(chain) && acceptUnverifiedLinks !== true) throw Error("gateway.unverifiedLinksAcknowledgement");
+      if(exact){
+        const report=this.getImport(exact.id);
+        if(report.integrity.status!=="verified"||report.dataset.source_format!=="gateway-json")throw Error("hub.integrityMismatch");
+        this.hub.complete(options.queueJobId,exact.id,"hub.exactDuplicate");require("./gateway-handoff.cjs").receipt(this.hub,options.queueJobId,exact.id,source,allowSynthetic,acceptUnverifiedLinks);return report;
+      }
+      // History/acknowledgements were checked inside this serialized transaction, including exact links.
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
       // Overlapping pages (even rewrapped under a later chain anchor) must never
       // enter accounting twice. Include rejected/remediated historical records.
@@ -1182,6 +1196,7 @@ class LocalStore {
         canonical_csv: canonical, canonical_sha256: createHash("sha256").update(canonical).digest("hex"),
         source_format: "gateway-json", conversion_version: gateway.VERSION, contract_snapshot_json: JSON.stringify(CONTRACT),
         contract_sha256: contractHash(CONTRACT), intake_mapping_json: JSON.stringify(mapping), screening_options_json: JSON.stringify(screening) });
+      if(options.queueJobId){this.hub.complete(options.queueJobId,id,"hub.gatewayImported");require("./gateway-handoff.cjs").receipt(this.hub,options.queueJobId,id,source,allowSynthetic,acceptUnverifiedLinks);}
       this._stage("verifying");
       return this.getImport(id);
     });

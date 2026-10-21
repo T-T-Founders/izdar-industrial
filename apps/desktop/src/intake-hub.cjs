@@ -19,8 +19,8 @@ class IntakeHub {
     for (const cursor of this.cursors.values()) await cursor.close().catch(() => {});
     this.cursors.clear(); this.observed.clear();
   }
-  async addFolder(facilityId, selected) {
-    return this.store.hub.addFolder(facilityId, await paths.approveDirectory(selected, this.options));
+  async addFolder(facilityId, selected, protocol = "tabular") {
+    return this.store.hub.addFolder(facilityId, await paths.approveDirectory(selected, this.options), protocol);
   }
   async setFolder(facilityId, id, status) {
     const folder = this.store.hub.folder(id, facilityId);
@@ -43,7 +43,7 @@ class IntakeHub {
         for (const id of this.observed.keys()) if (!activeIds.has(id)) { this.observed.delete(id); this.errors.delete(id); }
         for (const folder of folders.filter(f => f.state === 'active')) {
           try { await this.scan(folder); }
-          catch (error) { this.errors.set(folder.id, /^hub\./.test(error.message) ? error.message : 'hub.folderUnavailable'); await this.cursors.get(folder.id)?.close().catch(() => {}); this.cursors.delete(folder.id); }
+          catch (error) { this.errors.set(folder.id, /^(hub|gateway)\./.test(error.message) ? error.message : 'hub.folderUnavailable'); await this.cursors.get(folder.id)?.close().catch(() => {}); this.cursors.delete(folder.id); }
         }
         for (let i = 0; i < 4 && !this.stopped; i++) {
           const id = this.store.hub.next();
@@ -67,7 +67,7 @@ class IntakeHub {
     for (let i = 0; i < 64 && !this.stopped; i++) {
       const entry = await cursor.read();
       if (!entry) { await cursor.close(); this.cursors.delete(folder.id); break; }
-      if (!/\.(csv|xlsx)$/i.test(entry.name)) continue;
+      if (!(folder.protocol==='gateway-evidence-v1'?/\.json$/i:/\.(csv|xlsx)$/i).test(entry.name)) continue;
       try {
         const checked = await paths.inspectFile(folder, entry.name, this.options);
         if (this.store.hub.seen(folder.id, entry.name, checked.fingerprint)) { candidates.delete(entry.name); continue; }
@@ -89,11 +89,11 @@ class IntakeHub {
           this.errors.set(folder.id, 'hub.capacity'); break;
         }
         const bytes = await paths.readSnapshot(folder, entry.name, seen.fingerprint, this.options);
-        const queued = await this.store.hub.enqueue(folder.id, entry.name, bytes, seen.fingerprint);
+        const queued = folder.protocol==='gateway-evidence-v1' ? await this.worker.run('hub.gatewayCapture',[folder.id,entry.name,bytes,seen.fingerprint]) : await this.store.hub.enqueue(folder.id, entry.name, bytes, seen.fingerprint);
         if (queued) seen.done = true;
       } catch (error) {
         if (error.code === 'ENOENT' || error.message === 'hub.fileIncomplete') { candidates.delete(entry.name); continue; }
-        this.errors.set(folder.id, /^hub\./.test(error.message) ? error.message : 'hub.folderUnavailable');
+        this.errors.set(folder.id, /^(hub|gateway)\./.test(error.message) ? error.message : 'hub.folderUnavailable');
       }
     }
   }

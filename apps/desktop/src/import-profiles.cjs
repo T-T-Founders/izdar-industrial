@@ -131,7 +131,13 @@ class ImportProfiles {
     if (!Array.isArray(ids) || ids.length > 25) throw Error('profile.invalidRequest');
     return ids.map(id => {
       const job = this.store.hub.job(id, facility);
-      return { ...job, profile_use: job.import_id ? this.use(facility, job.import_id) : null };
+      let gateway_summary=null;
+      if(job.protocol==='gateway-evidence-v1'){
+        const gateway=require('./gateway-evidence-v1.cjs');
+        const inspected=gateway.inspect(gateway.readSource(this.store.hub.job(id,facility,true).source_bytes),this.store._facilityForIntake(facility).code);
+        gateway_summary={synthetic:inspected.synthetic,run_id:inspected.run_id,sample_count:inspected.sample_count,blockers:inspected.blockers};
+      }
+      return { ...job, gateway_summary, profile_use: job.import_id ? this.use(facility, job.import_id) : null };
     });
   }
   use(facility, importId) {

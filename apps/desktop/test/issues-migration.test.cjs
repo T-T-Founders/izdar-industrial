@@ -41,7 +41,7 @@ test("21 to 22 preserves import bytes, correction ledger and existing monitoring
   s.db.run("PRAGMA user_version=21");
   await s.close();
   s = await LocalStore.open(dir);
-  assert.equal(s.db.all("PRAGMA user_version")[0].user_version, 23);
+  assert.equal(s.db.all("PRAGMA user_version")[0].user_version, 24);
   assert.deepEqual(s.getImport(report.id), before.report);
   assert.deepEqual(s.monitor.history(f.id, key), before.settings);
   assert.deepEqual(s.auditTrail(f.id), before.audit);

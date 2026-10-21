@@ -44,7 +44,7 @@ test("22 to 23 preserves populated issue decisions, original source hashes and c
   s.db.run("PRAGMA user_version=22");
   await s.close();
   s = await LocalStore.open(dir);
-  assert.equal(s.db.all("PRAGMA user_version")[0].user_version, 23);
+  assert.equal(s.db.all("PRAGMA user_version")[0].user_version, 24);
   assert.deepEqual(s.getImport(r.id), before.report);
   assert.deepEqual(s.auditTrail(f.id), before.audit);
   assert.deepEqual(

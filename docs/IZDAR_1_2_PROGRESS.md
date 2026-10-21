@@ -392,3 +392,99 @@ source identity, mapping provenance, review gates and recovery. Reuse existing
 manual Gateway preview/import and acquisition contracts; do not imply hardware
 acceptance, live automatic acquisition, automatic Core binding or regulatory
 submission. This handoff is not implemented by Slice 5.
+
+## 2026-10-21 — Slice 6: controlled offline Gateway-to-Intake handoff
+
+Continues `feat/industrial-data-hub` / Draft PR #93 from `dd7994c`. The final
+planned functional slice adds a separate native **Approve Gateway evidence
+folder** action, scoped to one facility. Old CSV/XLSX approvals are unchanged.
+Stable, bounded canonical JSON packages pass the existing frozen
+`gateway-evidence-v1` reader before queue capture. Arbitrary/noncanonical/corrupt
+JSON is refused visibly without modifying producer files. No Python/collector,
+network listener, equipment command, Desktop/API sync or service is introduced.
+
+Every admitted package waits for explicit review in the existing Gateway screen.
+The queue identifies synthetic/device evidence and known quality/quantity
+blockers. Review shows immutable run/profile/source/package SHA, anchors/page
+metadata, original sample quality and identity-preserving source codes. Core
+source matches are explicit; unassigned codes remain measurement-only, with no
+invented catalog mapping. Synthetic and unwitnessed-link acknowledgements retain
+the existing contract. Non-mass quantities, failed samples, foreign facilities,
+missing previous pages, hard chain failures and overlapping observations cannot
+be committed. A stored package never witnesses its own uncertain chain links.
+
+Additive SQLite **24** stores immutable Gateway-folder permissions and review
+receipts. Original JSON bytes/SHA, quality codes and page identity remain in the
+queue/import; the unchanged converter creates the separate canonical CSV for
+validation/remediation/replay. A serialized commit rechecks queue head, approval,
+source integrity and existing import history. Import/source/completed-event/
+review-receipt persistence is atomic. Failed attempts return to explicit review;
+crash recovery cannot auto-import Gateway jobs. Exact-byte links add no import or
+measurements; changed bytes create separate review evidence, never replacement.
+Receipts retain acknowledgement flags, source identity, verifier and chain state.
+
+Accepted observations use existing monitoring, issue scans and reporting
+readiness contracts. No automatic Core facts or accounting decisions are created.
+The complete synthetic pipeline explicitly uses the existing Core workflow only
+as a separately requested reference calculation and confirms duplicate queue links
+do not change that saved result. Correction uses the existing append-only ledger.
+
+Verification (pinned Node **22.20.0**, Linux):
+
+- Full Desktop regression: **940/940 passed**, zero failures/skips; focused Gateway
+  and schema coverage includes canonical admission, corrupt JSON, foreign scope,
+  sample/quantity blockers, source mapping, page order/overlap, exact links,
+  changed packages, stale heads, required link acknowledgements, crash/recovery,
+  late rollback, immutable receipts and preserved correction/source history.
+- Historical schemas **1–23** upgrade to 24. Schema-23 fixture bytes are generated
+  by their own `dd7994c` code. Populated readiness snapshots, old folder permissions,
+  original hashes and correction ledgers survive; DDL failure rolls back.
+- Python Gateway **54 tests passed** using `python -m services.gateway.tests.ci_run`.
+  The stdlib `.pyz` is built only into disposable QA directories; no Desktop
+  installer, build artifact publication or application version change occurs.
+- All six Hub/profile/monitoring/issues/readiness/Gateway-handoff real Electron
+  workflows pass; existing standalone Gateway smoke also passes. The new path
+  exercises actual packaged Python → canonical JSON → native folder approval →
+  durable queue → explicit review → saved import → monitoring/readiness, with
+  RU/KK/EN, keyboard focus, 200% zoom, original SHA/audit and site isolation.
+- Syntax/security/IPC/localization, **59-file** replay archive closure, **12** frozen
+  Alembic revisions and cross-engine validator/converter parity pass. Frozen
+  Gateway implementation hashes are checked by its tests and `.pyz` builder.
+- Complete handoff benchmark: **8 sources, 3 pages, 480 measurements, 1 exact link**;
+  packaged export 692.6 ms, capture/review/commit 390.5 ms, complete pipeline
+  2024.6 ms, sampled peak process RSS 164.0 MiB, main-loop p99 32.42 ms.
+  Reporting readiness correctly remains Attention Required for the configured
+  internal quality screen; source replay and the saved Core reference are intact.
+  The 50-file/1600-observation intake and 8-source/1344-observation reporting
+  workloads also pass. These are synthetic Linux observations, not target-hardware
+  capacity guarantees or native Windows acceptance.
+
+Efficient `Data Hub / Linux` CI now includes Gateway queue/migration/IPC tests,
+Python regression, the packaged-producer Electron workflow and complete pipeline
+benchmark. Exact final-commit CI is recorded in Draft PR #93. Existing installer,
+release, Gateway and API workflows remain unchanged.
+
+Integration checks preserve #91 `9f8f5a3` and #92 `cc18209`. Known conflicts remain
+#91 `src/security.cjs` / `ui/i18n.js`, #92 `src/security.cjs`; combine additive
+allowlists/catalogs and repeat shared UI acceptance when integration is authorized.
+No branch was merged or published. Current main and isolated combined-tree
+compatibility evidence are recorded with final verification below.
+
+All six planned functional slices are implemented for review. See the
+[comprehensive technical review and release-readiness checklist](IZDAR_1_2_RELEASE_READINESS.md)
+and [Gateway handoff contract](GATEWAY_INTAKE_HANDOFF.md). Remaining gates are native
+Windows/local-disk behavior, capacity/disk-full/restore acceptance, enterprise
+retention and independent evidence anchors, cross-PR runtime integration,
+independent human review and any real-device/legal certification. Queue budgets
+and immutable history remain unchanged; no purge or false compliance claim.
+**Next work: stabilization and acceptance; no further feature expansion or release
+is authorized by this slice.**
+
+Final Slice 6 compatibility receipt: main remains `1409b9b`; nonmutating
+`merge-tree` combines it without textual conflicts. In a disposable combined tree,
+**139 focused Gateway/Hub/profile/monitoring/issues/readiness/cache/QA/localization
+tests and the actual packaged-Python Gateway Electron handoff pass**. #91/#92 retain
+the conflicts listed above and their original heads. This is compatibility evidence,
+not a merge or full/native combined-product acceptance. The final Desktop runtime
+regression is **940 passed, zero failed/skipped**; strengthened populated-readiness
+upgrade and queued foreign-facility cases also pass in the focused Gateway suite.

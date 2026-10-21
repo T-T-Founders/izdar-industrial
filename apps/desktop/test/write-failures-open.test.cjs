@@ -27,7 +27,7 @@ test("creation faults: a failure at any statement while a new database is create
       assert.deepEqual(temporaries(folder), [], label);
       const store = await LocalStore.open(folder);
       try {
-        assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 23, label);
+        assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 24, label);
         // Every schema check of the open passed (a missing table or guard refuses the open); writes work.
         await store.addOrganization("Synthetic");
       } finally { await store.close(); }

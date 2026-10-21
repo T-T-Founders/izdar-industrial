@@ -31,7 +31,7 @@ const CHANNELS = {
   readinessOptions:["R",1],readinessList:["R",2],readinessDetail:["R",4],readinessAssess:["W",3],readinessPropose:["W",4],readinessAccept:["W",5],readinessCreateDraft:["W",5],
   issuesList: ["R", 2], issueDetail: ["R", 3], issueScanEvidence: ["R", 3], issuesScan: ["W", 3], issueReevaluate: ["W", 4], issueReview: ["W", 6],
   monitorQuery: ["R", 2], monitorSave: ["W", 5], monitorHistory: ["R", 2],
-  hubStatus: ["R", 2], hubPickFolder: ["P", 1], hubSetFolder: ["W", 3], hubJobAction: ["W", 3], hubReviewJob: ["R", 2], hubJobHistory: ["R", 2], hubScan: ["W", 1],
+  hubStatus: ["R", 2], hubPickFolder: ["P", 1], hubPickGatewayFolder:["P",1], hubSetFolder: ["W", 3], hubJobAction: ["W", 3], hubReviewJob: ["R", 2], hubJobHistory: ["R", 2], hubScan: ["W", 1],
   imports: ["R", 1], importDetails: ["R", 1], verifyImport: ["R", 1], remediateRow: ["W", 5], auditTrail: ["R", 1],
   importIndex: ["R", 1], homeSummary: ["R", 2], readingHistory: ["R", 2], pickImport: ["P", 1], importDropped: ["W", 2], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
   cancelImport: ["T", 1], importProgress: ["R", 0], stopImport: ["T", 0], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],

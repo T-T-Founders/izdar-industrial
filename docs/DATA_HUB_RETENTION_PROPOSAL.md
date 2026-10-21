@@ -80,3 +80,20 @@ acceptances, draft receipts and their facility chain/head, plus referenced Core
 facts/runs, issue decisions/scans and original mapping/profile evidence. A stale,
 closed, resolved or superseded object is still historical evidence; none becomes
 eligible for automatic deletion under the current implementation.
+
+## Gateway handoff (Slice 6) review
+
+The same evidence-first policy applies to Gateway JSON. Approved folders use the
+existing 2 MiB/file, 100 active jobs, 10,000 retained jobs and 256 MiB queue-byte
+limits. Admitted failed-quality/non-mass pages can be the only durable evidence
+of those samples and must not be purged. Invalid/noncanonical JSON is not admitted;
+the original file remains producer-owned and unchanged. Changed exports are new
+snapshots, not replacement permissions.
+
+SQLite 24 additionally retains immutable approval and commit receipts (identity
+mapping, source/page/anchor metadata and operator acknowledgements). Include those
+records and the original Gateway spool/export policy in any future dependency
+closure. Exact-duplicate links avoid repeated measurements but can still consume
+another queue BLOB. Receipts, canonical imports, issues/readiness, WAL and backups
+are outside the source-BLOB budget. No cap increase or evidence reclamation is
+implemented. Native deployment must budget total disk and test verified restore.

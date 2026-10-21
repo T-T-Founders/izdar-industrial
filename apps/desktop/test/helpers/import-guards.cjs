@@ -39,7 +39,13 @@ function legacyEdit(store, sql, params = []) {
   });
 }
 /** Turns the open database into what a release before schema 16 left on disk (call before close). */
+function dropGatewayHandoff(db) {
+ const {OBJECTS}=require("../../src/gateway-handoff-schema-v24.cjs");
+ for(const [name,sql]of Object.entries(OBJECTS))if(sql.startsWith("CREATE TRIGGER"))db.run("DROP TRIGGER IF EXISTS "+name);
+ db.run("DROP TABLE IF EXISTS hub_gateway_receipts");db.run("DROP TABLE IF EXISTS hub_gateway_folders");
+}
 function dropReadiness(db) {
+  dropGatewayHandoff(db);
   const {OBJECTS}=require("../../src/readiness-schema-v23.cjs");
   for(const [name,sql]of Object.entries(OBJECTS))if(sql.startsWith("CREATE TRIGGER"))db.run("DROP TRIGGER IF EXISTS "+name);
   db.run("DROP TABLE IF EXISTS readiness_heads");db.run("DROP TABLE IF EXISTS readiness_events");
@@ -77,4 +83,4 @@ function downgradeToV15(store) {
   store.db.run("DROP TABLE IF EXISTS import_legacy_seals");
   store.db.run("PRAGMA user_version=15");
 }
-module.exports = { dropReadiness, dropIssues, dropMonitoring, dropProfiles, dropHub, unguard, reguard, raw, rawRun, legacyEdit, downgradeToV15 };
+module.exports = { dropGatewayHandoff, dropReadiness, dropIssues, dropMonitoring, dropProfiles, dropHub, unguard, reguard, raw, rawRun, legacyEdit, downgradeToV15 };

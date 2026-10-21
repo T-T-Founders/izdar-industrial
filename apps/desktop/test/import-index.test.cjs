@@ -76,7 +76,7 @@ test("schema 17 is built for the imports of an older file, and a broken index re
   const before = store.db.native.prepare("SELECT origin, source_id, indicator FROM import_sources ORDER BY rowid").all().map(r => ({ ...r }));
   downgradeToV15(store);
   store = await reopen();
-  assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 23);
+  assert.equal(store.db.native.prepare("PRAGMA user_version").get().user_version, 24);
   assert.deepEqual(store.db.native.prepare("SELECT origin, source_id, indicator FROM import_sources ORDER BY origin, source_id, indicator").all().map(r => ({ ...r })),
     [...before].sort((x, y) => (x.origin + x.source_id + x.indicator < y.origin + y.source_id + y.indicator ? -1 : 1)));
   assert.equal(store.verifyImport(a.id).status, "verified");

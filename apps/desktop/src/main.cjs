@@ -114,8 +114,10 @@ function bindDesktopApi() {
     _facilityForIntake: facilityId => localStore._facilityForIntake(facilityId),
     previewGateway: (facilityId, bytes) => importWorker.run("previewGateway", [facilityId, bytes]),
     importGateway: (...args) => tracked("importGateway", args),
+    previewQueue:(...args)=>importWorker.run("hub.gatewayPreview",args),
+    commitQueue:(...args)=>tracked("hub.commitGateway",args),
   };
-  require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, gatewayStore, async () => {
+  const gatewayReview = require("./gateway-ipc.cjs").bindGatewayIpc(ipcMain, guardedVariadic, gatewayStore, async () => {
     const selected = await dialog.showOpenDialog(mainWindow, {
       title: "IZDAR — Gateway evidence / Пакет шлюза",
       properties: ["openFile"], filters: [{ name: "IZDAR gateway JSON", extensions: ["json"] }],
@@ -315,6 +317,7 @@ function bindDesktopApi() {
       return selected.canceled ? null : selected.filePaths[0] || null;
     },
     review: async job => {
+      if(job.protocol==="gateway-evidence-v1")return gatewayReview.reviewQueue(job);
       const entry = { facilityId: job.facility_id, filename: job.filename, bytes: job.source_bytes, jobId: job.id, expires: Date.now() + 300000 };
       const review = await reviewOf(randomUUID(), entry);
       pending.clear(); pending.set(review.token, entry); return review;

@@ -23,7 +23,7 @@ function bindGatewayIpc(ipcMain, guarded, store, pick, read = require("./intake-
     const [token, facilityId, allowSynthetic, acceptUnverifiedLinks] = args, entry = pending;
     if (!entry || entry.token !== token || entry.facilityId !== facilityId || entry.expires <= clock()) throw Error("gateway.expired");
     pending = null; // Consume before yielding to the serialized database write.
-    try { return await store.importGateway(facilityId, entry.filename, entry.bytes, allowSynthetic, acceptUnverifiedLinks); }
+    try { return entry.queueJobId ? await store.commitQueue(facilityId,entry.queueJobId,entry.queueHead,allowSynthetic,acceptUnverifiedLinks) : await store.importGateway(facilityId, entry.filename, entry.bytes, allowSynthetic, acceptUnverifiedLinks); }
     catch (error) {
       // The chain changed since the review (another page was stored meanwhile) and now needs the
       // operator's acknowledgement: the same review stays open for reviewGateway and a retry,
@@ -37,12 +37,23 @@ function bindGatewayIpc(ipcMain, guarded, store, pick, read = require("./intake-
     if (args.length !== 2 || typeof args[0] !== "string" || typeof args[1] !== "string") throw Error("gateway.invalidRequest");
     const [token, facilityId] = args, entry = pending;
     if (!entry || entry.token !== token || entry.facilityId !== facilityId || entry.expires <= clock()) throw Error("gateway.expired");
-    return { ...await store.previewGateway(facilityId, entry.bytes), token, filename: entry.filename };
+    const preview=entry.queueJobId?await store.previewQueue(facilityId,entry.queueJobId):await store.previewGateway(facilityId,entry.bytes);
+    if(entry.queueJobId)entry.queueHead=preview.queue_head;
+    return { ...preview, token, filename: entry.filename };
   }));
   ipcMain.handle("izdar:cancelGateway", guarded((...args) => {
     if (args.length !== 1 || typeof args[0] !== "string") throw Error("gateway.invalidRequest");
     if (pending?.token === args[0]) pending = null;
     return true;
   }));
+  return {reviewQueue:async job=>{
+    if(picking)throw Error("hub.busy");
+    picking=true;pending=null;
+    try {
+      const preview=await store.previewQueue(job.facility_id,job.id),token=randomUUID();
+      pending={token,facilityId:job.facility_id,filename:job.filename,queueJobId:job.id,queueHead:preview.queue_head,expires:clock()+300000};
+      return {...preview,token};
+    } finally {picking=false;}
+  }};
 }
 module.exports = { bindGatewayIpc };

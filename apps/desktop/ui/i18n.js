@@ -4294,6 +4294,43 @@ const READINESS_COPY = {
 };
 for (const lang of Object.keys(READINESS_COPY)) Object.assign(DICTIONARIES[lang], READINESS_COPY[lang]);
 
+const GATEWAY_HANDOFF_COPY={
+  "en": {
+    "hub.gatewaySourceKnown":"Existing facility source code",
+    "hub.gatewaySourceUnassigned":"Unassigned Core source; measurement import only",
+    "hub.gatewayFolder": "Approve Gateway evidence folder",
+    "hub.gatewayPolicy": "Gateway JSON only. Capture verifies a package; every import still requires explicit review of facility, source codes, quality and chain evidence. No collector is started.",
+    "hub.gatewayReview": "Gateway evidence captured — explicit review required",
+    "hub.gatewayOperatorReview": "Operator explicitly reviewed Gateway package",
+    "hub.gatewayImported": "Gateway import and queue receipt saved together",
+    "hub.gatewayStale": "This queue review changed. Open the current review before retrying.",
+    "hub.gatewayHistoryCapacity": "Gateway history exceeds the safe verification limit (2,000 imports). No partial history was accepted."
+  },
+  "ru": {
+    "hub.gatewaySourceKnown":"Код существующего источника площадки",
+    "hub.gatewaySourceUnassigned":"Источник Core не назначен; только импорт измерений",
+    "hub.gatewayFolder": "Разрешить папку пакетов шлюза",
+    "hub.gatewayPolicy": "Только JSON шлюза. Проверка пакета при захвате не заменяет явную проверку площадки, кодов источников, качества и цепочки перед импортом. Сборщик не запускается.",
+    "hub.gatewayReview": "Пакет шлюза сохранён — требуется явная проверка",
+    "hub.gatewayOperatorReview": "Оператор явно проверил пакет шлюза",
+    "hub.gatewayImported": "Импорт шлюза и квитанция очереди сохранены вместе",
+    "hub.gatewayStale": "Состояние очереди изменилось. Откройте актуальную проверку перед повтором.",
+    "hub.gatewayHistoryCapacity": "История шлюза превышает безопасный предел проверки (2000 импортов). Частичная история не принималась."
+  },
+  "kk": {
+    "hub.gatewaySourceKnown":"Алаңның бар көзінің коды",
+    "hub.gatewaySourceUnassigned":"Core көзі тағайындалмаған; тек өлшемдер импорты",
+    "hub.gatewayFolder": "Шлюз пакеттері қалтасына рұқсат беру",
+    "hub.gatewayPolicy": "Тек шлюз JSON пакеттері. Пакетті тексеру импорт алдында алаңды, көз кодтарын, сапаны және тізбекті оператордың айқын тексеруін алмастырмайды. Жинаушы іске қосылмайды.",
+    "hub.gatewayReview": "Шлюз пакеті сақталды — айқын тексеру қажет",
+    "hub.gatewayOperatorReview": "Оператор шлюз пакетін айқын тексерді",
+    "hub.gatewayImported": "Шлюз импорты мен кезек түбіртегі бірге сақталды",
+    "hub.gatewayStale": "Кезек күйі өзгерді. Қайталаудан бұрын ағымдағы тексеруді ашыңыз.",
+    "hub.gatewayHistoryCapacity": "Шлюз тарихы қауіпсіз тексеру шегінен асты (2000 импорт). Ішінара тарих қабылданбады."
+  }
+};
+for(const lang of Object.keys(GATEWAY_HANDOFF_COPY))Object.assign(DICTIONARIES[lang],GATEWAY_HANDOFF_COPY[lang]);
+
 window.I18N = Object.freeze({
   LANGUAGES, setLanguage, t, tn, formatNumber, formatDecimal, formatDate, issueText, serverText, serverLimit, applyStatic,
   get language() { return language; },

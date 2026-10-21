@@ -22,7 +22,7 @@ const OPERATIONS = Object.freeze({
   "readiness.options":false,"readiness.list":false,"readiness.detail":false,"readiness.assess":true,"readiness.propose":true,"readiness.accept":true,"readiness.createDraft":true,
   importCsv: true, importMapped: true, importGateway: true, remediateRow: true,
   verifyImport: false, getImport: false, previewIntake: false, previewMapping: false, previewGateway: false,
-  "hub.process": true, "hub.commit": true,
+  "hub.process": true, "hub.commit": true, "hub.gatewayCapture":true,"hub.gatewayPreview":false,"hub.commitGateway":true,
   "issues.list": false, "issues.detail": false, "issues.scanEvidence": false, "issues.scan": true, "issues.reevaluate": true, "issues.review": true,
   "monitor.query": false, "monitor.history": false, "monitor.save": true,
   "profiles.save": true, "profiles.validate": false, "profiles.preview": false,

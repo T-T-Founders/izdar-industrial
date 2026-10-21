@@ -15,6 +15,11 @@ on:
       - 'apps/desktop/scripts/smoke-issues.cjs'
       - 'apps/desktop/scripts/smoke-readiness.cjs'
       - 'apps/desktop/scripts/bench-readiness.cjs'
+      - 'apps/desktop/scripts/smoke-gateway-hub.cjs'
+      - 'apps/desktop/scripts/gateway-hub-fixture.cjs'
+      - 'apps/desktop/scripts/bench-gateway-hub.cjs'
+      - 'docs/GATEWAY_INTAKE_HANDOFF.md'
+      - 'docs/IZDAR_1_2_RELEASE_READINESS.md'
       - 'docs/REPORTING_READINESS.md'
       - 'docs/ENVIRONMENTAL_ISSUE_REGISTER.md'
       - 'docs/MEASUREMENT_MONITORING.md'
@@ -51,7 +56,7 @@ jobs:
         run: npm --prefix apps/desktop ci --prefer-offline --no-audit --no-fund
       - name: Queue, paths, schema upgrades, IPC, security and localization
         working-directory: apps/desktop
-        run: node --test test/hub*.test.cjs test/profiles*.test.cjs test/monitoring*.test.cjs test/issues*.test.cjs test/readiness*.test.cjs test/core*.test.cjs test/rules-engine*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
+        run: node --test test/gateway*.test.cjs test/hub*.test.cjs test/profiles*.test.cjs test/monitoring*.test.cjs test/issues*.test.cjs test/readiness*.test.cjs test/core*.test.cjs test/rules-engine*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
       - name: Syntax and frozen migration/archive guards
         run: |
           npm --prefix apps/desktop run check
@@ -64,7 +69,12 @@ jobs:
           node apps/desktop/scripts/smoke-monitoring.cjs
           node apps/desktop/scripts/smoke-issues.cjs
           node apps/desktop/scripts/smoke-readiness.cjs
+          node apps/desktop/scripts/smoke-gateway-hub.cjs
       - name: Reproducible 50-file synthetic workload
         run: node apps/desktop/scripts/bench-hub.cjs
+      - name: Frozen Python Gateway regression suite
+        run: python -m services.gateway.tests.ci_run
+      - name: Complete synthetic Gateway-to-readiness workload
+        run: node apps/desktop/scripts/bench-gateway-hub.cjs
       - name: Synthetic multi-source reporting-period workload
         run: node apps/desktop/scripts/bench-readiness.cjs
