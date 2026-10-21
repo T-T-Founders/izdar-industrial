@@ -1,5 +1,15 @@
 # Integration and QA — current preview
 
+The Industrial Data Hub development branch adds an optional, Desktop-only local
+folder handoff. Producers should close/flush a temporary file and atomically
+rename it to CSV/XLSX in an explicitly approved folder. Monitoring runs only while
+Desktop is open; unknown mappings/revisions require review. See
+[the handoff and recovery contract](INDUSTRIAL_DATA_HUB.md). This does not change
+the HTTP API or add Desktop/server synchronization.
+[Named import profiles](NAMED_IMPORT_PROFILES.md) provide facility-scoped,
+explicitly validated mapping reuse; changed/ambiguous formats require review. Gateway JSON remains on its
+existing explicit review/import path until a separate queue-handoff slice.
+
 Desktop is offline; Web uses real FastAPI by default and explicit synthetic mock mode for demonstrations. Web 0.5.0-alpha with API 0.4.1-alpha and Desktop 0.7.0 are separate products without database synchronization.
 
 ## Contract summary

@@ -40,7 +40,17 @@ const { migrateApprovals, verifyApprovals } = require("./approval-schema-v12.cjs
 const { ForecastStore } = require("./forecast-store.cjs");
 const { HomeSummary } = require("./home-summary.cjs");
 const { migrateForecasts, verifyForecasts } = require("./forecast-schema-v13.cjs");
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 24;
+const {ReadinessStore}=require("./readiness-store.cjs");
+const {migrateReadiness,verifyReadiness}=require("./readiness-schema-v23.cjs");
+const { IssuesStore } = require("./issues-store.cjs");
+const { migrateIssues, verifyIssues } = require("./issues-schema-v22.cjs");
+const { MonitoringStore } = require("./monitoring-store.cjs");
+const { migrateMonitoring, verifyMonitoring } = require("./monitoring-schema-v21.cjs");
+const { ImportProfiles } = require("./import-profiles.cjs");
+const { migrateProfiles, verifyProfiles } = require("./profile-schema-v20.cjs");
+const { migrateHub, verifyHubSchema } = require("./hub-schema-v19.cjs");
+const { HubStore } = require("./hub-store.cjs");
 const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
 const importIndex = require("./import-index-schema-v17.cjs");
 const { migrateRules, verifyRulesSchema } = require("./rules-schema-v18.cjs");
@@ -280,6 +290,11 @@ class LocalStore {
     this.forecasts = new ForecastStore(this);
     this.home = new HomeSummary(this);
     this.rules = new RulesStore(this);
+    this.hub = new HubStore(this);
+    this.profiles = new ImportProfiles(this);
+    this.monitor = new MonitoringStore(this);
+    this.issues = new IssuesStore(this);
+    this.readiness = new ReadinessStore(this);
     // The import worker takes the write lock at BEGIN (its connection is not the one the main process writes on).
     this.beginSql = "BEGIN TRANSACTION";
   }
@@ -499,6 +514,25 @@ class LocalStore {
       try { migrateRules(db); } catch (error) { db.close(); throw error; }
     }
     try { verifyRulesSchema(db); } catch (error) { db.close(); throw error; }
+    if (version < 19) {
+      try { migrateHub(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyHubSchema(db); } catch (error) { db.close(); throw error; }
+    if (version < 20) {
+      try { migrateProfiles(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyProfiles(db); } catch (error) { db.close(); throw error; }
+    if (version < 21) {
+      try { migrateMonitoring(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyMonitoring(db); } catch (error) { db.close(); throw error; }
+    if (version < 22) {
+      try { migrateIssues(db); } catch (error) { db.close(); throw error; }
+    }
+    try { verifyIssues(db); } catch (error) { db.close(); throw error; }
+    if (version < 23) { try { migrateReadiness(db); } catch (error) { db.close(); throw error; } }
+    try { verifyReadiness(db); } catch (error) { db.close(); throw error; }
+    try { const handoff=require("./gateway-handoff-schema-v24.cjs"); if(version<24)handoff.migrate(db);handoff.verify(db); } catch(error){db.close();throw error;}
     db.run("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     return store;
   }
@@ -1144,23 +1178,36 @@ class LocalStore {
   previewGateway(facilityId, bytes) {
     return this._gatewayReview(facilityId, bytes);
   }
-  async importGateway(facilityId, filename, originalBytes, allowSynthetic, acceptUnverifiedLinks = false) {
+  async importGateway(facilityId, filename, originalBytes, allowSynthetic, acceptUnverifiedLinks = false, options = {}) {
     checkedFilename(filename);
     // Detach caller-owned bytes before waiting for the serialized write.
     const bytes = Buffer.from(originalBytes), source = gateway.readSource(bytes);
     const mapping = { allow_synthetic: allowSynthetic };
     return this._mutate(() => {
       const facility = this._facilityForIntake(facilityId);
+      if(options.queueJobId){
+        this.hub.assertProcessing(options.queueJobId,facilityId,createHash("sha256").update(bytes).digest("hex"));
+        const job=this.hub.job(options.queueJobId,facilityId);
+        if(job.protocol!==gateway.VERSION)throw Error("hub.integrityMismatch");
+        if(this.hub.folder(job.folder_id).state!=="active")throw Error("hub.folderPaused");
+        require("./gateway-handoff.cjs").verifyHistory(this,facilityId);
+      }
       const canonical = gateway.convert(source, mapping, facility.code);
       const refused = canonicalProfileError(canonical);
       if (refused) throw new Error(refused);
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       const createdAt = now(), sha256 = createHash("sha256").update(bytes).digest("hex");
-      if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw Error("gateway.duplicate");
-      // Read history inside the serialized write: a racing page cannot slip past.
-      const chain = this._gatewayAssess(facilityId, source);
+      const exact=selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256]);
+      if(exact && !options.queueJobId)throw Error("gateway.duplicate");
+      const chain = this._gatewayAssess(facilityId, source, options.queueJobId ? exact?.id || null : null);
       if (chain.blockers.length) throw Error(chain.blockers[0]);
       if (gatewayChain.needsAcknowledgement(chain) && acceptUnverifiedLinks !== true) throw Error("gateway.unverifiedLinksAcknowledgement");
+      if(exact){
+        const report=this.getImport(exact.id);
+        if(report.integrity.status!=="verified"||report.dataset.source_format!=="gateway-json")throw Error("hub.integrityMismatch");
+        this.hub.complete(options.queueJobId,exact.id,"hub.exactDuplicate");require("./gateway-handoff.cjs").receipt(this.hub,options.queueJobId,exact.id,source,allowSynthetic,acceptUnverifiedLinks);return report;
+      }
+      // History/acknowledgements were checked inside this serialized transaction, including exact links.
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
       // Overlapping pages (even rewrapped under a later chain anchor) must never
       // enter accounting twice. Include rejected/remediated historical records.
@@ -1179,6 +1226,7 @@ class LocalStore {
         canonical_csv: canonical, canonical_sha256: createHash("sha256").update(canonical).digest("hex"),
         source_format: "gateway-json", conversion_version: gateway.VERSION, contract_snapshot_json: JSON.stringify(CONTRACT),
         contract_sha256: contractHash(CONTRACT), intake_mapping_json: JSON.stringify(mapping), screening_options_json: JSON.stringify(screening) });
+      if(options.queueJobId){this.hub.complete(options.queueJobId,id,"hub.gatewayImported");require("./gateway-handoff.cjs").receipt(this.hub,options.queueJobId,id,source,allowSynthetic,acceptUnverifiedLinks);}
       this._stage("verifying");
       return this.getImport(id);
     });
@@ -1228,11 +1276,33 @@ class LocalStore {
       .map(({ key, name, code }) => ({ key, name, code, known: [...registry.get(code).values()].slice(0, 10) }));
   }
   /** Reads any reasonable CSV/XLSX and proposes a column mapping; nothing is stored. */
-  previewIntake(facilityId, filename, bytes, sheet = null) {
+  previewIntake(facilityId, filename, bytes, sheet = null, { skipProfiles = false, selected = null } = {}) {
     checkedFilename(filename);
     const facility = this._facilityForIntake(facilityId);
     const source = readIntakeSource(bytes, filename);
-    const proposal = intake.suggest(source, facility.code, rememberedLayouts(facility), sheet);
+    let recognition = skipProfiles ? { state: "none", selected: null, candidates: [] } : this.profiles.recognize(facilityId, filename, source, sheet, selected);
+    const proposal = intake.suggest(source, facility.code, recognition.selected ? [this.profiles.layout(recognition.selected, source)] : rememberedLayouts(facility), recognition.selected ? JSON.parse(recognition.selected.mapping_json).sheet : sheet);
+    if (recognition.selected && proposal.mapping.header_row !== JSON.parse(recognition.selected.mapping_json).header_row) {
+      // A new competing table must not move an approved profile to another header silently.
+      recognition = { state: "changed", selected: null, candidates: [] };
+    }
+    if (recognition.selected) {
+      const saved = JSON.parse(recognition.selected.mapping_json);
+      proposal.mapping.source_map = { ...(saved.source_map || {}) };
+      proposal.mapping.excluded_sheets = saved.excluded_sheets;
+      proposal.sourceCollisions = intake.sourceCollisions(intake.sourceIdentities(source, proposal.mapping));
+      if (!proposal.sourceCollisions.length) {
+        proposal.notes = proposal.notes.filter(n => n.code !== "source_collision");
+        proposal.reasons = proposal.reasons.filter(reason => reason !== "source_collision");
+        proposal.needsReview = proposal.reasons.length > 0;
+      }
+    }
+    if (["ambiguous", "changed"].includes(recognition.state)) {
+      proposal.reasons.push("profile_" + recognition.state); proposal.needsReview = true;
+    }
+    proposal.profile_recognition = { state: recognition.state, revision_id: recognition.selected?.id || null,
+      name: recognition.selected?.name || null, sequence: recognition.selected?.sequence || null,
+      candidates: recognition.candidates.map(r => ({ id: r.id, name: r.name, sequence: r.sequence })) };
     // A name this site's operator already gave a code keeps it; a name that would join another
     // source's code is never merged silently: the operator decides (source_map).
     const identities = intake.sourceIdentities(source, proposal.mapping), registry = this._sourceRegistry(facility, identities.map(s => s.code));
@@ -1259,7 +1329,7 @@ class LocalStore {
       return { rows: rows.slice(0, 5), skipped, error };
     } catch (error) { return { rows: [], skipped: [], error: userFacing(String(error?.message || error)) ? error.message : "Неверный запрос" }; }
   }
-  async importMapped(facilityId, filename, originalBytes, mapping) {
+  async importMapped(facilityId, filename, originalBytes, mapping, { queueJobId = null, holdOverlaps = false, profileRevisionId = null, profileMode = "confirmed" } = {}) {
     checkedFilename(filename);
     const code = this._facilityForIntake(facilityId).code;
     const source = readIntakeSource(originalBytes, filename);
@@ -1276,11 +1346,14 @@ class LocalStore {
     return this._mutate(() => {
       // Settings and history are read inside the serialized write (see importCsv).
       const facility = this._facilityForIntake(facilityId);
+      if (queueJobId) this.hub.assertProcessing(queueJobId, facilityId, sha256);
       // Checked inside the serialized write: two files racing cannot both claim a code.
       if (this._sourceConflicts(facility, source, mapping).length) throw new Error("intake.sourceConflict");
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       const createdAt = now();
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
+      // Automated queue intake holds overlaps for human review. The saved validator and manual path are unchanged.
+      if (holdOverlaps && report.issues.some(issue => ["duplicate_import", "conflicting_import"].includes(issue.code))) throw Error("hub.overlapReview");
       const prior = selectOne(this.db, "SELECT intake_mapping_json FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256]);
       // One stored copy per file: another sheet of the same workbook is saved as its own file.
       if (prior) throw new Error(parsed(prior.intake_mapping_json)?.sheet !== undefined && parsed(prior.intake_mapping_json).sheet !== mapping.sheet
@@ -1299,6 +1372,9 @@ class LocalStore {
       const same = m => JSON.stringify(m.headers) === JSON.stringify(layout.headers) && m.sheet === layout.sheet;
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
+      // Queue completion and the original import commit together, including their evidence link.
+      if (profileRevisionId) this.profiles.bind(id, profileRevisionId, facilityId, sha256, JSON.parse(stored), profileMode);
+      if (queueJobId) this.hub.complete(queueJobId, id, "imported");
       this._stage("verifying");
       return this.getImport(id);
     });

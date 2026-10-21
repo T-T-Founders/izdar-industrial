@@ -46,6 +46,7 @@ for (const collision of [false, true])
       original = s.getImport(x.importedReport.id),
       history = s.remediationHistory(x.importedReport.id),
       closure = await s.core.verifyCoreClosure(x.period.id);
+    require("./helpers/import-guards.cjs").dropHub(s.db);
     for (const table of ["forecast_runs", "approval_decisions", "approval_packets", "finance_scenarios", "finance_rule_revisions"])
       s.db.run("DROP TABLE " + table);
     s.db.run("PRAGMA user_version=10");
@@ -79,7 +80,7 @@ for (const collision of [false, true])
     }
     s = await LocalStore.open(dir);
     writer.close();
-    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 18);
+    assert.equal(s.db.exec("PRAGMA user_version")[0].values[0][0], 24);
     assert.deepEqual(s.getImport(x.importedReport.id), original);
     assert.deepEqual(s.remediationHistory(x.importedReport.id), history);
     assert.deepEqual(await s.core.verifyCoreClosure(x.period.id), closure);

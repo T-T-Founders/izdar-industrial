@@ -1,5 +1,26 @@
 # IZDAR Industrial architecture
 
+## Industrial Data Hub development slice
+
+The isolated 1.2 intake slice adds approved local CSV/XLSX folders and a durable,
+facility-scoped queue while Desktop runs. Additive SQLite schema 19 preserves
+the existing import/conversion/validation worker and historical hashes; queue
+completion and import creation commit atomically. No service, network collector,
+API synchronization or automatic correction/approval is introduced. See
+[Industrial Data Hub](INDUSTRIAL_DATA_HUB.md) for state transitions, trust boundaries
+and capacity limits. [Named import profiles](NAMED_IMPORT_PROFILES.md) add schema 20
+with immutable facility-scoped mapping revisions and import-use provenance, using
+format-v1 exact recognition and the existing intake worker.
+[Measurement monitoring](MEASUREMENT_MONITORING.md) adds a read-only verified
+history workspace using Core quantities and Rules Engine duplicate grouping;
+schema 21 stores only append-only internal monitoring settings. No historical
+accounting totals, imported records or archived algorithms change.
+[The environmental issue register](ENVIRONMENTAL_ISSUE_REGISTER.md) adds schema 22
+for stable issue identities, immutable scan/review chains and guarded ledger heads.
+Detection and review states are independent; reevaluation is explicit and corrections
+reuse the existing audited workflow. Monitoring v2 fixes accepted signed-zero
+normalization while keeping its v1 evaluator intact. See [1.2 progress](IZDAR_1_2_PROGRESS.md) for acceptance status.
+
 ## Current architecture — 1.0 engineering preview
 
 **Website:** https://izdar.org
@@ -126,3 +147,31 @@ inspectable evidence. Duplicate overlapping pages and foreign sites are refused.
 Package consistency is not device attestation or proof of the full external
 journal. See [gateway workflow](READONLY_GATEWAY.md#desktop-evidence-review-stage-6b)
 and [acceptance/gates](progress/STAGE6_GATEWAY_DESKTOP.md).
+
+
+### IZDAR 1.2 reporting readiness (Slice 5)
+
+Desktop's Reporting readiness workspace assesses explicit existing periods and
+source/catalog scope using verified monitoring capture and the issue ledger.
+`reporting-readiness-v1` produces reproducible technical outcomes; it computes no
+emissions total. Additive schema 23 retains immutable assessment/proposal/acceptance/
+draft events with a facility chain and forward-only head. Seven controlled IPC
+methods reuse the existing worker. Explicit interval-mass proposals require
+reviewed Core context, compatible original units, semantic evidence, acceptance
+and separate draft confirmation. Core's existing fact validator, manifest v3 and
+`industrial-accounting-v2` run in one transaction with the receipt. No finalized
+record changes. See [contracts, limitations and retention](REPORTING_READINESS.md).
+
+### IZDAR 1.2 controlled Gateway handoff (Slice 6)
+
+Separately approved local Gateway folders feed the existing durable Hub queue.
+Only exact canonical packages accepted by frozen `gateway-evidence-v1` are
+captured; all wait for explicit existing Gateway review. SQLite 24 adds immutable
+folder permissions and review receipts, leaving schemas 1–23 unchanged. The
+existing worker/converter/import transaction preserves JSON and canonical CSV;
+import/source/completion/receipt commit atomically. Historical anchors, overlaps,
+quality, quantity and acknowledgements are rechecked under serialization. Exact
+links add no measurements. Monitoring/issues/readiness reuse saved imports;
+no automatic Core facts, equipment access, Python execution or submission.
+See [handoff contract](GATEWAY_INTAKE_HANDOFF.md) and
+[stabilization gates](IZDAR_1_2_RELEASE_READINESS.md).

@@ -19,14 +19,20 @@ const CHECKPOINT_ROWS = 1000;
 
 // Requests the worker serves: name -> whether it writes (and is queued behind the main process's writes).
 const OPERATIONS = Object.freeze({
+  "readiness.options":false,"readiness.list":false,"readiness.detail":false,"readiness.assess":true,"readiness.propose":true,"readiness.accept":true,"readiness.createDraft":true,
   importCsv: true, importMapped: true, importGateway: true, remediateRow: true,
   verifyImport: false, getImport: false, previewIntake: false, previewMapping: false, previewGateway: false,
+  "hub.process": true, "hub.commit": true, "hub.gatewayCapture":true,"hub.gatewayPreview":false,"hub.commitGateway":true,
+  "issues.list": false, "issues.detail": false, "issues.scanEvidence": false, "issues.scan": true, "issues.reevaluate": true, "issues.review": true,
+  "monitor.query": false, "monitor.history": false, "monitor.save": true,
+  "profiles.save": true, "profiles.validate": false, "profiles.preview": false,
+  "profiles.list": false, "profiles.get": false, "profiles.history": false, "profiles.decorateJobs": false,
   // Rule-pack engine (rules-store.cjs, called as store.rules.<name>): storing a table, running, correcting; replay and export read only.
   "rules.installPack": true, "rules.addDataset": true, "rules.carryDataset": true, "rules.run": true, "rules.addCorrections": true,
   "rules.previewDataset": false, "rules.getDatasetRows": false, "rules.getRun": false, "rules.replayRun": false, "rules.exportRunXlsx": false,
 });
-// The object that serves an operation: "rules.<name>" belongs to the rules store, every other name to the LocalStore.
-const handlerOf = (store, operation) => operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : [store, operation];
+// Domain-prefixed operations belong to their existing worker-backed stores; other names belong to LocalStore.
+const handlerOf = (store, operation) => operation.startsWith("readiness.") ? [store.readiness, operation.slice(10)] : operation.startsWith("issues.") ? [store.issues, operation.slice(7)] : operation.startsWith("monitor.") ? [store.monitor, operation.slice(8)] : operation.startsWith("rules.") ? [store.rules, operation.slice(6)] : operation.startsWith("profiles.") ? [store.profiles, operation.slice(9)] : operation.startsWith("hub.") ? [store.hub, operation.slice(4)] : [store, operation];
 
 class ImportWorker {
   /** @param options.username operator name recorded with corrections (the demo's synthetic operator), else the OS login */

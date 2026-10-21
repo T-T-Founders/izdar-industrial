@@ -48,7 +48,7 @@ for (const version of [3, 4, 5]) test(`real schema-v${version} fixture upgrades 
   const directory = await folder(t), expected = await fixture(directory, version);
   let store = await LocalStore.open(directory);
   try {
-    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 18);
+    assert.equal(store.db.exec("PRAGMA user_version")[0].values[0][0], 24);
     assertEvidence(store.db.native, expected);
     assert.equal(store.verifyImport(expected.importId).status, "verified");
     assert.equal(store.accounting.listEmissionSources(expected.facilityId).length, 0);
