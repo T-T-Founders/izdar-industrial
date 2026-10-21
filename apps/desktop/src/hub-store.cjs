@@ -31,7 +31,10 @@ class HubStore {
   _append(kind, id, state, reason, importId = null) {
     const prior = this._events(kind, id).at(-1);
     if (prior) this._verifyEvents(kind, id);
-    if (prior?.sequence >= LIMITS.events) throw Error('hub.capacity');
+    // One terminal escape for pre-existing exhausted jobs; never resume or rewrite them.
+    const terminalEscape = kind === 'job' && prior?.sequence === LIMITS.events &&
+      (state === 'cancelled' && ['pending','needs_review','failed'].includes(prior.state) || state === 'failed' && prior.state === 'processing');
+    if (prior?.sequence >= LIMITS.events && !terminalEscape) throw Error('hub.capacity');
     const body = { id: randomUUID(), [kind + '_id']: id, sequence: (prior?.sequence || 0) + 1, state, reason,
       ...(kind === 'job' ? { import_id: importId } : {}), created_at: now(), actor: actor(), previous_hash: prior?.hash || GENESIS };
     const row = { ...body, hash: digest(body) }, keys = Object.keys(row);
@@ -141,8 +144,15 @@ class HubStore {
   async recover() {
     if (!one(this.db, "SELECT id FROM hub_jobs x WHERE " + jobState + "='processing' LIMIT 1")) return;
     return this.store._mutate(() => {
-      for (const row of this.db.all("SELECT id FROM hub_jobs x WHERE " + jobState + "='processing'")) this._append('job', row.id, 'pending', 'recovered_after_restart');
+      for (const row of this.db.all("SELECT id FROM hub_jobs x WHERE " + jobState + "='processing'")) {
+        const exhausted=this._verifyEvents('job',row.id).sequence>=LIMITS.events;
+        this._append('job', row.id, exhausted?'failed':'pending', exhausted?'hub.capacity':'recovered_after_restart');
+      }
     });
+  }
+  reserveProcessing(id) {
+    // Processing, crash recovery and operator cancellation must all remain appendable.
+    if(this._verifyEvents('job',id).sequence+3>LIMITS.events)throw Error('hub.capacity');
   }
   assertProcessing(id, facilityId, sha) {
     const job = this.job(id, facilityId);
@@ -156,6 +166,7 @@ class HubStore {
     await this.store._mutate(() => {
       job = this.job(id, null, true);
       if (confirmed ? job.state !== 'needs_review' : job.state !== 'pending') throw Error('hub.busy');
+      this.reserveProcessing(id);
       this._append('job', id, 'processing', confirmed ? 'operator_confirmed_mapping' : 'automatic_intake');
     });
     try {

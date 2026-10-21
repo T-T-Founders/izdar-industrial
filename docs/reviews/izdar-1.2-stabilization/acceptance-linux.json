@@ -1,0 +1,260 @@
+{
+  "kind": "izdar-1.2-stabilization-linux-v1",
+  "recorded_at_utc": "2026-10-21T17:27:07.228678+00:00",
+  "repository": "T-T-Founders/izdar-industrial",
+  "branch": "feat/industrial-data-hub",
+  "draft_pr": 93,
+  "starting_commit": "4f04714a4c069985b8322461e7ed0b5b6d797c03",
+  "scope": "synthetic Linux engineering acceptance; final commit and exact-head CI result are in PR #93",
+  "environment": {
+    "platform": "linux",
+    "arch": "x86_64",
+    "node": "v22.20.0",
+    "electron": "44.7.1",
+    "python": "3.12.14",
+    "cpu_quota_cores": 2,
+    "native_windows": false
+  },
+  "component_sha256": {
+    "apps/desktop/src/hub-store.cjs": "be713d5dbd4443f9c86e92deff00a23892ed6fac16bdd21a433ca349ce79879b",
+    "apps/desktop/src/intake-hub.cjs": "2f7e728513f3e12280db36479f1a4bc28f17aced373d60d68d50285b91e4fe80",
+    "apps/desktop/src/gateway-handoff.cjs": "85219f594c954745ae0ba09d13561ec8bea7b198fbe64e57a4726855927e9716",
+    "apps/desktop/scripts/acceptance-hub-capacity.cjs": "2d66e8b120805e57e5a92576916e43ae2e895bdd09ad28bda5c340f38f4fdaeb",
+    "apps/desktop/scripts/acceptance-hub-workflow.cjs": "eb56380e3fe5f76bb829ceafd0444d0161d7266f1d36b6100cafd830a53b8aba",
+    "apps/desktop/test/hub-stabilization.test.cjs": "6fee2fdf0cfdeba6b8472165b7260949c819ae3004fe34d55c62f5e61b39f321",
+    "apps/desktop/test/helpers/hub-stabilization-crash.cjs": "5f332cc12ce3c87fb410a600a479855c37e08c64b3f44da67ba2c78de453378f"
+  },
+  "closed_reproductions": [
+    "Processing at event limit stranded completion/recovery before fix; now reserves three slots and permits one terminal append for exhausted legacy jobs.",
+    "Deleted unsettled discovery entries previously starved new files; now retired only after completed directory traversal.",
+    "512 invalid Gateway JSON candidates previously starved valid packages; deterministic rejected fingerprints are now evictable and changed fingerprints reverify."
+  ],
+  "focused_queue_gateway": {
+    "status": "PASS",
+    "tests": 63,
+    "pass": 63,
+    "fail": 0,
+    "skipped": 0,
+    "duration_ms": 37422.812714,
+    "stdout_sha256": "22e22a415837b924ad3d3da7ba74fda85d1d4e20c51205ce4ae42280789864a1"
+  },
+  "complete_workflow": {
+    "status": "PASS",
+    "synthetic": true,
+    "platform": "linux",
+    "observations": 3,
+    "pages": 2,
+    "duplicate_links": 1,
+    "explicit_core_facts": 1,
+    "core_mass_kg": "10",
+    "corrections": 1,
+    "late_draft_rollback": true,
+    "stale_draft_refused": true,
+    "offline_restore": "all Hub/issue/readiness/receipt rows and source/correction/Core hashes verified",
+    "native_windows": false
+  },
+  "capacity": [
+    {
+      "case": "queue_bytes",
+      "status": "PASS",
+      "retained_jobs": 128,
+      "source_bytes": 268435456,
+      "wal_bytes_with_pinned_reader": 277539712,
+      "main_bytes_before_checkpoint": 737280,
+      "backup_bytes": 269852672,
+      "main_bytes_after_checkpoint": 269852672,
+      "wal_after": 0,
+      "source_hashes_verified": 128,
+      "database_bytes": 269852672,
+      "elapsed_ms": 17979.8,
+      "peak_process_rss_mib": 165.2,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "queue_jobs",
+      "status": "PASS",
+      "retained_jobs": 10000,
+      "first_last_pages_verified": 50,
+      "overflow": "refused without deletion",
+      "database_bytes": 15937536,
+      "elapsed_ms": 2045.9,
+      "peak_process_rss_mib": 85,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "issues",
+      "status": "PASS",
+      "issues": 10000,
+      "events": 100000,
+      "additional_notes": 90000,
+      "payload_bytes": 110465393,
+      "dominant_limit": "event count",
+      "bounded_worker_refusal_ms": 9095.4,
+      "all_chains_verified": true,
+      "database_bytes": 226738176,
+      "elapsed_ms": 27573.7,
+      "peak_process_rss_mib": 768.5,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "combined",
+      "status": "PASS",
+      "issue_events": 100000,
+      "issue_payload_bytes": 85805393,
+      "assessments": 6,
+      "readiness_payload_bytes": 130628736,
+      "joint_worker_detail_ms": 45621.9,
+      "database_bytes": 296222720,
+      "elapsed_ms": 127812.9,
+      "peak_process_rss_mib": 1749.7,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "readiness_count",
+      "status": "PASS",
+      "assessments": 1000,
+      "payload_bytes": 6095009,
+      "replay_and_refusal_ms": 2853.1,
+      "database_bytes": 9093120,
+      "elapsed_ms": 6275.4,
+      "peak_process_rss_mib": 143.3,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "readiness_bytes",
+      "status": "PASS",
+      "observations_per_snapshot": 5000,
+      "assessments": 22,
+      "snapshot_bytes": 5896852,
+      "payload_bytes": 129730744,
+      "capacity_fraction": 0.967,
+      "worker_detail_and_refusal_ms": 43007.3,
+      "original_replay": "verified",
+      "database_bytes": 131919872,
+      "elapsed_ms": 69011,
+      "peak_process_rss_mib": 697.1,
+      "node": "v22.20.0",
+      "platform": "linux"
+    }
+  ],
+  "capacity_method": "Production limits/seals/event builders and SQL guards active. Bulk synthetic seeding, real boundary writes, worker replay and atomic refusals. Concurrent regression/UI load; timings are observations, not SLA or target-hardware acceptance.",
+  "supplemental_joint_run": {
+    "status": "PASS",
+    "log": "earlier isolated combined-capacity run",
+    "peak_process_rss_mib": 2303.2,
+    "joint_worker_detail_ms": 11379.9,
+    "note": "Same capacity probe and runtime accounting/readiness code; before unrelated final discovery fix. Illustrates load/GC variance, not a memory guarantee."
+  },
+  "combined_tree": {
+    "tree": "38f873bffaac0ca3e216b43e72b5606832cabccf",
+    "main": "1409b9b3cff7fae39de86842b6c8d15259668e61",
+    "pr91": "9f8f5a33094c9591fa4ba1c9cd74bcc351119bba",
+    "pr92": "cc18209e782577bc1286d4e224452247ac823b2d",
+    "order": [
+      "main + #93",
+      "#91",
+      "#92"
+    ],
+    "resolutions": [
+      {
+        "phase": "main + #93 + #91",
+        "file": "apps/desktop/src/security.cjs",
+        "policy": "explicit asset union"
+      },
+      {
+        "phase": "main + #93 + #91",
+        "file": "apps/desktop/ui/i18n.js",
+        "policy": "retain both independent copy catalogs"
+      },
+      {
+        "phase": "then #92",
+        "file": "apps/desktop/src/security.cjs",
+        "policy": "explicit asset union"
+      },
+      {
+        "phase": "then #92",
+        "file": "apps/desktop/ui/index.html",
+        "policy": "retain both deferred workspace/findings loaders before app.js"
+      }
+    ],
+    "full_regression": {
+      "status": "PASS",
+      "tests": 968,
+      "pass": 968,
+      "fail": 0,
+      "skipped": 0,
+      "duration_ms": 348389.674264,
+      "stdout_sha256": "a5d118286b5d8c0b5cba90a02a05643f6a8291b8f408da0a513e27d86a98aa96"
+    },
+    "electron_workflows": [
+      "Environmental workspace UI: pagination, overlapping severities, Cyrillic search, escaping, focus, back navigation, integrity, empty/site states, RU/KK/EN and 200% zoom passed; imports and ledgers unchanged",
+      "Environmental findings Electron UI: 181-row paging, filters/search, source-row focus, correction replay, original SHA/audit, untrusted import lock, site reset, RU/KK/EN and 200% zoom passed",
+      "Real Data Hub UI: approval, pause/resume, automatic validation, explicit mapping, audit, original preservation, escaping, RU/KK/EN, keyboard, 200% zoom and site isolation passed",
+      "Real profile workflow: create/name/validate/save without import, unique automatic reuse, provenance, rename/disable/history, ambiguous explicit choice, escaping, RU/KK/EN, 200% zoom and site isolation passed",
+      "Real monitoring workflow: pagination, filters, exact units, chart, internal settings/reason/history, original-row navigation/focus, audited correction refresh, escaping, RU/KK/EN, 200% zoom and facility isolation passed",
+      "Real Issues workflow: explicit scan, >150 findings/pagination, filters/search, evidence/manifest, status transitions, multiline investigation notes, audited correction/focus, stale-resolution guard, explicit reevaluation, unchanged SHA, RU/KK/EN, 200% zoom and facility isolation passed",
+      "Real readiness workflow passed: insufficient-to-ready, explicit scope and issue scan, original-row focus, mass proposal/acceptance/separate draft confirmation, existing Core result, stale repeat protection, unchanged SHA/audit, escaping, RU/KK/EN, keyboard and 200% zoom, facility isolation",
+      "Packaged Python Gateway -> real Electron approved folder -> durable queue -> explicit synthetic/source review -> saved import -> monitoring/readiness; audit receipts, RU/KK/EN, keyboard, 200% zoom, facility isolation passed"
+    ],
+    "branches_modified": false,
+    "note": "Tree includes final runtime/probes and tests; later acceptance documentation does not affect those bytes."
+  },
+  "guards": {
+    "desktop_syntax": "PASS",
+    "archive": "Archived closure verified: 59 files, 72 local import edges, 9 allowlisted",
+    "migration_manifest": "OK: 12 Alembic revisions match the frozen manifest",
+    "parity": [
+      "Python/Desktop/Web parity: 22 cases and shared event hash",
+      "Python/Desktop v4 parity: 59 cases",
+      "Typed cells (API openxml-v4 / Desktop intake-v4 / Web openxml-v4): 20 workbooks",
+      "Converter acceptance (Python/Desktop/Web v3, API openxml-v4 / Web v4): 452 workbooks, 66 accepted v3, 64 accepted v4",
+      "Python/Desktop v5 parity: 70 cases",
+      "Python/Web v5 parity: 70 cases (2 pinned against Python only)",
+      "Python/Desktop v5 parity (tr_TR locale): 70 cases",
+      "Python/Web v5 parity (tr_TR locale): 70 cases (2 pinned against Python only)",
+      "Verified 59 frozen replay files"
+    ],
+    "python_gateway_tests": 54
+  },
+  "commands": [
+    "npm --prefix apps/desktop test",
+    "node --test apps/desktop/test/hub*.test.cjs apps/desktop/test/gateway*.test.cjs",
+    "node apps/desktop/scripts/acceptance-hub-workflow.cjs",
+    "node apps/desktop/scripts/acceptance-hub-capacity.cjs",
+    "npm --prefix apps/desktop run check",
+    "python scripts/check-archive-imports.py",
+    "python scripts/check-migration-manifest.py",
+    "python scripts/check-validator-parity.py",
+    "python -m services.gateway.tests.ci_run"
+  ],
+  "gates": {
+    "linux_engineering": "PASS",
+    "native_windows": "BLOCKED",
+    "target_hardware_capacity_latency": "BLOCKED",
+    "physical_filesystem_exhaustion_device_power_loss": "NOT TESTED",
+    "independent_review": "BLOCKED",
+    "retention_deployment_policy": "BLOCKED",
+    "legal_regulatory_hardware_certification": "BLOCKED",
+    "merge_release": "NO-GO"
+  },
+  "unchanged": [
+    "PR #91/#92 heads and Draft state",
+    "historical migrations",
+    "archived algorithms",
+    "application version",
+    "package locks",
+    "packaging/signing/release workflows"
+  ],
+  "not_claimed": [
+    "Windows acceptance from Linux",
+    "physical disk full from SQLite page limits",
+    "regulatory compliance",
+    "real equipment or independent chain anchors",
+    "automatic retention eviction"
+  ]
+}

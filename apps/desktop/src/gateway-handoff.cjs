@@ -165,6 +165,7 @@ async function commit(hub, facility, id, head, allowSynthetic, acceptLinks) {
       throw Error("hub.gatewayStale");
     if (hub.folder(job.folder_id).state !== "active")
       throw Error("hub.folderPaused");
+    hub.reserveProcessing(id);
     hub._append("job", id, "processing", "hub.gatewayOperatorReview");
   });
   try {

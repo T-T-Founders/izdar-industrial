@@ -18,6 +18,12 @@ on:
       - 'apps/desktop/scripts/smoke-gateway-hub.cjs'
       - 'apps/desktop/scripts/gateway-hub-fixture.cjs'
       - 'apps/desktop/scripts/bench-gateway-hub.cjs'
+      - 'apps/desktop/scripts/acceptance-hub-workflow.cjs'
+      - 'apps/desktop/scripts/acceptance-hub-capacity.cjs'
+      - 'apps/desktop/scripts/manual-hub-windows.cjs'
+      - 'docs/IZDAR_1_2_WINDOWS_ACCEPTANCE.md'
+      - 'docs/IZDAR_1_2_STORAGE_ACCEPTANCE.md'
+      - 'docs/IZDAR_1_2_INTEGRATION_PLAN.md'
       - 'docs/GATEWAY_INTAKE_HANDOFF.md'
       - 'docs/IZDAR_1_2_RELEASE_READINESS.md'
       - 'docs/REPORTING_READINESS.md'
@@ -78,3 +84,5 @@ jobs:
         run: node apps/desktop/scripts/bench-gateway-hub.cjs
       - name: Synthetic multi-source reporting-period workload
         run: node apps/desktop/scripts/bench-readiness.cjs
+      - name: Controlled synthetic Gateway through reviewed Core draft and offline restore
+        run: node apps/desktop/scripts/acceptance-hub-workflow.cjs

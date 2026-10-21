@@ -496,3 +496,56 @@ six workflow scripts now explicitly choose their intended facility after startup
 the monitoring fixture deliberately boots the empty B site before selecting A.
 No runtime behavior or assertion was weakened; the same end-to-end checks pass.
 Final-head Linux CI is tracked in the PR receipt.
+
+## Stabilization — 2026-10-21 (UTC)
+
+Reviewed the six slices as one offline system from `4f04714`, preserving SQLite
+24, all archived algorithms, original hashes and immutable ledgers. No product
+feature, dependency, version, installer or release configuration was added.
+
+Three reproduced boundary defects are closed: processing could exhaust its audit
+event budget and become unrecoverable; deleted unsettled files could fill the
+discovery window; invalid Gateway JSON could fill that window and starve valid
+packages. Processing now reserves recovery/cancellation slots, with one bounded
+terminal append for already exhausted historical jobs. Discovery retires only
+uncaptured ephemeral candidates; changed fingerprints retry verification. No
+captured evidence or prior event is deleted or rewritten.
+
+Five focused stabilization cases exercise those defects, actual SQLITE_FULL and
+actual process termination after an uncommitted Gateway receipt. A new synthetic
+acceptance probe completes packaged Python → queue/review → verified import →
+monitoring/issues → readiness proposal/acceptance → explicitly confirmed existing
+Core draft. It also proves late draft rollback, exact-duplicate exclusion,
+staleness, correction provenance and offline restore into a new empty profile.
+Focused Linux CI runs this probe, without packaging. Full exact-head regression
+and Actions evidence are recorded in Draft PR #93.
+
+The opt-in capacity probe reaches 256 MiB of retained sources, 10,000 jobs,
+100,000 issue events, 1,000 assessments, near-full readiness bytes and simultaneous
+issue/readiness pressure. Guards and real limits remain active. Pinned WAL,
+verified backup and allocation exhaustion preserve evidence. Large-history query
+latency and memory are material target-hardware acceptance gates; these synthetic
+Linux results do not establish enterprise capacity or native Windows behavior.
+
+Nonmutating main/#91/#92 simulations use deliberate asset/catalog/HTML resolutions
+in an isolated detached worktree. All eight real Electron flows pass there;
+the full combined regression passes **968/968**, zero failures/skips, and its
+receipt records the exact tree. The additional
+HTML loader conflict appears only when both #91 and #92 are combined. Their
+heads and Draft states are unchanged. The future tested integration order is
+main + #93, then #91, then #92, subject to separate review/authorization.
+
+Acceptance documents:
+
+- [Release gates and NO-GO recommendation](IZDAR_1_2_RELEASE_READINESS.md).
+- [Storage, recovery, measurements and retention decisions](IZDAR_1_2_STORAGE_ACCEPTANCE.md).
+- [Native Windows commands/manual expected results — BLOCKED](IZDAR_1_2_WINDOWS_ACCEPTANCE.md).
+- [Exact cross-PR heads, conflicts and integration procedure](IZDAR_1_2_INTEGRATION_PLAN.md).
+- [Machine-readable Linux receipt](reviews/izdar-1.2-stabilization/acceptance-linux.json).
+
+**NO-GO for integration/release:** native Windows, target-PC capacity/latency,
+independent review and deployment/retention requirements remain open. Physical
+filesystem/device power loss and real antivirus interference are not certified
+by Linux fault injection. No merge, version bump, installer, signing or publication
+was performed; #93 remains Draft. The next work is acceptance and separately
+authorized integration, not more features.

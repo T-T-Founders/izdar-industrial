@@ -97,3 +97,17 @@ closure. Exact-duplicate links avoid repeated measurements but can still consume
 another queue BLOB. Receipts, canonical imports, issues/readiness, WAL and backups
 are outside the source-BLOB budget. No cap increase or evidence reclamation is
 implemented. Native deployment must budget total disk and test verified restore.
+
+## Stabilization acceptance (2026-10-21 UTC)
+
+[Linux storage/recovery acceptance](IZDAR_1_2_STORAGE_ACCEPTANCE.md) now exercises
+the actual byte/count budgets, large immutable histories, pinned WAL, SQLite
+allocation exhaustion, process termination and a verified offline restore. This
+does not approve a retention period or implement cleanup. Native Windows and
+target-machine latency/memory acceptance remain blocked.
+
+The normal job-event limit remains 1,000. New processing reserves recovery and
+cancellation capacity. A pre-existing job already at 1,000 events may append
+exactly one terminal failure/cancellation event; it cannot resume or rewrite its
+history. Deleted or deterministically rejected *uncaptured discovery candidates*
+can release in-memory slots; captured jobs, originals and ledgers never do.

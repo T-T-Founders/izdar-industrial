@@ -1,95 +1,87 @@
-# IZDAR 1.2 Industrial Data Hub — technical stabilization checklist
+# IZDAR 1.2 Industrial Data Hub — release acceptance
 
-Scope: six functional slices in `feat/industrial-data-hub`, Draft PR #93.
-This review authorizes neither merge nor publication. Version, signing, installer
-and release workflows remain unchanged. Technical readiness is not regulatory
-compliance or industrial/device certification.
+**Recommendation: NO-GO for integration or release.** Linux engineering evidence
+is available; native Windows, target-machine performance and independent review
+remain mandatory blocked gates. No merge, version bump, installer, signing or
+publication is authorized or performed. PR #93 remains Draft.
 
-## Cross-slice review
+Scope: all six slices, starting at `4f04714a4c069985b8322461e7ed0b5b6d797c03`.
+Final commit, exact-head regression result and CI run URL are recorded in the PR
+receipt to avoid changing the validated SHA just to record its own status.
+Reproducible probe results and component hashes are in the
+[Linux acceptance receipt](reviews/izdar-1.2-stabilization/acceptance-linux.json).
 
-| Slice | Implementation and boundary reviewed | Acceptance coverage |
+## Connected-system review
+
+| Slice | Boundaries reviewed |
+| --- | --- |
+| Durable intake | Native folder permission, stable bounded snapshots, path identity, serialized writes, source/job seals, duplicate links and atomic completion. |
+| Named profiles | Facility-scoped immutable revisions, deterministic format recognition, explicit ambiguity/changed-format review and saved mapping-use evidence. |
+| Monitoring | Verified imports, duplicate exclusion, quantity-aware exact units, explicit interval/internal screens and original-row navigation. No heuristic is a legal finding. |
+| Issue register | Stable identities, explicit scans/reevaluation, append-only decisions, stale heads and facility isolation. Corrections use the existing audited mechanism. |
+| Reporting readiness | Half-open UTC periods, explicit source/catalog scope, reproducible snapshots, conservative staleness, reviewed interval-mass proposals and separately confirmed existing Core drafts. |
+| Gateway handoff | Frozen canonical verifier/converter, approved local folders, synthetic/link acknowledgment, page overlap/history verification, source JSON preservation and atomic receipts. No equipment/network control. |
+
+Shared review checked sender/frame/arity guards, worker operation allowlists,
+facility lookups, transaction rollback, chain verification and resource limits.
+No renderer filesystem/process/network capability was added. Frozen acquisition,
+validation, historical monitoring and accounting algorithms remain unchanged.
+No migration, dependency, application version or packaging configuration changed
+in stabilization. Local SHA chains do not authenticate an external actor, clock
+or complete database replacement.
+
+Three reproduced defects are fixed: exhausted job-event chains could strand
+processing; deleted unsettled names could starve discovery; deterministically
+invalid Gateway files could starve valid packages. Fixes reserve terminal capacity
+and retire only ephemeral discovery candidates. Original bytes and old event
+hashes are unchanged. See [storage evidence](IZDAR_1_2_STORAGE_ACCEPTANCE.md).
+
+## Engineering gates
+
+PASS means the stated scope was actually exercised. BLOCKED means an external
+requirement/environment is missing; NOT TESTED is not equivalent to success.
+
+| Gate | Status | Reproduction/evidence and limit |
 | --- | --- | --- |
-| 1. Durable intake | Native approved folders; bounded stable snapshots; append-only jobs/events; serialized worker; atomic import completion; duplicate links | Capture/pause/resume, path races, interruption/restart, rollback, capacity, facility isolation, real Electron |
-| 2. Named profiles | Facility-scoped immutable revisions; deterministic recognition; explicit ambiguous/changed-format review; original mapping-use snapshots | CSV/XLSX/title rows, names/source identity, stale edits, profile replay and real Electron |
-| 3. Monitoring | Verified imports only; exact physically compatible normalization; explicit intervals/screens; duplicates excluded from aggregation; original evidence navigation | Paging/filtering, units/censored/invalid values, duplicate imports, configured gaps/changes, read-only browsing, real Electron |
-| 4. Issue register | Stable identities; explicit scans/reevaluation; append-only decisions; facility/head checks; existing remediation only | All statuses/notes/reasons, resolved findings reappearing, stale writes, negative/signed-zero monitoring cases, real Electron |
-| 5. Period readiness | Half-open UTC period; explicit expected source/catalog scope; reproducible assessment snapshots; conservative stale detection; controlled interval-mass Core bindings | Four technical outcomes, unknown/missing evidence, corrections/mappings/issues/settings staleness, explicit acceptance plus separate draft confirmation, atomic existing Core calculations, real Electron |
-| 6. Gateway handoff | Separate immutable folder permission; frozen canonical verifier/converter; mandatory review; immutable acknowledgment receipt; atomic import/queue completion | Actual packaged Python → canonical JSON → queue → Electron review → import → monitoring/readiness; overlaps, duplicate receipts, failed samples, corruption, foreign facility, crash/recovery |
+| Linux regression and security boundaries | PASS | Desktop regression plus focused Gateway/Hub, IPC, facility, security and localization suites. Exact final-commit count/status is in PR #93. |
+| Historical migrations, hashes and replay | PASS | Historical SQLite 1–23 upgrade to 24, populated evidence/corrections, failed DDL rollback; archive closure, migration manifest and cross-engine parity guards. No historical migration was edited. |
+| Full six-slice user workflow | PASS | `acceptance-hub-workflow.cjs`: packaged Python JSON → approved folder/queue → explicit review/import → monitoring/issues → readiness proposal → acceptance → separately confirmed existing Core draft; correction and offline restore. |
+| Failure and duplicate workflow | PASS | Foreign facility, failed/unsupported samples, corrupt/changed/overlapping pages, exact-link duplicate exclusion, stale draft refusal, SIGKILL recovery and late draft rollback. |
+| Real Electron and accessibility on Linux | PASS | All six Hub flows plus isolated #91/#92 flows; RU/KK/EN, escaping, keyboard/focus, site changes and 200% Electron zoom. This does not certify Windows display scaling or screen readers. |
+| Queue/history capacity, WAL and backup | PASS | Real limits, 100,000 issue events, near-full readiness, pinned WAL, actual SQLITE_FULL and restored evidence; measured costs in storage receipt. Correctness only, not a latency SLA. |
+| Current-main and cross-PR simulation | PASS | Disposable combined tree with explicit allowlist/localization/HTML resolutions, full Desktop regression and eight Electron flows. No branch/PR modified. [Integration plan](IZDAR_1_2_INTEGRATION_PLAN.md). |
+| Focused Linux CI on final head | NOT TESTED in this static receipt | Exact final-head Actions result must be checked in PR #93 before acceptance. A missing/skipped/failed run is never green evidence. No installer workflow is dispatched. |
+| Native Windows engineering acceptance | BLOCKED | No native Windows host available. [Exact commands, manual steps and expected results](IZDAR_1_2_WINDOWS_ACCEPTANCE.md). NTFS, locks, junctions, mapped drives, real picker, antivirus and 200% display scaling remain open. |
+| Target-hardware capacity/latency | BLOCKED | Large replay histories consume substantial RAM and multiple seconds; joint pressure has reached roughly 2.3 GiB process RSS in development. Measure the actual Windows target and agreed operator latency. |
+| Physical full disk/controller power loss | NOT TESTED | SQLite page allocation exhaustion, injected ENOSPC and process kill are narrower tests. Disposable-volume/device acceptance required; never fill the operator system disk. |
+| Independent human review | BLOCKED | Author tests and temporary integration are not independent review. Keep Draft until mandatory engineering gates close. |
 
-Shared review checked sender/frame guards, fixed IPC arity, facility lookups,
-worker write serialization, evidence/chain verification and bounded data paths.
-No new renderer filesystem/process/network capability is exposed. Quality
-screens/heuristics remain distinct from verified regulatory violations. Unknown
-finding codes remain neutral. No new calculation threshold or acquisition method
-is introduced; historical monitor-v1 and the separately versioned signed-zero fix
-remain replayable. Existing Core algorithms and saved outputs are reused.
+## Deployment and external acceptance
 
-## Engineering acceptance
+| Gate | Status | Required decision/evidence |
+| --- | --- | --- |
+| Enterprise retention, holds and capacity lifecycle | BLOCKED | Owner-approved retention/backup/recovery policy; no purge or archive evacuation exists. [Retention proposal](DATA_HUB_RETENTION_PROPOSAL.md). |
+| Deployment trust/ACL/encryption and backup custody | BLOCKED | Establish local access controls, protected offline copies and independent source/chain anchors; local integrity is not a signature or trusted time service. |
+| Real Gateway/device pilot | BLOCKED | Approved folder provisioning, vendor quantity/source mapping and supervised read-only acquisition on real hardware. Synthetic producer success is not device certification. |
+| Methodology/legal/regulatory certification | BLOCKED | External review of quantity semantics, contextual data, methodology and any legal forms. No concentration-to-mass inference, automatic approval/submission or certified compliance claim. |
 
-- [x] Six working offline workspaces/flows; explicit user actions for corrections,
-  review decisions, assessments, Core acceptance and drafts.
-- [x] RU/KK/EN, escaped source text, keyboard focus and 200% zoom exercised by the
-  real Electron workflow scripts.
-- [x] New Gateway migration is additive; existing migrations/archives untouched.
-  Historical fixtures are generated by their own schema-version code.
-- [x] Crash/fault rollback, exact duplicates, changed bytes, source hashes,
-  correction ledgers and saved Core reference outputs covered by tests.
-- [x] Focused Linux CI includes six real Electron workflows, Gateway Python tests
-  and intake/reporting/full-handoff synthetic benchmarks; no installers.
-- [ ] Independent human code review and full integrated-product acceptance.
+Gateway review deliberately refuses more than 2,000 relevant imports rather than
+truncate overlap/chain verification. Queue sources, import replay bytes, issue/
+readiness history, WAL and backups have separate storage costs. Reaching a limit
+never authorizes automatic cleanup or evidence loss. Existing finalized Core
+records and archived algorithms are untouched.
 
-Final-commit CI status is maintained in the Draft PR receipt, so recording its run
-URL does not introduce a documentation-only change to the validated SHA.
-Exact local test counts, benchmark observations and final-commit CI links belong
-to the Slice 6 progress receipt / PR, rather than being inferred from this checklist.
+## Acceptance sequence
 
-## Security and operational gates
+1. Independently review #93; execute the documented native Windows and target-PC
+   capacity/recovery gates, recording exact commit and platform evidence.
+2. Refresh #91/#92/main heads and repeat the proposed integration simulation.
+   Resolve exact asset catalogs and both HTML loaders; retain all sender guards
+   and correction permissions. Perform separately authorized integration only.
+3. Run complete regression/replay/parity and native acceptance on the integrated
+   tree, then close or explicitly accept enterprise deployment limitations.
+4. Obtain separate versioning, packaging, signing and publication authorization.
 
-- [ ] Native Windows acceptance: approved local fixed disk, NTFS junction/reparse
-  points, mapped-drive policy, path replacement, exclusive sharing/file locks,
-  antivirus interference, WAL recovery, restart and 200% display scaling. Linux
-  headless Electron does not establish Windows acceptance.
-- [ ] Enterprise evidence retention and holds approved. No purge/archive-eviction
-  implementation exists. Cancel/removal does not reclaim evidence capacity.
-- [ ] Exercise near-capacity queue/issue/readiness stores, disk-full behavior and
-  verified offline restore on target hardware. Existing bounds fail closed; the
-  benchmark is not a storage-sizing guarantee. Gateway review refuses over 2,000
-  relevant imports rather than silently truncate overlap/chain verification.
-- [ ] Define deployment OS permissions/encryption, physical access and independent
-  source/chain anchors. OS actor/time and local SHA chains are not external
-  identity, trusted time, signatures or protection against complete DB replacement.
-- [ ] Decide how the approved operator-controlled Gateway folder is provisioned.
-  Desktop never launches collectors or sends equipment commands. Device pilots,
-  vendor maps, network zones and supervised acquisition remain separate work.
-- [ ] Obtain reviewed quantity semantics/methodology/context where Core needs
-  intervals, gas flow or counter classification. Point measurements do not prove
-  emissions mass over an interval; Gateway non-mass/failed samples stay blocked.
-- [ ] Review legal requirements/templates externally before any claim of certified
-  calculations, government forms, compliance, submission or signing.
-
-## Integration gates (no merges performed)
-
-Keep Draft #91 `9f8f5a3` and #92 `cc18209` unchanged. Their shared renderer,
-localization and asset-security changes require deliberate future integration.
-Known conflicts: #91 `src/security.cjs` and `ui/i18n.js`; #92 `src/security.cjs`.
-Preserve both sides of additive allowlists/catalogs and repeat navigation, finding
-review, correction, site-switch and source-row-focus scenarios. A clean textual
-merge is not sufficient runtime evidence.
-
-Latest separately observed main is `1409b9b`: nonmutating combination has no
-textual conflicts; 139 focused tests and the real Gateway handoff smoke pass in
-an isolated combined tree. Details are in the progress receipt. These checks do not
-merge/rebase main or either Draft into this branch. Full Desktop regression and
-native Windows acceptance of the eventual integrated tree remain release gates.
-
-## Stabilization sequence
-
-1. Complete review of PR #93 and resolve the documented integration conflicts in
-   a separately authorized integration change; preserve ordinary Git history.
-2. Run full combined regression/replay/security, six-workspace end-to-end and
-   native Windows acceptance, then target-hardware capacity/restore checks.
-3. Close or explicitly accept deployment/retention/legal limitations with owners.
-4. Request separate authorization for versioning, packaging, signing and release.
-
-The six planned feature slices are implemented for review. Remaining work is
-stabilization and acceptance; no additional feature expansion is included here.
+Engineering readiness is distinct from legal, regulatory, hardware and production
+certification. Six feature slices are implemented; this phase adds stabilization
+and evidence only, not additional product features.
