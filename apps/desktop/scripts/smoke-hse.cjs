@@ -213,7 +213,11 @@ if (!process.versions.electron) {
     click('[data-module="ecology"]');
     await wait(() => $("#nav-hse").hidden && !$("#nav-ecology").hidden && $('#nav-ecology [data-nav="overview"].active'), "ecology nav");
     await wait(() => $("#now-title") && !$("#hse-home"), "ecology home");
-    ok($$("#nav-ecology .nav-item").map(el => el.dataset.nav).join() === "overview,imports,core,reports,organizations", "Ecology navigation unchanged");
+    ok($$("#nav-ecology .nav-item").map(el => el.dataset.nav).join() === "overview,imports,issues,readiness,core,reports,organizations", "Integrated ecology navigation preserved");
+    await nav("issues");
+    await wait(() => $("#issues-scan-form"), "integrated issue register after HSE");
+    await nav("readiness");
+    await wait(() => $("#readiness-refresh"), "integrated readiness after HSE");
     await nav("imports");
     await wait(() => text("#content").length > 0, "ecology files");
     await nav("overview");
