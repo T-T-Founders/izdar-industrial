@@ -179,6 +179,7 @@ input[type=checkbox]{flex:none;width:24px;height:24px;margin:0;accent-color:var(
 .panel,.card{background:var(--c-surface);border:1px solid var(--c-line);border-radius:var(--r-md);box-shadow:var(--sh-1);padding:var(--s-5);display:grid;gap:var(--s-4);min-width:0}
 .panel-head{display:flex;align-items:center;gap:var(--s-2) var(--s-3);flex-wrap:wrap}
 .panel-head h2{margin-right:auto}
+.import-workspace{grid-template-columns:minmax(0,1fr)}
 .workspace-search,.workspace-filters,.workspace-pager,.workspace-status{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s-2)}
 .workspace-search{margin-top:var(--s-4)}
 .workspace-search .input-field{flex:1 1 240px;min-width:0}

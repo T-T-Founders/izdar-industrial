@@ -12,6 +12,7 @@ on:
       - 'apps/desktop/scripts/smoke-hub.cjs'
       - 'apps/desktop/scripts/smoke-environmental-workspace.cjs'
       - 'apps/desktop/scripts/smoke-environmental-findings.cjs'
+      - 'apps/desktop/scripts/smoke-ux.cjs'
       - 'apps/desktop/scripts/smoke-profiles.cjs'
       - 'apps/desktop/scripts/smoke-monitoring.cjs'
       - 'apps/desktop/scripts/smoke-issues.cjs'
@@ -72,6 +73,7 @@ jobs:
           python scripts/check-migration-manifest.py
       - name: Real Electron workflow without packaging
         run: |
+          node apps/desktop/scripts/smoke-ux.cjs
           node apps/desktop/scripts/smoke-environmental-workspace.cjs
           node apps/desktop/scripts/smoke-environmental-findings.cjs
           node apps/desktop/scripts/smoke-hub.cjs
