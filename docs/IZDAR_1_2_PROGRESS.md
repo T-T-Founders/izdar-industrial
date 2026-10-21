@@ -488,3 +488,11 @@ the conflicts listed above and their original heads. This is compatibility evide
 not a merge or full/native combined-product acceptance. The final Desktop runtime
 regression is **940 passed, zero failed/skipped**; strengthened populated-readiness
 upgrade and queued foreign-facility cases also pass in the focused Gateway suite.
+
+CI follow-up: the first Slice 6 run passed queue/migration/security/syntax checks
+but exposed a smoke assumption that the populated facility is the default.
+Same-millisecond facility creation can sort the empty site first by UUID. All
+six workflow scripts now explicitly choose their intended facility after startup;
+the monitoring fixture deliberately boots the empty B site before selecting A.
+No runtime behavior or assertion was weakened; the same end-to-end checks pass.
+Final-head Linux CI is tracked in the PR receipt.

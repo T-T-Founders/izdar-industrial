@@ -86,7 +86,7 @@ if (!process.versions.electron) {
               `(async()=>{window.qa.phase=${++phase};const {a,b,period,source,catalog,wait,ok,click,change}=window.qa;${code}})()`,
             );
           await js(
-            `await wait(()=>document.getElementById('facility-picker')?.value===a&&document.getElementById('content').getAttribute('aria-busy')==='false');await click('.nav [data-nav="imports"]');await click('[data-nav="hub"]');await click('#hub-gateway-add');await wait(()=>document.querySelector('[data-hub-state="paused"]'));await window.izdar.hubScan(a);`,
+            `await wait(()=>document.getElementById('facility-picker')?.value&&document.getElementById('content').getAttribute('aria-busy')==='false');if(document.getElementById('facility-picker').value!==a){change('facility-picker',a);await wait(()=>document.getElementById('facility-picker').value===a&&document.getElementById('content').getAttribute('aria-busy')==='false');}await click('.nav [data-nav="imports"]');await click('[data-nav="hub"]');await click('#hub-gateway-add');await wait(()=>document.querySelector('[data-hub-state="paused"]'));await window.izdar.hubScan(a);`,
           );
           await new Promise((r) => setTimeout(r, 5300));
           await js(
