@@ -774,5 +774,20 @@
     "physical_volume_power_loss": "NOT TESTED",
     "retention_deployment_custody": "BLOCKED: owner decisions",
     "legal_device_certification": "Separate external acceptance; synthetic results not certification"
+  },
+  "post_profile_startup_fix": {
+    "runtime_candidate": "7757e6febe5aeeae4494abb851c53b673b3d25e6",
+    "defect": "Undefined readiness clipboard-check icon aborts static hydration; found in a passing workflow log. Earlier green checks did not cover this.",
+    "fix": "Use existing file-text icon; no new SVG, catalog/allowlist or dependency changes.",
+    "red": "New literal-icon test fails against original markup (Unknown icon: clipboard-check).",
+    "green": "11/11 locale/icon tests; strengthened real UX and HSE flows pass; no remaining static icon placeholders and uncaught renderer exceptions fail HSE acceptance.",
+    "previous_delivery": "7f9038d:973/973 Desktop,20 Electron flows,189/189 embedded baseline +41/41 history tests,262/262 Linux CI; superseded by startup fix, not final acceptance.",
+    "final_head": "Full regression and exact-head CI rerun after the documentation commit; final results recorded in Draft #98.",
+    "stdout_sha256": {
+      "red": "71047a8391d0adb63be151dc6ea2a704c190ce961f1ea580791c3493a9560865",
+      "green": "fff7cc7648409b38467bc9e84ad482f3c48106ef8bf60d2e744fe2b33fb67902",
+      "ux": "8b08bf60bc61835a20cbe162434d8a552819ab4837c290990e6f79d530f95ddb",
+      "hse": "5f240b863f9b7c7ad32c7cf43a8adba70f4d2af1032e8a8f433acdd3226985cc"
+    }
   }
 }

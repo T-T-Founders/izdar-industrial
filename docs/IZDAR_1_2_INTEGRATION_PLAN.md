@@ -5,6 +5,9 @@ Branch: `integration/izdar-1.2`, created from main
 `1409b9b3cff7fae39de86842b6c8d15259668e61`.
 Original integrated runtime candidate: `ccfbfdab53a4efc304b272edd2306ba4b361f819`.
 Current measured performance-fix candidate: `2d1b3965b5cf5599a07138ba1ca3de35cf8a2679`.
+Latest runtime candidate including the reproduced static-icon startup fix:
+`7757e6febe5aeeae4494abb851c53b673b3d25e6`. Real UX acceptance now requires
+complete static hydration; HSE smoke rejects uncaught renderer exceptions.
 The 2026-10-22 continuation adds only bounded history-read fixes, focused tests
 and profiling/recovery evidence; no feature contribution is removed. See
 [the performance assessment](IZDAR_1_2_HISTORY_PERFORMANCE.md). The three original
