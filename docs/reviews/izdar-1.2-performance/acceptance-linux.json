@@ -1,0 +1,778 @@
+{
+  "kind": "izdar-1.2-integrated-performance-linux-v1",
+  "recorded_at_utc": "2026-10-22T07:26:05.951199+00:00",
+  "repository": "T-T-Founders/izdar-industrial",
+  "branch": "integration/izdar-1.2",
+  "baseline": "dcdfeaddd1ce8ae85e485b1fb03c5d3de0209141",
+  "runtime_candidate": "2d1b3965b5cf5599a07138ba1ca3de35cf8a2679",
+  "environment": {
+    "platform": "Linux-6.18.55-x86_64-with-glibc2.41",
+    "node": "22.20.0",
+    "cpu_cgroup": "200000 100000",
+    "memory_cgroup_bytes": 8589934592
+  },
+  "paired_protocol": "Same marked synthetic DB; separate sequential processes, 2 paired repetitions per operation; in-process CPU sampling; pre-read GC. Latest detail pair adds full-response SHA/actual-query plans. Exploratory concurrent samples excluded. Shared executor, no SLA or Windows inference.",
+  "paired_measurements": [
+    {
+      "operation": "issues_detail",
+      "label": "baseline-issues-2",
+      "elapsed_ms": 6401.6,
+      "peak_rss_mib": 500.8,
+      "memory": {
+        "rss": 524644352,
+        "heapTotal": 432545792,
+        "heapUsed": 312784832,
+        "external": 2873816,
+        "arrayBuffers": 960696
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "issues_detail",
+      "label": "fixed-issues-2",
+      "elapsed_ms": 2445.8,
+      "peak_rss_mib": 256.1,
+      "memory": {
+        "rss": 266936320,
+        "heapTotal": 175812608,
+        "heapUsed": 152626136,
+        "external": 2873816,
+        "arrayBuffers": 960696
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "issues_detail",
+      "label": "baseline-issues-3",
+      "elapsed_ms": 3953.6,
+      "peak_rss_mib": 506.2,
+      "memory": {
+        "rss": 530661376,
+        "heapTotal": 438784000,
+        "heapUsed": 405682560,
+        "external": 2873816,
+        "arrayBuffers": 960696
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "issues_detail",
+      "label": "fixed-issues-3",
+      "elapsed_ms": 2494.2,
+      "peak_rss_mib": 256.8,
+      "memory": {
+        "rss": 267485184,
+        "heapTotal": 175812608,
+        "heapUsed": 152767840,
+        "external": 2873816,
+        "arrayBuffers": 960696
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_detail",
+      "label": "baseline-detail-2",
+      "elapsed_ms": 9204.8,
+      "peak_rss_mib": 1408.6,
+      "memory": {
+        "rss": 1016664064,
+        "heapTotal": 893042688,
+        "heapUsed": 856254704,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_detail",
+      "label": "fixed-detail-2",
+      "elapsed_ms": 7208.7,
+      "peak_rss_mib": 1003.7,
+      "memory": {
+        "rss": 644861952,
+        "heapTotal": 506552320,
+        "heapUsed": 475223408,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_detail",
+      "label": "baseline-detail-3",
+      "elapsed_ms": 9434,
+      "peak_rss_mib": 1407.4,
+      "memory": {
+        "rss": 1015373824,
+        "heapTotal": 893042688,
+        "heapUsed": 856190568,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_detail",
+      "label": "fixed-detail-3",
+      "elapsed_ms": 7217.5,
+      "peak_rss_mib": 909.3,
+      "memory": {
+        "rss": 691253248,
+        "heapTotal": 553902080,
+        "heapUsed": 523142648,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_list",
+      "label": "baseline-list-2",
+      "elapsed_ms": 8456.9,
+      "peak_rss_mib": 1412.3,
+      "memory": {
+        "rss": 1019666432,
+        "heapTotal": 893329408,
+        "heapUsed": 855272600,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_list",
+      "label": "fixed-list-2",
+      "elapsed_ms": 6060.8,
+      "peak_rss_mib": 827,
+      "memory": {
+        "rss": 831725568,
+        "heapTotal": 696164352,
+        "heapUsed": 664216584,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_list",
+      "label": "baseline-list-3",
+      "elapsed_ms": 8882.2,
+      "peak_rss_mib": 1409.2,
+      "memory": {
+        "rss": 1017044992,
+        "heapTotal": 893067264,
+        "heapUsed": 855267944,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_list",
+      "label": "fixed-list-3",
+      "elapsed_ms": 7079.9,
+      "peak_rss_mib": 827.3,
+      "memory": {
+        "rss": 840765440,
+        "heapTotal": 698339328,
+        "heapUsed": 666727720,
+        "external": 2245874,
+        "arrayBuffers": 332754
+      },
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "node": "v22.20.0",
+      "platform": "linux"
+    }
+  ],
+  "latest_detail_cpu_sql_response_pair": [
+    {
+      "operation": "readiness_detail",
+      "label": "baseline-result",
+      "elapsed_ms": 9850.6,
+      "memory": {
+        "rss": 1011662848,
+        "heapTotal": 893042688,
+        "heapUsed": 856242440,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "peak_rss_mib": 1403.3,
+      "result": {
+        "count": 15004,
+        "head": "ca2a8a7ddfdf6dc6e7ed09d945e563d9046584fd179c4cc8e12cc337d7583124",
+        "outcome": "blocked"
+      },
+      "result_sha256": "271f6b6bd8ac6e9aeef199f4716c247413f4661f3e994f437666fb0657321836",
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "sql": [
+        {
+          "query": "SELECT e.* FROM issue_events e JOIN operational_issues i ON i.id=e.issue_id WHERE i.facility_id=? ORDER BY e.issue_id,e.sequence LIMIT 100001",
+          "calls": 1,
+          "ms": 3126.2229209999987,
+          "rows": 100000
+        },
+        {
+          "query": "SELECT * FROM readiness_events WHERE facility_id=? ORDER BY sequence LIMIT 10001",
+          "calls": 1,
+          "ms": 491.4983940000001,
+          "rows": 6
+        },
+        {
+          "query": "SELECT * FROM operational_issues WHERE facility_id=? ORDER BY created_at,id LIMIT 10001",
+          "calls": 1,
+          "ms": 44.79528399999981,
+          "rows": 10000
+        },
+        {
+          "query": "SELECT h.* FROM issue_heads h JOIN operational_issues i ON i.id=h.issue_id WHERE i.facility_id=?",
+          "calls": 1,
+          "ms": 27.322473000000173,
+          "rows": 10000
+        },
+        {
+          "query": "SELECT * FROM imports WHERE id=?",
+          "calls": 2,
+          "ms": 5.239654999999402,
+          "rows": 2
+        },
+        {
+          "query": "SELECT * FROM issue_scans WHERE facility_id=? ORDER BY sequence LIMIT 1001",
+          "calls": 1,
+          "ms": 1.1058079999993424,
+          "rows": 1
+        },
+        {
+          "query": "SELECT name,sql FROM sqlite_master WHERE type IN ('table','index','trigger')",
+          "calls": 2,
+          "ms": 1.0836890000000494,
+          "rows": 632
+        },
+        {
+          "query": "SELECT name,sql FROM sqlite_master WHERE type IN ('table','trigger')",
+          "calls": 1,
+          "ms": 0.3702880000000732,
+          "rows": 205
+        },
+        {
+          "query": "SELECT * FROM readiness_heads WHERE facility_id=?",
+          "calls": 1,
+          "ms": 0.2704469999998764,
+          "rows": 1
+        },
+        {
+          "query": "SELECT id,code FROM facilities WHERE id=?",
+          "calls": 1,
+          "ms": 0.13105399999994916,
+          "rows": 1
+        },
+        {
+          "query": "PRAGMA schema_version",
+          "calls": 4,
+          "ms": 0.09449000000131491,
+          "rows": 4
+        },
+        {
+          "query": "SELECT * FROM period_measurements f WHERE facility_id=? AND NOT EXISTS(SELECT 1 FROM period_measurements n WHERE n.supersedes_id=f.id) ORDER BY id LIMIT 20001",
+          "calls": 1,
+          "ms": 0.08274200000050769,
+          "rows": 0
+        }
+      ],
+      "plans": [
+        {
+          "sql": "SELECT * FROM readiness_events WHERE facility_id=? ORDER BY sequence LIMIT 10001",
+          "plan": [
+            {
+              "id": 5,
+              "parent": 0,
+              "notused": 61,
+              "detail": "SEARCH readiness_events USING INDEX sqlite_autoindex_readiness_events_2 (facility_id=?)"
+            }
+          ]
+        },
+        {
+          "sql": "SELECT e.* FROM issue_events e JOIN operational_issues i ON i.id=e.issue_id WHERE i.facility_id=? ORDER BY e.issue_id,e.sequence LIMIT 100001",
+          "plan": [
+            {
+              "id": 6,
+              "parent": 0,
+              "notused": 55,
+              "detail": "SEARCH i USING COVERING INDEX ix_operational_issues_facility (facility_id=?)"
+            },
+            {
+              "id": 12,
+              "parent": 0,
+              "notused": 61,
+              "detail": "SEARCH e USING INDEX sqlite_autoindex_issue_events_2 (issue_id=?)"
+            },
+            {
+              "id": 40,
+              "parent": 0,
+              "notused": 0,
+              "detail": "USE TEMP B-TREE FOR ORDER BY"
+            }
+          ]
+        }
+      ],
+      "cpu": [
+        {
+          "function": "(garbage collector)",
+          "file": "",
+          "samples": 1392
+        },
+        {
+          "function": "all",
+          "file": "",
+          "samples": 1064
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 878
+        },
+        {
+          "function": "state",
+          "file": "readiness-store.cjs",
+          "samples": 431
+        },
+        {
+          "function": "all",
+          "file": "sqlite.cjs",
+          "samples": 410
+        },
+        {
+          "function": "update",
+          "file": "hash",
+          "samples": 367
+        },
+        {
+          "function": "decimal",
+          "file": "quantity-v1.cjs",
+          "samples": 346
+        },
+        {
+          "function": "state",
+          "file": "issues-store.cjs",
+          "samples": 320
+        },
+        {
+          "function": "",
+          "file": "sqlite.cjs",
+          "samples": 293
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 274
+        },
+        {
+          "function": "hash",
+          "file": "issues-store.cjs",
+          "samples": 242
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 228
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 183
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 162
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 154
+        }
+      ],
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "operation": "readiness_detail",
+      "label": "fixed-result",
+      "elapsed_ms": 7239.7,
+      "memory": {
+        "rss": 691085312,
+        "heapTotal": 553902080,
+        "heapUsed": 523158880,
+        "external": 2873816,
+        "arrayBuffers": 18639
+      },
+      "peak_rss_mib": 909.6,
+      "result": {
+        "count": 15004,
+        "head": "ca2a8a7ddfdf6dc6e7ed09d945e563d9046584fd179c4cc8e12cc337d7583124",
+        "outcome": "blocked"
+      },
+      "result_sha256": "271f6b6bd8ac6e9aeef199f4716c247413f4661f3e994f437666fb0657321836",
+      "evidence": "8ba02fcd2ee0d8ec909f6962d9e24bb515309e3c4dbb53bed600358d75d77129",
+      "sql": [
+        {
+          "query": "SELECT e.* FROM issue_events e WHERE e.issue_id IN (SELECT id FROM operational_issues WHERE facility_id=?) ORDER BY e.issue_id,e.sequence LIMIT 100001",
+          "calls": 1,
+          "ms": 1004.8759580000069,
+          "rows": 100000
+        },
+        {
+          "query": "SELECT * FROM readiness_events WHERE facility_id=? ORDER BY sequence LIMIT 10001",
+          "calls": 1,
+          "ms": 449.7753339999989,
+          "rows": 6
+        },
+        {
+          "query": "SELECT * FROM operational_issues WHERE facility_id=? ORDER BY created_at,id LIMIT 10001",
+          "calls": 1,
+          "ms": 35.570246999999654,
+          "rows": 10000
+        },
+        {
+          "query": "SELECT h.* FROM issue_heads h JOIN operational_issues i ON i.id=h.issue_id WHERE i.facility_id=?",
+          "calls": 1,
+          "ms": 33.53299600000082,
+          "rows": 10000
+        },
+        {
+          "query": "SELECT * FROM imports WHERE id=?",
+          "calls": 2,
+          "ms": 5.872039000000768,
+          "rows": 2
+        },
+        {
+          "query": "SELECT name,sql FROM sqlite_master WHERE type IN ('table','index','trigger')",
+          "calls": 2,
+          "ms": 1.5433340000000726,
+          "rows": 632
+        },
+        {
+          "query": "SELECT * FROM issue_scans WHERE facility_id=? ORDER BY sequence LIMIT 1001",
+          "calls": 1,
+          "ms": 0.6940340000001015,
+          "rows": 1
+        },
+        {
+          "query": "SELECT name,sql FROM sqlite_master WHERE type IN ('table','trigger')",
+          "calls": 1,
+          "ms": 0.4608360000001994,
+          "rows": 205
+        },
+        {
+          "query": "SELECT * FROM readiness_heads WHERE facility_id=?",
+          "calls": 1,
+          "ms": 0.161232999999811,
+          "rows": 1
+        },
+        {
+          "query": "SELECT id FROM import_profiles WHERE facility_id=? ORDER BY created_at,id",
+          "calls": 1,
+          "ms": 0.1225190000004659,
+          "rows": 0
+        },
+        {
+          "query": "SELECT id,code FROM facilities WHERE id=?",
+          "calls": 1,
+          "ms": 0.0886120000000119,
+          "rows": 1
+        },
+        {
+          "query": "SELECT * FROM monitoring_revisions WHERE facility_id=? ORDER BY stream,sequence",
+          "calls": 1,
+          "ms": 0.0810010000004695,
+          "rows": 0
+        }
+      ],
+      "plans": [
+        {
+          "sql": "SELECT * FROM readiness_events WHERE facility_id=? ORDER BY sequence LIMIT 10001",
+          "plan": [
+            {
+              "id": 5,
+              "parent": 0,
+              "notused": 61,
+              "detail": "SEARCH readiness_events USING INDEX sqlite_autoindex_readiness_events_2 (facility_id=?)"
+            }
+          ]
+        },
+        {
+          "sql": "SELECT e.* FROM issue_events e WHERE e.issue_id IN (SELECT id FROM operational_issues WHERE facility_id=?) ORDER BY e.issue_id,e.sequence LIMIT 100001",
+          "plan": [
+            {
+              "id": 5,
+              "parent": 0,
+              "notused": 107,
+              "detail": "SEARCH e USING INDEX sqlite_autoindex_issue_events_2 (issue_id=?)"
+            },
+            {
+              "id": 9,
+              "parent": 0,
+              "notused": 0,
+              "detail": "LIST SUBQUERY 1"
+            },
+            {
+              "id": 12,
+              "parent": 9,
+              "notused": 55,
+              "detail": "SEARCH operational_issues USING COVERING INDEX ix_operational_issues_facility (facility_id=?)"
+            },
+            {
+              "id": 22,
+              "parent": 9,
+              "notused": 0,
+              "detail": "CREATE BLOOM FILTER"
+            }
+          ]
+        }
+      ],
+      "cpu": [
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 836
+        },
+        {
+          "function": "step",
+          "file": "sqlite.cjs",
+          "samples": 535
+        },
+        {
+          "function": "(garbage collector)",
+          "file": "",
+          "samples": 511
+        },
+        {
+          "function": "state",
+          "file": "readiness-store.cjs",
+          "samples": 481
+        },
+        {
+          "function": "step",
+          "file": "sqlite.cjs",
+          "samples": 401
+        },
+        {
+          "function": "decimal",
+          "file": "quantity-v1.cjs",
+          "samples": 371
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 337
+        },
+        {
+          "function": "update",
+          "file": "hash",
+          "samples": 334
+        },
+        {
+          "function": "getAsObject",
+          "file": "sqlite.cjs",
+          "samples": 290
+        },
+        {
+          "function": "hash",
+          "file": "issues-store.cjs",
+          "samples": 251
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 196
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 191
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 191
+        },
+        {
+          "function": "canonicalJson",
+          "file": "canonical.cjs",
+          "samples": 150
+        },
+        {
+          "function": "",
+          "file": "canonical.cjs",
+          "samples": 147
+        }
+      ],
+      "node": "v22.20.0",
+      "platform": "linux"
+    }
+  ],
+  "capacity_cases": [
+    {
+      "case": "queue_bytes",
+      "status": "PASS",
+      "retained_jobs": 128,
+      "source_bytes": 268435456,
+      "wal_bytes_with_pinned_reader": 277572672,
+      "main_bytes_before_checkpoint": 737280,
+      "backup_bytes": 269852672,
+      "main_bytes_after_checkpoint": 269852672,
+      "wal_after": 0,
+      "source_hashes_verified": 128,
+      "database_bytes": 269852672,
+      "elapsed_ms": 12141.1,
+      "peak_process_rss_mib": 165.1,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "queue_jobs",
+      "status": "PASS",
+      "retained_jobs": 10000,
+      "first_last_pages_verified": 50,
+      "overflow": "refused without deletion",
+      "database_bytes": 15949824,
+      "elapsed_ms": 1620.6,
+      "peak_process_rss_mib": 84.8,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "issues",
+      "status": "PASS",
+      "issues": 10000,
+      "events": 100000,
+      "additional_notes": 90000,
+      "payload_bytes": 110195393,
+      "dominant_limit": "event count",
+      "bounded_worker_refusal_ms": 3482.4,
+      "all_chains_verified": true,
+      "database_bytes": 226238464,
+      "elapsed_ms": 18170.4,
+      "peak_process_rss_mib": 396.9,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "combined",
+      "status": "PASS",
+      "issue_events": 100000,
+      "issue_payload_bytes": 85625393,
+      "assessments": 6,
+      "readiness_payload_bytes": 130628736,
+      "joint_worker_detail_ms": 10068.4,
+      "database_bytes": 295886848,
+      "elapsed_ms": 36742.6,
+      "peak_process_rss_mib": 1173.9,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "readiness_count",
+      "status": "PASS",
+      "assessments": 1000,
+      "payload_bytes": 6095009,
+      "replay_and_refusal_ms": 318.2,
+      "database_bytes": 9093120,
+      "elapsed_ms": 1170.8,
+      "peak_process_rss_mib": 102.3,
+      "node": "v22.20.0",
+      "platform": "linux"
+    },
+    {
+      "case": "readiness_bytes",
+      "status": "PASS",
+      "observations_per_snapshot": 5000,
+      "assessments": 22,
+      "snapshot_bytes": 5896852,
+      "payload_bytes": 129730744,
+      "capacity_fraction": 0.967,
+      "worker_detail_and_refusal_ms": 6767.5,
+      "original_replay": "verified",
+      "database_bytes": 131919872,
+      "elapsed_ms": 12458.8,
+      "peak_process_rss_mib": 375.7,
+      "node": "v22.20.0",
+      "platform": "linux"
+    }
+  ],
+  "industrial_workflow": {
+    "status": "PASS",
+    "synthetic": true,
+    "platform": "linux",
+    "observations": 3,
+    "pages": 2,
+    "duplicate_links": 1,
+    "explicit_core_facts": 1,
+    "core_mass_kg": "10",
+    "corrections": 1,
+    "late_draft_rollback": true,
+    "stale_draft_refused": true,
+    "offline_restore": "all Hub/issue/readiness/receipt rows and source/correction/Core hashes verified",
+    "native_windows": false
+  },
+  "checks": {
+    "focused": "41/41, zero failures/skips",
+    "recovery": "5/5, zero failures/skips; actual SQLite allocation exhaustion, SIGKILL/restart, terminal-chain capacity and discovery recovery",
+    "syntax": "PASS",
+    "archive": "59 frozen files,72 local edges,9 allowlisted",
+    "migration": "12 frozen Alembic revisions",
+    "parity": "PASS: 22 legacy,59 v4,20 typed workbooks,452 converter,70 v5 per supported locale/engine;59 frozen files unchanged",
+    "gateway": "54/54 Python tests",
+    "production_audit": "0 known vulnerabilities"
+  },
+  "candidate_file_sha256": {
+    "apps/desktop/src/sqlite.cjs": "9d7e53ebb8988e31682f82cd04729431de96c44a2b18b8076d278318998cd4af",
+    "apps/desktop/src/issues-store.cjs": "c8dd5043b6b56456814fe154ca2e3cb6a7c77a93b27b54205d0c1a92eb18c69c",
+    "apps/desktop/src/readiness-store.cjs": "b9eaf6461a999fa816c936615a43db989c0fafd6af4bb244faaa704887c67769",
+    "apps/desktop/scripts/profile-hub-history.cjs": "28cb70960af2af36e22bc3d34b7fd8fb193408ae129705c24515114296ff5a11",
+    "apps/desktop/scripts/acceptance-hub-capacity.cjs": "f112adfa2a1ccf18b71d0d5dd5d92ef39649e92f090985102f2ab3aaca9e39a1"
+  },
+  "stdout_sha256": {
+    "focused-fixed": "cde2b819280e211b4b079d10e4077aab4902bbdb43b05e991e030e2df7f59976",
+    "capacity": "3ea1b498e748dc2ab57a1c3c8fceb9a7902760094b7ea8f85369a7444526d9e6",
+    "workflow": "4d84c0c03833472f964bfb9e0ee9a03684ca6c6d916a27dea222c25c88e5b330",
+    "recovery": "a8c30dc5909f3682f64f0f0b9ab9864670d1db7b65c60fcd28b84a257003cbdf",
+    "syntax": "0d99a9f4d2bd0b4a6e81d4561b8ff07025be90be4b27220065335cf25672c474",
+    "archive": "c862c0c54a56ef6b9d1a1de55bf8fac508b9d3a678663e256aff784f2ece2c5a",
+    "migrations": "3654d3570d4524cb016bd153428149861deeca14f3a2cc6e64fae8ad1039f31d",
+    "parity": "b3e8f613a88a423d09f8458b7409037449353eca971a60a2ea61ee79a1025afa",
+    "gateway": "a453ffa56e515d755e264feb3328fbe8507cba0ab08af9eb23c9ce6d216490b5",
+    "audit": "6d8c5c8f3d7684adb070417bd608d01ae90aa3dc26a65af03ffda4955f38d9a3"
+  },
+  "delivery_validation": "Static receipt precedes documentation commit. Full regression, Electron workflows and exact final-head CI are recorded afterward in Draft PR #98; no runtime bytes change in the receipt commit.",
+  "decision": "NO-GO main/release; GO independent review",
+  "remaining_gates": {
+    "native_windows": "BLOCKED: Linux-only executor; exact procedure in docs/IZDAR_1_2_WINDOWS_ACCEPTANCE.md",
+    "target_machine_performance": "BLOCKED: no target Windows machine or agreed operator latency/memory criteria",
+    "independent_review": "BLOCKED",
+    "physical_volume_power_loss": "NOT TESTED",
+    "retention_deployment_custody": "BLOCKED: owner decisions",
+    "legal_device_certification": "Separate external acceptance; synthetic results not certification"
+  }
+}

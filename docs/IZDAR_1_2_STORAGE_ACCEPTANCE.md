@@ -1,5 +1,15 @@
 # IZDAR 1.2 — storage and recovery acceptance
 
+2026-10-22 integrated rerun: all six capacity cases PASS at runtime candidate
+`2d1b3965b5cf5599a07138ba1ca3de35cf8a2679`; source/head preservation,
+transaction rollback, SIGKILL recovery and offline restore also PASS on Linux.
+The original results below remain historical. Updated exact measurements,
+SQL/CPU analysis and reproduction are in
+[historical-read performance](IZDAR_1_2_HISTORY_PERFORMANCE.md) and
+[its receipt](reviews/izdar-1.2-performance/acceptance-linux.json).
+No retention limit, worker memory limit, SQL guard or migration was relaxed.
+Native Windows and physical-volume acceptance remain open.
+
 Scope: synthetic Linux acceptance of SQLite 24 in Draft PR #93, starting at
 `4f04714a4c069985b8322461e7ed0b5b6d797c03`. This is not a retention policy or
 target-hardware capacity certification. No limits, migrations or SQL guards were

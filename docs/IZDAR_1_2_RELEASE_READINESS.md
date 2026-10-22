@@ -6,7 +6,7 @@ Main and original PRs #91/#92/#93 remain unchanged. Native Windows, target-machi
 performance and independent review remain blocked. No version bump, installer,
 signing or publication is authorized/performed.
 
-Combined runtime candidate: `ccfbfdab53a4efc304b272edd2306ba4b361f819` on main
+Current runtime candidate: `2d1b3965b5cf5599a07138ba1ca3de35cf8a2679` on main
 `1409b9b3cff7fae39de86842b6c8d15259668e61`. Ordinary merge commits are recorded
 in the [integration plan](IZDAR_1_2_INTEGRATION_PLAN.md). The integration adds both
 the Environmental Data Workspace (#91) and guided Findings Review (#92) to all
@@ -19,6 +19,16 @@ This static receipt precedes its documentation commit. Full regression and CI
 are run on the delivery commit afterward; their exact SHA/results/run URL are
 appended in the new integration Draft PR without rewriting the original PRs.
 Skipped, missing or failed checks are never counted as successful execution.
+
+2026-10-22 continuation: main and all original input heads were rechecked
+unchanged. Starting #98 head `dcdfeaddd1ce8ae85e485b1fb03c5d3de0209141`
+has successful Data Hub / Linux run 39666231086. The new candidate streams
+verified issue/readiness histories and avoids retaining unselected assessment
+payloads. It changes no stored evidence, schema, archived algorithm or IPC.
+See [profiling, paired measurements and reproduction](IZDAR_1_2_HISTORY_PERFORMANCE.md)
+and [the new machine-readable receipt](reviews/izdar-1.2-performance/acceptance-linux.json).
+Full regression and exact final-head CI are repeated after this documentation
+commit and recorded in #98. Keep the PR Draft and do not merge main.
 
 ## Connected-system review
 
@@ -65,11 +75,11 @@ requirement/environment is missing; NOT TESTED is not equivalent to success.
 | Full six-slice user workflow | PASS | `acceptance-hub-workflow.cjs`: packaged Python JSON → approved folder/queue → explicit review/import → monitoring/issues → readiness proposal → acceptance → separately confirmed existing Core draft; correction and offline restore. |
 | Failure and duplicate workflow | PASS | Foreign facility, failed/unsupported samples, corrupt/changed/overlapping pages, exact-link duplicate exclusion, stale draft refusal, SIGKILL recovery and late draft rollback. |
 | Real Electron and accessibility on Linux | PASS | All six Hub flows, actual integrated #91/#92 flows and the broader existing product workflows; RU/KK/EN, escaping, keyboard/focus, site changes and 200% Electron zoom. This does not certify Windows display scaling or screen readers. |
-| Combined maximum-capacity/WAL acceptance | NOT TESTED at combined maximum | Prior #93 stabilization passed real limits, 100,000 issue events, near-full readiness, pinned WAL and SQLITE_FULL. Integration repeats benchmarks, rollback/restore and ordinary boundary regression; maximum-capacity target-PC acceptance remains mandatory. Prior measurements are in the storage receipt, not a new combined latency SLA. |
+| Combined maximum-capacity/WAL acceptance on Linux | PASS for correctness | All six capacity probes rerun on the integrated candidate: 100,000 issue events with near-full readiness, bounded worker, exact queue/job/assessment limits and refusal, pinned WAL and hash-verified backup. Stabilization regression repeats SQLITE_FULL and SIGKILL/restart. Target-PC capacity/performance remains blocked; no physical full-disk certification. |
 | Actual main/#93/#91/#92 integration and traceability | PASS | Three ordinary two-parent merge commits; original heads remain reachable, model files preserved, exact asset/localization/HTML resolutions and named-tab fixes. Original PRs unchanged. [Integration plan](IZDAR_1_2_INTEGRATION_PLAN.md). |
 | Focused Linux CI on final head | NOT TESTED in this static receipt | Exact final-head Actions result must be checked in the integration Draft PR before acceptance. Ten real Electron flows and both model suites are included. A missing/skipped/failed run is never green evidence. No installer workflow is dispatched. |
 | Native Windows engineering acceptance | BLOCKED | No native Windows host available. [Exact commands, manual steps and expected results](IZDAR_1_2_WINDOWS_ACCEPTANCE.md). NTFS, locks, junctions, mapped drives, real picker, antivirus and 200% display scaling remain open. |
-| Target-hardware capacity/latency | BLOCKED | Large replay histories consume substantial RAM and multiple seconds; joint pressure has reached roughly 2.3 GiB process RSS in development. Measure the actual Windows target and agreed operator latency. |
+| Target-hardware capacity/latency | BLOCKED | Measured fixes reduce peak RSS and latency on identical synthetic Linux history. Detail still takes about 7.24 s in the paired probe; separate combined worker pressure takes 10.07 s and about 1.15 GiB whole-process peak RSS. This is not ordinary target-PC acceptance. Agree and measure Windows memory/latency criteria. |
 | Physical full disk/controller power loss | NOT TESTED | SQLite page allocation exhaustion, injected ENOSPC and process kill are narrower tests. Disposable-volume/device acceptance required; never fill the operator system disk. |
 | Independent human review | BLOCKED | Author tests and branch integration are not independent review. Keep Draft until mandatory engineering gates close. |
 

@@ -1,5 +1,30 @@
 # IZDAR 1.2 — Industrial Data Hub progress
 
+## 2026-10-22 — integrated historical-workload stabilization
+
+Continues Draft #98 / `integration/izdar-1.2` from `dcdfeadd`, main `1409b9b`.
+All original #91/#92/#93 heads and ordinary merge ancestry are preserved. CPU
+profiling and SQL plans reproduced a payload sort, repeated evidence parsing and
+retention of unselected readiness snapshots. Runtime candidate `2d1b396` uses
+existing indexes and independent streaming cursors, shares equal per-issue
+evidence only within a verified read, and releases unselected snapshot payloads
+after full model replay. No schema/algorithm/threshold/IPC change or trusted cache.
+
+All 41 focused issue/readiness/cursor tests pass, including off-page tampering,
+semantic replay despite a forged consistent chain, projection equivalence,
+facility scope and cursor cleanup. All six integrated capacity probes pass;
+Gateway-to-reviewed-Core/correction/offline-restore and five stabilization
+recovery cases pass. Archive/migration/parity, Gateway and production audit pass.
+Full Desktop/Electron and exact final-head Linux CI are repeated after the
+documentation commit, with results appended to #98. See
+[measurements and limits](IZDAR_1_2_HISTORY_PERFORMANCE.md).
+
+No native Windows executor is attached. Native/target-PC performance and
+independent review remain blocked: **NO-GO for main/release; GO for independent
+review**. No versions, installers, signing or publication. IZDAR 1.3 is a separate
+planning-only branch after this integration candidate; no regulatory algorithms
+are added to 1.2.
+
 ## 2026-10-20 — Slice 1: approved folders and durable intake queue
 
 Branch: `feat/industrial-data-hub`; target: `main`; Draft review only.

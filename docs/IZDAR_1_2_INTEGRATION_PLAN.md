@@ -3,7 +3,12 @@
 The user authorized an integration branch, **not a merge into main or a release**.
 Branch: `integration/izdar-1.2`, created from main
 `1409b9b3cff7fae39de86842b6c8d15259668e61`.
-Combined runtime candidate: `ccfbfdab53a4efc304b272edd2306ba4b361f819`.
+Original integrated runtime candidate: `ccfbfdab53a4efc304b272edd2306ba4b361f819`.
+Current measured performance-fix candidate: `2d1b3965b5cf5599a07138ba1ca3de35cf8a2679`.
+The 2026-10-22 continuation adds only bounded history-read fixes, focused tests
+and profiling/recovery evidence; no feature contribution is removed. See
+[the performance assessment](IZDAR_1_2_HISTORY_PERFORMANCE.md). The three original
+two-parent merges below remain unchanged. Exact final-head reruns belong to #98.
 Acceptance-document commits after this candidate do not change runtime/test bytes;
 the delivery head and post-commit CI receipt are recorded in the new integration
 Draft PR. Original #91, #92 and #93 remain untouched, Draft and open.

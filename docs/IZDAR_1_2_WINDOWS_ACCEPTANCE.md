@@ -41,8 +41,8 @@ node apps/desktop/scripts/smoke-readiness.cjs
 node apps/desktop/scripts/smoke-gateway-hub.cjs
 ```
 
-Use the exact integration candidate/delivery head from the integration Draft PR's
-verification receipt (runtime candidate `ccfbfdab53a4efc304b272edd2306ba4b361f819`). Refuse
+Use the exact integration delivery head from Draft PR #98's latest verification
+receipt (performance-fix runtime candidate `2d1b3965b5cf5599a07138ba1ca3de35cf8a2679`). Refuse
 uncommitted files before testing; do not reset or discard another developer's work.
 Every command must exit zero. Capacity scripts may take several minutes and need
 2 GiB scratch space; they use fresh disposable databases with all guards enabled.
@@ -175,3 +175,21 @@ stress run directly with an idle Windows target. Agree acceptable operator laten
 and memory headroom before declaring this gate PASS; no SLA is invented here.
 Large immutable histories have shown multi-second queries and substantial memory
 use. Record failure/refusal without deleting evidence or raising caps to pass.
+
+The new [history profiler](IZDAR_1_2_HISTORY_PERFORMANCE.md) makes repeatable
+target-machine measurements without opening a production profile:
+
+```powershell
+node apps/desktop/scripts/profile-hub-history.cjs --create
+$profileRoot = 'PASTE_PRINTED_SYNTHETIC_ROOT'
+node --expose-gc apps/desktop/scripts/profile-hub-history.cjs --read $profileRoot issues_detail windows-issues
+node --expose-gc apps/desktop/scripts/profile-hub-history.cjs --read $profileRoot readiness_detail windows-detail
+node --expose-gc apps/desktop/scripts/profile-hub-history.cjs --read $profileRoot readiness_list windows-list
+```
+
+Run sequentially while the machine is otherwise idle. Preserve JSON output and
+CPU profiles. Source/head/count digest must match the seed and remain unchanged;
+all model/chain verification must complete. Compare before/after only on the
+same fixture and machine as described in the performance assessment. Record
+committed working set and system headroom as well as RSS. Linux memory reductions
+do not close the Windows gate; do not raise worker bounds or disable EDR to pass.
