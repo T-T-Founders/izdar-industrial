@@ -129,6 +129,69 @@ test("readiness is explicit, facility-scoped, reproducible and read-only on brow
   assert.equal(s.getImport(r.id).dataset.sha256, r.dataset.sha256);
   assert.equal(s.verifyImport(r.id).status, "verified");
 });
+test("projected readiness reads match full replay, preserve selected bindings and never retain other snapshot payloads", async (t) => {
+  const { s, x } = await fixture(t), r = await prepare(s, x);
+  const older = await assess(s, x), p = await propose(s, x, older.id, proposal(x, r));
+  const accepted = await accept(s, x, older.id, [p.id]);
+  await draft(s, x, older.id, accepted.id);
+  const newer = await assess(s, x), facility = x.facility.id;
+  const before = s.db.all("SELECT total_changes() n")[0].n;
+  const full = s.readiness.state(facility), selected = s.readiness.state(facility, older.id),
+    summaries = s.readiness.state(facility, null), fp = s.readiness.basis(facility).fingerprint;
+  assert.equal(full.rows.length, selected.rows.length);
+  assert.equal(full.head, summaries.head);
+  for (const row of full.rows) {
+    if (row.kind === "assessment") {
+      assert.deepEqual(s.readiness.summary(summaries.byId.get(row.id), fp), s.readiness.summary(row, fp));
+      assert.equal(summaries.byId.get(row.id).payload, undefined);
+      assert.equal(summaries.byId.get(row.id).payload_json, undefined);
+    } else {
+      assert.deepEqual(selected.byId.get(row.id), row);
+      assert.deepEqual(summaries.byId.get(row.id), row);
+    }
+  }
+  assert.deepEqual(selected.byId.get(older.id), full.byId.get(older.id));
+  assert.equal(selected.byId.get(newer.id).payload, undefined);
+  const optimized = query(s, x, older.id, "history");
+  const originalState = s.readiness.state.bind(s.readiness);
+  s.readiness.state = f => originalState(f); // Reference full replay; no production cache.
+  try {
+    assert.deepEqual(query(s, x, older.id, "history"), optimized);
+    assert.deepEqual(s.readiness.list(facility, 0).rows,
+      full.rows.filter(e => e.kind === "assessment").reverse().map(e => s.readiness.summary(e, fp)));
+  } finally { s.readiness.state = originalState; }
+  assert.equal(s.db.all("SELECT total_changes() n")[0].n, before);
+  assert.equal(s.verifyImport(r.id).status, "verified");
+});
+test("summary and selected reads replay unselected historical assessments even with a consistently rehashed chain", async (t) => {
+  const { s, x } = await fixture(t);
+  await prepare(s, x);
+  const older = await assess(s, x), newer = await assess(s, x), facility = x.facility.id;
+  const rows = s.db.all("SELECT * FROM readiness_events WHERE facility_id=? ORDER BY sequence", [facility]);
+  const canonical = require("../src/rules/canonical.cjs").canonicalJson;
+  const payload = JSON.parse(rows[0].payload_json);
+  payload.result.outcome = "blocked"; // Model says ready; hashing alone cannot catch a forged replay result.
+  rows[0].payload_json = canonical(payload);
+  s.db.run("DROP TRIGGER readiness_no_update");
+  s.db.run("DROP TRIGGER readiness_head_forward");
+  try {
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (i) row.previous_hash = rows[i - 1].hash;
+      row.hash = require("../src/issues.cjs").digest(Object.fromEntries(Object.entries(row).filter(([k]) => k !== "hash")));
+      s.db.run("UPDATE readiness_events SET payload_json=?,previous_hash=?,hash=? WHERE id=?",
+        [row.payload_json, row.previous_hash, row.hash, row.id]);
+    }
+    s.db.run("UPDATE readiness_heads SET hash=? WHERE facility_id=?", [rows.at(-1).hash, facility]);
+  } finally {
+    const { OBJECTS } = require("../src/readiness-schema-v23.cjs");
+    s.db.run(OBJECTS.readiness_no_update);
+    s.db.run(OBJECTS.readiness_head_forward);
+  }
+  assert.notEqual(older.id, newer.id);
+  assert.throws(() => s.readiness.list(facility, 0), /integrity/);
+  assert.throws(() => query(s, x, newer.id), /integrity/);
+});
 test("four outcomes explain missing schedules, observations, gaps, validation and duplicate evidence", async (t) => {
   const { s, x } = await fixture(t);
   let a = await assess(s, x);

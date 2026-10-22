@@ -506,36 +506,39 @@ async function execute(name) {
     await fs.rm(root, { recursive: true, force: true });
   }
 }
-if (process.argv[2] === "--case")
-  execute(process.argv[3]).catch((e) => {
-    console.error(e);
-    process.exitCode = 1;
-  });
-else {
-  const results = [];
-  for (const name of Object.keys(cases)) {
-    const p = require("node:child_process").spawnSync(
-      process.execPath,
-      [__filename, "--case", name],
-      { encoding: "utf8", timeout: 180000, maxBuffer: 2 * 1024 * 1024 },
-    );
-    let result;
-    try {
-      result = JSON.parse(p.stdout.trim().split("\n").at(-1));
-    } catch {
-      result = {
-        case: name,
-        status: "FAIL",
-        error: p.error?.message || p.stderr.slice(-1200) || "No result",
-      };
+module.exports = { cases };
+if (require.main === module) {
+  if (process.argv[2] === "--case")
+    execute(process.argv[3]).catch((e) => {
+      console.error(e);
+      process.exitCode = 1;
+    });
+  else {
+    const results = [];
+    for (const name of Object.keys(cases)) {
+      const p = require("node:child_process").spawnSync(
+        process.execPath,
+        [__filename, "--case", name],
+        { encoding: "utf8", timeout: 180000, maxBuffer: 2 * 1024 * 1024 },
+      );
+      let result;
+      try {
+        result = JSON.parse(p.stdout.trim().split("\n").at(-1));
+      } catch {
+        result = {
+          case: name,
+          status: "FAIL",
+          error: p.error?.message || p.stderr.slice(-1200) || "No result",
+        };
+      }
+      if (p.status !== 0) {
+        result.status = "FAIL";
+        result.exit_code = p.status;
+        result.signal = p.signal;
+      }
+      results.push(result);
+      console.log(JSON.stringify(result));
     }
-    if (p.status !== 0) {
-      result.status = "FAIL";
-      result.exit_code = p.status;
-      result.signal = p.signal;
-    }
-    results.push(result);
-    console.log(JSON.stringify(result));
+    if (results.some((r) => r.status !== "PASS")) process.exitCode = 1;
   }
-  if (results.some((r) => r.status !== "PASS")) process.exitCode = 1;
 }

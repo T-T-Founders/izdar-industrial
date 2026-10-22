@@ -146,6 +146,41 @@ test("every decision/note appends, stale writes and missing reasons fail, closed
   for (const table of ["operational_issues", "issue_events", "issue_scans"])
     assert.throws(() => s.db.run("DELETE FROM " + table), /append-only/);
 });
+test("streamed issue histories match indexed scope/order and do not reuse evidence across independent reads", async (t) => {
+  const { s, a, b } = await fixture(t);
+  const imported = await s.importCsv(a.id, "history.csv", csv("A", [[at(0), "bad"], [at(1), "bad"]]));
+  await s.importCsv(b.id, "foreign.csv", csv("B", [[at(0), "bad"]]));
+  await scan(s, a.id); await scan(s, b.id);
+  const issue = s.issues.list(a.id, filter()).rows.find(i => i.evidence.code === "invalid_number" && i.evidence.records[0].row === 3);
+  for (let i = 0; i < 30; i++) {
+    const d = detail(s, a.id, issue.id);
+    await s.issues.review(a.id, issue.id, d.head, "note", null, "Synthetic note " + i);
+  }
+  const originalSql = "SELECT e.* FROM issue_events e JOIN operational_issues i ON i.id=e.issue_id WHERE i.facility_id=? ORDER BY e.issue_id,e.sequence LIMIT 100001";
+  const indexedSql = "SELECT e.* FROM issue_events e WHERE e.issue_id IN (SELECT id FROM operational_issues WHERE facility_id=?) ORDER BY e.issue_id,e.sequence LIMIT 100001";
+  assert.deepEqual([...s.db.iterate(indexedSql, [a.id])], s.db.all(originalSql, [a.id]));
+  assert.ok(s.db.all("EXPLAIN QUERY PLAN " + indexedSql, [a.id]).every(r => !r.detail.includes("TEMP B-TREE")));
+  const before = s.db.all("SELECT total_changes() n")[0].n;
+  const state = s.issues.state(a.id), history = state.issues.get(issue.id).history;
+  assert.equal(history.length, 31);
+  for (const e of history) assert.deepEqual(e.evidence, history[0].evidence);
+  history.at(-1).evidence.records[0].value = "caller mutation";
+  assert.equal(detail(s, a.id, issue.id).evidence.records[0].value, "bad");
+  assert.equal(s.db.all("SELECT total_changes() n")[0].n, before);
+  await s.remediateRow(imported.id, 2, "replace", "2", "Synthetic corrected evidence");
+  const current = detail(s, a.id, issue.id);
+  await s.issues.reevaluate(a.id, issue.id, current.head, current.scan_head);
+  const updated = s.issues.state(a.id).issues.get(issue.id).history;
+  assert.equal(updated[0].evidence.records[0].value, "bad");
+  assert.notDeepEqual(updated.at(-1).evidence, updated[0].evidence);
+  assert.equal(s.verifyImport(imported.id).status, "verified");
+  s.db.run("DROP TRIGGER issue_events_no_update");
+  try {
+    s.db.run("UPDATE issue_events SET reason='forged old note' WHERE issue_id=? AND sequence=2", [issue.id]);
+  } finally { s.db.run(require("../src/issues-schema-v22.cjs").TRIGGERS.issue_events_no_update); }
+  assert.throws(() => detail(s, a.id, issue.id), /issues.integrity/,
+    "History outside the returned page must still be verified");
+});
 
 test("audited correction never erases an issue or closes it; explicit reevaluation retains old source and decisions", async (t) => {
   const { s, a } = await fixture(t),

@@ -130,19 +130,22 @@ class ReadinessStore {
       }),
     };
   }
-  state(facility) {
+  // Undefined retains the private full-state representation. Public operations
+  // retain only their selected assessment (null means summaries only), after
+  // verifying every event, model result and linked draft in the same snapshot.
+  state(facility, assessmentId = undefined) {
     verifyReadiness(this.db);
-    const rows = bounded(
-        this.db.all(
-          "SELECT * FROM readiness_events WHERE facility_id=? ORDER BY sequence LIMIT 10001",
-          [facility],
-        ),
-        LIMITS.events,
-      ),
+    const rows = [],
       byId = new Map();
+    const cursor = this.db.iterate(
+      "SELECT * FROM readiness_events WHERE facility_id=? ORDER BY sequence LIMIT 10001",
+      [facility],
+    );
     let previous = ZERO,
       assessments = 0;
-    for (const [i, row] of rows.entries()) {
+    for (const row of cursor) {
+      const i = rows.length;
+      if (i >= LIMITS.events) fail("tooMuchData");
       if (
         row.sequence !== i + 1 ||
         row.previous_hash !== previous ||
@@ -216,6 +219,17 @@ class ReadinessStore {
         }
       }
       previous = row.hash;
+      if (
+        e.kind === "assessment" &&
+        assessmentId !== undefined &&
+        e.id !== assessmentId
+      ) {
+        e.assessment_summary = this.summary(e, payload.fingerprint);
+        e.assessment_fingerprint = payload.fingerprint;
+        delete e.payload;
+        delete e.payload_json;
+      }
+      rows.push(e);
       byId.set(row.id, e);
     }
     if (assessments > LIMITS.assessments) fail("tooMuchData");
@@ -229,7 +243,7 @@ class ReadinessStore {
         : !!head
     )
       fail("integrity");
-    return { rows: [...byId.values()], byId, head: rows.at(-1)?.hash ?? null };
+    return { rows, byId, head: rows.at(-1)?.hash ?? null };
   }
   append(facility, state, kind, assessmentId, payload, note) {
     const json = canonicalJson(payload),
@@ -315,7 +329,7 @@ class ReadinessStore {
   }
   options(facility) {
     return this.read(facility, () => {
-      const state = this.state(facility),
+      const state = this.state(facility, null),
         basis = this.basis(facility);
       return {
         facility_id: facility,
@@ -461,7 +475,7 @@ class ReadinessStore {
       };
     });
     return this.mutate(() => {
-      const state = this.state(facility);
+      const state = this.state(facility, null);
       if (
         state.head !== head ||
         this.basis(facility).fingerprint !== captured.fingerprint
@@ -472,6 +486,11 @@ class ReadinessStore {
     });
   }
   summary(event, fp) {
+    if (event.assessment_summary)
+      return {
+        ...event.assessment_summary,
+        stale: event.assessment_fingerprint !== fp,
+      };
     const p = event.payload;
     return {
       id: event.id,
@@ -492,7 +511,7 @@ class ReadinessStore {
   list(facility, page) {
     pageOf(page);
     return this.read(facility, () => {
-      const state = this.state(facility),
+      const state = this.state(facility, null),
         fp = this.basis(facility).fingerprint,
         all = state.rows.filter((e) => e.kind === "assessment").reverse();
       page = Math.min(page, Math.max(0, Math.ceil(all.length / PAGE) - 1));
@@ -521,7 +540,7 @@ class ReadinessStore {
       ].includes(section),
     );
     return this.read(facility, () => {
-      const state = this.state(facility),
+      const state = this.state(facility, id),
         event = state.byId.get(id);
       if (event?.kind !== "assessment") fail("notFound");
       const p = event.payload,
@@ -659,7 +678,7 @@ class ReadinessStore {
   }
   propose(facility, id, head, input) {
     return this.mutate(() => {
-      const state = this.state(facility),
+      const state = this.state(facility, id),
         assessment = this.current(facility, state, id, head),
         p = this.proposal(assessment, input);
       return this.append(facility, state, "binding", id, p, p.input.reason);
@@ -675,7 +694,7 @@ class ReadinessStore {
     );
     ids.forEach(uuid);
     return this.mutate(() => {
-      const state = this.state(facility),
+      const state = this.state(facility, id),
         assessment = this.current(facility, state, id, head);
       if (
         ["blocked", "insufficient"].includes(assessment.payload.result.outcome)
@@ -706,7 +725,7 @@ class ReadinessStore {
     need(confirmation.confirmed === true);
     const note = reason(confirmation.reason);
     return this.mutate(() => {
-      const state = this.state(facility),
+      const state = this.state(facility, id),
         assessment = this.current(facility, state, id, head),
         acceptance = state.byId.get(acceptanceId);
       if (acceptance?.kind !== "acceptance" || acceptance.assessment_id !== id)

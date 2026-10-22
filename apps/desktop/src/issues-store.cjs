@@ -193,12 +193,14 @@ class IssuesStore {
         fail("integrity");
       issues.set(r.id, { ...r, identity, history: [], latest: null });
     }
-    const events = this.db.all(
-      "SELECT e.* FROM issue_events e JOIN operational_issues i ON i.id=e.issue_id WHERE i.facility_id=? ORDER BY e.issue_id,e.sequence LIMIT 100001",
+    // IN preserves scope and index order without sorting every evidence BLOB.
+    const events = this.db.iterate(
+      "SELECT e.* FROM issue_events e WHERE e.issue_id IN (SELECT id FROM operational_issues WHERE facility_id=?) ORDER BY e.issue_id,e.sequence LIMIT 100001",
       [facility],
     );
-    if (events.length > LIMITS.events) fail("tooMuchData");
+    let eventCount = 0;
     for (const e of events) {
+      if (++eventCount > LIMITS.events) fail("tooMuchData");
       const issue = issues.get(e.issue_id),
         prior = issue?.latest,
         scan = scanMap.get(e.scan_id);
@@ -231,7 +233,14 @@ class IssuesStore {
         e.presence !== "absent"
       )
         fail("integrity");
-      const event = { ...e, evidence: JSON.parse(e.evidence_json) };
+      // Notes/reviews keep exactly the same evidence. Share it only within this
+      // verified read, never across reads/connections or different JSON bytes.
+      const sameEvidence = prior?.evidence_json === e.evidence_json;
+      const event = {
+        ...e,
+        evidence_json: sameEvidence ? prior.evidence_json : e.evidence_json,
+        evidence: sameEvidence ? prior.evidence : JSON.parse(e.evidence_json),
+      };
       issue.history.push(event);
       issue.latest = event;
     }

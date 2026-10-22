@@ -33,6 +33,14 @@ class DiskDatabase {
   all(sql, params = []) {
     return this._stmt(sql).all(...params).map(row => ({ ...row }));
   }
+  // Independent, promptly closed cursor: large evidence reads need no all-row buffer.
+  *iterate(sql, params = []) {
+    const statement = this.prepare(sql);
+    try {
+      statement.bind(params);
+      while (statement.step()) yield statement.getAsObject();
+    } finally { statement.free(); }
+  }
   // Not cached: two open iterators of one statement would interfere.
   prepare(sql) {
     const statement = this.native.prepare(sql);
