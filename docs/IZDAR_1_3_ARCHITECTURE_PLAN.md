@@ -2,7 +2,7 @@
 
 Status: **architecture and requirements analysis only**, 2026-10-22.
 Branch: `plan/izdar-1.3-modules`, based on integrated IZDAR 1.2
-`7f9038d201be5d3747a5971c799c9dd8a1fd49a3` (`integration/izdar-1.2`, Draft #98).
+`7bf9e24466da4c9f4c2d9cb40e052070c8610672` (`integration/izdar-1.2`, Draft #98).
 Main remains `1409b9b3cff7fae39de86842b6c8d15259668e61`. Original #91/#92/#93
 history is inherited intact. This document does not authorize a main merge,
 release, version bump or implementation of unverified regulatory calculations.
