@@ -6,7 +6,7 @@ Main and original PRs #91/#92/#93 remain unchanged. Native Windows, target-machi
 performance and independent review remain blocked. No version bump, installer,
 signing or publication is authorized/performed.
 
-Current runtime candidate: `2d1b3965b5cf5599a07138ba1ca3de35cf8a2679` on main
+Current runtime candidate: `7757e6febe5aeeae4494abb851c53b673b3d25e6` on main
 `1409b9b3cff7fae39de86842b6c8d15259668e61`. Ordinary merge commits are recorded
 in the [integration plan](IZDAR_1_2_INTEGRATION_PLAN.md). The integration adds both
 the Environmental Data Workspace (#91) and guided Findings Review (#92) to all
@@ -29,6 +29,17 @@ See [profiling, paired measurements and reproduction](IZDAR_1_2_HISTORY_PERFORMA
 and [the new machine-readable receipt](reviews/izdar-1.2-performance/acceptance-linux.json).
 Full regression and exact final-head CI are repeated after this documentation
 commit and recorded in #98. Keep the PR Draft and do not merge main.
+
+Review of the first delivery's Electron logs found an uncaught startup error:
+the Readiness navigation requested an undefined `clipboard-check` icon, aborting
+later static icon hydration. Earlier workflow assertions missed this error even
+though the actions completed. Commit `7757e6f` reuses the existing `file-text`
+icon; the catalog and security allowlists are unchanged. A new literal-icon test
+fails on the original markup and passes after the fix. Real UX acceptance now
+requires complete hydration, and HSE acceptance fails on uncaught renderer
+exceptions. The strengthened UX/HSE flows and all 11 locale/icon tests pass.
+The earlier 973-test/262-test CI result at `7f9038d` is historical, not the final
+receipt; full regression and Linux CI must pass again at the delivery head.
 
 ## Connected-system review
 

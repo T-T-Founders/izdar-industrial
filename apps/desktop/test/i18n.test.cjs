@@ -12,6 +12,18 @@ function loadI18n() {
   return sandbox.window.I18N;
 }
 
+test("all literal renderer and static-shell icons resolve before hydration", () => {
+  const sandbox = { window: {} };
+  vm.runInNewContext(fs.readFileSync(path.resolve(__dirname, "../ui/icons.js"), "utf8"), sandbox);
+  const sources = fs.readdirSync(path.resolve(__dirname, "../ui"))
+    .filter(name => /\.(?:js|html)$/.test(name) && name !== "icons.js")
+    .map(name => fs.readFileSync(path.resolve(__dirname, "../ui", name), "utf8")).join("\n");
+  const names = new Set([...sources.matchAll(/data-icon=["']([a-z-]+)["']/g),
+    ...sources.matchAll(/\bicon\(["']([a-z-]+)["']/g)].map(m => m[1]));
+  assert.ok(names.size > 10);
+  for (const name of names) assert.doesNotThrow(() => sandbox.window.icon(name), "Unknown UI icon: " + name);
+});
+
 test("every UI key used by the renderer exists in ru, kk and en", () => {
   const i18n = loadI18n();
   const sources = ["app.js", "hse.js", "data-hub.js", "import-profiles.js", "monitoring.js", "issues.js", "readiness.js", "index.html"].map(f => fs.readFileSync(path.resolve(__dirname, "../ui", f), "utf8")).join("\n");

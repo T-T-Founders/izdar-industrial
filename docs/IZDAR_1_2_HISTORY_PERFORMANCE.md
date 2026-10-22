@@ -5,6 +5,12 @@ Fix: `2d1b3965b5cf5599a07138ba1ca3de35cf8a2679`, on `integration/izdar-1.2` / Dr
 These measurements justify a bounded memory/query fix; they do **not** establish
 native Windows or production-hardware acceptance.
 
+Subsequent runtime commit `7757e6febe5aeeae4494abb851c53b673b3d25e6` also fixes
+an undefined static Readiness icon discovered in Electron logs and strengthens
+startup acceptance. The profiled SQLite/issue/readiness implementation bytes
+are unchanged. Use the final delivery-head receipt in #98 for complete regression
+and CI; an earlier successful workflow missed the renderer exception.
+
 ## Findings and minimal fix
 
 The original issue-event join uses the facility/root and event indexes but still

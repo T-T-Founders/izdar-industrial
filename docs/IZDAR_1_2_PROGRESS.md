@@ -25,6 +25,15 @@ review**. No versions, installers, signing or publication. IZDAR 1.3 is a separa
 planning-only branch after this integration candidate; no regulatory algorithms
 are added to 1.2.
 
+The first exact-head delivery (`7f9038d`) passed 973 Desktop tests and Linux CI
+(262 focused tests), but manual log review exposed an uncaught undefined-icon
+exception omitted from the earlier smoke assertions. Runtime commit `7757e6f`
+replaces only that unsupported Readiness icon reference with an existing asset.
+A new literal-icon regression reproduces the failure before the fix; all 11
+locale/icon tests and strengthened real UX/HSE smokes then pass. Complete icon
+hydration and uncaught-renderer failure assertions remain enabled. Final-head
+full regression and CI are rerun; prior green checks do not substitute for them.
+
 ## 2026-10-20 — Slice 1: approved folders and durable intake queue
 
 Branch: `feat/industrial-data-hub`; target: `main`; Draft review only.

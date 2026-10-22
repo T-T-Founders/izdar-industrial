@@ -42,7 +42,7 @@ node apps/desktop/scripts/smoke-gateway-hub.cjs
 ```
 
 Use the exact integration delivery head from Draft PR #98's latest verification
-receipt (performance-fix runtime candidate `2d1b3965b5cf5599a07138ba1ca3de35cf8a2679`). Refuse
+receipt (runtime candidate including startup fix `7757e6febe5aeeae4494abb851c53b673b3d25e6`). Refuse
 uncommitted files before testing; do not reset or discard another developer's work.
 Every command must exit zero. Capacity scripts may take several minutes and need
 2 GiB scratch space; they use fresh disposable databases with all guards enabled.
