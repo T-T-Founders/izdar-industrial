@@ -16,6 +16,17 @@ protected-database refusal also cause no reload. These are measured call counts,
 not an end-to-end speedup claim. Full delivery-head results are recorded after
 this documentation commit in the new Draft PR.
 
+Subsequent [integration-readiness review](reviews/izdar-1.2-pr100-review.md)
+found a false-positive risk in the late-save smoke assertion and two small
+read-only action races. Corrected implementation
+`c25a0bea9188ce08e45116f7eab3077f03618e8d` waits for actual renderer completion,
+guards obsolete errors, preserves loading ownership and verifies complete live/
+restored audit evidence plus exported workbook contents. Six deterministic action
+tests and deliberate fault-injection results supplement the original coverage.
+Use #100's latest exact-head receipt, not the initial candidate's results, for
+technical integration acceptance. Native Windows and independent approval remain
+separate gates.
+
 ## Repository assessment
 
 Remote main remains `1409b9b3cff7fae39de86842b6c8d15259668e61`. Main's Desktop
