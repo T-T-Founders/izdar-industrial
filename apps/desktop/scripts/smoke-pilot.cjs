@@ -46,10 +46,23 @@ if (!process.versions.electron) {
   // Count actual guarded handler calls, rather than infer a performance benefit from elapsed time.
   const counts = Object.create(null),
     handle = ipcMain.handle.bind(ipcMain);
+  let holdImports = null;
   ipcMain.handle = (channel, handler) =>
     handle(channel, (...args) => {
       counts[channel] = (counts[channel] || 0) + 1;
-      return handler(...args);
+      const result = handler(...args);
+      if (channel === "izdar:imports" && holdImports) {
+        const held = holdImports;
+        holdImports = null;
+        return Promise.resolve(result).then(
+          (value) =>
+            new Promise((resolve) => {
+              held.release = () => resolve(value);
+              held.reached();
+            }),
+        );
+      }
+      return result;
     });
   let choice, reached, release;
   dialog.showSaveDialog = () =>
@@ -131,11 +144,42 @@ if (!process.versions.electron) {
       "OTHER",
       "Other synthetic facility",
     );
-    const snapshot = () =>
-      s.db.all(
-        "SELECT id,sha256,canonical_sha256,remediation_head FROM imports ORDER BY id",
+    await s.issues.scan(
+      x.facility.id,
+      { start: "2026-10-02T00:00:00Z", end: "2026-10-03T00:00:00Z" },
+      null,
+    );
+    const issue = [...s.issues.state(x.facility.id).issues.values()][0];
+    await s.issues.review(
+      x.facility.id,
+      issue.id,
+      issue.latest.hash,
+      "status",
+      "under_review",
+      "Synthetic pilot investigation; no regulatory conclusion",
+    );
+    const snapshot = (store) =>
+      Object.fromEntries(
+        Object.entries({
+          imports: "id",
+          row_remediations: "id",
+          core_revisions: "id",
+          core_facts: "id",
+          core_runs: "id",
+          issue_scans: "id",
+          operational_issues: "id",
+          issue_events: "id",
+          issue_heads: "issue_id",
+          issue_scan_heads: "facility_id",
+        }).map(([table, key]) => [
+          table,
+          store.db.all("SELECT * FROM " + table + " ORDER BY " + key),
+        ]),
       );
-    const before = snapshot();
+    const before = snapshot(s),
+      expectedWorkbook = require("../src/xlsx.cjs").readWorkbook(
+        s.exportPek(dataset.id, "xlsx"),
+      );
     await s.close();
     app.once("browser-window-created", (_event, win) => {
       win.webContents.on("console-message", (...args) => {
@@ -165,6 +209,9 @@ if (!process.versions.electron) {
               `click('[data-lang="${lang}"]');await wait(()=>document.documentElement.lang==='${lang}');ok(document.getElementById('chart-lim-title'),'All-stale comparison vanished');const card=document.getElementById('chart-lim-title').closest('section');ok(card.querySelector('[role=status]')?.textContent===t('chart.lim.stale'),'Missing stale explanation');ok(!card.querySelector('[data-limit]'),'Stale quantities were shown');ok(card.textContent.includes('One hour'),'Lost stale reporting period');`,
             );
           }
+          await js(
+            `click('[aria-labelledby="chart-lim-title"] [data-nav="core"]');await wait(()=>ready()&&document.getElementById('core-period'));ok(document.getElementById('core-period').value===c.period,'Review action lost the selected period');click('.nav [data-nav="overview"]');await wait(()=>ready());`,
+          );
           // Mixed/current/absent render contracts: current bars survive, stale values do not return.
           await js(
             `const base=homeModel(),fresh=${JSON.stringify(currentSummary.limits.map((l) => ({ id: l.id, name: l.name || l.catalog_code, emitted: l.emitted_kg / 1000, limit: l.limit_kg / 1000 })))};const box=document.createElement('div');box.innerHTML=homeLimitsChart({...base,limits:fresh,stale:null});ok(box.querySelectorAll('[data-limit]').length===1&&!box.querySelector('[role=status]'),'Current comparison changed');box.innerHTML=homeLimitsChart({...base,limits:fresh});ok(box.querySelectorAll('[data-limit]').length===1&&box.querySelector('[role=status]'),'Mixed stale/current warning missing');ok(homeLimitsChart({...base,limits:null,stale:null})==='','Invented missing-evidence comparison');`,
@@ -178,52 +225,82 @@ if (!process.versions.electron) {
             successKey,
             { error = false, during = null } = {},
           ) {
-            console.log("Pilot save", selector, selected.canceled ? "cancel" : error ? "refuse" : during ? "late" : "save");
+            const action = {
+              "#backup-button": { channel: "backup", key: "msg.backupSaved" },
+              "#template-button": {
+                channel: "template",
+                key: "msg.templateSaved",
+              },
+              '[data-pek="xlsx"]': {
+                channel: "exportPek",
+                key: "msg.pekSaved",
+              },
+            }[selector];
+            assert.ok(action, "Unknown save control");
+            console.log(
+              "Pilot save",
+              selector,
+              selected.canceled
+                ? "cancel"
+                : error
+                  ? "refuse"
+                  : during
+                    ? "late"
+                    : "save",
+            );
             choice = selected;
             const seen = new Promise((resolve) => {
               reached = resolve;
             });
             await js(
-              `clearNotice();window.pilotSaveButton=document.querySelector(${JSON.stringify(selector)});ok(window.pilotSaveButton,'Save control missing');for(let d=window.pilotSaveButton.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;window.pilotSaveButton.focus();window.pilotContent=document.getElementById('content').firstElementChild;`,
+              `await wait(()=>ready()&&!state.scopeLoading&&!inFlight.has(${JSON.stringify(action.key)})&&document.querySelector(${JSON.stringify(selector)})?.disabled===false);clearNotice();window.pilotSaveButton=document.querySelector(${JSON.stringify(selector)});ok(window.pilotSaveButton,'Save control missing');for(let d=window.pilotSaveButton.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;window.pilotSaveButton.focus();window.pilotContent=document.getElementById('content').firstElementChild;`,
             );
             const prior = reloadCalls();
             await js(`window.pilotSaveButton.click();`);
             let dialogTimer;
             try {
-              await Promise.race([seen, new Promise((_, reject) => {
-                dialogTimer = setTimeout(() => reject(Error("Native save was not requested: " + selector + " " + JSON.stringify(counts))), 8000);
-              })]);
-            } finally { clearTimeout(dialogTimer); }
+              await Promise.race([
+                seen,
+                new Promise((_, reject) => {
+                  dialogTimer = setTimeout(
+                    () =>
+                      reject(
+                        Error(
+                          "Native save was not requested: " +
+                            selector +
+                            " " +
+                            JSON.stringify(counts),
+                        ),
+                      ),
+                    8000,
+                  );
+                }),
+              ]);
+            } finally {
+              clearTimeout(dialogTimer);
+            }
             await js(
-              `ok(window.pilotSaveButton.disabled&&window.pilotSaveButton.getAttribute('aria-busy')==='true','Save lacks pending state');`,
+              `ok(window.pilotSaveButton.disabled&&window.pilotSaveButton.getAttribute('aria-busy')==='true'&&inFlight.has(${JSON.stringify(action.key)}),'Save lacks pending state');`,
             );
-            const calls =
-              counts[
-                "izdar:" +
-                  (selector === "#backup-button"
-                    ? "backup"
-                    : selector === "#template-button"
-                      ? "template"
-                      : "exportPek")
-              ];
+            const calls = counts["izdar:" + action.channel];
             await js(`window.pilotSaveButton.click();`);
             assert.equal(
-              counts[
-                "izdar:" +
-                  (selector === "#backup-button"
-                    ? "backup"
-                    : selector === "#template-button"
-                      ? "template"
-                      : "exportPek")
-              ],
+              counts["izdar:" + action.channel],
               calls,
               "Duplicate save request",
             );
             if (during) await during(js);
             release();
             await js(
-              `await wait(()=>!document.querySelector(${JSON.stringify(selector)})?.hasAttribute('aria-busy'));`,
+              // A replacement page's button is not evidence that the old IPC/action finished.
+              `await wait(()=>!inFlight.has(${JSON.stringify(action.key)}));`,
             );
+            if (selected.canceled && selected.filePath)
+              assert.equal(
+                fs.existsSync(selected.filePath),
+                false,
+                "Cancelled save wrote an artifact",
+              );
             if (!during) {
               await js(
                 `ok(window.pilotSaveButton.isConnected&&!window.pilotSaveButton.disabled,'Save redrew the review');ok(document.getElementById('content').firstElementChild===window.pilotContent,'Saving reloaded the facility');${successKey ? `await wait(()=>document.getElementById('notice-text').textContent===t(${JSON.stringify(successKey)}));` : error ? `await wait(()=>document.getElementById('notice').classList.contains('error'));` : `ok(document.getElementById('notice').classList.contains('hidden'),'Cancellation reported success');`}`,
@@ -254,17 +331,37 @@ if (!process.versions.electron) {
           const template = path.join(root, "template.csv"),
             pek = path.join(root, "PEK.xlsx"),
             backup = path.join(root, "backup.sqlite");
-          await save("#template-button", { canceled: true }, null);
+          await save(
+            "#template-button",
+            {
+              canceled: true,
+              filePath: path.join(root, "cancel-template.csv"),
+            },
+            null,
+          );
           await save(
             "#template-button",
             { canceled: false, filePath: template },
             "msg.templateSaved",
           );
-          assert.match(fs.readFileSync(template, "utf8"), /PILOT/);
+          const templateRows = fs
+            .readFileSync(template, "utf8")
+            .trim()
+            .split("\n");
+          assert.equal(
+            templateRows[0],
+            require("../src/validation.cjs").FIELDS.join(","),
+          );
+          assert.equal(templateRows.length, 2);
+          assert.equal(templateRows[1].split(",")[1], "PILOT");
           await js(
             `click('[data-open="'+c.dataset+'"]');await wait(()=>document.querySelector('[data-file-tab="findings"]'));click('[data-file-tab="findings"]');document.getElementById('findings-search').value='S2';document.getElementById('findings-search').dispatchEvent(new Event('input',{bubbles:true}));await wait(()=>document.querySelector('[data-findings-page="next"]'));click('[data-findings-page="next"]');window.pilotFindingPage=document.querySelector('.finding-page-count').textContent;`,
           );
-          await save('[data-pek="xlsx"]', { canceled: true }, null);
+          await save(
+            '[data-pek="xlsx"]',
+            { canceled: true, filePath: path.join(root, "cancel-PEK.xlsx") },
+            null,
+          );
           await save(
             '[data-pek="xlsx"]',
             { canceled: false, filePath: pek },
@@ -273,16 +370,35 @@ if (!process.versions.electron) {
           await js(
             `ok(document.querySelector('[data-file-tab=findings]').getAttribute('aria-selected')==='true'&&document.querySelector('.finding-page-count').textContent===window.pilotFindingPage,'Export lost the finding review');ok(document.getElementById('findings-search').value==='S2','Export lost literal search');`,
           );
+          const book = require("../src/xlsx.cjs").readWorkbook(
+            fs.readFileSync(pek),
+          );
+          assert.deepEqual(
+            book,
+            expectedWorkbook,
+            "Saved workbook differs from the selected import's verified content",
+          );
+          const sheets = new Map(book);
+          assert.equal(sheets.get("Записи наблюдений").length, 64);
           assert.equal(
-            new Map(
-              require("../src/xlsx.cjs").readWorkbook(fs.readFileSync(pek)),
-            ).size,
-            3,
+            sheets.get("Журнал аудита (Audit Trail)")[2][1],
+            dataset.id,
+          );
+          assert.equal(
+            sheets.get("Журнал аудита (Audit Trail)")[4][1],
+            dataset.dataset.sha256,
           );
           await js(
             `click('.nav [data-nav="organizations"]');await wait(()=>document.getElementById('backup-button'));ok(document.querySelector('summary')&&document.getElementById('content').textContent.includes(t('settings.restoreTitle')),'No recovery guidance');`,
           );
-          await save("#backup-button", { canceled: true }, null);
+          await save(
+            "#backup-button",
+            {
+              canceled: true,
+              filePath: path.join(root, "cancel-backup.sqlite"),
+            },
+            null,
+          );
           await save(
             "#backup-button",
             {
@@ -312,18 +428,105 @@ if (!process.versions.electron) {
           await js(
             `ok(document.getElementById('notice').classList.contains('hidden'),'Late save crossed facility');`,
           );
+          assert.ok(
+            fs.statSync(path.join(root, "late.sqlite")).size > 0,
+            "Late save was never completed",
+          );
+          // Return to the same facility before a failed save completes: identity alone is not a context guard.
+          await js(
+            `change('facility-picker',c.site);await wait(()=>ready()&&document.getElementById('facility-picker').value===c.site);`,
+          );
+          await save(
+            "#backup-button",
+            {
+              canceled: false,
+              filePath: path.join(profile, "izdar-data.sqlite"),
+            },
+            null,
+            {
+              error: true,
+              during: async (run) =>
+                run(
+                  `change('facility-picker',c.other);await wait(()=>ready()&&state.facilityId===c.other);change('facility-picker',c.site);await wait(()=>ready()&&state.facilityId===c.site);`,
+                ),
+            },
+          );
+          await js(
+            `ok(document.getElementById('notice').classList.contains('hidden'),'Obsolete error overwrote a refreshed facility');`,
+          );
+          // Same-page refresh changes only the generation, not facility or navigation identity.
+          await save(
+            "#backup-button",
+            {
+              canceled: false,
+              filePath: path.join(profile, "izdar-data.sqlite"),
+            },
+            null,
+            {
+              error: true,
+              during: async (run) => run(`await reload();`),
+            },
+          );
+          await js(
+            `ok(document.getElementById('notice').classList.contains('hidden'),'Obsolete error overwrote a newer reload');`,
+          );
+          // Completion must not take disabled-state ownership away from an unfinished reload.
+          let readReached;
+          const blockedRead = { reached: () => readReached(), release: null },
+            readSeen = new Promise((resolve) => {
+              readReached = resolve;
+            });
+          await save(
+            "#backup-button",
+            {
+              canceled: false,
+              filePath: path.join(root, "during-reload.sqlite"),
+            },
+            null,
+            {
+              during: async (run) => {
+                holdImports = blockedRead;
+                await run(
+                  `window.pilotReloadDone=false;void reload().then(()=>{window.pilotReloadDone=true;});`,
+                );
+                let timer;
+                try {
+                  await Promise.race([
+                    readSeen,
+                    new Promise((_, reject) => {
+                      timer = setTimeout(
+                        () => reject(Error("Reload was not captured")),
+                        8000,
+                      );
+                    }),
+                  ]);
+                } finally {
+                  clearTimeout(timer);
+                }
+              },
+            },
+          );
+          try {
+            await js(
+              `ok(state.scopeLoading&&window.pilotSaveButton.isConnected&&window.pilotSaveButton.disabled,'Save completion enabled a control still owned by reload');ok(document.getElementById('notice').classList.contains('hidden'),'Obsolete save overwrote reload');`,
+            );
+          } finally {
+            blockedRead.release();
+          }
+          await js(`await wait(()=>window.pilotReloadDone&&ready());`);
           win.setSize(980, 690);
           win.webContents.setZoomFactor(2);
           for (const lang of ["ru", "kk", "en"]) {
             await js(
               `click('[data-lang="${lang}"]');await wait(()=>innerWidth<760&&document.documentElement.lang==='${lang}');window.pilotRestoreGuide=document.getElementById('backup-button').closest('section').querySelector('details');window.pilotRestoreGuide.open=false;window.pilotRestoreGuide.querySelector('summary').focus();`,
             );
-            win.focus(); win.webContents.focus();
+            win.focus();
+            win.webContents.focus();
             win.webContents.sendInputEvent({
               type: "keyDown",
               keyCode: "Return",
             });
-            win.webContents.sendInputEvent({type: "char", keyCode: "\r"});
+            win.webContents.sendInputEvent({ type: "char", keyCode: "\r" });
             win.webContents.sendInputEvent({
               type: "keyUp",
               keyCode: "Return",
@@ -332,16 +535,25 @@ if (!process.versions.electron) {
               `await wait(()=>window.pilotRestoreGuide.open);ok(document.documentElement.scrollWidth<=innerWidth+2,'Recovery guidance overflows at 200% zoom '+JSON.stringify([...document.querySelectorAll('#content,#content *')].filter(e=>e.getBoundingClientRect().right>innerWidth+2).slice(0,8).map(e=>[e.tagName,e.className,e.id,e.getBoundingClientRect().width,e.getBoundingClientRect().right])));`,
             );
           }
+          const live = await LocalStore.open(profile);
+          try {
+            assert.deepEqual(
+              snapshot(live),
+              before,
+              "Read-only actions changed live immutable evidence",
+            );
+          } finally {
+            await live.close();
+          }
           const restore = path.join(root, "restored");
           fs.mkdirSync(restore);
           fs.copyFileSync(backup, path.join(restore, "izdar-data.sqlite"));
           const restored = await LocalStore.open(restore);
           try {
             assert.deepEqual(
-              restored.db.all(
-                "SELECT id,sha256,canonical_sha256,remediation_head FROM imports ORDER BY id",
-              ),
+              snapshot(restored),
               before,
+              "Restored evidence or decision history changed",
             );
             assert.equal(
               restored.getImport(original.id).remediations.length,
@@ -349,6 +561,11 @@ if (!process.versions.electron) {
             );
             assert.equal(restored.verifyImport(original.id).status, "verified");
             assert.equal(restored.verifyImport(dataset.id).status, "verified");
+            assert.equal(
+              restored.issues.state(x.facility.id).issues.get(issue.id).latest
+                .status,
+              "under_review",
+            );
             assert.equal(
               restored.core.readRun(coreRun.id).output_sha256,
               coreRun.output_sha256,
@@ -366,6 +583,10 @@ if (!process.versions.electron) {
               native_windows: process.platform === "win32",
               save_receipts: saveReceipts,
               source_hashes_preserved: true,
+              completion_barrier: "renderer action settled",
+              late_context_cases: 4,
+              immutable_tables_verified: Object.keys(before),
+              issue_review_status: "under_review",
               backup_restore: "verified",
               core_historical_output: "verified",
             }),

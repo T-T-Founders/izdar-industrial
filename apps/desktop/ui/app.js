@@ -2085,13 +2085,15 @@ async function run(action, successKey, form = null, { refresh = true, button = n
     }
     return result;
   } catch (error) {
+    // Read-only saves must use the same generation guard for errors as success.
+    if (!refresh && !current()) return null;
     if (navigationSequence !== navigation || org !== state.orgId || facility !== state.facilityId) return null;
     const message = errorText(error, t("msg.localError"));
     if (form?.isConnected) formError(form, message); else notify(message, true);
     return null;
   } finally {
     inFlight.delete(key); for (const b of buttons) b.disabled = false;
-    if (button?.isConnected) { button.disabled = false; button.removeAttribute("aria-busy"); }
+    if (button?.isConnected) { button.disabled = Boolean(state.scopeLoading); button.removeAttribute("aria-busy"); }
   }
 }
 
