@@ -926,11 +926,12 @@ function homeEquipmentChart(m) {
   }).join("");
   return '<section class="card chart" aria-labelledby="chart-eq-title"><h3 id="chart-eq-title">' + html(t("chart.eq.title")) + '</h3><ul class="hbars">' + bars + "</ul></section>";
 }
-/** «Укладываемся в нормы?» (17.10): only when the data holds period limits; the 2px mark is the limit. */
+/** Stored internal comparisons, or a stale-evidence warning when no current bars remain. */
 function homeLimitsChart(m) {
-  if (!m.limits?.length) return "";
-  const max = Math.max(1.25, ...m.limits.map(l => l.emitted / l.limit));
-  const bars = m.limits.map(l => {
+  if (!m.limits?.length && !m.stale) return "";
+  const limits = m.limits || [], period = m.limitsPeriod || m.stale?.period;
+  const max = Math.max(1.25, ...limits.map(l => l.emitted / l.limit));
+  const bars = limits.map(l => {
     const p = l.emitted / l.limit, percent = Math.round(p * 100), tone = p > 1 ? "danger" : p >= NEAR_LIMIT ? "warn" : "ok";
     const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.limitsPeriod || m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
     // A substance with a file opens «Исправить» with every row of that substance (18.1).
@@ -939,8 +940,8 @@ function homeLimitsChart(m) {
       (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + fmt(percent) + "%</b> · " + html(t("chart.lim.amount", { x: tonnes(l.emitted), limit: tonnes(l.limit) })) + "</span></span>" +
       '<span class="hbar-track"><i class="seg ' + tone + '" data-w="' + Math.min(p, max) / max * 100 + '"></i><span class="lbar-mark" data-left="' + 100 / max + '"></span></span></button></li>';
   }).join("");
-  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title") + (m.limitsPeriod ? " · " + m.limitsPeriod : "")) + '</h3><span class="lim-key" aria-hidden="true"><i></i>' +
-    html(t("chart.lim.key")) + "</span></div>" + (m.stale ? '<p class="hbar-note warn">' + icon("triangle-alert", 16) + html(t("chart.lim.stale")) + "</p>" : "") + '<ul class="hbars">' + bars + "</ul></section>";
+  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title") + (period ? " · " + period : "")) + '</h3>' + (limits.length ? '<span class="lim-key" aria-hidden="true"><i></i>' +
+    html(t("chart.lim.key")) + "</span>" : "") + "</div>" + (m.stale ? '<p class="hbar-note warn" role="status">' + icon("triangle-alert", 16) + html(t("chart.lim.stale")) + '</p><button type="button" class="link" data-nav="core">' + html(t("chart.lim.review")) + "</button>" : "") + (limits.length ? '<ul class="hbars">' + bars + "</ul>" : "") + "</section>";
 }
 /** «Последние файлы» (17.5): four newest, or every file with the chosen equipment. */
 function homeFiles(m) {
@@ -1196,7 +1197,7 @@ function organizationsView() {
       label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
       '<button class="btn secondary" type="submit">' + html(t("limits.save")) + "</button></form>", !state.limits.length) + "</section>" : "";
   const backup = '<section class="panel settings-card"><h2>' + html(t("ui.backup")) + '</h2><p class="muted">' + html(t("settings.backupText")) + "</p>" +
-    '<div class="actions"><button id="backup-button" type="button" class="btn secondary">' + icon("hard-drive-download") + "<span>" + html(t("settings.backupNow")) + "</span></button></div></section>";
+    '<div class="actions"><button id="backup-button" type="button" class="btn secondary">' + icon("hard-drive-download") + "<span>" + html(t("settings.backupNow")) + '</span></button></div><details class="more"><summary>' + icon("chevron-down", 16) + html(t("settings.restoreTitle")) + '</summary><p>' + html(t("settings.restoreText")) + "</p></details></section>";
   const choice = (attr, value, text, pressed, extra = "") => '<button type="button" ' + attr + '="' + value + '" aria-pressed="' + String(pressed) + '"' + extra + ">" + html(text) + "</button>";
   const row = (key, buttons) => '<div class="pref-row"><span class="pref-label" id="pref-' + key.replace(/\./g, "-") + '">' + html(t(key)) + '</span><div class="segmented" role="group" aria-labelledby="pref-' + key.replace(/\./g, "-") + '">' + buttons + "</div></div>";
   const ui = uiPreferences();
@@ -2059,7 +2060,7 @@ async function openDetails(id) {
 }
 
 const inFlight = new Set();
-async function run(action, successKey, form = null) {
+async function run(action, successKey, form = null, { refresh = true, button = null } = {}) {
   if(state.scopeLoading)return null;
   const key = form || successKey;
   if (inFlight.has(key)) return null;
@@ -2068,22 +2069,32 @@ async function run(action, successKey, form = null) {
   const current = () => sequence === reloadSequence && navigation === navigationSequence && org === state.orgId && facility === state.facilityId;
   const buttons = form ? [...form.querySelectorAll("button")] : [];
   for (const b of buttons) b.disabled = true;
+  if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
   if (form) clearFormError(form);
   try {
     const result = await action();
     if (!current()) return null;
     if (result) {
-      await reload();
-      if (reloadSequence !== sequence + 1 || navigationSequence !== navigation || org && org !== state.orgId || facility && facility !== state.facilityId) return null;
+      // Saving an artifact changes no facility data. Preserve the review, focus
+      // and pagination instead of replaying historical imports after a native save.
+      if (refresh) {
+        await reload();
+        if (reloadSequence !== sequence + 1 || navigationSequence !== navigation || org && org !== state.orgId || facility && facility !== state.facilityId) return null;
+      }
       if (successKey) notify(t(successKey));
     }
     return result;
   } catch (error) {
+    // Read-only saves must use the same generation guard for errors as success.
+    if (!refresh && !current()) return null;
     if (navigationSequence !== navigation || org !== state.orgId || facility !== state.facilityId) return null;
     const message = errorText(error, t("msg.localError"));
     if (form?.isConnected) formError(form, message); else notify(message, true);
     return null;
-  } finally { inFlight.delete(key); for (const b of buttons) b.disabled = false; }
+  } finally {
+    inFlight.delete(key); for (const b of buttons) b.disabled = false;
+    if (button?.isConnected) { button.disabled = Boolean(state.scopeLoading); button.removeAttribute("aria-busy"); }
+  }
 }
 
 /**
@@ -2222,16 +2233,16 @@ document.addEventListener("click", async event => {
   if (action === "cancel-fix") { const row = state.fixRow; state.fixRow = null; fixState.draft.delete(row); fixState.errors.delete(row); render(); return; }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
-    await run(() => api.backup(), "msg.backupSaved");
+    await run(() => api.backup(), "msg.backupSaved", null, { refresh: false, button: event.target.closest("#backup-button") });
     return;
   }
   if (event.target.closest("#template-button")) {
-    await run(() => api.template(state.facilityId), "msg.templateSaved");
+    await run(() => api.template(state.facilityId), "msg.templateSaved", null, { refresh: false, button: event.target.closest("#template-button") });
     return;
   }
   const pek = event.target.closest("[data-pek]");
   if (pek && state.detail) {
-    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "msg.pekSaved");
+    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "msg.pekSaved", null, { refresh: false, button: pek });
     return;
   }
   if (event.target.closest("#verify-button")) await verifyIntegrity();
