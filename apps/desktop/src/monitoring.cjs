@@ -9,7 +9,7 @@ function normalized(value, unit) {
   if (!Object.hasOwn(q.UNITS, unit)) return null;
   try { return q.normalize(String(value), unit); } catch { return null; }
 }
-function screen(rows, settings, start, end) {
+function screen(rows, settings, start, end, aligned = false) {
   // Duplicate identity is a stream and instant, not observation_id (often regenerated on re-import).
   // Unreadable timestamps never acquire an invented identity. All conflicting points stay visible,
   // but none contributes to a chart or change baseline: no arbitrary first/last-wins selection.
@@ -49,11 +49,12 @@ function screen(rows, settings, start, end) {
       prior = row;
     }
     if (config.interval_minutes !== null) {
-      const interval = config.interval_minutes*60000, count = Math.floor((end-start)/interval);
-      const occupied = [...new Set(usable.map(r=>Math.floor((r.at-start)/interval)).filter(i=>i>=0 && i<count))].sort((a,b)=>a-b);
+      // Buckets start at the range start, or (aligned, v3) on the fixed UTC grid of interval multiples since the epoch.
+      const interval = config.interval_minutes*60000, origin = aligned ? Math.ceil(start/interval)*interval : start, count = Math.floor((end-origin)/interval);
+      const occupied = [...new Set(usable.map(r=>Math.floor((r.at-origin)/interval)).filter(i=>i>=0 && i<count))].sort((a,b)=>a-b);
       let cursor = 0;
       for (const next of [...occupied,count]) {
-        if (next>cursor) { const n=next-cursor; missing+=n; gaps.push({stream,start_utc:new Date(start+cursor*interval).toISOString(),end_utc:new Date(start+next*interval).toISOString(),count:n}); }
+        if (next>cursor) { const n=next-cursor; missing+=n; gaps.push({stream,start_utc:new Date(origin+cursor*interval).toISOString(),end_utc:new Date(origin+next*interval).toISOString(),count:n}); }
         cursor=next+1;
       }
     }
