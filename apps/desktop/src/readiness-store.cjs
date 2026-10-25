@@ -83,18 +83,15 @@ class ReadinessStore {
     const profiles = this.store.profiles
       .list(facility)
       .map((r) => ({ id: r.id, profile_id: r.profile_id, hash: r.hash }));
-    const allocations = bounded(
+    // Only allocated record keys matter (readiness-v1 checks `already_allocated`). No row bound: current
+    // Core facts are append-only, so a bound here would make every existing assessment unreadable for good.
+    const allocated = (table) =>
       this.db.all(
-        `SELECT * FROM core_facts f WHERE facility_id=? AND NOT EXISTS(SELECT 1 FROM core_facts n WHERE n.supersedes_id=f.id) ORDER BY id LIMIT 20001`,
+        `SELECT import_id,row_number FROM ${table} f WHERE facility_id=? AND NOT EXISTS(SELECT 1 FROM ${table} n WHERE n.supersedes_id=f.id) ORDER BY id`,
         [facility],
-      ),
-    );
-    const legacy = bounded(
-      this.db.all(
-        `SELECT * FROM period_measurements f WHERE facility_id=? AND NOT EXISTS(SELECT 1 FROM period_measurements n WHERE n.supersedes_id=f.id) ORDER BY id LIMIT 20001`,
-        [facility],
-      ),
-    );
+      );
+    const allocations = allocated("core_facts"),
+      legacy = allocated("period_measurements");
     const closures = this.db.all(
       "SELECT * FROM period_closures WHERE facility_id=? ORDER BY id LIMIT 1001",
       [facility],
@@ -422,7 +419,8 @@ class ReadinessStore {
           profile_use: this.store.profiles.use(facility, m.id),
         };
       });
-      const recordKeys = new Set(result.capture.rows.map(model.key));
+      const recordKeys = new Set(result.capture.rows.map(model.key)),
+        assessed = new Set(observations.map(model.key));
       const unassigned_observations = result.capture.selected.filter(
         (r) => !r.source || !r.substance,
       );
@@ -457,7 +455,11 @@ class ReadinessStore {
         sources,
         revisions: basis.config.revisions,
         profiles: basis.config.profiles,
-        allocations: [...basis.config.allocations, ...basis.config.legacy],
+        // The snapshot keeps the allocations of assessed observations only, so it grows with the period, not
+        // with the facility's whole Core history; replay gives the same result.
+        allocations: [...basis.config.allocations, ...basis.config.legacy].filter((r) =>
+          assessed.has(JSON.stringify([r.import_id, r.row_number])),
+        ),
         closed: basis.config.closures.some((c) => c.period_id === period.id),
         versions: {
           monitoring: result.version,
