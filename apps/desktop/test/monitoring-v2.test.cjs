@@ -34,6 +34,21 @@ function screen(values, percent) {
   m.screen(rows, settings(percent), 0, rows.length * 60000);
   return rows;
 }
+test("v3 missing-interval buckets sit on the fixed UTC grid whatever the range start; v2 stays anchored at the range start", () => {
+  const v3 = require("../src/monitoring-v3.cjs"), hour = 3600000;
+  const config = () => new Map([[key, { payload: { interval_minutes: 60, maximum: null, unit: "kg", change_percent: null } }]]);
+  const rows = () => [{ import_id: "i", row: 2, stream: key, at: 2 * hour, accepted: true, flags: [], value: "1", unit: "kg", normalized: m.normalized("1", "kg") }];
+  const starts = offset => v3.screen(rows(), config(), offset, 5 * hour + offset).gaps.map(g => [g.start_utc, g.end_utc, g.count]);
+  // A range starting 17.5 s past the hour holds the complete grid buckets 1h–5h; its partial edge buckets are not counted.
+  const iso = n => new Date(n * hour).toISOString();
+  assert.deepEqual(starts(17500), [[iso(1), iso(2), 1], [iso(3), iso(5), 2]]);
+  assert.deepEqual(starts(0), [[iso(0), iso(2), 2], [iso(3), iso(5), 2]]);
+  assert.deepEqual(starts(-hour + 1), [[iso(0), iso(2), 2], [iso(3), iso(4), 1]]);
+  assert.equal(v3.VERSION, "measurement-monitoring-v3");
+  const anchored = m.screen(rows(), config(), 17500, 5 * hour + 17500).gaps[0];
+  assert.equal(anchored.start_utc, new Date(17500).toISOString());
+});
+
 test("negative nonzero values never enter percentage baselines; signed zero is normalized without changing its source text", () => {
   assert.equal(old.normalized("-0", "kg"), null, "v1 remains unchanged");
   assert.equal(m.normalized("-0.00", "kg").value.n, 0n);
@@ -98,7 +113,7 @@ test("stored accepted signed zero remains chartable and source/audit hashes are 
     page: 0,
     gap_page: 0,
   });
-  assert.equal(result.version, m.VERSION);
+  assert.equal(result.version, require("../src/monitoring-v3.cjs").VERSION);
   assert.equal(result.rows[0].eligible, true);
   assert.equal(result.rows[0].value, "-0");
   assert.equal(result.rows[0].normalized.value, "0");

@@ -68,14 +68,29 @@ test("a correction made in the worker is seen by the main store; main writes are
   assert.equal(store.facilityLimits(site.id).reporting_utc_offset_minutes, 360);
 }));
 
+test("stopping a queued operator import never stops the background job holding the worker, and the stopped import never commits", async t => withWorker(t, async (store, worker, site) => {
+  const names = () => store.imports(site.id).map(item => item.dataset.filename).sort();
+  // A watched-folder job holds the worker; the operator's import waits behind it and is stopped meanwhile.
+  const background = worker.run("importCsv", [site.id, "watched.csv", day(1)]);
+  const control = new AbortController(), operator = worker.run("importCsv", [site.id, "operator.csv", day(2)], null, control.signal);
+  control.abort();
+  await assert.rejects(operator, /intake\.cancelled/);
+  assert.equal((await background).integrity.status, "verified");
+  assert.deepEqual(names(), ["watched.csv"]);
+  // The stop belongs to that call only: the next import and later stops of finished calls change nothing.
+  control.abort();
+  assert.equal((await worker.run("importCsv", [site.id, "next.csv", day(3)])).integrity.status, "verified");
+  assert.deepEqual(names(), ["next.csv", "watched.csv"]);
+}));
+
 test("a cancelled import stores nothing; the next one works", async t => withWorker(t, async (store, worker, site) => {
   const count = () => store.db.native.prepare("SELECT count(*) c FROM imports").get().c;
-  // The cancel is raised through the shared flag as the request is sent, after run() has cleared it: setting it
-  // from a progress message raced the worker, which on a loaded machine could reach the save first.
-  const post = worker._post.bind(worker);
-  worker._post = (...request) => { worker.cancelImport(); return post(...request); };
-  await assert.rejects(worker.run("importCsv", [site.id, "day1.csv", day(1)]), /intake\.cancelled/);
-  worker._post = post;
+  // The stop is raised as the request is sent, once the call holds its turn: setting it from a progress message
+  // raced the worker, which on a loaded machine could reach the save first.
+  const start = worker._start.bind(worker), control = new AbortController();
+  worker._start = () => { const thread = start(); return { ref: () => thread.ref(), postMessage: message => { control.abort(); thread.postMessage(message); } }; };
+  await assert.rejects(worker.run("importCsv", [site.id, "day1.csv", day(1)], null, control.signal), /intake\.cancelled/);
+  worker._start = start;
   assert.equal(count(), 0);
   assert.equal(store.db.native.prepare("SELECT count(*) c FROM import_sources").get().c, 0);
   const imported = await worker.run("importCsv", [site.id, "day1.csv", day(1)]);

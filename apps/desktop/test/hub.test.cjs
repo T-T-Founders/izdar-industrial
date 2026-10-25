@@ -49,6 +49,26 @@ test('changed files and overlapping measurements are held for explicit existing 
   assert.equal(x.store.hub.history(x.a.id, changed.id)[1].reason, 'operator_confirmed_mapping');
 });
 
+test('a changed source returns to review after a failed confirmation retry or a restart, never to automatic intake', async t => {
+  const x = await fixture(t), first = await x.enqueue('sensor.csv'); await x.worker.run('hub.process', [first.id]);
+  // New readings only: no overlap hold, so nothing but the changed-source rule stops an automatic import.
+  const retried = await x.enqueue('sensor.csv', csv('O2', '5', 'A', '2026-10-02T00:00:00Z'));
+  const preview = x.store.previewIntake(x.a.id, 'sensor.csv', csv('O2', '5', 'A', '2026-10-02T00:00:00Z'));
+  await x.worker.run('hub.commit', [retried.id, { ...preview.mapping, header_row: 50 }]).catch(() => {});
+  assert.equal(x.store.hub.job(retried.id).state, 'failed');
+  await x.store.hub.transition(x.a.id, retried.id, 'pending'); await x.worker.run('hub.process', [retried.id]);
+  assert.deepEqual([x.store.hub.job(retried.id).state, x.store.hub.job(retried.id).reason], ['needs_review', 'hub.changedSource']);
+  // The operator confirmed a mapping, then the app stopped before the import committed.
+  const restarted = await x.enqueue('sensor.csv', csv('O3', '6', 'A', '2026-10-03T00:00:00Z'));
+  await x.store._mutate(() => { x.store.hub.reserveProcessing(restarted.id); x.store.hub._append('job', restarted.id, 'processing', 'operator_confirmed_mapping'); });
+  await x.reopen(); await x.store.hub.recover();
+  assert.equal(x.store.hub.job(restarted.id).state, 'pending'); await x.worker.run('hub.process', [x.store.hub.next()]);
+  assert.deepEqual([x.store.hub.job(restarted.id).state, x.store.hub.job(restarted.id).reason], ['needs_review', 'hub.changedSource']);
+  assert.equal(x.store.imports(x.a.id).length, 1);
+  await x.worker.run('hub.commit', [retried.id, preview.mapping]);
+  assert.equal(x.store.hub.job(retried.id).state, 'completed'); assert.equal(x.store.imports(x.a.id).length, 2);
+});
+
 test('unknown layouts use existing wizard; failed snapshots retry; queued work can be cancelled', async t => {
   const x = await fixture(t), journal = Buffer.from('Источник;Дата;Вещество;Значение;Единица\nS1;01.10.2026 08:00;SO2;1;kg\n');
   const review = await x.enqueue('journal.csv', journal); await x.worker.run('hub.process', [review.id]);

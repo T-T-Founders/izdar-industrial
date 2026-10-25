@@ -9,7 +9,7 @@ function normalized(value, unit) {
   const unsigned = v1.normalized(text.slice(1), unit);
   return unsigned?.value.n === 0n ? unsigned : null;
 }
-function screen(rows, settings, start, end) {
+function screen(rows, settings, start, end, aligned = false) {
   const originals = new Map(
     rows.map((r) => [JSON.stringify([r.import_id, r.row]), r]),
   );
@@ -22,7 +22,7 @@ function screen(rows, settings, start, end) {
       value: n?.value.n === 0n ? "0" : r.value,
     };
   });
-  const result = v1.screen(input, settings, start, end);
+  const result = v1.screen(input, settings, start, end, aligned);
   input.forEach((r, i) => {
     const { flags, eligible, status, previous } = r;
     Object.assign(rows[i], { flags, eligible, status });
