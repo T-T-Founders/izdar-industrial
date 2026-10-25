@@ -408,9 +408,12 @@ class RulesStore {
     if (!Array.isArray(corrections) || !corrections.length || corrections.length > BATCH_LIMIT) fail("invalidRequest");
     if (runId !== null && (typeof runId !== "string" || !UUID.test(runId))) fail("invalidRequest");
     for (const c of corrections) {
-      if (!isPlain(c) || !Number.isInteger(c.row) || c.row < 1 || typeof c.column !== "string" || typeof c.newRaw !== "string" || c.newRaw.length > 1000 || CONTROL.test(c.newRaw)) fail("invalidCorrection");
-      if (typeof c.reason !== "string" || !c.reason.trim() || c.reason.trim().length > 1000 || CONTROL.test(c.reason)) fail("reasonRequired");
-      if (c.oldRaw !== undefined && c.oldRaw !== null && typeof c.oldRaw !== "string") fail("invalidCorrection");
+      // node:sqlite stores TEXT as UTF-8 and replaces an unpaired surrogate with U+FFFD, while the
+      // ledger hash is computed on the JS string. Refuse the text before it can be stored that way.
+      if (!isPlain(c) || !Number.isInteger(c.row) || c.row < 1 || typeof c.column !== "string" || typeof c.newRaw !== "string" || c.newRaw.length > 1000 || !c.newRaw.isWellFormed() || CONTROL.test(c.newRaw)) fail("invalidCorrection");
+      if (typeof c.reason !== "string" || !c.reason.isWellFormed()) fail("invalidCorrection");
+      if (!c.reason.trim() || c.reason.trim().length > 1000 || CONTROL.test(c.reason)) fail("reasonRequired");
+      if (c.oldRaw !== undefined && c.oldRaw !== null && (typeof c.oldRaw !== "string" || !c.oldRaw.isWellFormed())) fail("invalidCorrection");
     }
     return this.store._mutate(() => {
       const row = this._datasetRow(datasetId), pack = this.getPack(row.pack_hash);
@@ -441,6 +444,8 @@ class RulesStore {
         entry.hash = correctionHash(entry);
         this.db.run("INSERT INTO rule_corrections(id,dataset_id,sequence,run_id,row_number,column_id,old_raw,new_raw,reason,author,created_at,previous_hash,hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
           [entry.id, datasetId, entry.sequence, runId, entry.row_number, entry.column_id, entry.old_raw, entry.new_raw, entry.reason, author, stamp, previous, entry.hash]);
+        const stored = this._one("SELECT dataset_id, sequence, run_id, row_number, column_id, old_raw, new_raw, reason, author, created_at, previous_hash, hash FROM rule_corrections WHERE id=?", [entry.id]);
+        if (!stored || correctionHash(stored) !== entry.hash) fail("invalidCorrection");
         previous = entry.hash;
         created.push(entry);
       }

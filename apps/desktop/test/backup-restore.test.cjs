@@ -56,6 +56,31 @@ async function populated(directory) {
   return { store, site, ids: [csv.id, xlsx.id] };
 }
 
+test("a corrected clock does not delete the backup that was just written", async t => {
+  const directory = await folder(t, "izdar-backup-clock-");
+  const store = await LocalStore.open(directory);
+  t.after(() => store.close());
+  await fs.mkdir(store.backups, { recursive: true });
+  const ahead = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+  for (let i = 0; i < 5; i++) {
+    const name = `pre-update-2027-06-0${i + 1}T00-00-00-000Z-1.0.${i}-aaaaaaaa-0000-4000-8000-00000000000${i}.sqlite`;
+    const file = path.join(store.backups, name);
+    await fs.writeFile(file, "stale");
+    await fs.utimes(file, ahead, ahead);
+  }
+  for (let day = 1; day <= 7; day++) {
+    const file = path.join(store.backups, `backup-2027-08-0${day}.sqlite`);
+    await fs.writeFile(file, "stale");
+    await fs.utimes(file, ahead, ahead);
+  }
+  const update = await store.prepareUpdateBackup("1.1.1");
+  assert.equal(update.persisted, true);
+  assert.equal((await fs.stat(update.destination)).isFile(), true);
+  await store._dailyBackup(true);
+  const daily = path.join(store.backups, "backup-" + new Date().toISOString().slice(0, 10) + ".sqlite");
+  assert.equal((await fs.stat(daily)).isFile(), true);
+});
+
 test("manual, pre-update and daily backups restore exactly the state they captured, WAL commits included", async t => {
   const directory = await folder(t, "izdar-backup-");
   const outside = await folder(t, "izdar-backup-out-");
