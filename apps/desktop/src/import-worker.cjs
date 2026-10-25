@@ -10,8 +10,10 @@
  * schema-17 revision counters; full verdicts reached in the worker are handed to the main store
  * (adoptVerdicts) so screens do not replay them again.
  *
- * Progress: {stage, rows} messages while an import runs. Cancellation: a shared flag the import checks
- * between stages, before anything is written (intake.cancelled); once saving started the import completes.
+ * Progress: {stage, rows} messages while an import runs. Cancellation: a call run with an AbortSignal can be
+ * stopped. Aborted while it waits for its turn, it never starts; aborted while it runs, the shared flag takes its
+ * request id and only that call sees it between stages, before anything is written (intake.cancelled). A
+ * background job holding the worker meanwhile is never stopped. Once saving started the import completes.
  */
 const { Worker, isMainThread, parentPort, workerData } = require("node:worker_threads");
 // Imports of at least this many rows are followed by a WAL checkpoint.
@@ -72,25 +74,37 @@ class ImportWorker {
     this.worker = worker;
     return worker;
   }
-  _post(operation, args, onProgress) {
+  _post(operation, args, onProgress, signal = null) {
     return new Promise((resolve, reject) => {
-      const id = this.next++;
-      this.calls.set(id, { resolve, reject, onProgress });
-      try { const worker = this._start(); worker.ref(); worker.postMessage({ id, operation, args }); }
-      catch (error) { this.calls.delete(id); if (!this.calls.size) this.worker?.unref(); reject(error); }
+      const id = this.next++, stop = () => Atomics.store(this.cancel, 0, id);
+      const settle = done => value => { signal?.removeEventListener("abort", stop); done(value); };
+      this.calls.set(id, { resolve: settle(resolve), reject: settle(reject), onProgress });
+      try { const worker = this._start(); signal?.addEventListener("abort", stop, { once: true }); worker.ref(); worker.postMessage({ id, operation, args }); }
+      catch (error) { this.calls.delete(id); if (!this.calls.size) this.worker?.unref(); settle(reject)(error); }
     });
   }
-  /** Runs one operation in the worker; writes wait for (and hold back) the main process's writes. */
-  run(operation, args, onProgress = null) {
+  /**
+   * Runs one operation in the worker; writes wait for (and hold back) the main process's writes. `signal` makes
+   * this call, and only this call, stoppable (see Cancellation above).
+   */
+  run(operation, args, onProgress = null, signal = null) {
     if (!Object.hasOwn(OPERATIONS, operation)) return Promise.reject(new Error("ipc.invalidRequest"));
     if (!OPERATIONS[operation]) return this._post(operation, args, onProgress);
-    return this.store._exclusive(() => {
-      Atomics.store(this.cancel, 0, 0);
-      return this._post(operation, args, onProgress);
+    if (signal?.aborted) return Promise.reject(new Error("intake.cancelled"));
+    let started = false;
+    const queued = this.store._exclusive(() => {
+      if (signal?.aborted) throw new Error("intake.cancelled");
+      started = true;
+      return this._post(operation, args, onProgress, signal);
+    });
+    if (!signal) return queued;
+    // Stopped while still waiting for its turn: answer at once; the turn itself then does nothing.
+    return new Promise((resolve, reject) => {
+      const early = () => { if (!started) reject(new Error("intake.cancelled")); };
+      signal.addEventListener("abort", early, { once: true });
+      queued.then(resolve, reject).finally(() => signal.removeEventListener("abort", early));
     });
   }
-  /** Asks the running import to stop before it writes anything. */
-  cancelImport() { Atomics.store(this.cancel, 0, 1); return true; }
   /**
    * Stops the worker. Every request still waiting is rejected (a write interrupted here never commits: its
    * transaction ends with the worker's connection), so the write queue and shutdown never wait on it; later
@@ -120,7 +134,7 @@ if (!isMainThread) {
   const cancel = workerData.cancel;
   let current = null;
   store.onStage = (stage, rows) => { if (current !== null) parentPort.postMessage({ id: current, progress: { stage, rows } }); };
-  store.cancelRequested = () => Atomics.load(cancel, 0) === 1;
+  store.cancelRequested = () => current !== null && Atomics.load(cancel, 0) === current;
   parentPort.on("message", async ({ id, operation, args }) => {
     current = id;
     store.verdictLog = new Set();
