@@ -104,9 +104,11 @@ because their relevance cannot be established safely.
 Bounds: 24 explicit source/catalog pairs, 20000 selected plus unassigned observations,
 100 accepted proposals per draft, 1000 assessments, 10000 events, 32 MiB per snapshot
 and 128 MiB retained payload/reason budget. Existing Core additionally limits a
-calculation scope to 24 imports and 5000 facts; readiness also bounds current
-facility Core and legacy allocation evidence to 20000 rows each. Creation fails
-atomically beyond those limits. Register, observations, coverage, issues, source manifests, proposals
+calculation scope to 24 imports and 5000 facts. Creation fails atomically beyond
+those limits. Current Core and legacy allocations are read as record keys only and
+are not row-bounded: they are append-only, so a bound would make existing
+assessments unreadable. An assessment snapshot keeps only the allocations of its
+assessed observations, so its size follows the period, not the facility history. Register, observations, coverage, issues, source manifests, proposals
 and history have 25-item pages. Binding selection is explicit on the displayed
 proposal page; large sets can use separate acceptance records. Database metadata,
 indexes, WAL and backups consume additional space. No purge or history eviction

@@ -101,14 +101,18 @@ function bindDesktopApi() {
   } });
   intakeHub.start().catch(() => { intakeHub.globalError = "hub.integrityMismatch"; console.error("IZDAR: intake queue recovery failed"); });
   // The import in progress, as the renderer polls it (the preload never subscribes to pushed messages).
+  // «Остановить» stops only the operator's own imports, never a watched-folder job holding the worker meanwhile.
   let progress = { running: false, stage: null, rows: null };
+  const stoppable = new Set();
   const tracked = async (operation, args) => {
+    const control = new AbortController();
+    stoppable.add(control);
     progress = { running: true, stage: "reading", rows: null };
-    try { return await importWorker.run(operation, args, step => { progress = { running: true, stage: step.stage, rows: step.rows }; }); }
-    finally { progress = { running: false, stage: null, rows: null }; }
+    try { return await importWorker.run(operation, args, step => { progress = { running: true, stage: step.stage, rows: step.rows }; }, control.signal); }
+    finally { stoppable.delete(control); progress = { running: false, stage: null, rows: null }; }
   };
   ipcMain.handle("izdar:importProgress", guarded(() => ({ ...progress })));
-  ipcMain.handle("izdar:stopImport", guarded(() => progress.running ? importWorker.cancelImport() : false));
+  ipcMain.handle("izdar:stopImport", guarded(() => { for (const control of stoppable) control.abort(); return stoppable.size > 0; }));
   // Gateway packages: the review and the import run in the import worker too.
   const gatewayStore = {
     _facilityForIntake: facilityId => localStore._facilityForIntake(facilityId),

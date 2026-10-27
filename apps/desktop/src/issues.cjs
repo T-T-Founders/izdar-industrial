@@ -301,12 +301,9 @@ function absentPresence(issue, result) {
     const setting = result.settings.find((s) => s.stream === identity.stream);
     if (setting?.payload.interval_minutes !== identity.minutes)
       return "outside_scope";
+    // Buckets sit on the fixed UTC interval grid (monitoring v3); a bucket off that grid cannot be re-evaluated.
     const step = identity.minutes * 60000;
-    if (
-      (Date.parse(identity.start) - Date.parse(result.range.start)) % step !==
-      0
-    )
-      return "outside_scope";
+    if (Date.parse(identity.start) % step !== 0) return "outside_scope";
     return identity.start >= result.range.start &&
       identity.end <= new Date(result.capture.effective_end).toISOString()
       ? "absent"

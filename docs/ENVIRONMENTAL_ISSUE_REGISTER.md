@@ -62,7 +62,7 @@ Review. A resolved/dismissed finding detected again keeps its decision and shows
 - **Outside scope:** the scan window/interval grid does not cover the earlier
   finding. It is not treated as absence. Change/threshold observations require
   the same assessment window to infer absence; gaps require the same interval
-  and an aligned, completed bucket within the window.
+  and a completed bucket on the fixed UTC interval grid within the window.
 
 Reevaluate original window scans the facility's validation findings and that
 monitoring window; it can discover additional issues. Other windows may receive
@@ -84,6 +84,8 @@ This is an explicit snapshot workflow, not a live device monitor.
   separately with their original severity and basis.
 - Missing interval: stream, interval length and exact bucket start/end, one issue
   per bucket. Filling part of a coalesced gap does not rename the other buckets.
+  Buckets sit on the fixed UTC interval grid (`measurement-monitoring-v3`), so a
+  rescan of a shifted or minute-rounded window re-detects the same issues.
 - Integrity: import ID. Unverified measurement values are not used as trusted
   evidence or to declare another finding absent.
 
