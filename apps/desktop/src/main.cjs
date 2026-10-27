@@ -230,7 +230,7 @@ function bindDesktopApi() {
     });
     if (owner !== mainWindow || generation !== feedbackDocumentGeneration || !owner || owner.isDestroyed()) throw Error("feedback.expired");
     const token = randomUUID();
-    feedbackDraft = { token, preview, owner, frame: owner.webContents.mainFrame, expires: Date.now() + 15 * 60 * 1000 };
+    feedbackDraft = { token, preview, owner, frame: owner.webContents.mainFrame, generation, expires: Date.now() + 15 * 60 * 1000 };
     return { token, preview };
   }));
   ipcMain.handle("izdar:saveFeedback", guarded(async (token, confirmed) => {
@@ -244,6 +244,12 @@ function bindDesktopApi() {
       filters: [{ name: "JSON", extensions: ["json"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
     });
     if (choice.canceled || !choice.filePath) return null;
+    // The renderer may have reloaded or the preview expired while the native
+    // dialog was open. Do not write a previously approved document afterward.
+    if (draft.generation !== feedbackDocumentGeneration || draft.expires <= Date.now() ||
+        draft.owner !== mainWindow || draft.owner.isDestroyed() || draft.frame !== draft.owner.webContents.mainFrame) {
+      throw Error("feedback.expired");
+    }
     const selected = assertNotProtected(choice.filePath, "feedback.protectedDestination");
     await require("./storage.cjs").atomicWrite(selected, Buffer.from(draft.preview, "utf8"));
     return { success: true };
