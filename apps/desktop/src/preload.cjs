@@ -6,6 +6,8 @@ const invoke = (channel, ...args) => ipcRenderer.invoke("izdar:" + channel, ...a
 const droppedPath = file => { try { return webUtils.getPathForFile(file) || ""; } catch { return ""; } };
 contextBridge.exposeInMainWorld("izdar", Object.freeze({
   status: () => invoke("status"),
+  previewFeedback: input => invoke("previewFeedback", input),
+  saveFeedback: (token, confirmed) => invoke("saveFeedback", token, confirmed),
   organizations: () => invoke("organizations"),
   createOrganization: name => invoke("createOrganization", name),
   facilities: organizationId => invoke("facilities", organizationId),
