@@ -45,6 +45,8 @@ from .login_guard import (
     enforce_mfa_limit,
     StepUp,
     ip_throttle_retry_after,
+    mfa_throttle_key,
+    mfa_location_retry_after,
     register_login_failure,
     resolve_client_ip,
     throttle_key,
@@ -564,7 +566,17 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
         # Wrong second-factor guesses are counted per account, across addresses. A correct
         # password must not mint another challenge while that budget is already spent.
         slug = db.scalar(select(Tenant.slug).where(Tenant.id == user.tenant_id))
-        if check_distributed_spray(db, throttle_key(user.email, slug)):
+        mfa_key = mfa_throttle_key(throttle_key(user.email, slug))
+        # The login IP lock is already held. Check the MFA location without
+        # taking a second advisory lock in a potentially inverted order.
+        retry = mfa_location_retry_after(db, mfa_key, client_ip)
+        if retry is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="Too many sign-in attempts from this location. Try again later.",
+                headers={"Retry-After": str(retry)},
+            )
+        if check_distributed_spray(db, mfa_key):
             store_audit(
                 db,
                 user,
@@ -638,7 +650,8 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
     # The account (and so its organization) is known here: second-factor failures are counted
     # for exactly that tenant's account.
-    key = throttle_key(identity.email, identity.slug)
+    account_key = throttle_key(identity.email, identity.slug)
+    key = mfa_throttle_key(account_key)
     subject = enforce_mfa_limit(db, key, client_ip)
     user = db.scalar(
         select(User)
@@ -732,6 +745,8 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
     clear_login_failures(db, subject, client_ip=client_ip, email=key)
+    # Clear password failures for this location only after the second factor succeeds.
+    clear_login_failures(db, subject, client_ip=client_ip, email=account_key)
     # The password step may have been typed without an organization (bare-email counters).
     clear_login_failures(db, subject, client_ip=client_ip, email=throttle_key(user.email, None))
     db.delete(challenge)

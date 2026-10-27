@@ -182,6 +182,11 @@ def throttle_key(email: str, tenant_slug: str | None) -> str:
     return email if tenant_slug is None else f"{tenant_slug}\x00{email}"
 
 
+def mfa_throttle_key(account_key: str) -> str:
+    """Separate second-factor attempts from unauthenticated password failures."""
+    return "\x00mfa\x00" + account_key
+
+
 def identifier_hash(email: str) -> str:
     secret = get_hmac_secret()
     return hmac.new(secret, email.strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()
@@ -315,6 +320,26 @@ def ip_throttle_retry_after(db: Session, client_ip: str) -> int | None:
     if len(ip_failures) >= limit:
         return _retry_after(ip_failures[0].attempted_at)
     return None
+
+
+def mfa_location_retry_after(db: Session, email: str, client_ip: str) -> int | None:
+    """Read the MFA pair budget while the caller holds the login IP lock.
+
+    Acquiring another advisory lock here could invert PostgreSQL lock ordering;
+    MFA failures also hold this IP lock before inserting their attempt.
+    """
+    earliest_allowed = datetime.now(timezone.utc) - window()
+    limit = account_ip_limit()
+    attempts = db.scalars(
+        select(LoginAttempt)
+        .where(
+            LoginAttempt.account_ip_hash == account_ip_digest(email, client_ip),
+            LoginAttempt.attempted_at >= earliest_allowed,
+        )
+        .order_by(LoginAttempt.attempted_at)
+        .limit(limit)
+    ).all()
+    return _retry_after(attempts[0].attempted_at) if len(attempts) >= limit else None
 
 
 def enforce_mfa_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -> str:
