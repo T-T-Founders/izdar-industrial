@@ -12,6 +12,7 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from typing import cast
 
 from fastapi import (
     Depends,
@@ -1234,16 +1235,22 @@ def facility_import_moment(db: Session, facility: Facility) -> datetime:
     backward clock step cannot store a snapshot that its own integrity check drops.
     """
     moment = import_moment()
-    latest = db.scalar(
-        select(func.max(ImportBatch.created_at)).where(
-            ImportBatch.tenant_id == facility.tenant_id,
-            ImportBatch.facility_id == facility.id,
-        )
+    # The driver normally returns datetime; some compatible drivers return ISO text.
+    latest = cast(
+        object,
+        db.scalar(
+            select(func.max(ImportBatch.created_at)).where(
+                ImportBatch.tenant_id == facility.tenant_id,
+                ImportBatch.facility_id == facility.id,
+            )
+        ),
     )
     if latest is None:
         return moment
     if isinstance(latest, str):
         latest = datetime.fromisoformat(latest.replace("Z", "+00:00"))
+    if not isinstance(latest, datetime):
+        raise TypeError("Unsupported import timestamp returned by database")
     if latest.tzinfo is None:
         latest = latest.replace(tzinfo=timezone.utc)
     else:
