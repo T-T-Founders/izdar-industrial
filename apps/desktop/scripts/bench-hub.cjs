@@ -61,9 +61,13 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
       }
       const revised = files.find(f => f.site === site.id && f.n === 0);
       const bytes = Buffer.from(revised.bytes.toString().replace(',1,kg,', ',99,kg,'));
+      assert.notDeepEqual(bytes, revised.bytes, 'Changed source fixture must really change');
       await fs.writeFile(revised.file, bytes); revised.sha256 = sha(bytes);
     }
-    await hub.tick(); clock += 6000; await hub.tick();
+    await hub.tick();
+    // The initial synthetic clock can lag the filesystem after slow processing.
+    // Settle relative to both clocks so the changed files are truly stable.
+    clock = Math.max(clock + 6000, Date.now() + 6000); await hub.tick();
     assert.equal(store.hub.capacity().jobs, 52);
     const final = sites.map(site => ({ facility: site.code, ...store.hub.list(site.id), imports: store.imports(site.id).length }));
     assert.equal(final.reduce((sum, s) => sum + s.counts.find(c => c.state === 'needs_review').n, 0), 8);

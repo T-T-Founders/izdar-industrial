@@ -21,3 +21,9 @@ PR #101 changes import-worker cancellation, changed-source review, monitoring an
 Linux Electron, synthetic fixtures and mocked native dialogs do not establish native Windows acceptance. Native Windows NTFS, junctions, path-replacement behavior, locked files, actual dialogs, keyboard accessibility and 200% OS scaling must be checked on the intended workstation. Physical equipment, production deployment, regulatory/legal review and independent security review are separate gates. PostgreSQL-only API tests need an isolated PostgreSQL service. Follow `IZDAR_1_2_WINDOWS_ACCEPTANCE.md` and `IZDAR_1_2_RELEASE_READINESS.md` for the existing procedures.
 
 **Recommendation: NO-GO** for merging or release while the protected-path race and required platform/security gates remain unresolved. The candidate is provided for review, not approval.
+
+## Additional verification corrections
+
+The synthetic 50-file benchmark's injected clock could fall behind file modification times when processing was slow. The benchmark now advances it beyond both its prior value and the actual write time and asserts the replacement bytes really differ; production intake stability rules are unchanged. This is a test-fixture correction, not a performance claim.
+
+A local `pip-audit --local` found six advisories in the development-only `filelock` 4.2.0 dependency, introduced through the existing audit tooling. The development lock updates that existing dependency to 4.2.1 with regenerated hashes; the production API lock is unchanged. The locked install and development environment audit must be rerun after that change. This does not address the path race above.
