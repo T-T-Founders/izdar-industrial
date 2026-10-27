@@ -690,3 +690,26 @@ test("feedback expires, refuses concurrent token reuse and fails closed on unsaf
     fs.rmSync(target, {force:true}); fs.rmSync(alias, {force:true});
   }
 });
+
+test("feedback refuses a destination directory replaced by a protected-folder symlink", async () => {
+  // Deterministic attack at the check/write boundary; only a synthetic canary is used.
+  const input = {category:"other",description:"Synthetic review",steps:"",expected:"",diagnosticsApproved:false};
+  const folder = path.join(H.dirs.outside, "feedback-swap"), moved = folder + "-original";
+  const target = path.join(folder, "protected-canary.json"), canary = path.join(H.dirs.userData, "protected-canary.json");
+  const storage = require("../src/storage.cjs"), original = storage.atomicWrite;
+  fs.mkdirSync(folder);
+  H.dialog.nextSave = () => ({canceled:false, filePath:target});
+  storage.atomicWrite = async (...args) => {
+    fs.renameSync(folder, moved);
+    fs.symlinkSync(H.dirs.userData, folder, "dir");
+    return original(...args);
+  };
+  try {
+    const draft = await H.invoke("previewFeedback", input);
+    await assert.rejects(H.invoke("saveFeedback", draft.token, true));
+    assert.equal(fs.existsSync(canary), false);
+  } finally {
+    storage.atomicWrite = original; H.dialog.nextSave = () => ({canceled:true});
+    fs.rmSync(canary, {force:true}); fs.rmSync(folder, {force:true}); fs.rmSync(moved, {recursive:true,force:true});
+  }
+});
