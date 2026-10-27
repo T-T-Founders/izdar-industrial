@@ -46,7 +46,7 @@ from .login_guard import (
     StepUp,
     ip_throttle_retry_after,
     mfa_throttle_key,
-    mfa_location_retry_after,
+    identifier_hash,
     register_login_failure,
     resolve_client_ip,
     throttle_key,
@@ -567,15 +567,6 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
         # password must not mint another challenge while that budget is already spent.
         slug = db.scalar(select(Tenant.slug).where(Tenant.id == user.tenant_id))
         mfa_key = mfa_throttle_key(throttle_key(user.email, slug))
-        # The login IP lock is already held. Check the MFA location without
-        # taking a second advisory lock in a potentially inverted order.
-        retry = mfa_location_retry_after(db, mfa_key, client_ip)
-        if retry is not None:
-            raise HTTPException(
-                status_code=429,
-                detail="Too many sign-in attempts from this location. Try again later.",
-                headers={"Retry-After": str(retry)},
-            )
         if check_distributed_spray(db, mfa_key):
             store_audit(
                 db,
@@ -652,7 +643,9 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
     # for exactly that tenant's account.
     account_key = throttle_key(identity.email, identity.slug)
     key = mfa_throttle_key(account_key)
-    subject = enforce_mfa_limit(db, key, client_ip)
+    # Per-location password and MFA failures share a budget and advisory locks.
+    enforce_mfa_limit(db, account_key, client_ip)
+    subject = identifier_hash(key)
     user = db.scalar(
         select(User)
         .where(User.id == identity.id, User.tenant_id == identity.tenant_id)
@@ -730,7 +723,7 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
             method = "recovery_code"
 
     if not verified:
-        register_login_failure(db, subject, client_ip=client_ip, email=key, commit=False)
+        register_login_failure(db, subject, client_ip=client_ip, email=account_key, commit=False)
         store_audit(db, user, "auth.mfa_rejected", "user", user.id, {"reason": "invalid_code"})
         sprayed = check_distributed_spray(db, key)
         if challenge.attempts >= 3:
@@ -744,8 +737,7 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
             )
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
-    clear_login_failures(db, subject, client_ip=client_ip, email=key)
-    # Clear password failures for this location only after the second factor succeeds.
+    # Both password and MFA failures use the same per-location key.
     clear_login_failures(db, subject, client_ip=client_ip, email=account_key)
     # The password step may have been typed without an organization (bare-email counters).
     clear_login_failures(db, subject, client_ip=client_ip, email=throttle_key(user.email, None))

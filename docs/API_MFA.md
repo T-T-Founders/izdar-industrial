@@ -80,8 +80,9 @@ and answers (nothing reveals which accounts exist). A caller who rotates
 organization slugs gets a separate account+IP budget per slug, but every failure
 still counts towards the per-IP limits below, which bound that rotation. Second-
 factor failures (`/auth/mfa/verify`) are counted for the account's own
-organization, using a separate second-factor budget from failed passwords.
-The distributed-spray threshold (`IZDAR_LOGIN_SPRAY_THRESHOLD`, default 15
+organization. Account+IP and per-IP limits still combine password and
+second-factor failures; the account-wide second-factor budget is separate from
+failed passwords. The distributed-spray threshold (`IZDAR_LOGIN_SPRAY_THRESHOLD`, default 15
 failures in the window) applies across addresses to those second-factor failures. Once that account-wide budget is spent, `/auth/mfa/verify` answers
 429 before it checks the code, and `/auth/login` refuses to issue another
 challenge until the window passes. Failed passwords alone cannot spend this
