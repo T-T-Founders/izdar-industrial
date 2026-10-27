@@ -3,7 +3,7 @@ const {randomUUID} = require('node:crypto'), os = require('node:os');
 const d = require('./core-domain.cjs'), q = require('./quantity-v1.cjs');
 const {canonicalJson,sha256Hex} = require('./rules/canonical.cjs');
 const {verifyMonitoring} = require('./monitoring-schema-v21.cjs');
-const m = require('./monitoring-v2.cjs');
+const m = require('./monitoring-v3.cjs');
 const ZERO = '0'.repeat(64), PAGE=25, MAX_ROWS=100000, MAX_IMPORTS=2000, MAX_REVISIONS=10000;
 const fail = code => {throw Error('monitor.'+code);};
 const need = v => {if(!v) fail('invalidRequest');};

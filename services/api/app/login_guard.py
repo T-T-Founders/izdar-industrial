@@ -182,6 +182,11 @@ def throttle_key(email: str, tenant_slug: str | None) -> str:
     return email if tenant_slug is None else f"{tenant_slug}\x00{email}"
 
 
+def mfa_throttle_key(account_key: str) -> str:
+    """Separate second-factor attempts from unauthenticated password failures."""
+    return "\x00mfa\x00" + account_key
+
+
 def identifier_hash(email: str) -> str:
     secret = get_hmac_secret()
     return hmac.new(secret, email.strip().lower().encode("utf-8"), hashlib.sha256).hexdigest()

@@ -106,6 +106,27 @@ test("final language catalogs contain every key and preserve interpolation argum
   }
 });
 
+test("a later copy block never changes the interpolation arguments of a key defined earlier", () => {
+  // Each feature merges its copy into the shared catalog; reusing an existing key with other
+  // placeholders silently breaks every older caller (a "Row {n}" label once lost its number).
+  const overrides = [];
+  const placeholders = value => [...new Set((typeof value === "string" ? [value] : Object.values(value)).flatMap(text => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1])))].sort().join(",");
+  const sandbox = { window: {}, document: { documentElement: {} }, Intl, __merge(target, copy) {
+    for (const [key, value] of Object.entries(copy)) if (Object.hasOwn(target, key) && placeholders(target[key]) !== placeholders(value)) overrides.push(key + ": {" + placeholders(target[key]) + "} → {" + placeholders(value) + "}");
+    return Object.assign(target, copy);
+  } };
+  const source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8");
+  const instrumented = source.replace(/Object\.assign\(DICTIONARIES\[/g, "__merge(DICTIONARIES[");
+  assert.ok(instrumented.split("__merge(DICTIONARIES[").length > 20, "expected the copy blocks to merge into DICTIONARIES");
+  vm.runInNewContext(instrumented, sandbox);
+  assert.deepEqual(overrides, []);
+  const i18n = sandbox.window.I18N;
+  for (const language of i18n.LANGUAGES) {
+    i18n.setLanguage(language);
+    assert.match(i18n.t("issues.row", { n: "14" }), /14/, language + " row label lost its number");
+  }
+});
+
 test("accounting statuses, findings, controls and structured errors have complete RU/KK/EN text", () => {
   const i18n = loadI18n(), source = fs.readFileSync(path.resolve(__dirname, "../ui/i18n.js"), "utf8");
   const keys = new Set([...source.matchAll(/"(accounting\.[A-Za-z_]+)"\s*:/g)].map(m => m[1]));
@@ -134,4 +155,17 @@ test("readiness workflow labels, outcomes and reason codes exist in RU/KK/EN",()
  for(const [prefix,values]of Object.entries(dynamic))for(const value of values)keys.add('readiness.'+prefix+'.'+value);
  for(const status of ["new","under_review","awaiting_confirmation","resolved","dismissed"])keys.add("issues.status."+status);for(const quality of ["ok","warning","error"])keys.add("monitor.quality."+quality);
  assert.ok(keys.size>90);for(const language of i18n.LANGUAGES){i18n.setLanguage(language);for(const key of keys)assert.notEqual(i18n.t(key),key,language+' misses '+key);}
+});
+
+test("pilot guide and feedback controls have real RU/KK/EN labels", () => {
+  const i18n = loadI18n();
+  const keys = ["guide.start", "guide.progress", "guide.back", "guide.skip", "guide.finish", "guide.openScreen", "guide.close",
+    ...["overview", "files", "findings", "mapping", "monitoring", "issues", "readiness", "reports", "evidence"].flatMap(k => ["guide." + k + ".title", "guide." + k + ".body"]),
+    ...["open", "title", "help", "category", "description", "steps", "expected", "diagnostics", "preview", "close", "reviewTitle", "reviewHelp", "confirm", "edit", "saved", "cancelled"].map(k => "pilotFeedback." + k),
+    ...["usability", "import", "validation", "reporting", "performance", "other"].map(k => "pilotFeedback.category." + k),
+    ...["invalidRequest", "sensitiveText", "expired", "protectedDestination", "generic"].map(k => "pilotFeedback.error." + k)];
+  for (const language of i18n.LANGUAGES) {
+    i18n.setLanguage(language);
+    for (const key of keys) assert.notEqual(i18n.t(key), key, language + " misses " + key);
+  }
 });

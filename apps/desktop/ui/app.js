@@ -11,7 +11,7 @@ const state = {
   approvalPackets: [], approvalDraft: null, approvalBusy: false, ncalayerStatus: null,
   financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
   reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
-  coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
+  coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null, periodFault: null,
   sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
 };
 const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status"].map(f => [f, "intake."+f]);
@@ -251,6 +251,8 @@ function applyPreferences() {
   window.I18N.setLanguage(state.preferences.language);
   window.I18N.applyStatic();
   applyTheme();
+  demoGuide.sync();
+  pilotFeedback.sync();
   for (const button of document.querySelectorAll("[data-lang]")) {
     button.setAttribute("aria-pressed", String(button.dataset.lang === state.preferences.language));
   }
@@ -287,20 +289,40 @@ async function reload() {
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     // Without a choice yet, open the most recently finished period: that is where the work is.
     const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
-    const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:finished?.id||periods[0]?.id||"";
-    const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
+    const requestedPeriod=periods.some(p=>p.id===requested.periodId)?requested.periodId:"";
+    let periodId=requestedPeriod||finished?.id||periods[0]?.id||"";
+    // Period calls are independent of the site. One damaged closure must not discard files, orgs or the rest of the screen.
+    const periodDefaults=[[],null,[],[],[],[]];
+    let periodValues=periodDefaults, periodFault=null;
+    if(periodId){
+      const settled=await Promise.allSettled([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]);
+      if(sequence!==reloadSequence)return;
+      const rejected=settled.find(item=>item.status==="rejected");
+      const stateUnreadable=settled[1].status==="rejected";
+      if(stateUnreadable&&!requestedPeriod){
+        // The period reload picked for itself is the one most likely to be closed. Do not stick on it.
+        periodId="";
+        periodFault=errorText(settled[1].reason,t("core.integrityMismatch"));
+      }else{
+        periodValues=settled.map((item,index)=>item.status==="fulfilled"?item.value:periodDefaults[index]);
+        if(rejected)periodFault=errorText(rejected.reason,t("core.integrityMismatch"));
+      }
+    }
+    const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodValues;
     if(sequence!==reloadSequence)return;
     // Until a substance is chosen, the coverage check starts with one the site's files contain.
     const siteIndicators=new Set(importIndex.flatMap(item=>item.indicators));
     const coverageIndicator=state.coverageChosen||!siteIndicators.size||siteIndicators.has(state.coverageIndicator)?state.coverageIndicator:indicators.find(i=>siteIndicators.has(i))||state.coverageIndicator;
     Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,home,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
-      coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
+      coreRevisions:revisions,coreRuns,corePeriodState,periodFault,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
       coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog" && !revisions.some(n=>n.supersedes_id===r.id))?.id||"",
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
     $("#demo-badge").classList.toggle("hidden", !status?.demo);
+    demoGuide.sync();
     selectControls();render();
+    if(periodFault)notify(periodFault,true);
   } finally {
     if(sequence===reloadSequence){state.scopeLoading=false;setContentBusy(Boolean(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy));}
   }
@@ -497,6 +519,10 @@ const UPLOAD_LIMIT_ROWS = 5000, UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024, UPLOAD_HEA
 function trustBanner() {
   return '<div class="trust">' + icon("shield-check") + "<span>" + html(t("ui.trustBanner")) +
     '</span><button type="button" class="link" data-dialog="checks">' + html(t("ui.howFilesChecked")) + "</button></div>";
+}
+/** A period whose closure cannot be read stays on screen as this banner; the rest of the site still loads. */
+function periodFaultBanner() {
+  return state.periodFault ? '<div class="integrity-banner" role="alert"><p>' + icon("triangle-alert") + "<span>" + html(state.periodFault) + "</span></p></div>" : "";
 }
 const filesEmpty = action => empty(t("empty.files.title"), action, { icon: "folder-open", text: t("empty.files.text") });
 /** Placeholders in the shape of a screen; they fade in only after 300 ms and pulse at most 8 times (CSS). */
@@ -1749,9 +1775,13 @@ function findingsView(r) {
 function detailsView() {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
+  // A link can reopen the same file with a different requested filter. Remember
+  // that intent before fixView consumes it, then select the matching tab.
+  const newFileVisit = fileTab.id !== r.id || Boolean(fixNext);
   // Rows are shown with their number in the plant file (title rows and blank lines included).
   const fileRow = row => r.source_rows?.[row - 2] ?? row;
   const v = fixView(r), list = v.list, maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1);
+  if (newFileVisit) Object.assign(fileTab, { id: r.id, active: fixState.filter.errors ? "fix" : "data", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   if (state.recordPage > maxPage) state.recordPage = maxPage;
   const start = state.recordPage * FIX_PAGE, paged = list.slice(start, start + FIX_PAGE);
   loadFixHistory(r, paged.filter(row => v.open(row) && (row.kind === "unit" || row.kind === "value")).map(row => row.rec.row));
@@ -1783,7 +1813,6 @@ function detailsView() {
     '<dl class="facts">' + "<div><dt>" + html(t("details.accepted")) + "</dt><dd>" + html(fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) + "</dd></div>" +
     "<div><dt>" + html(t("details.errors")) + "</dt><dd>" + html(fmt(r.summary.errors)) + "</dd></div><div><dt>" + html(t("details.warnings")) + "</dt><dd>" + html(fmt(r.summary.warnings)) + "</dd></div></dl></div>" +
     skippedPanel(r) + "</details>";
-  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   const tab = (key, label, selected) => '<button type="button" role="tab" class="tab" data-file-tab="' + key + '" aria-selected="' + String(selected) + '" tabindex="' + (selected ? "0" : "-1") + '">' + label + "</button>";
   const tabs = '<div class="tabs" role="tablist" aria-label="' + html(r.dataset.filename) + '">' +
     tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), fileTab.active === "fix") +
@@ -2544,7 +2573,7 @@ function coreParts() {
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li'+(run?.id===r.id?' class="active-item"':'')+'><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
     (state.corePeriodState.source_state?'<p>'+html(coreLabel(state.corePeriodState.source_state))+'</p>':'')+techDetails([[t('ui.checkCode'),state.corePeriodState.output_sha256]])+'</section>':'';
-  return {configuration,bind,revisions,view:trustBanner()+closed+context+output+history};
+  return {configuration,bind,revisions,view:trustBanner()+periodFaultBanner()+closed+context+output+history};
 }
 /**
  * «Статус» of each limit of a result (19.2, 12.5): a period mass compared with its limit in percent — under 90% «В порядке», 90–100% «Близко
@@ -3123,7 +3152,7 @@ function reportsView(){
  // «Новый отчёт» (19.3): 1 Форма → 2 Период → 3 Реквизиты → 4 Что включить; the same selects, fields and form as before, placed by step.
  const typeStep=reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType));
  const periodStep=reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+note(reportLabel('periodHint'));
- if(!definition)return trustBanner()+'<section class="panel">'+typeStep+periodStep+'</section>';
+ if(!definition)return trustBanner()+periodFaultBanner()+'<section class="panel">'+typeStep+periodStep+'</section>';
  const selected=new Set(m?.result.input_manifest.runs.map(r=>r.id)||[]);
  const savedRuns=m?.result.input_manifest.runs||[],availableRuns=[...state.coreRuns,...savedRuns.filter(r=>!state.coreRuns.some(current=>current.id===r.id))];
  const runOptions=availableRuns.map(run=>[run.id,(state.sources.find(s=>s.id===run.source_id)?.code||run.source_id)+' · '+(state.coreRevisions.find(c=>c.id===run.catalog_revision_id)?.code||'')+' · '+date(run.created_at)]);
@@ -3153,7 +3182,7 @@ function reportsView(){
    '<div class="actions"><button type="button" class="btn secondary" data-report-open="'+html(row.id)+'">'+html(t('report.open'))+'</button>'+
    (stage<2?'<button type="button" class="btn ghost" data-nav="approvals">'+html(t('report.toColleague'))+'</button>':'')+'</div></li>';
  }).join('')+'</ul>':'<p class="muted">'+html(t('report.noDrafts'))+'</p>')+'</section>';
- return trustBanner()+history+preview+inputForm;
+ return trustBanner()+periodFaultBanner()+history+preview+inputForm;
 }
 /** Report states shown as three plain stages (12.5); the states themselves are unchanged. */
 const REPORT_STAGE={DRAFT:0,READY_FOR_SPECIALIST_REVIEW:1,REVIEWED_INTERNALLY:2};
@@ -3347,6 +3376,19 @@ document.addEventListener('click', async event => {
     const m = state.forecastDraft.manifest; state.sourceId = m.source_id; state.coreCatalogId = m.catalog_revision_id; state.view = 'core';
     await coreAction(() => api.getCoreRun(m.core_run_id), true);
   }
+});
+
+// These panels are presentation only and live outside the workspace redraw.
+const demoGuide = window.DemoGuide.create({
+  container: document.querySelector("#demo-guide-container"), trigger: document.querySelector("#demo-guide-start"),
+  t, isDemo: () => state.status?.demo === true,
+  navigate: view => {
+    if (state.module !== "ecology") document.querySelector('[data-module="ecology"]')?.click();
+    setPage(view);
+  },
+});
+const pilotFeedback = window.PilotFeedback.create({
+  container: document.querySelector("#pilot-feedback-container"), trigger: document.querySelector("#pilot-feedback-start"), t, api,
 });
 
 async function start() {

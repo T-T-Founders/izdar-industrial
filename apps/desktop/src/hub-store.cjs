@@ -178,6 +178,11 @@ class HubStore {
         this.complete(id, duplicate.id, 'hub.exactDuplicate'); return { id, import_id: duplicate.id };
       });
       if (!confirmed) {
+        // A changed source waits for the operator again after a retry or a restart; never import it on the automatic mapping.
+        if (job.kind === 'changed_source') {
+          await this.store._mutate(() => this._append('job', id, 'needs_review', 'hub.changedSource'));
+          return { id, state: 'needs_review' };
+        }
         const preview = this.store.previewIntake(job.facility_id, job.filename, job.source_bytes);
         if (preview.needsReview || preview.preview.error) {
           await this.store._mutate(() => this._append('job', id, 'needs_review', preview.preview.error || 'hub.mappingReview'));

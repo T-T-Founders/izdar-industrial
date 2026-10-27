@@ -8,7 +8,7 @@ so unknown and known emails/organizations behave identically.
 import pytest
 from sqlalchemy import select
 
-from app.login_guard import throttle_key
+from app.login_guard import mfa_throttle_key, throttle_key
 from app.models import LoginAttempt
 from test_persistence import PASSWORD
 from test_tenant_scoped_email import LOGIN, PASSWORD_B, SHARED, add_user, login, shared  # noqa: F401
@@ -112,7 +112,8 @@ def test_mfa_failures_count_against_the_account_organization(shared, monkeypatch
     assert bad.status_code == 401
     with factory() as db:
         stored = set(db.scalars(select(LoginAttempt.subject_hash)))
-    assert stored == {identifier_hash(throttle_key(SHARED, "site-b"))}
+    assert stored == {identifier_hash(mfa_throttle_key(throttle_key(SHARED, "site-b")))}
+    assert identifier_hash(mfa_throttle_key(throttle_key(SHARED, "site-a"))) not in stored
 
 
 def test_bare_and_organization_spellings_of_one_account_share_a_counter(shared, monkeypatch):  # noqa: F811

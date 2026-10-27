@@ -90,3 +90,33 @@ macOS: `open -a "IZDAR Industrial" --args --demo`.
 
 Все цифры, источники, разрешения и ставки в демо выдуманы. Расчёты не являются
 сертифицированной отчётностью; на видео стоит проговорить это так же, как написано в интерфейсе.
+
+### Optional pilot guide and feedback
+
+In the isolated `--demo` profile, select **Demo guide** in the sidebar. The guide
+explains the existing screens without changing measurements or decisions. Select
+**Open screen** to visit a step; use **Next step** to skip, and **Close** to return
+focus to the launcher. Reopening starts from the first step. The selected facility
+is never changed by the guide. Some steps describe how to open a sample or cancel an
+import; skip them if the sample is absent. Internal checks and drafts are not a
+statement of regulatory compliance.
+
+**Pilot feedback** is available in the sidebar in both normal and demo profiles.
+Write a short description and, optionally, reproduction steps and expected
+behavior. Do not enter facility names, measurement rows, identifiers, file paths,
+credentials or other confidential information. Select **Preview**, inspect the
+exact JSON text, then explicitly confirm before choosing a destination in the
+native save dialog. Saving is local; IZDAR does not upload this file. The payload
+contains the entered fields and only application version, Electron version,
+architecture, operating-system family, language, category and diagnostic
+approval status. The approval checkbox records the choice; no diagnostics are
+collected. Common path, credential and email patterns are rejected, but automatic
+redaction cannot detect every confidential detail in free text. Users must review
+the full preview. A cancelled or failed save needs a fresh preview; the active
+database and its data folder cannot be selected as destinations.
+
+Screenshots from the synthetic Linux Electron test (the feedback screenshot shows
+`0.0` as its version because the harness starts Electron as a script):
+[guide](images/pilot-experience/demo-guide-100.png),
+[guide at 200% zoom](images/pilot-experience/demo-guide-200.png), and
+[feedback preview](images/pilot-experience/pilot-feedback-preview.png).

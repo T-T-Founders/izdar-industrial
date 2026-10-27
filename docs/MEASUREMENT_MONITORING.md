@@ -69,8 +69,10 @@ historical emission aggregation is introduced.
 Settings apply to one facility/stream. Blank fields disable that check; there are
 no invented default environmental limits. An operator may set:
 
-- A fixed interval of 1–525600 minutes. Each complete bucket anchored at the
-  selected range start needs at least one eligible observation. Missing buckets
+- A fixed interval of 1–525600 minutes. Each complete bucket on the fixed UTC
+  grid (multiples of the interval since 1970-01-01T00:00Z, `measurement-monitoring-v3`)
+  inside the selected range needs at least one eligible observation; partial
+  buckets at the range edges are not counted. Missing buckets
   are represented as contiguous ranges with counts, paged at 25 ranges. Invalid,
   duplicate or rejected rows do not cover a bucket. Future/incomplete buckets are
   excluded, including a completely empty historical period of a known stream.
@@ -132,8 +134,14 @@ gates. Linux CI builds no installer and publishes no release.
 
 ## Slice 4 follow-up
 
-Current operational monitoring uses `measurement-monitoring-v2` to normalize only
-accepted exact signed zero (`-0`) without changing source text. Negative nonzero
-values remain excluded; zero/change boundaries stay exact. The v1 module is
-unchanged. [The issue register](ENVIRONMENTAL_ISSUE_REGISTER.md) captures explicit
+`measurement-monitoring-v2` normalizes only accepted exact signed zero (`-0`)
+without changing source text. Negative nonzero values remain excluded;
+zero/change boundaries stay exact. The v1 module is unchanged.
+
+Current operational monitoring uses `measurement-monitoring-v3`: v2 with
+missing-interval buckets on the fixed UTC interval grid instead of the selected
+range start. v1/v2 anchored buckets at the range start, so a default window
+ending "now" (to the millisecond) moved every bucket on each scan and the issue
+register recorded the same missing intervals again under new identities. The v1
+and v2 screens are unchanged. [The issue register](ENVIRONMENTAL_ISSUE_REGISTER.md) captures explicit
 versioned assessment evidence and retains review decisions across reevaluation.

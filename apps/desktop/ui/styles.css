@@ -793,3 +793,15 @@ td .pct{margin-left:var(--s-2)}
 .readiness-period, .readiness-reasons li { overflow-wrap: anywhere; }
 #readiness-proposal-form .field, #readiness-assess-form .field { min-width: 0; max-width: 100%; }
 #readiness-assess-form fieldset { min-width: 0; }
+
+/* Compact, optional pilot panels stay in the regular document flow. */
+.demo-guide, .pilot-feedback { margin: 0 0 1rem; padding: 1rem; border: 1px solid var(--border, #d3dae5); border-radius: 10px; background: var(--surface, #fff); }
+.demo-guide[hidden], .pilot-feedback[hidden], .pilot-feedback-review[hidden] { display: none; }
+.demo-guide-title, .pilot-feedback h2 { margin: .2rem 0; font-size: 1rem; }
+.demo-guide-progress, .demo-guide-body { margin: .3rem 0; }
+.demo-guide-actions, .pilot-feedback-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .7rem; }
+.pilot-feedback-field { display: grid; gap: .3rem; margin: .7rem 0; max-width: 45rem; }
+.pilot-feedback-field textarea { min-height: 4rem; resize: vertical; }
+.pilot-feedback-field input[type=checkbox] { justify-self: start; }
+.pilot-feedback-payload { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; padding: .75rem; border: 1px solid #bcc7d4; }
+#demo-guide-start[hidden] { display: none; }

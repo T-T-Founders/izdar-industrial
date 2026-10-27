@@ -344,7 +344,7 @@
                 '<article class="hub-folder"><strong>' +
                 html(r.filename ?? r.import_id) +
                 '</strong><p class="issues-note">' +
-                html(L("row") + ": " + (r.file_row ?? L("mappingMissing"))) +
+                html(L("sourceRow") + ": " + (r.file_row ?? L("mappingMissing"))) +
                 (r.value !== undefined
                   ? " · " + html(r.value + " " + r.unit)
                   : "") +
@@ -637,7 +637,9 @@
       intro +
       alert +
       (failure
-        ? ""
+        // Keep rejected filters editable, but never present old rows as the
+        // result of a request that failed.
+        ? detail ? "" : filterPanel()
         : detail
           ? detailView()
           : scanPanel() +

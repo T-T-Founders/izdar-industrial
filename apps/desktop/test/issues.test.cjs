@@ -223,6 +223,38 @@ test("audited correction never erases an issue or closes it; explicit reevaluati
   assert.equal(s.verifyImport(r.id).status, "verified");
 });
 
+test("rescanning a window shifted by seconds or cut to the minute re-detects the same gap issues instead of new ones", async (t) => {
+  const { s, a } = await fixture(t);
+  await s.importCsv(a.id, "sparse.csv", csv("A", [[at(0), "1"]]));
+  await s.monitor.save(
+    a.id,
+    m.streamOf("S1", "CO2", "mass", "kg"),
+    null,
+    { interval_minutes: 60, maximum: null, unit: "kg", change_percent: null },
+    "Synthetic schedule",
+  );
+  // A blank window ends at "now" to the millisecond; the scan form refills it cut to the minute.
+  const shifted = (seconds) => ({
+    start: new Date(Date.parse(range.start) + seconds * 1000).toISOString(),
+    end: new Date(Date.parse(range.end) + 3600000 + seconds * 1000).toISOString(),
+  });
+  const first = await scan(s, a.id, shifted(46.123));
+  const gaps = () =>
+    s.issues
+      .list(a.id, filter({ category: "coverage" }))
+      .rows.map((i) => i.identity.start)
+      .sort();
+  assert.deepEqual(gaps(), [at(1), at(2), at(3), at(4)].map((t) => new Date(t).toISOString()));
+  for (const window of [shifted(-13), shifted(0), shifted(47.9)]) {
+    const next = await scan(s, a.id, window);
+    assert.equal(next.created, 0);
+    assert.equal(next.total, first.total);
+  }
+  const coverage = s.issues.list(a.id, filter({ category: "coverage" }));
+  assert.equal(coverage.count, 4);
+  assert.ok(coverage.rows.every((i) => i.presence === "present"));
+});
+
 test("gap identities survive split ranges, new readings and duplicate-linked imports without automatic resolution", async (t) => {
   const { s, a } = await fixture(t);
   const source = csv("A", [

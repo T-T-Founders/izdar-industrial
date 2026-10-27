@@ -4,7 +4,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.mfa import compute_totp, current_time_step
-from app.models import MfaChallenge, User, utcnow
+from app.models import AuditEvent, MfaChallenge, User, utcnow
 from test_persistence import PASSWORD, auth
 
 
@@ -166,6 +166,56 @@ def test_otp_anti_replay_blocks_same_code(workspace):
     )
     assert res2.status_code == 401
     assert "Invalid verification code" in res2.json()["detail"]
+
+
+def test_mfa_guesses_are_limited_across_addresses(workspace, monkeypatch):
+    """A correct password does not refresh the account-wide second-factor budget."""
+    monkeypatch.setenv("IZDAR_LOGIN_SPRAY_THRESHOLD", "3")
+    monkeypatch.setenv("IZDAR_TRUSTED_PROXIES", "127.0.0.1")
+    client, factory, _, _ = workspace
+    token_header = auth(client, "engineer-a@test.invalid")
+    setup = client.post(
+        "/api/v1/auth/mfa/setup", headers=token_header, json={"password": PASSWORD}
+    ).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    assert (
+        client.post(
+            "/api/v1/auth/mfa/enable", headers=token_header, json={"code": code}
+        ).status_code
+        == 200
+    )
+    seen = []
+    for address in ("203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"):
+        headers = {"X-Forwarded-For": address}
+        login = client.post(
+            "/api/v1/auth/login",
+            headers=headers,
+            json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+        )
+        if login.status_code == 429:
+            seen.append(429)
+            assert "mfa_token" not in login.json()
+            break
+        assert login.status_code == 200, login.text
+        verify = client.post(
+            "/api/v1/auth/mfa/verify",
+            headers=headers,
+            json={"mfa_token": login.json()["mfa_token"], "code": "000000"},
+        )
+        seen.append(verify.status_code)
+    assert seen[:2] == [401, 401]
+    assert 429 in seen
+    blocked = client.post(
+        "/api/v1/auth/login",
+        headers={"X-Forwarded-For": "203.0.113.9"},
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+    )
+    assert blocked.status_code == 429
+    assert "mfa_token" not in blocked.json()
+    with factory() as db:
+        actions = set(db.scalars(select(AuditEvent.action)).all())
+    assert "auth.mfa_rejected" in actions
+    assert "auth.mfa_challenge_refused" in actions
 
 
 def test_mfa_challenge_expiration_and_attempt_limit(workspace):
@@ -797,3 +847,73 @@ def test_missing_mfa_key_during_enable_preserves_enrollment(workspace, monkeypat
         client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
         == 200
     )
+
+
+def test_password_spray_cannot_lock_out_mfa_owner_from_another_ip(workspace, monkeypatch):
+    client, _, _, _ = workspace
+    monkeypatch.setenv("IZDAR_TRUSTED_PROXIES", "127.0.0.1")
+    header = auth(client, "engineer-a@test.invalid")
+    setup = client.post(
+        "/api/v1/auth/mfa/setup", headers=header, json={"password": PASSWORD}
+    ).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    assert (
+        client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
+        == 200
+    )
+    for ip in ["198.51.100.1", "198.51.100.2", "198.51.100.3"]:
+        for _ in range(5):
+            client.post(
+                "/api/v1/auth/login",
+                json={"email": "engineer-a@test.invalid", "password": "wrong_password"},
+                headers={"X-Forwarded-For": ip},
+            )
+    owner = client.post(
+        "/api/v1/auth/login",
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+        headers={"X-Forwarded-For": "203.0.113.1"},
+    )
+    assert owner.status_code == 200, owner.text
+    result = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"mfa_token": owner.json()["mfa_token"], "code": setup["recovery_codes"][0]},
+        headers={"X-Forwarded-For": "203.0.113.1"},
+    )
+    assert result.status_code == 200, result.text
+
+
+def test_second_factor_spray_budget_still_applies_across_ip_addresses(workspace, monkeypatch):
+    client, _, _, _ = workspace
+    monkeypatch.setenv("IZDAR_TRUSTED_PROXIES", "127.0.0.1")
+    monkeypatch.setenv("IZDAR_LOGIN_SPRAY_THRESHOLD", "3")
+    header = auth(client, "engineer-a@test.invalid")
+    setup = client.post(
+        "/api/v1/auth/mfa/setup", headers=header, json={"password": PASSWORD}
+    ).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    assert (
+        client.post("/api/v1/auth/mfa/enable", headers=header, json={"code": code}).status_code
+        == 200
+    )
+    outcomes = []
+    for ip in ["198.51.100.10", "198.51.100.11", "198.51.100.12"]:
+        headers = {"X-Forwarded-For": ip}
+        challenge = client.post(
+            "/api/v1/auth/login",
+            json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+            headers=headers,
+        )
+        assert challenge.status_code == 200, challenge.text
+        result = client.post(
+            "/api/v1/auth/mfa/verify",
+            json={"mfa_token": challenge.json()["mfa_token"], "code": "invalid"},
+            headers=headers,
+        )
+        outcomes.append(result.status_code)
+    assert outcomes == [401, 401, 429]
+    blocked = client.post(
+        "/api/v1/auth/login",
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+        headers={"X-Forwarded-For": "203.0.113.20"},
+    )
+    assert blocked.status_code == 429

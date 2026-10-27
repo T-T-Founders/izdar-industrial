@@ -465,6 +465,37 @@ test("invalid source integrity blocks new assessments and never supplies trusted
   );
   assert.equal(query(s, x, a.id, "observations").count, 0);
 });
+test("more than 20000 current Core facts never lock readiness reads, and a snapshot keeps only assessed allocations", async (t) => {
+  const { s, x } = await fixture(t),
+    r = await prepare(s, x),
+    before = await assess(s, x),
+    template = await x.bind(r);
+  // Core facts are append-only: a facility keeps accumulating them across periods.
+  const others = [];
+  for (let i = 0; i < 5; i++)
+    others.push((await x.imported([{ value: "1", time: "2026-09-0" + (i + 1) + "T00:00:00Z" }])).id);
+  const row = s.db.all("SELECT * FROM core_facts WHERE id=?", [template.id])[0],
+    columns = Object.keys(row),
+    insert = s.db.native.prepare(
+      "INSERT INTO core_facts(" + columns.join(",") + ") VALUES(" + columns.map(() => "?").join(",") + ")",
+    );
+  s.db.native.exec("BEGIN");
+  for (let n = 0; n < 20001; n++)
+    insert.run(...columns.map((c) => (c === "id" ? require("node:crypto").randomUUID() : c === "import_id" ? others[n % 5] : c === "row_number" ? 2 + Math.floor(n / 5) : row[c])));
+  s.db.native.exec("COMMIT");
+  assert.ok(s.db.all("SELECT count(*) n FROM core_facts")[0].n > 20000);
+  assert.ok(opts(s, x).periods.length);
+  assert.equal(s.readiness.list(x.facility.id, 0).count, 1);
+  assert.equal(query(s, x, before.id).stale, true);
+  const after = await assess(s, x),
+    stored = s.readiness.state(x.facility.id, after.id).byId.get(after.id).payload;
+  assert.deepEqual(stored.input.allocations, [{ import_id: r.id, row_number: 2 }]);
+  assert.ok(Buffer.byteLength(JSON.stringify(stored)) < 1048576);
+  assert.ok(
+    query(s, x, after.id, "observations").rows[0].binding.reasons.includes("already_allocated"),
+  );
+});
+
 test("closed periods stay immutable; original masses normalize exactly and drafts cannot overwrite allocations", async (t) => {
   const { s, x } = await fixture(t),
     r = await prepare(s, x),

@@ -35,7 +35,7 @@ const CHANNELS = {
   imports: ["R", 1], importDetails: ["R", 1], verifyImport: ["R", 1], remediateRow: ["W", 5], auditTrail: ["R", 1],
   importIndex: ["R", 1], homeSummary: ["R", 2], readingHistory: ["R", 2], pickImport: ["P", 1], importDropped: ["W", 2], reviewSheet: ["R", 2], previewMapping: ["R", 2], commitImport: ["W", 2],
   cancelImport: ["T", 1], importProgress: ["R", 0], stopImport: ["T", 0], pickGateway: ["P", 1], commitGateway: ["W", 4], reviewGateway: ["R", 2], cancelGateway: ["T", 1], exportPek: ["F", 2],
-  backup: ["F", 0], template: ["F", 1], getPreferences: ["R", 0], setPreferences: ["T", 1],
+  backup: ["F", 0], template: ["F", 1], previewFeedback: ["R", 1], saveFeedback: ["F", 2], getPreferences: ["R", 0], setPreferences: ["T", 1],
   listEmissionSources: ["R", 1], createEmissionSource: ["W", 1], listReportingPeriods: ["R", 1], createReportingPeriod: ["W", 1],
   listPeriodMeasurements: ["R", 1], createPeriodMeasurement: ["W", 1], getPeriodCoverage: ["R", 1],
   listCoreRevisions: ["R", 1], createCoreRevision: ["W", 1], listCoreFacts: ["R", 1], createCoreFact: ["W", 1],
@@ -255,7 +255,7 @@ test("every channel refuses calls from an unexpected sender or frame without sid
   assert.equal((await H.invoke("status")).offline, true, "trusted sender positive control");
 });
 
-const USER_FACING = /^[А-ЯЁ]|^(?:readiness|issues|monitor|profile|hub|accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
+const USER_FACING = /^[А-ЯЁ]|^(?:readiness|issues|monitor|profile|hub|accounting|intake|core|report|finance|approval|forecast|gateway|ipc|rules|feedback)\.[A-Za-z]+(?::\d+)?$|^Неверный запрос$/;
 
 test("malformed arguments are refused cleanly on every channel with no state change", async () => {
   // Seed one real organization/facility so lookups can succeed for tolerant read channels.
@@ -357,6 +357,7 @@ function saveCalls(f) {
     exportPek: () => ["exportPek", f.importId, "csv"],
     backup: () => ["backup"],
     template: () => ["template", f.facility.id],
+    saveFeedback: async () => ["saveFeedback", (await H.invoke("previewFeedback", {category:"other",description:"Synthetic feedback",steps:"",expected:"",diagnosticsApproved:false})).token, true],
     exportReportRevision: () => ["exportReportRevision", f.rev.manifest.id, "json"],
     exportFinanceScenario: () => ["exportFinanceScenario", f.scenario.manifest.id, "json"],
     exportApprovalPacket: () => ["exportApprovalPacket", f.packet.root.id],
@@ -369,7 +370,7 @@ test("save channels write only to the path returned by the native save dialog", 
   const f = await ensureFixtures(), calls = saveCalls(f);
   assert.deepEqual(Object.keys(calls).sort(), Object.keys(CHANNELS).filter(k => CHANNELS[k][0] === "F").sort());
   for (const [channel, make] of Object.entries(calls)) {
-    const [name, ...args] = make(), target = path.join(H.dirs.outside, "chosen-" + channel + ".out");
+    const [name, ...args] = await make(), target = path.join(H.dirs.outside, "chosen-" + channel + ".out");
     const before = state(H); H.dialog.save.length = 0;
     H.dialog.nextSave = () => ({ canceled: false, filePath: target });
     await H.invoke(name, ...args);
@@ -401,13 +402,43 @@ test("save dialogs cannot be pointed at the database, its siblings, backups or p
     for (const [channel, make] of Object.entries(calls)) {
       for (const target of targets) {
         const before = state(H), dbBytes = sha(fs.readFileSync(db)); H.dialog.nextSave = () => ({ canceled: false, filePath: target });
-        await assert.rejects(H.invoke(...make()), undefined, channel + " -> " + target);
+        await assert.rejects(H.invoke(...await make()), undefined, channel + " -> " + target);
         assert.deepEqual(state(H).files, before.files, channel + " -> " + target);
         assert.equal(sha(fs.readFileSync(db)), dbBytes);
         assert.equal(dbState(H.store), before.db);
       }
     }
   } finally { H.dialog.nextSave = () => ({ canceled: true }); fs.rmSync(link, { force: true }); fs.rmSync(prefs, { force: true }); }
+});
+
+test("feedback saves only the explicitly confirmed preview and consumes its token", async () => {
+  const input = {category:"validation",description:"A synthetic observation was unclear",steps:"Open findings",expected:"Explain the finding",diagnosticsApproved:false};
+  const target = path.join(H.dirs.outside, "feedback.json"), before = dbState(H.store);
+  const dialogs = H.dialog.save.length;
+  const draft = await H.invoke("previewFeedback", input);
+  assert.equal(H.dialog.save.length, dialogs); // A preview must never open a save dialog.
+  await assert.rejects(H.invoke("saveFeedback", draft.token, false), /feedback\.expired/);
+  assert.equal(H.dialog.save.length, dialogs);
+  await assert.rejects(H.invoke("saveFeedback", draft.token, true), /feedback\.expired/);
+  const confirmed = await H.invoke("previewFeedback", input);
+  H.dialog.nextSave = () => ({canceled:false, filePath:target});
+  assert.deepEqual(await H.invoke("saveFeedback", confirmed.token, true), {success:true});
+  assert.equal(fs.readFileSync(target, "utf8"), confirmed.preview);
+  assert.equal(dbState(H.store), before);
+  await assert.rejects(H.invoke("saveFeedback", confirmed.token, true), /feedback\.expired/);
+  const cancelled = await H.invoke("previewFeedback", input);
+  H.dialog.nextSave = () => ({canceled:true});
+  assert.equal(await H.invoke("saveFeedback", cancelled.token, true), null);
+  await assert.rejects(H.invoke("saveFeedback", cancelled.token, true), /feedback\.expired/);
+  const reloaded = await H.invoke("previewFeedback", input);
+  H.win.webContents.listeners.get("did-start-navigation")();
+  await assert.rejects(H.invoke("saveFeedback", reloaded.token, true), /feedback\.expired/);
+  const failed = await H.invoke("previewFeedback", input);
+  H.dialog.nextSave = () => { throw Error("synthetic private path"); };
+  await assert.rejects(H.invoke("saveFeedback", failed.token, true), /Неверный запрос/);
+  await assert.rejects(H.invoke("saveFeedback", failed.token, true), /feedback\.expired/);
+  H.dialog.nextSave = () => ({canceled:true});
+  fs.rmSync(target);
 });
 
 test("export format is a closed enum and nothing is written for any other value", async () => {
@@ -481,7 +512,7 @@ test("object inputs refuse unknown and prototype keys; the same input without th
 test("source-level guard: each save dialog result is checked against the protected paths before any write", () => {
   const main = fs.readFileSync(path.join(DESKTOP, "src", "main.cjs"), "utf8");
   const saves = (main.match(/showSaveDialog\(/g) || []).length;
-  assert.equal(saves, 8);
+  assert.equal(saves, 9);
   assert.equal((main.match(/assertNotProtected\(/g) || []).length, saves + 1 /* definition */);
   assert.equal((main.match(/showOpenDialog\(/g) || []).length, 4 /* including approved-folder picker */);
   // No handler receives a path parameter from the renderer.
@@ -605,4 +636,80 @@ test("rules: a replayed and exported run is written only where the save dialog s
     assert.equal(await H.invoke("rulesExportRun", r.run.id, "en"), null);
     for (const lang of ["de", "", "RU", null, 5]) await assert.rejects(H.invoke("rulesExportRun", r.run.id, lang), /invalidRequest|Неверный запрос/);
   } finally { H.dialog.nextSave = () => ({ canceled: true }); fs.rmSync(target, { force: true }); }
+});
+
+test("feedback save is revoked when the trusted renderer navigates while its save dialog is open", async () => {
+  const input = {category:"other",description:"Synthetic review",steps:"",expected:"",diagnosticsApproved:false};
+  const target = path.join(H.dirs.outside, "revoked-feedback.json");
+  let release, opened;
+  const reached = new Promise(resolve => { opened = resolve; });
+  H.dialog.nextSave = () => new Promise(resolve => { release = resolve; opened(); });
+  try {
+    const draft = await H.invoke("previewFeedback", input), before = dbState(H.store);
+    const saving = H.invoke("saveFeedback", draft.token, true);
+    await reached;
+    H.win.webContents.listeners.get("did-start-navigation")();
+    release({canceled:false, filePath:target});
+    await assert.rejects(saving, /feedback\.expired/);
+    assert.equal(fs.existsSync(target), false);
+    assert.equal(dbState(H.store), before);
+  } finally { H.dialog.nextSave = () => ({ canceled: true }); fs.rmSync(target, {force:true}); }
+});
+
+test("feedback expires, refuses concurrent token reuse and fails closed on unsafe destinations", async () => {
+  const input = {category:"other",description:"Synthetic review",steps:"",expected:"",diagnosticsApproved:false};
+  const target = path.join(H.dirs.outside, "feedback-concurrent.json"), alias = path.join(H.dirs.outside, "feedback-profile-link");
+  const realNow = Date.now;
+  try {
+    const expired = await H.invoke("previewFeedback", input);
+    Date.now = () => realNow() + 16 * 60 * 1000;
+    await assert.rejects(H.invoke("saveFeedback", expired.token, true), /feedback\.expired/);
+    Date.now = realNow;
+    let release, opened;
+    const reached = new Promise(resolve => { opened = resolve; });
+    H.dialog.nextSave = () => new Promise(resolve => { release = resolve; opened(); });
+    const draft = await H.invoke("previewFeedback", input);
+    const first = H.invoke("saveFeedback", draft.token, true);
+    await reached;
+    await assert.rejects(H.invoke("saveFeedback", draft.token, true), /feedback\.expired/);
+    release({canceled:false, filePath:target});
+    assert.deepEqual(await first, {success:true});
+    assert.equal(fs.readFileSync(target, "utf8"), draft.preview);
+    fs.symlinkSync(H.dirs.userData, alias, "dir");
+    const viaLink = await H.invoke("previewFeedback", input);
+    H.dialog.nextSave = () => ({canceled:false, filePath:path.join(alias, "new-feedback.json")});
+    await assert.rejects(H.invoke("saveFeedback", viaLink.token, true), /feedback\.protectedDestination/);
+    assert.equal(fs.existsSync(path.join(H.dirs.userData, "new-feedback.json")), false);
+    const failed = await H.invoke("previewFeedback", input);
+    H.dialog.nextSave = () => ({canceled:false, filePath:H.dirs.outside});
+    await assert.rejects(H.invoke("saveFeedback", failed.token, true), /Неверный запрос/);
+    assert.equal(fs.statSync(H.dirs.outside).isDirectory(), true);
+    assert.equal(fs.readdirSync(path.dirname(H.dirs.outside)).some(name => name.startsWith(path.basename(H.dirs.outside) + ".") && name.endsWith(".tmp")), false);
+  } finally {
+    Date.now = realNow; H.dialog.nextSave = () => ({canceled:true});
+    fs.rmSync(target, {force:true}); fs.rmSync(alias, {force:true});
+  }
+});
+
+test("feedback refuses a destination directory replaced by a protected-folder symlink", async () => {
+  // Deterministic attack at the check/write boundary; only a synthetic canary is used.
+  const input = {category:"other",description:"Synthetic review",steps:"",expected:"",diagnosticsApproved:false};
+  const folder = path.join(H.dirs.outside, "feedback-swap"), moved = folder + "-original";
+  const target = path.join(folder, "protected-canary.json"), canary = path.join(H.dirs.userData, "protected-canary.json");
+  const storage = require("../src/storage.cjs"), original = storage.atomicWrite;
+  fs.mkdirSync(folder);
+  H.dialog.nextSave = () => ({canceled:false, filePath:target});
+  storage.atomicWrite = async (...args) => {
+    fs.renameSync(folder, moved);
+    fs.symlinkSync(H.dirs.userData, folder, "dir");
+    return original(...args);
+  };
+  try {
+    const draft = await H.invoke("previewFeedback", input);
+    await assert.rejects(H.invoke("saveFeedback", draft.token, true));
+    assert.equal(fs.existsSync(canary), false);
+  } finally {
+    storage.atomicWrite = original; H.dialog.nextSave = () => ({canceled:true});
+    fs.rmSync(canary, {force:true}); fs.rmSync(folder, {force:true}); fs.rmSync(moved, {recursive:true,force:true});
+  }
 });

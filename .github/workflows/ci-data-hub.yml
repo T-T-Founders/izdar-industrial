@@ -68,7 +68,7 @@ jobs:
         run: npm --prefix apps/desktop ci --prefer-offline --no-audit --no-fund
       - name: Queue, paths, schema upgrades, IPC, security and localization
         working-directory: apps/desktop
-        run: node --test test/environmental*.test.cjs test/gateway*.test.cjs test/hub*.test.cjs test/profiles*.test.cjs test/monitoring*.test.cjs test/issues*.test.cjs test/readiness*.test.cjs test/core*.test.cjs test/rules-engine*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
+        run: node --test test/environmental*.test.cjs test/demo-guide.test.cjs test/dependency-audit.test.cjs test/pilot-feedback*.test.cjs test/gateway*.test.cjs test/hub*.test.cjs test/profiles*.test.cjs test/monitoring*.test.cjs test/issues*.test.cjs test/readiness*.test.cjs test/core*.test.cjs test/rules-engine*.test.cjs test/import-worker.test.cjs test/historical-upgrade.test.cjs test/i18n.test.cjs test/ipc-surface.test.cjs test/security.test.cjs
       - name: Syntax and frozen migration/archive guards
         run: |
           npm --prefix apps/desktop run check
@@ -78,6 +78,7 @@ jobs:
         run: |
           node apps/desktop/scripts/smoke-ux.cjs
           node apps/desktop/scripts/smoke-pilot.cjs
+          node apps/desktop/scripts/smoke-demo-startup.cjs
           node apps/desktop/scripts/smoke-environmental-workspace.cjs
           node apps/desktop/scripts/smoke-environmental-findings.cjs
           node apps/desktop/scripts/smoke-hse.cjs

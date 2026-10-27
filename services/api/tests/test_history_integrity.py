@@ -5,8 +5,14 @@ of silently skewing baselines; the snapshot stored with an import names the veri
 (id + source digest) it used, and the import's integrity check confirms they are still there.
 """
 
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
 from sqlalchemy import select, update
 
+import app.main as handlers
 from app.models import AuditEvent, ImportBatch, Measurement
 from guards import lift_guards
 from test_persistence import auth
@@ -32,6 +38,34 @@ def two_imports(workspace):
     first = post_csv(client, admin, site, "first.csv", steady("a", range(24)))
     assert first.status_code == 201, first.text
     return client, factory, site, admin, first.json()
+
+
+def test_a_backward_clock_step_does_not_fail_history_binding(workspace, monkeypatch):
+    client, factory, site, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    real = handlers.import_moment()
+    calls = {"n": 0}
+
+    def stepped():
+        calls["n"] += 1
+        # The first import is stamped two days ahead; later ones use the corrected clock.
+        return real + timedelta(days=2) if calls["n"] == 1 else real
+
+    monkeypatch.setattr(handlers, "import_moment", stepped)
+    first = post_csv(client, admin, site, "first.csv", steady("a", range(3)))
+    second = post_csv(client, admin, site, "second.csv", steady("b", range(3), day=2))
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+    assert second.json()["integrity"]["checks"]["history_binding"] is True
+    checked = client.get(f"/api/v1/imports/{first.json()['id']}/integrity", headers=admin)
+    assert checked.json()["status"] == "verified"
+    assert checked.json()["checks"]["history_binding"] is True
+    with factory() as db:
+        earlier = db.get(ImportBatch, first.json()["id"]).created_at
+        later = db.get(ImportBatch, second.json()["id"]).created_at
+    assert later > earlier
+    third = post_csv(client, admin, site, "third.csv", steady("c", range(3), day=3))
+    assert third.status_code == 201, third.text
 
 
 def test_snapshot_names_the_verified_imports_it_used(workspace):
@@ -180,3 +214,21 @@ def test_verdict_is_tenant_scoped_and_leaves_the_callers_instances_alone(workspa
         assert state.persistent and not state.detached
         assert "original_bytes" in state.unloaded
         assert light.totals == first["totals"]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "2026-10-20T01:00:00Z",
+        datetime(2026, 10, 20, 1),
+        datetime(2026, 10, 20, 1, tzinfo=timezone.utc),
+    ],
+)
+def test_facility_import_clock_normalizes_stored_driver_values(monkeypatch, stored):
+    current = datetime(2026, 10, 19, tzinfo=timezone.utc)
+    monkeypatch.setattr(handlers, "import_moment", lambda: current)
+    db = SimpleNamespace(scalar=lambda _query: stored)
+    facility = SimpleNamespace(tenant_id="tenant", id="facility")
+    assert handlers.facility_import_moment(db, facility) == datetime(
+        2026, 10, 20, 1, 0, 0, 1000, tzinfo=timezone.utc
+    )

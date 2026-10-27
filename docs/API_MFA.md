@@ -80,7 +80,17 @@ and answers (nothing reveals which accounts exist). A caller who rotates
 organization slugs gets a separate account+IP budget per slug, but every failure
 still counts towards the per-IP limits below, which bound that rotation. Second-
 factor failures (`/auth/mfa/verify`) are counted for the account's own
-organization. Login emails containing control characters are rejected with 422, so
+organization. Account+IP and per-IP limits still combine password and
+second-factor failures; the account-wide second-factor budget is separate from
+failed passwords. The distributed-spray threshold (`IZDAR_LOGIN_SPRAY_THRESHOLD`, default 15
+failures in the window) applies across addresses to those second-factor failures. Once that account-wide budget is spent, `/auth/mfa/verify` answers
+429 before it checks the code, and `/auth/login` refuses to issue another
+challenge until the window passes. Failed passwords alone cannot spend this
+second-factor budget; the per-IP hard ceiling remains shared. Existing counters
+naturally expire, and second-factor counters begin in the new namespace on upgrade.
+Each rejected code is an `auth.mfa_rejected`
+audit event. A challenge refused because the budget is already spent is
+`auth.mfa_challenge_refused`. Login emails containing control characters are rejected with 422, so
 a typed email cannot impersonate another organization's key.
 
 Behavior behind NAT (one egress address for a whole plant):

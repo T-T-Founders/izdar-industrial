@@ -119,11 +119,13 @@ function bindRulesIpc(ipcMain, guarded, service, { pick, droppedPath, read = req
     const { datasetId, corrections, runId = null } = input;
     need(uuid(datasetId) && (runId === null || uuid(runId)));
     need(Array.isArray(corrections) && corrections.length >= 1 && corrections.length <= 1000);
+    const wellFormed = value => typeof value === "string" && value.isWellFormed();
     for (const c of corrections) {
       need(shaped(c, ["row", "column", "newRaw", "reason"], ["oldRaw"]));
       need(Number.isSafeInteger(c.row) && c.row >= 1 && id(c.column) && typeof c.newRaw === "string" && c.newRaw.length <= 1000);
       need(typeof c.reason === "string" && c.reason.length <= 4000);
       need(c.oldRaw === undefined || c.oldRaw === null || (typeof c.oldRaw === "string" && c.oldRaw.length <= 1000));
+      if (!wellFormed(c.newRaw) || !wellFormed(c.reason) || (typeof c.oldRaw === "string" && !c.oldRaw.isWellFormed())) throw new Error("rules.invalidCorrection");
     }
     return service.addCorrections(datasetId, corrections.map(c => ({ row: c.row, column: c.column, newRaw: c.newRaw, reason: c.reason, ...(c.oldRaw !== undefined ? { oldRaw: c.oldRaw } : {}) })), runId);
   });

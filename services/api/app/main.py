@@ -12,6 +12,7 @@ import re
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from typing import cast
 
 from fastapi import (
     Depends,
@@ -44,6 +45,8 @@ from .login_guard import (
     enforce_mfa_limit,
     StepUp,
     ip_throttle_retry_after,
+    mfa_throttle_key,
+    identifier_hash,
     register_login_failure,
     resolve_client_ip,
     throttle_key,
@@ -65,7 +68,14 @@ from .audit_chain import verify_import_binding
 from .immutability import delete_findings
 from .import_binding import snapshot_digest
 from .integrity import build_evidence_manifest, verified_integrity
-from .remediation import RULESET, GENESIS, new_event, revalidate
+from .remediation import (
+    RULESET,
+    GENESIS,
+    SOURCE_CELL_REPLAY,
+    V1_RULESET,
+    new_event,
+    revalidate,
+)
 from .screening import (
     HistoryIntegrityError,
     batch_screening,
@@ -553,6 +563,25 @@ def login(payload: LoginInput, req: Request, db: Session = Depends(get_db)) -> d
 
     selected = payload.tenant is not None
     if user.totp_enabled:
+        # Wrong second-factor guesses are counted per account, across addresses. A correct
+        # password must not mint another challenge while that budget is already spent.
+        slug = db.scalar(select(Tenant.slug).where(Tenant.id == user.tenant_id))
+        mfa_key = mfa_throttle_key(throttle_key(user.email, slug))
+        if check_distributed_spray(db, mfa_key):
+            store_audit(
+                db,
+                user,
+                "auth.mfa_challenge_refused",
+                "user",
+                user.id,
+                {"reason": "account_mfa_budget"},
+            )
+            db.commit()
+            raise HTTPException(
+                status_code=429,
+                detail="Account under security review. Try again later.",
+                headers={"Retry-After": "60"},
+            )
         # Invalidate any previous unresolved challenge for this account (bounded challenges)
         db.execute(
             delete(MfaChallenge).where(
@@ -612,8 +641,11 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
         raise HTTPException(status_code=401, detail="Invalid or expired MFA challenge")
     # The account (and so its organization) is known here: second-factor failures are counted
     # for exactly that tenant's account.
-    key = throttle_key(identity.email, identity.slug)
-    subject = enforce_mfa_limit(db, key, client_ip)
+    account_key = throttle_key(identity.email, identity.slug)
+    key = mfa_throttle_key(account_key)
+    # Per-location password and MFA failures share a budget and advisory locks.
+    enforce_mfa_limit(db, account_key, client_ip)
+    subject = identifier_hash(key)
     user = db.scalar(
         select(User)
         .where(User.id == identity.id, User.tenant_id == identity.tenant_id)
@@ -652,6 +684,13 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
             status_code=429,
             detail="Too many failed MFA attempts. Please sign in again.",
         )
+    # Account-wide budget, not per address: a password holder must not guess TOTP from many IPs.
+    if check_distributed_spray(db, key):
+        raise HTTPException(
+            status_code=429,
+            detail="Account under security review. Try again later.",
+            headers={"Retry-After": "60"},
+        )
 
     challenge.attempts += 1
 
@@ -684,13 +723,22 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
             method = "recovery_code"
 
     if not verified:
-        register_login_failure(db, subject, client_ip=client_ip, email=key, commit=False)
+        register_login_failure(db, subject, client_ip=client_ip, email=account_key, commit=False)
+        store_audit(db, user, "auth.mfa_rejected", "user", user.id, {"reason": "invalid_code"})
+        sprayed = check_distributed_spray(db, key)
         if challenge.attempts >= 3:
             db.delete(challenge)
         db.commit()
+        if sprayed:
+            raise HTTPException(
+                status_code=429,
+                detail="Account under security review. Try again later.",
+                headers={"Retry-After": "60"},
+            )
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
-    clear_login_failures(db, subject, client_ip=client_ip, email=key)
+    # Both password and MFA failures use the same per-location key.
+    clear_login_failures(db, subject, client_ip=client_ip, email=account_key)
     # The password step may have been typed without an organization (bare-email counters).
     clear_login_failures(db, subject, client_ip=client_ip, email=throttle_key(user.email, None))
     db.delete(challenge)
@@ -1091,7 +1139,7 @@ def create_import(
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     if upload_error is not None:
         raise HTTPException(status_code=422, detail=str(upload_error)) from upload_error
-    created_at = import_moment()
+    created_at = facility_import_moment(db, facility)
     validate, screening = import_validator(db, facility)
     try:
         reference = reference_time(created_at)
@@ -1183,6 +1231,44 @@ def import_moment() -> datetime:
     """Stored created_at and v3 future-timestamp reference, at millisecond precision."""
     moment = utcnow()
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
+
+
+def facility_import_moment(db: Session, facility: Facility) -> datetime:
+    """import_moment(), never earlier than this facility's latest stored import.
+
+    Screening names every prior import of the facility. history_found keeps a
+    reference only when that import's created_at is at or before this one. The
+    facility row lock already held by the caller makes the max stable, so a
+    backward clock step cannot store a snapshot that its own integrity check drops.
+    """
+    moment = import_moment()
+    # The driver normally returns datetime; some compatible drivers return ISO text.
+    latest = cast(
+        object,
+        db.scalar(
+            select(func.max(ImportBatch.created_at)).where(
+                ImportBatch.tenant_id == facility.tenant_id,
+                ImportBatch.facility_id == facility.id,
+            )
+        ),
+    )
+    if latest is None:
+        return moment
+    if isinstance(latest, str):
+        latest = datetime.fromisoformat(latest.replace("Z", "+00:00"))
+    if not isinstance(latest, datetime):
+        raise TypeError("Unsupported import timestamp returned by database")
+    if latest.tzinfo is None:
+        latest = latest.replace(tzinfo=timezone.utc)
+    else:
+        latest = latest.astimezone(timezone.utc)
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    # Equal stamps stay equal: several imports in one millisecond keep the caller's
+    # reference time. Only a clock that has fallen behind the stored rows moves forward.
+    if moment >= latest:
+        return moment
+    return latest + timedelta(milliseconds=1)
 
 
 def persist_import(
@@ -1325,7 +1411,13 @@ class TelemetryInput(BaseModel):
     observations: list[dict] = Field(min_length=1, max_length=5000)
 
 
-async def bounded_telemetry(request: Request) -> TelemetryInput:
+# Shared with bounded_telemetry so authentication is one dependency, resolved before the body is read.
+_import_operator = permitted_roles("admin", "engineer")
+
+
+async def bounded_telemetry(
+    request: Request, _user: User = Depends(_import_operator)
+) -> TelemetryInput:
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(status_code=415, detail="Telemetry requires application/json")
     raw = bytearray()
@@ -1377,8 +1469,8 @@ async def bounded_telemetry(request: Request) -> TelemetryInput:
 )
 def create_telemetry_import(
     response: Response,
+    user: User = Depends(_import_operator),
     request: TelemetryInput = Depends(bounded_telemetry),
-    user: User = Depends(permitted_roles("admin", "engineer")),
     db: Session = Depends(get_db),
 ) -> dict:
     # Serialize batches at the facility boundary; the unique constraint is the
@@ -1401,7 +1493,7 @@ def create_telemetry_import(
         canonical = telemetry_csv(package, facility.code)
         if problem := canonical_refusal(canonical, CONTRACT) or upload_problem(canonical):
             raise ValueError(problem)
-        created_at = import_moment()
+        created_at = facility_import_moment(db, facility)
         validate, screening = import_validator(db, facility)
         report = validate(
             canonical, "canonical.csv", facility.limit_profile_json, reference_time(created_at)
@@ -1565,6 +1657,7 @@ def remediate_import_row(
         request.action,
         events,
         batch.sha256,
+        SOURCE_CELL_REPLAY if batch.validation_ruleset == V1_RULESET else "sorted-json-v1",
     )
     try:
         raw, filename = replay_input(batch)
