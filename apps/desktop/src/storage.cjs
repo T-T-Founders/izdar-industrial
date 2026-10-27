@@ -89,6 +89,38 @@ const remember = (cache, key, value, limit) => {
   while (cache.size > limit) cache.delete(cache.keys().next().value);
 };
 const now = () => new Date().toISOString();
+// A candidate counts as earlier only when it was inserted before this import AND its stamp says so.
+// Wall-clock created_at is not insertion order: after a backward clock step a newer row sorts first
+// and the older import then looks like it omitted a source it never saw.
+function countsAsEarlier(candidate, original) {
+  const byClock = candidate.created_at < original.created_at;
+  const candidateOrder = Number(candidate.import_order);
+  const originalOrder = Number(original.import_order);
+  if (!Number.isSafeInteger(candidateOrder) || !Number.isSafeInteger(originalOrder)) return byClock;
+  if (candidateOrder > originalOrder) return false;
+  return byClock;
+}
+// Daily and pre-update names are dates. After the clock is corrected, a future-dated file still has
+// the later mtime, so a lexical or mtime sort deletes the snapshot just written. A file whose mtime
+// is ahead of the current clock is stale; the file this call wrote is never one of them.
+const FUTURE_MTIME_MS = 60_000;
+async function rotateSnapshots(directory, { pattern, keep, protect }) {
+  const nowMs = Date.now();
+  const protectedPath = protect ? path.resolve(protect) : "";
+  const names = (await fsp.readdir(directory)).filter(name => pattern.test(name));
+  const entries = [];
+  for (const name of names) {
+    const full = path.resolve(directory, name);
+    let mtime = 0;
+    try { mtime = (await fsp.stat(full)).mtimeMs; } catch { continue; }
+    entries.push({ full, mtime, future: mtime > nowMs + FUTURE_MTIME_MS, protected: full === protectedPath });
+  }
+  const ranked = entries.filter(entry => entry.protected || !entry.future).sort((a, b) => b.mtime - a.mtime || (a.full < b.full ? -1 : 1));
+  const keepSet = new Set(ranked.slice(0, keep).map(entry => entry.full));
+  if (protectedPath) keepSet.add(protectedPath);
+  for (const entry of entries) if (!keepSet.has(entry.full))
+    await fsp.rm(entry.full).catch(() => console.warn("IZDAR: old backup not removed (backup_rotation_failed)"));
+}
 // rowsDigest of the compact rows an import replays to: those arrays are cached and never changed, so the digest of
 // one array under one file name is computed once.
 const rowsDigests = new WeakMap();
@@ -572,9 +604,7 @@ class LocalStore {
     if (force || !fs.existsSync(target)) {
       await this._snapshot(target);
     }
-    const names = (await fsp.readdir(this.backups)).filter(name => /^backup-\d{4}-\d{2}-\d{2}\.sqlite$/.test(name)).sort();
-    for (const name of names.slice(0, -7))
-      await fsp.rm(path.join(this.backups, name)).catch(() => console.warn("IZDAR: old backup not removed (backup_rotation_failed)"));
+    await rotateSnapshots(this.backups, { pattern: /^backup-\d{4}-\d{2}-\d{2}\.sqlite$/, keep: 7, protect: target });
   }
   async _mutate(fn) {
     const run = async () => {
@@ -794,7 +824,7 @@ class LocalStore {
     // The source index (schema 17) decides for an import whose stored input, seal and records are those it was
     // indexed from; any other import is read and decided as below (_scanCandidate).
     const found = [];
-    for (const item of selectAll(this.db, "SELECT id, filename, created_at FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId])) {
+    for (const item of selectAll(this.db, "SELECT rowid AS import_order, id, filename, created_at FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId])) {
       const indexed = this._indexedSources(item.id);
       if (indexed ? codes.some(code => indexed.has(code)) : this._scanCandidate(item.id, codes)) found.push(item);
     }
@@ -814,10 +844,10 @@ class LocalStore {
     const recordKeys = codes.map(code => '"source_id":' + JSON.stringify(code));
     const narrowed = codes.length <= HISTORY_FILTER_CODES;
     const ids = narrowed
-      ? selectAll(this.db, "SELECT id, filename, created_at FROM imports WHERE facility_id=? AND (" +
+      ? selectAll(this.db, "SELECT rowid AS import_order, id, filename, created_at FROM imports WHERE facility_id=? AND (" +
         codes.map(() => "instr(coalesce(canonical_csv, original_csv), ?) > 0 OR instr(records_json, ?) > 0").join(" OR ") +
         ") ORDER BY created_at, id", [facilityId, ...codes.flatMap((code, i) => [Buffer.from(code, "utf8"), recordKeys[i]])])
-      : selectAll(this.db, "SELECT id, filename, created_at FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId]);
+      : selectAll(this.db, "SELECT rowid AS import_order, id, filename, created_at FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId]);
     // One import at a time: inputs are up to 2 MiB each.
     return ids.filter(item => this._scanCandidate(item.id, codes));
   }
@@ -901,7 +931,9 @@ class LocalStore {
     const sources = this._indexedFrom(row, quick), named = parsed(row.screening_options_json)?.history?.sources;
     this._fingerprintCache ??= new Map();
     // The earlier imports its screening snapshot names (verdicts depend on them), read with the row.
+    const order = selectOne(this.db, "SELECT rowid AS import_order FROM imports WHERE id=?", [id]);
     remember(this._fingerprintCache, id, { revision, key: fp.key, quick, sources, facility_id: row.facility_id, created_at: row.created_at,
+      import_order: Number(order?.import_order),
       named: Array.isArray(named) ? named.map(s => typeof s?.id === "string" ? s.id : null) : null }, FINGERPRINT_CACHE_LIMIT);
     return fp;
   }
@@ -1016,7 +1048,7 @@ class LocalStore {
   }
   /** Rebuilds the stored screening history from the exact earlier states it names. */
   _historyReproducible(id, replayed = null) {
-    const original = selectOne(this.db, "SELECT id,facility_id,created_at,validation_ruleset,contract_snapshot_json,contract_sha256,screening_options_json,records_json FROM imports WHERE id=?", [id]);
+    const original = selectOne(this.db, "SELECT rowid AS import_order, id,facility_id,created_at,validation_ruleset,contract_snapshot_json,contract_sha256,screening_options_json,records_json FROM imports WHERE id=?", [id]);
     let screening, contract;
     try { screening = importScreening(original); contract = screening ? importContract(original) : null; } catch { return false; }
     if (!screening) return true;
@@ -1050,7 +1082,7 @@ class LocalStore {
     const priors = named.map(s => ({ filename: s.filename, rows: rowsOf.get(s.id) }));
     // Nothing earlier that shares a source may be missing from the history the import was screened with.
     for (const earlier of candidates)
-      if (earlier.created_at < original.created_at && earlier.id !== id && !seen.has(earlier.id)) return false;
+      if (countsAsEarlier(earlier, original) && earlier.id !== id && !seen.has(earlier.id)) return false;
     const expected = computeHistory(priors, records, contract.screening.history_max_values);
     return JSON.stringify(expected) === JSON.stringify({ baselines: screening.history.baselines ?? {}, measurements: screening.history.measurements ?? {} });
   }
@@ -1499,7 +1531,7 @@ class LocalStore {
     // one, and whether each import it names does. Imports added later change neither.
     const listed = new Set(own.named ?? []);
     const candidates = this._historyCandidates(own.facility_id, records ? historyCodes(records) : own.storedCodes)
-      .filter(c => c.created_at < own.created_at || listed.has(c.id)).map(c => [c.id, c.created_at]);
+      .filter(c => countsAsEarlier(c, own) || listed.has(c.id)).map(c => [c.id, c.created_at, c.import_order]);
     return createHash("sha256").update(JSON.stringify([own.key, named, candidates])).digest("hex");
   }
   _integritySummary(result, level) {
@@ -1606,9 +1638,8 @@ class LocalStore {
       "-" + version + "-" + randomUUID() + ".sqlite";
     const dest = path.join(this.backups, filename);
     await this._snapshot(dest);
-    const old = (await fsp.readdir(this.backups)).filter(n => n.startsWith("pre-update-") && n.endsWith(".sqlite")).sort();
-    for (const name of old.slice(0, -5)) await fsp.rm(path.join(this.backups, name));
-    return { destination: dest, persisted: true };
+    await rotateSnapshots(this.backups, { pattern: /^pre-update-.*\.sqlite$/, keep: 5, protect: dest });
+    return { destination: dest, persisted: fs.existsSync(dest) };
   }
   /** True for the database file and its WAL/shared-memory companions; symlinks, junctions and 8.3 names are resolved first. */
   isDatabasePath(destination) {

@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import json
+import re
 from typing import Any
 
 from .validation_v1 import validate_csv_bytes as validate_v1
@@ -30,6 +31,12 @@ COLUMNS = (
     "status",
 )
 GENESIS = "0" * 64
+# v1 normalizes a timestamp with datetime.isoformat (6 fractional digits) and then
+# refuses that same text. New v1 corrections replay from a form v1 accepts.
+# Older ledger events stay on the historical replay so a stored result still matches.
+V1_RULESET = "unified-2026-10-14"
+SOURCE_CELL_REPLAY = "source-cells-v2"
+_V1_EXPANDED_TIME = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\.(\d{6})Z$")
 # Findings an operator may confirm as real (value unchanged) under the pre-v5 rulesets.
 # v5 imports take the list from their contract snapshot (screening.confirmable); see
 # screening.confirmable_codes, which publishes it with every import report.
@@ -73,7 +80,7 @@ def baseline(
 
 
 def payload_hash(event: dict) -> str:
-    if event.get("hash_version") not in (None, "sorted-json-v1"):
+    if event.get("hash_version") not in (None, "sorted-json-v1", SOURCE_CELL_REPLAY):
         raise ValueError("Unknown remediation hash version")
     encoded = json.dumps(
         {k: v for k, v in event.items() if k != "hash"},
@@ -128,9 +135,12 @@ def new_event(
     kind: str,
     preceding: list[dict],
     raw_sha: str,
+    hash_version: str = "sorted-json-v1",
 ) -> dict:
     if kind not in ("replace", "confirm") or not reason.strip():
         raise ValueError("Remediation requires a nonempty reason and supported action")
+    if hash_version not in ("sorted-json-v1", SOURCE_CELL_REPLAY):
+        raise ValueError("Unknown remediation hash version")
     previous = preceding[-1]["hash"] if preceding else GENESIS
     event = {
         "sequence": len(preceding) + 1,
@@ -145,10 +155,27 @@ def new_event(
         "kind": kind,
         "source_sha256": raw_sha,
         "previous_hash": previous,
-        "hash_version": "sorted-json-v1",
+        "hash_version": hash_version,
     }
     event["hash"] = payload_hash(event)
     return event
+
+
+def _replay_cell(ruleset: str | None, events: list[dict], column: str, value: Any) -> Any:
+    """Write a v1 timestamp back in a form v1's own parser accepts.
+
+    Already-corrected v1 ledgers (hash_version sorted-json-v1) keep the historical
+    replay, including the fractional-second rows it dropped. A ledger that contains
+    source-cells-v2 replays the whole chain with millisecond timestamps.
+    """
+    if ruleset != V1_RULESET or column != "observed_at_utc" or not isinstance(value, str):
+        return value
+    if not any(event.get("hash_version") == SOURCE_CELL_REPLAY for event in events):
+        return value
+    matched = _V1_EXPANDED_TIME.fullmatch(value)
+    if matched is None:
+        return value
+    return matched.group(1) + "." + matched.group(2)[:3] + "Z"
 
 
 def revalidate(
@@ -187,7 +214,9 @@ def revalidate(
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(COLUMNS)
     for row in sorted(rows):
-        writer.writerow([rows[row][column] for column in COLUMNS])
+        writer.writerow(
+            [_replay_cell(ruleset, events, column, rows[row][column]) for column in COLUMNS]
+        )
     if ruleset in SCREENING_RULESETS:
         # v5: confirmations are an engine input (rebuilt CSV row = position + 2), so every
         # screening finding, quality and total is recomputed by the same code path (Desktop replay).

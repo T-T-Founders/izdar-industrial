@@ -110,7 +110,26 @@ export const liveApi: DataSource = {
     { method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify(input) },
   ),
   getIntegrity: (token, id) => request<IntegrityReport>(`/api/v1/imports/${encodeURIComponent(id)}/integrity`, { headers: authHeaders(token) }),
-  getEvidence: (token, id) => request<EvidenceManifest>(`/api/v1/imports/${encodeURIComponent(id)}/evidence`, { headers: authHeaders(token) }),
+  async getEvidence(token, id) {
+    // The manifest digest is over the server's canonical JSON (integral floats stay "4.0").
+    // Parsing and stringifying again writes 4, so the saved file must be these exact bytes.
+    return withTimeout(null, async signal => {
+      let response: Response;
+      try {
+        response = await fetch(API_BASE + `/api/v1/imports/${encodeURIComponent(id)}/evidence`, { headers: authHeaders(token), signal });
+      } catch {
+        throw new ApiError(0, "network");
+      }
+      if (!response.ok) throw await parseError(response);
+      const raw = await response.text();
+      try {
+        const parsed = JSON.parse(raw) as EvidenceManifest;
+        return { ...parsed, raw };
+      } catch {
+        throw new ApiError(signal.aborted ? 0 : 502, "invalid response");
+      }
+    });
+  },
   facilityAnalytics: (token, id, limit) => request<FacilityHistory>(`/api/v1/facilities/${encodeURIComponent(id)}/analytics?limit=${limit}`, { headers: authHeaders(token) }),
   compareImports: (token, baseId, againstId) => request<ImportComparison>(
     `/api/v1/imports/${encodeURIComponent(baseId)}/compare?against=${encodeURIComponent(againstId)}`,

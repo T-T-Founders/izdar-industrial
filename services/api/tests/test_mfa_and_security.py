@@ -4,7 +4,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.mfa import compute_totp, current_time_step
-from app.models import MfaChallenge, User, utcnow
+from app.models import AuditEvent, MfaChallenge, User, utcnow
 from test_persistence import PASSWORD, auth
 
 
@@ -166,6 +166,56 @@ def test_otp_anti_replay_blocks_same_code(workspace):
     )
     assert res2.status_code == 401
     assert "Invalid verification code" in res2.json()["detail"]
+
+
+def test_mfa_guesses_are_limited_across_addresses(workspace, monkeypatch):
+    """A correct password does not refresh the account-wide second-factor budget."""
+    monkeypatch.setenv("IZDAR_LOGIN_SPRAY_THRESHOLD", "3")
+    monkeypatch.setenv("IZDAR_TRUSTED_PROXIES", "127.0.0.1")
+    client, factory, _, _ = workspace
+    token_header = auth(client, "engineer-a@test.invalid")
+    setup = client.post(
+        "/api/v1/auth/mfa/setup", headers=token_header, json={"password": PASSWORD}
+    ).json()
+    code = compute_totp(setup["secret"], current_time_step())
+    assert (
+        client.post(
+            "/api/v1/auth/mfa/enable", headers=token_header, json={"code": code}
+        ).status_code
+        == 200
+    )
+    seen = []
+    for address in ("203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4"):
+        headers = {"X-Forwarded-For": address}
+        login = client.post(
+            "/api/v1/auth/login",
+            headers=headers,
+            json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+        )
+        if login.status_code == 429:
+            seen.append(429)
+            assert "mfa_token" not in login.json()
+            break
+        assert login.status_code == 200, login.text
+        verify = client.post(
+            "/api/v1/auth/mfa/verify",
+            headers=headers,
+            json={"mfa_token": login.json()["mfa_token"], "code": "000000"},
+        )
+        seen.append(verify.status_code)
+    assert seen[:2] == [401, 401]
+    assert 429 in seen
+    blocked = client.post(
+        "/api/v1/auth/login",
+        headers={"X-Forwarded-For": "203.0.113.9"},
+        json={"email": "engineer-a@test.invalid", "password": PASSWORD},
+    )
+    assert blocked.status_code == 429
+    assert "mfa_token" not in blocked.json()
+    with factory() as db:
+        actions = set(db.scalars(select(AuditEvent.action)).all())
+    assert "auth.mfa_rejected" in actions
+    assert "auth.mfa_challenge_refused" in actions
 
 
 def test_mfa_challenge_expiration_and_attempt_limit(workspace):
