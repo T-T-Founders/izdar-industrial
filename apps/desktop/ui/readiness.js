@@ -972,6 +972,7 @@
         detail = null;
         page = 0;
         proposalRow = null;
+        forms = {};
       }
       if (target.dataset.readinessPropose !== undefined) {
         proposalRow = detail.rows[Number(target.dataset.readinessPropose)];

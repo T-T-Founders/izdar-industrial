@@ -61,3 +61,13 @@ test("failed actions preserve the operator's unsaved text", async () => {
   await clickAndWait(x, { id: "readiness-refresh", dataset: {}, hasAttribute: () => false });
   assert.equal(x.context.window.readinessTestForms()["readiness-binding-reason"], "Keep this text");
 });
+
+test("switching readiness sections clears prior decision and confirmation inputs", async () => {
+  const x = fixture();
+  x.inputs.push({ id: "readiness-binding-reason", value: "Prior decision" },
+    { id: "readiness-confirm", type: "checkbox", checked: true });
+  await clickAndWait(x, { dataset: { readinessSection: "bindings" }, hasAttribute: () => false });
+  const saved = x.context.window.readinessTestForms();
+  assert.equal(saved["readiness-binding-reason"], undefined);
+  assert.equal(saved["readiness-confirm"], undefined);
+});
