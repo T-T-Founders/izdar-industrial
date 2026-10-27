@@ -10,6 +10,8 @@
   <script defer src="./i18n.js"></script>
   <script defer src="./environmental-workspace.js"></script>
   <script defer src="./environmental-findings.js"></script>
+  <script defer src="./demo-guide.js"></script>
+  <script defer src="./pilot-feedback.js"></script>
   <script defer src="./app.js"></script>
   <script defer src="./data-hub.js"></script>
   <script defer src="./import-profiles.js"></script>
@@ -49,6 +51,8 @@
       <div class="segmented" role="group" data-i18n-aria="ui.language">
         <button type="button" class="lang-flag" data-lang="ru" lang="ru" aria-label="Русский" title="Русский"><svg class="flag" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="#FFFFFF"/><rect y="6.67" width="30" height="6.67" fill="#0039A6"/><rect y="13.33" width="30" height="6.67" fill="#D52B1E"/></svg></button><button type="button" class="lang-flag" data-lang="kk" lang="kk" aria-label="Қазақша" title="Қазақша"><svg class="flag" viewBox="0 0 30 20" aria-hidden="true"><rect width="30" height="20" fill="#00AFCA"/><path d="M2 1.5v17" stroke="#FEC50C" stroke-width="1.6" stroke-dasharray="1.4 0.9"/><circle cx="16" cy="8" r="5.2" fill="none" stroke="#FEC50C" stroke-width="1.6" stroke-dasharray="0.9 0.7"/><circle cx="16" cy="8" r="3" fill="#FEC50C"/><path d="M9.5 14.2c3 1.6 10 1.6 13 0c-2.2 2.6-10.8 2.6-13 0z" fill="#FEC50C"/></svg></button><button type="button" class="lang-flag" data-lang="en" lang="en" aria-label="English" title="English"><svg class="flag" viewBox="0 0 60 30" preserveAspectRatio="none" aria-hidden="true"><rect width="60" height="30" fill="#012169"/><path d="M0 0L60 30M60 0L0 30" stroke="#FFFFFF" stroke-width="6"/><path d="M0 0L60 30M60 0L0 30" stroke="#C8102E" stroke-width="2"/><path d="M30 0v30M0 15h60" stroke="#FFFFFF" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></svg></button>
       </div>
+      <button type="button" id="demo-guide-start" class="btn ghost block" hidden aria-controls="demo-guide-container"></button>
+      <button type="button" id="pilot-feedback-start" class="btn ghost block" data-i18n="pilotFeedback.open"></button>
       <button type="button" class="btn ghost block help-link" data-dialog="checks"><span data-icon="circle-help"></span><span data-i18n="ui.help"></span></button>
       <div class="user-block" id="user-block"><span class="avatar" id="user-avatar" aria-hidden="true"></span><span class="user-lines"><span class="user-name" id="user-name"></span><span class="user-role" id="user-role"></span></span></div>
     </div>
@@ -68,6 +72,8 @@
     </header>
     <div id="notice" class="notice hidden" role="status" aria-live="polite"><span class="notice-icon" id="notice-icon"></span><span id="notice-text"></span><button type="button" id="notice-close" class="notice-close" data-i18n-aria="ui.close" data-i18n-title="ui.close"><span data-icon="x"></span></button></div>
     <p id="screen-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+    <div id="demo-guide-container"></div>
+    <div id="pilot-feedback-container"></div>
     <div id="content"></div>
   </main>
 </div>

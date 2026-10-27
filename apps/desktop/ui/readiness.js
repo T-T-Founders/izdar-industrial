@@ -109,7 +109,10 @@
       generation++;
       return;
     }
-    remember();
+    // act() captures the current form before locking it. While an action is
+    // underway, the old DOM can still be mounted after forms were cleared;
+    // reading it again would restore values from the previous action.
+    if (!busy && !loading) remember();
     if (
       state.view === "readiness" &&
       facility &&
@@ -815,6 +818,7 @@
         detail = null;
         section = "reasons";
         page = 0;
+        forms = {};
       } else if (id === "readiness-proposal-form") {
         const r = proposalRow;
         await api.readinessPropose(scope, detail.id, detail.head, {
@@ -952,7 +956,10 @@
         proposalRow = null;
         forms = {};
       }
-      if (target.id === "readiness-cancel-proposal") proposalRow = null;
+      if (target.id === "readiness-cancel-proposal") {
+        proposalRow = null;
+        forms = {};
+      }
       if (target.dataset.readinessOpen) {
         selectedId = target.dataset.readinessOpen;
         detail = null;
@@ -965,6 +972,7 @@
         detail = null;
         page = 0;
         proposalRow = null;
+        forms = {};
       }
       if (target.dataset.readinessPropose !== undefined) {
         proposalRow = detail.rows[Number(target.dataset.readinessPropose)];

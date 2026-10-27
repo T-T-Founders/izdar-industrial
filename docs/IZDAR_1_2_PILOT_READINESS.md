@@ -173,3 +173,25 @@ Next action: independently review this small PR against #98, execute native
 Windows and target-PC acceptance, and agree a supervised pilot with a named
 environmental specialist. Keep #98/#99 and this contribution unmerged until their
 required gates are satisfied. IZDAR 1.3 remains future scope.
+
+### Supervised pilot guide and feedback
+
+The optional guide uses existing isolated demo data and navigation. Feedback is
+local-only and requires review of the exact JSON payload before a native save.
+The metadata allowlist excludes facility data, paths, user identities and audit
+contents. Free text is user supplied; the operator must remove confidential
+content before saving. Pattern checks are defense in depth, not a guarantee of
+redaction. See [the demo guide](DEMO.md#optional-pilot-guide-and-feedback).
+
+The pilot UI adds recovery after rejected issue filters, prevents stale readiness
+form data crossing review actions, and aligns a newly opened file's selected tab
+with its requested record filter. No archived evaluator, measurement, audit
+ledger, Core result or migration is changed by these UI fixes.
+
+Native Windows acceptance remains **BLOCKED** until tested on a real Windows
+machine. Follow [Windows acceptance](IZDAR_1_2_WINDOWS_ACCEPTANCE.md), launch
+`npm --prefix apps/desktop run demo`, use the guide and feedback preview with the
+keyboard at 100% and 200% OS scaling, cancel and complete a save in real native
+dialogs, and verify the database destination is rejected. Check NTFS junctions,
+locked destinations and the production-profile witness as described there.
+Linux headless Electron focus and zoom checks do not establish these Windows gates.
