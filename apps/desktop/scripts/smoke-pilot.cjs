@@ -203,6 +203,7 @@ if (!process.versions.electron) {
           await js(
             `await wait(()=>ready()&&document.getElementById('facility-picker'));change('org-picker',c.org);await wait(()=>ready()&&document.querySelector('#facility-picker option[value=\"'+c.site+'\"]'));change('facility-picker',c.site);await wait(()=>ready()&&document.getElementById('facility-picker').value===c.site);click('.nav [data-nav="overview"]');await wait(()=>ready());`,
           );
+          await js(`const status=await window.izdar.status();ok(status.demo===false,'Expected a non-demo profile');const guide=document.getElementById('demo-guide-start');ok(guide.hidden&&getComputedStyle(guide).display==='none','Demo guide leaked into non-demo profile');ok(document.querySelector('.demo-guide').hidden,'Guide panel must be hidden');`);
           // Real stale backend state, including other validation issues: the warning must not disappear.
           for (const lang of ["ru", "kk", "en"]) {
             await js(

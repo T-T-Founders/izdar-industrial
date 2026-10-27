@@ -156,3 +156,16 @@ test("readiness workflow labels, outcomes and reason codes exist in RU/KK/EN",()
  for(const status of ["new","under_review","awaiting_confirmation","resolved","dismissed"])keys.add("issues.status."+status);for(const quality of ["ok","warning","error"])keys.add("monitor.quality."+quality);
  assert.ok(keys.size>90);for(const language of i18n.LANGUAGES){i18n.setLanguage(language);for(const key of keys)assert.notEqual(i18n.t(key),key,language+' misses '+key);}
 });
+
+test("pilot guide and feedback controls have real RU/KK/EN labels", () => {
+  const i18n = loadI18n();
+  const keys = ["guide.start", "guide.progress", "guide.back", "guide.skip", "guide.finish", "guide.openScreen", "guide.close",
+    ...["overview", "files", "findings", "mapping", "monitoring", "issues", "readiness", "reports", "evidence"].flatMap(k => ["guide." + k + ".title", "guide." + k + ".body"]),
+    ...["open", "title", "help", "category", "description", "steps", "expected", "diagnostics", "preview", "close", "reviewTitle", "reviewHelp", "confirm", "edit", "saved", "cancelled"].map(k => "pilotFeedback." + k),
+    ...["usability", "import", "validation", "reporting", "performance", "other"].map(k => "pilotFeedback.category." + k),
+    ...["invalidRequest", "sensitiveText", "expired", "protectedDestination", "generic"].map(k => "pilotFeedback.error." + k)];
+  for (const language of i18n.LANGUAGES) {
+    i18n.setLanguage(language);
+    for (const key of keys) assert.notEqual(i18n.t(key), key, language + " misses " + key);
+  }
+});

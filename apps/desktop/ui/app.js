@@ -251,6 +251,8 @@ function applyPreferences() {
   window.I18N.setLanguage(state.preferences.language);
   window.I18N.applyStatic();
   applyTheme();
+  demoGuide.sync();
+  pilotFeedback.sync();
   for (const button of document.querySelectorAll("[data-lang]")) {
     button.setAttribute("aria-pressed", String(button.dataset.lang === state.preferences.language));
   }
@@ -300,6 +302,7 @@ async function reload() {
       coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog" && !revisions.some(n=>n.supersedes_id===r.id))?.id||"",
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
     $("#demo-badge").classList.toggle("hidden", !status?.demo);
+    demoGuide.sync();
     selectControls();render();
   } finally {
     if(sequence===reloadSequence){state.scopeLoading=false;setContentBusy(Boolean(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy));}
@@ -1749,9 +1752,13 @@ function findingsView(r) {
 function detailsView() {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
+  // A link can reopen the same file with a different requested filter. Remember
+  // that intent before fixView consumes it, then select the matching tab.
+  const newFileVisit = fileTab.id !== r.id || Boolean(fixNext);
   // Rows are shown with their number in the plant file (title rows and blank lines included).
   const fileRow = row => r.source_rows?.[row - 2] ?? row;
   const v = fixView(r), list = v.list, maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1);
+  if (newFileVisit) Object.assign(fileTab, { id: r.id, active: fixState.filter.errors ? "fix" : "data", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   if (state.recordPage > maxPage) state.recordPage = maxPage;
   const start = state.recordPage * FIX_PAGE, paged = list.slice(start, start + FIX_PAGE);
   loadFixHistory(r, paged.filter(row => v.open(row) && (row.kind === "unit" || row.kind === "value")).map(row => row.rec.row));
@@ -1783,7 +1790,6 @@ function detailsView() {
     '<dl class="facts">' + "<div><dt>" + html(t("details.accepted")) + "</dt><dd>" + html(fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) + "</dd></div>" +
     "<div><dt>" + html(t("details.errors")) + "</dt><dd>" + html(fmt(r.summary.errors)) + "</dd></div><div><dt>" + html(t("details.warnings")) + "</dt><dd>" + html(fmt(r.summary.warnings)) + "</dd></div></dl></div>" +
     skippedPanel(r) + "</details>";
-  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   const tab = (key, label, selected) => '<button type="button" role="tab" class="tab" data-file-tab="' + key + '" aria-selected="' + String(selected) + '" tabindex="' + (selected ? "0" : "-1") + '">' + label + "</button>";
   const tabs = '<div class="tabs" role="tablist" aria-label="' + html(r.dataset.filename) + '">' +
     tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), fileTab.active === "fix") +
@@ -3347,6 +3353,19 @@ document.addEventListener('click', async event => {
     const m = state.forecastDraft.manifest; state.sourceId = m.source_id; state.coreCatalogId = m.catalog_revision_id; state.view = 'core';
     await coreAction(() => api.getCoreRun(m.core_run_id), true);
   }
+});
+
+// These panels are presentation only and live outside the workspace redraw.
+const demoGuide = window.DemoGuide.create({
+  container: document.querySelector("#demo-guide-container"), trigger: document.querySelector("#demo-guide-start"),
+  t, isDemo: () => state.status?.demo === true,
+  navigate: view => {
+    if (state.module !== "ecology") document.querySelector('[data-module="ecology"]')?.click();
+    setPage(view);
+  },
+});
+const pilotFeedback = window.PilotFeedback.create({
+  container: document.querySelector("#pilot-feedback-container"), trigger: document.querySelector("#pilot-feedback-start"), t, api,
 });
 
 async function start() {

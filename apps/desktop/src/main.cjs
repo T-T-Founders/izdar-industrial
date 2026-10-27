@@ -14,6 +14,8 @@ let localStore = null;
 // Imports, corrections, previews and full verification (import-worker.cjs); created with the store.
 let importWorker = null;
 let intakeHub = null;
+// A preview is valid only for the current renderer document and is consumed once.
+let feedbackDraft = null, feedbackDocumentGeneration = 0;
 // `--demo` opens a separate synthetic demo database; plant data is never touched.
 const DEMO = process.argv.includes("--demo");
 const { isMicrosoftStore, storeProfile } = require("./distribution.cjs");
@@ -211,13 +213,43 @@ function bindDesktopApi() {
     await require("./storage.cjs").atomicWrite(selected,bytes);
     return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state};
   });
+  // Read feedback language after any in-flight preference writes have finished.
+  let preferenceWrites = Promise.resolve();
   ipcMain.handle("izdar:status", guarded(async () => ({
     ...localStore.getLocation(),
     version: app.getVersion(), offline: true, updatesEnabled: runtimeConfig().updatesEnabled, demo: DEMO,
   })));
+  ipcMain.handle("izdar:previewFeedback", guarded(async input => {
+    feedbackDraft = null;
+    const owner = mainWindow, generation = feedbackDocumentGeneration;
+    await preferenceWrites;
+    const preferences = await readPreferences(app.getPath("userData"), app.getLocale());
+    const preview = require("./pilot-feedback.cjs").serializeFeedback(input, {
+      version: app.getVersion(), electron: process.versions.electron, arch: process.arch,
+      platform: process.platform, language: preferences.language,
+    });
+    if (owner !== mainWindow || generation !== feedbackDocumentGeneration || !owner || owner.isDestroyed()) throw Error("feedback.expired");
+    const token = randomUUID();
+    feedbackDraft = { token, preview, owner, frame: owner.webContents.mainFrame, expires: Date.now() + 15 * 60 * 1000 };
+    return { token, preview };
+  }));
+  ipcMain.handle("izdar:saveFeedback", guarded(async (token, confirmed) => {
+    const draft = feedbackDraft;
+    feedbackDraft = null;
+    if (confirmed !== true || typeof token !== "string" || !draft || token !== draft.token || draft.expires < Date.now() ||
+        draft.owner !== mainWindow || draft.frame !== mainWindow?.webContents.mainFrame) throw Error("feedback.expired");
+    const choice = await dialog.showSaveDialog(mainWindow, {
+      title: "IZDAR — Pilot feedback / Обратная связь",
+      defaultPath: path.join(app.getPath("documents"), "IZDAR-pilot-feedback.json"),
+      filters: [{ name: "JSON", extensions: ["json"] }], properties: ["showOverwriteConfirmation", "createDirectory"],
+    });
+    if (choice.canceled || !choice.filePath) return null;
+    const selected = assertNotProtected(choice.filePath, "feedback.protectedDestination");
+    await require("./storage.cjs").atomicWrite(selected, Buffer.from(draft.preview, "utf8"));
+    return { success: true };
+  }));
   ipcMain.handle("izdar:getPreferences", guarded(() => readPreferences(app.getPath("userData"), app.getLocale())));
   // Writes are serialized: quick language/theme clicks are saved in the order made.
-  let preferenceWrites = Promise.resolve();
   ipcMain.handle("izdar:setPreferences", guarded(preferences => {
     const write = preferenceWrites.then(async () => {
       const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
@@ -418,6 +450,7 @@ async function createWindow(config) {
   win.webContents.on("will-attach-webview", event => event.preventDefault());
   win.webContents.on("will-frame-navigate", event => event.preventDefault());
   win.webContents.on("will-navigate", event => event.preventDefault());
+  win.webContents.on("did-start-navigation", () => { feedbackDraft = null; feedbackDocumentGeneration++; });
   win.webContents.on("will-redirect", event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
