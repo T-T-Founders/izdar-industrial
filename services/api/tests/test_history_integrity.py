@@ -5,7 +5,10 @@ of silently skewing baselines; the snapshot stored with an import names the veri
 (id + source digest) it used, and the import's integrity check confirms they are still there.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
 
 from sqlalchemy import select, update
 
@@ -211,3 +214,21 @@ def test_verdict_is_tenant_scoped_and_leaves_the_callers_instances_alone(workspa
         assert state.persistent and not state.detached
         assert "original_bytes" in state.unloaded
         assert light.totals == first["totals"]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "2026-10-20T01:00:00Z",
+        datetime(2026, 10, 20, 1),
+        datetime(2026, 10, 20, 1, tzinfo=timezone.utc),
+    ],
+)
+def test_facility_import_clock_normalizes_stored_driver_values(monkeypatch, stored):
+    current = datetime(2026, 10, 19, tzinfo=timezone.utc)
+    monkeypatch.setattr(handlers, "import_moment", lambda: current)
+    db = SimpleNamespace(scalar=lambda _query: stored)
+    facility = SimpleNamespace(tenant_id="tenant", id="facility")
+    assert handlers.facility_import_moment(db, facility) == datetime(
+        2026, 10, 20, 1, 0, 0, 1000, tzinfo=timezone.utc
+    )
