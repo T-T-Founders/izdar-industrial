@@ -2,6 +2,7 @@
 // dependency-audit-allowlist.txt are ignored; any other advisory fails the process.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { analyzeAuditReport } from "./dependency-audit-validation.mjs";
 
 const allow = new Set(
   readFileSync(new URL("./dependency-audit-allowlist.txt", import.meta.url), "utf8")
@@ -11,17 +12,6 @@ const allow = new Set(
     .map(line => line.split(/\s+/)[0].toUpperCase()),
 );
 
-function advisoryIds(report) {
-  const found = new Set();
-  for (const vuln of Object.values(report.vulnerabilities || {})) {
-    for (const via of vuln.via || []) {
-      const url = typeof via === "string" ? via : via?.url;
-      const match = String(url || "").match(/GHSA-[0-9a-z-]+/i);
-      if (match) found.add(match[0].toUpperCase());
-    }
-  }
-  return [...found];
-}
 
 let failed = false;
 for (const prefix of ["apps/desktop", "apps/web"]) {
@@ -44,9 +34,14 @@ for (const prefix of ["apps/desktop", "apps/web"]) {
     failed = true;
     continue;
   }
-  const found = advisoryIds(report);
-  const blocked = found.filter(id => !allow.has(id));
-  const kept = found.filter(id => allow.has(id));
+  let blocked, kept;
+  try {
+    ({ blocked, kept } = analyzeAuditReport(report, allow));
+  } catch (error) {
+    console.error(prefix, error.message);
+    failed = true;
+    continue;
+  }
   if (kept.length) console.log(prefix, "allow-listed", kept.join(", "));
   if (blocked.length) {
     console.error(prefix, "advisories not allow-listed:", blocked.join(", "));
