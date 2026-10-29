@@ -163,6 +163,21 @@ test("a control character in the login email is a validation error, not a wrong 
   assert.equal(describeError(wrong, "login"), translate("ru", "err.loginFailed"));
 });
 
+test("evidence download keeps the server bytes that manifest_sha256 was computed over", async () => {
+  const body = '{"manifest":{"validation":{"totals":[{"indicator":"CO2","total_kg":4.0}]}},"manifest_sha256":"pending","signed":false}';
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => new Response(body, { status: 200, headers: { "Content-Type": "application/json" } });
+  try {
+    const evidence = await liveApi.getEvidence("tk", "imp");
+    assert.equal(evidence.raw, body);
+    assert.equal(evidence.manifest_sha256, "pending");
+    assert.match(evidence.raw ?? "", /"total_kg":4\.0/);
+    assert.equal(JSON.stringify(JSON.parse(body)).includes("4.0"), false);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("live client reads the new endpoint and the v2 evidence / analytics shapes", async () => {
   const original = globalThis.fetch;
   const paths: string[] = [];

@@ -1,0 +1,4 @@
+# Advisory ids with no patched release, one id per line. A listed id is ignored
+# by the nightly dependency audits; every other advisory still fails the job.
+# Review the line when adding it (id, why there is no fix, date).
+# GHSA-xxxx-xxxx-xxxx

@@ -294,6 +294,8 @@ export interface EvidenceManifest {
   manifest: EvidenceManifestV2 | EvidenceManifestV1;
   manifest_sha256: string;
   signed: boolean;
+  /** Exact response body from a live download. The saved file is these bytes, so manifest_sha256 still matches. */
+  raw?: string;
 }
 export interface ImportSnapshot {
   import_id: string;

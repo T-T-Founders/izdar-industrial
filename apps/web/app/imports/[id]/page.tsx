@@ -48,8 +48,8 @@ function Integrity({ id, digest, verdict, setVerdict, guard, blocked }: { id: st
     setExporting(true); setError("");
     try {
       const artifact = await withToken(tk => dataSource.getEvidence(tk, id));
-      if (artifact.signed) throw new Error(t("report.unexpected"));
-      download(new Blob([JSON.stringify(artifact, null, 2)], { type: "application/json" }), "izdar-evidence-" + id.replace(/[^a-z0-9_-]/gi, "_") + ".json");
+      if (artifact.signed || !artifact.raw) throw new Error(t("report.unexpected"));
+      download(new Blob([artifact.raw], { type: "application/json" }), "izdar-evidence-" + id.replace(/[^a-z0-9_-]/gi, "_") + ".json");
     } catch (e) { setError(describeError(e, "load", t) || t("report.exportFailed")); }
     finally { setExporting(false); }
   }

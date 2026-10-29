@@ -325,7 +325,7 @@ MUTATIONS = [
     Mutation(
         "upgrade: an unversioned remediation hash is refused",
         "remediation.py",
-        'if event.get("hash_version") not in (None, "sorted-json-v1"):',
+        'if event.get("hash_version") not in (None, "sorted-json-v1", SOURCE_CELL_REPLAY):',
         'if event.get("hash_version") != "sorted-json-v1":',
         (T + "populated_upgrades.py",),
         postgresql=True,

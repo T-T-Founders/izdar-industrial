@@ -170,6 +170,12 @@ def test_telemetry_idempotency_remediation_audit_and_access(workspace):
     body = package(first)
     route = "/api/v1/imports/telemetry"
     assert client.post(route, json=body).status_code == 401
+    malformed = client.post(
+        route,
+        content=b'{"observations": [}',
+        headers={"content-type": "application/json"},
+    )
+    assert malformed.status_code == 401
     assert client.post(route, headers=auditor, json=body).status_code == 403
     assert client.post(route, headers=other, json=body).status_code == 404
     result = client.post(route, headers=engineer, json=body)

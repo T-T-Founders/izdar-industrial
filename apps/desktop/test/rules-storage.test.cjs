@@ -237,7 +237,7 @@ test("corrections are refused when stale, unchanged, on unknown rows or columns,
     [{ ...ok, oldRaw: "stale" }, /rules\.correctionStale/], [{ ...ok }, /rules\.correctionUnchanged/],
     [{ ...ok, row: 999 }, /rules\.rowNotFound/], [{ ...ok, row: 1 }, /rules\.rowNotFound/], [{ ...ok, column: "nope" }, /rules\.columnNotMapped/],
     [{ ...ok, reason: "  " }, /rules\.reasonRequired/], [{ ...ok, reason: "x".repeat(1001) }, /rules\.reasonRequired/], [{ ...ok, reason: "a\u0000b" }, /rules\.reasonRequired/],
-    [{ ...ok, newRaw: 5 }, /rules\.invalidCorrection/], [{ ...ok, newRaw: "a\nb" }, /rules\.invalidCorrection/], [{ ...ok, row: 2.5 }, /rules\.invalidCorrection/], [{ ...ok, oldRaw: 5 }, /rules\.invalidCorrection/], [null, /rules\.invalidCorrection/],
+    [{ ...ok, newRaw: 5 }, /rules\.invalidCorrection/], [{ ...ok, newRaw: "a\nb" }, /rules\.invalidCorrection/], [{ ...ok, newRaw: "Ivanov \uD83D" }, /rules\.invalidCorrection/], [{ ...ok, row: 2.5 }, /rules\.invalidCorrection/], [{ ...ok, oldRaw: 5 }, /rules\.invalidCorrection/], [{ ...ok, oldRaw: "\uD83D" }, /rules\.invalidCorrection/], [{ ...ok, reason: "причина \uD83D" }, /rules\.invalidCorrection/], [null, /rules\.invalidCorrection/],
   ];
   for (const [bad, pattern] of cases) await assert.rejects(rules.addCorrections(f.employees.id, [ok, bad]), pattern, JSON.stringify(bad));
   await assert.rejects(rules.addCorrections(f.employees.id, [{ ...ok, newRaw: "" }]), /rules\.correctionUnchanged/);
