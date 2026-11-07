@@ -32,7 +32,7 @@ if (!process.versions.electron) {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath: exported });
     // CSV for most registers, XLSX for two: both go through the same reader as the ecology intake.
     const files = Object.fromEntries(Object.keys(gen.FILES).map(name => [name, path.join(registers, name + (["briefings", "ppe_norms"].includes(name) ? ".xlsx" : ".csv"))]));
-    app.once("browser-window-created", (_event, win) => { win.webContents.on("console-message", (...args) => { const e = args[0]; const level = e?.level ?? args[1], message = e?.message ?? args[2]; if (level === "error" || level >= 3) console.error("[renderer]", message); }); win.webContents.once("did-finish-load", async () => {
+    app.once("browser-window-created", (_event, win) => { win.webContents.on("console-message", (...args) => { const e = args[0]; const level = e?.level ?? args[1], message = e?.message ?? args[2]; if (level === "error" || level >= 3) console.error("[renderer]", message); if (typeof message === "string" && /^Uncaught\b/.test(message)) fail(Error("Unexpected renderer exception: " + message)); }); win.webContents.once("did-finish-load", async () => {
       try {
         await win.webContents.executeJavaScript("(" + page.toString() + ")(" + JSON.stringify({ site: site.id, files, expected: plan.expected, runDate: RUN_DATE }) + ")");
         // The page cannot see the file system: the main process checks the saved report and the stored ledger.
@@ -213,7 +213,11 @@ if (!process.versions.electron) {
     click('[data-module="ecology"]');
     await wait(() => $("#nav-hse").hidden && !$("#nav-ecology").hidden && $('#nav-ecology [data-nav="overview"].active'), "ecology nav");
     await wait(() => $("#now-title") && !$("#hse-home"), "ecology home");
-    ok($$("#nav-ecology .nav-item").map(el => el.dataset.nav).join() === "overview,imports,core,reports,organizations", "Ecology navigation unchanged");
+    ok($$("#nav-ecology .nav-item").map(el => el.dataset.nav).join() === "overview,imports,issues,readiness,core,reports,organizations", "Integrated ecology navigation preserved");
+    await nav("issues");
+    await wait(() => $("#issues-scan-form"), "integrated issue register after HSE");
+    await nav("readiness");
+    await wait(() => $("#readiness-refresh"), "integrated readiness after HSE");
     await nav("imports");
     await wait(() => text("#content").length > 0, "ecology files");
     await nav("overview");

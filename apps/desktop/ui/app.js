@@ -52,7 +52,8 @@ function gatewayView() {
   if (!r) { revealOnce("gateway", null); return controls; }
   const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd>' + html(value) + '</dd>';
   const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td class="nowrap">' + html(date(s.observed_at_utc)) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
-  return controls + '<section class="panel' + revealOnce("gateway", r.token) + '" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
+  const handoffNote=r.queue_job_id?'<p class="note">'+html(t('hub.gatewayPolicy'))+'</p><ul>'+r.source_mapping.map(m=>'<li>'+html(m.gateway_source_id+' → '+m.canonical_source_id+' · '+t(m.accounting_source_id?'hub.gatewaySourceKnown':'hub.gatewaySourceUnassigned'))+'</li>').join('')+'</ul>':'';
+  return controls + handoffNote + '<section class="panel' + revealOnce("gateway", r.token) + '" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
     fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) + fact('chain', chainStatus(r.chain)) + '</dl><ul>' +
     r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
     ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
@@ -114,7 +115,7 @@ function errorText(error, fallback) {
   const raw = String(error?.message || error || "");
   const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
   // Domain codes may carry a row number: "intake.extraCells:12".
-  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
+  const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules|hub|profile|monitor|issues|readiness)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
 }
 
@@ -328,6 +329,11 @@ function setPage(view) {
   clearNotice();
   state.view = view; state.detail = null; state.recordPage = 0; state.fixRow = null; state.seal = null;
   render();
+  if (view === "readiness") window.Readiness?.refresh();
+  if (view === "issues") window.Issues?.refresh();
+  if (view === "monitoring") window.Monitoring?.refresh();
+  if (view === "hub") window.DataHub?.refresh();
+  if (view === "imports") window.DataHub?.refreshImports().catch(() => {});
   if (view === "forecast") openForecastScreen().catch(() => {});
   // Leaving the forecast puts back the period it switched away from (unless one was chosen there).
   else if (state.periodBeforeForecast) {
@@ -355,6 +361,10 @@ async function openForecastScreen() {
 }
 function render(animate = false) {
   window.HSE?.beforeRender();
+  window.DataHub?.beforeRender();
+  window.Monitoring?.beforeRender();
+  window.Issues?.beforeRender();
+  window.Readiness?.beforeRender();
   const focus = captureContentFocus();
   const section = NAV_PARENT[state.view] || state.view;
   for (const node of document.querySelectorAll(".nav [data-nav]")) {
@@ -381,8 +391,8 @@ function render(animate = false) {
   $(".page-actions").classList.toggle("hidden", cardUploads || !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   scopeHeader();
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
-  setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
+  const views = { readiness: () => window.Readiness.view(), issues: () => window.Issues.view(), monitoring: () => window.Monitoring.view(), hub: () => window.DataHub.view(), overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
+  setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading || (state.view === "issues" && window.Issues?.isBusy()) || (state.view === "readiness" && window.Readiness?.isBusy())));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   // A new screen or site whose data is still loading shows placeholders of the coming layout;
   // the screen itself is drawn (and announced) when the data arrives.
@@ -515,10 +525,10 @@ function showUploadLimit(error, name = "") {
   return true;
 }
 // ---- Five sections (SCREENS.md 16, PLAN.md 4.1–4.2): the screens keep their state.view; the menu marks their section. ----
-const NAV_PARENT = { details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
+const NAV_PARENT = { monitoring: "imports", hub: "imports", details: "imports", intake: "imports", audit: "imports", gateway: "imports", accounting: "core", forecast: "core", finance: "core", approvals: "reports" };
 /** Tabs inside a section carry the same data-nav as the screens they open; «Расчёт» keeps two more under «Дополнительно». */
 const TABS = {
-  imports: [["imports", "tab.files"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
+  imports: [["imports", "tab.files"], ["hub", "nav.hub"], ["monitoring", "monitor.title"], ["audit", "nav.audit"], ["gateway", "nav.gateway"]],
   core: [["core", "tab.result"], ["accounting", "nav.accounting"]],
   reports: [["reports", "tab.drafts"], ["approvals", "nav.approvals"]],
 };
@@ -707,13 +717,20 @@ function integrityBadge(r) {
   return "";
 }
 function reportTable(imports) {
-  // One row = the file (date under its name), how many rows were accepted, and one status: fix, check or OK.
-  const status = r => r.summary.errors ? statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(r.summary.errors) })) :
-    r.summary.warnings ? statusPill("neutral", "info", t("status.checkCount", { n: fmt(r.summary.warnings) })) : statusPill("ok", "circle-check", t("status.ok"));
-  return listIntegrityBanner(imports) + '<div class="table-wrap"><table class="files-table"><thead><tr>' + th("col.file") + th("col.accepted", "num") + th("col.status") + "</tr></thead><tbody>" +
+  // Findings are counts, not rows. A file can have both errors and warnings.
+  const status = r => {
+    const q = window.EnvironmentalWorkspace.quality(r);
+    if (q.mismatch) return statusPill("danger", "triangle-alert", t("integrity.badge"));
+    if (!q.available) return statusPill("neutral", "info", t("workspace.unavailable"));
+    const parts = [];
+    if (q.errors) parts.push(statusPill("warn", "triangle-alert", t("workspace.errorCount", { n: fmt(q.errors) })));
+    if (q.warnings) parts.push(statusPill("neutral", "info", t("workspace.warningCount", { n: fmt(q.warnings) })));
+    return parts.join(" ") || statusPill("ok", "circle-check", t("workspace.noFindings"));
+  };
+  return '<div class="table-wrap"><table class="files-table"><thead><tr>' + th("col.file") + th("col.accepted", "num") + th("col.status") + "</tr></thead><tbody>" +
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
     "</button>" + integrityBadge(r) + '<small class="file-when">' + html(date(r.created_at)) + "</small></td>" +
-    '<td class="num">' + fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) + "</td><td>" + status(r) + "</td></tr>"
+    '<td class="num">' + (window.EnvironmentalWorkspace.quality(r).available ? fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows) : "—") + '</td><td><div class="workspace-status">' + status(r) + "</div></td></tr>"
     ).join("") + "</tbody></table></div>";
 }
 
@@ -909,11 +926,12 @@ function homeEquipmentChart(m) {
   }).join("");
   return '<section class="card chart" aria-labelledby="chart-eq-title"><h3 id="chart-eq-title">' + html(t("chart.eq.title")) + '</h3><ul class="hbars">' + bars + "</ul></section>";
 }
-/** «Укладываемся в нормы?» (17.10): only when the data holds period limits; the 2px mark is the limit. */
+/** Stored internal comparisons, or a stale-evidence warning when no current bars remain. */
 function homeLimitsChart(m) {
-  if (!m.limits?.length) return "";
-  const max = Math.max(1.25, ...m.limits.map(l => l.emitted / l.limit));
-  const bars = m.limits.map(l => {
+  if (!m.limits?.length && !m.stale) return "";
+  const limits = m.limits || [], period = m.limitsPeriod || m.stale?.period;
+  const max = Math.max(1.25, ...limits.map(l => l.emitted / l.limit));
+  const bars = limits.map(l => {
     const p = l.emitted / l.limit, percent = Math.round(p * 100), tone = p > 1 ? "danger" : p >= NEAR_LIMIT ? "warn" : "ok";
     const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.limitsPeriod || m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
     // A substance with a file opens «Исправить» with every row of that substance (18.1).
@@ -922,8 +940,8 @@ function homeLimitsChart(m) {
       (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + fmt(percent) + "%</b> · " + html(t("chart.lim.amount", { x: tonnes(l.emitted), limit: tonnes(l.limit) })) + "</span></span>" +
       '<span class="hbar-track"><i class="seg ' + tone + '" data-w="' + Math.min(p, max) / max * 100 + '"></i><span class="lbar-mark" data-left="' + 100 / max + '"></span></span></button></li>';
   }).join("");
-  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title") + (m.limitsPeriod ? " · " + m.limitsPeriod : "")) + '</h3><span class="lim-key" aria-hidden="true"><i></i>' +
-    html(t("chart.lim.key")) + "</span></div>" + (m.stale ? '<p class="hbar-note warn">' + icon("triangle-alert", 16) + html(t("chart.lim.stale")) + "</p>" : "") + '<ul class="hbars">' + bars + "</ul></section>";
+  return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title") + (period ? " · " + period : "")) + '</h3>' + (limits.length ? '<span class="lim-key" aria-hidden="true"><i></i>' +
+    html(t("chart.lim.key")) + "</span>" : "") + "</div>" + (m.stale ? '<p class="hbar-note warn" role="status">' + icon("triangle-alert", 16) + html(t("chart.lim.stale")) + '</p><button type="button" class="link" data-nav="core">' + html(t("chart.lim.review")) + "</button>" : "") + (limits.length ? '<ul class="hbars">' + bars + "</ul>" : "") + "</section>";
 }
 /** «Последние файлы» (17.5): four newest, or every file with the chosen equipment. */
 function homeFiles(m) {
@@ -1133,11 +1151,11 @@ function intakeView() {
     '<h3 class="subhead">' + html(t("intake.preview")) + '</h3><p class="muted" id="intake-date-order">' + html(t("intake.dateOrder")) + '</p>' + (preview.error ? '<p class="form-error">' + icon("triangle-alert", 16) + "<span>" + html(errorText(preview.error, t("intake.previewFailed"))) + "</span></p>" :
       '<div class="table-wrap"><table><thead><tr><th>' + html(t("intake.row")) + '</th>' + INTAKE_FIELDS.map(([, l]) => "<th>" + html(t(l)) + "</th>").join("") + "</tr></thead><tbody>" +
       preview.rows.map(row => "<tr><td>" + fmt(row.source_row) + "</td>" + row.values.map((v, i) => "<td>" + html(previewCell(i, v)) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
-  return '<form id="intake-form" class="panel">' + wizard("intake", w, [
+  return '<form id="intake-form" class="panel">' + (window.ImportProfiles?.fields(r) || '') + (window.ImportProfiles?.banner(r) || '') + wizard("intake", w, [
     { title: t("wizard.intake.file"), body: file }, { title: t("wizard.intake.columns"), body: columns },
     { title: t("wizard.intake.zone"), body: zone }, { title: t("wizard.intake.check"), body: check },
   ], { skip: showZone ? [] : [3], cancel: '<button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + "</button>",
-    finish: '<button class="btn primary" type="submit">' + html(t("intake.load")) + "</button>" }) + "</form>";
+    finish: '<button class="btn primary" type="submit">' + html(t(r.profile_editor ? "profile.save" : "intake.load")) + "</button>" }) + "</form>";
 }
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
@@ -1145,7 +1163,7 @@ async function refreshIntakePreview() {
   let preview;
   try { preview = await api.previewMapping(r.token, r.mapping); }
   catch (error) { preview = { rows: [], error: errorText(error, t("intake.previewFailed")) }; }
-  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
+  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; r.profile_validation = null; render(); }
 }
 
 /** Настройки (19.4): company and sites, thresholds, backup, appearance and the trial mode, each in its own card. */
@@ -1179,7 +1197,7 @@ function organizationsView() {
       label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
       '<button class="btn secondary" type="submit">' + html(t("limits.save")) + "</button></form>", !state.limits.length) + "</section>" : "";
   const backup = '<section class="panel settings-card"><h2>' + html(t("ui.backup")) + '</h2><p class="muted">' + html(t("settings.backupText")) + "</p>" +
-    '<div class="actions"><button id="backup-button" type="button" class="btn secondary">' + icon("hard-drive-download") + "<span>" + html(t("settings.backupNow")) + "</span></button></div></section>";
+    '<div class="actions"><button id="backup-button" type="button" class="btn secondary">' + icon("hard-drive-download") + "<span>" + html(t("settings.backupNow")) + '</span></button></div><details class="more"><summary>' + icon("chevron-down", 16) + html(t("settings.restoreTitle")) + '</summary><p>' + html(t("settings.restoreText")) + "</p></details></section>";
   const choice = (attr, value, text, pressed, extra = "") => '<button type="button" ' + attr + '="' + value + '" aria-pressed="' + String(pressed) + '"' + extra + ">" + html(text) + "</button>";
   const row = (key, buttons) => '<div class="pref-row"><span class="pref-label" id="pref-' + key.replace(/\./g, "-") + '">' + html(t(key)) + '</span><div class="segmented" role="group" aria-labelledby="pref-' + key.replace(/\./g, "-") + '">' + buttons + "</div></div>";
   const ui = uiPreferences();
@@ -1214,10 +1232,42 @@ document.addEventListener("click", event => {
 applyUiPreferences();
 
 const templateAction =() => state.facilityId ? '<button type="button" class="btn" id="template-button">' + html(t("action.template")) + "</button>" : "";
+const importWorkspace = { scope: null, query: "", filter: "all", page: 0 };
 function importsView() {
-  return '<div class="panel">' + (state.imports.length ? '<div class="panel-head"><h2 class="sr-only">' + html(t("title.imports")) + '</h2><span class="count">' + fmt(state.imports.length) + "</span>" + templateAction() + "</div>" + reportTable(state.imports) :
-    filesEmpty('<div class="actions">' + importAction() + templateAction() + "</div>")) + "</div>";
+  const scope = state.orgId + "|" + state.facilityId;
+  if (importWorkspace.scope !== scope) Object.assign(importWorkspace, { scope, query: "", filter: "all", page: 0 });
+  if (!state.imports.length) return '<div class="panel">' + filesEmpty('<div class="actions">' + importAction() + templateAction() + "</div>") + "</div>";
+  const view = window.EnvironmentalWorkspace.select(state.imports, importWorkspace);
+  importWorkspace.page = view.page;
+  const filterKeys = { all: "workspace.filter.all", errors: "workspace.filter.errors", warnings: "workspace.filter.warnings", integrity: "workspace.filter.integrity" };
+  const filters = window.EnvironmentalWorkspace.FILTERS.map(key => '<button type="button" class="btn secondary" data-workspace-filter="' + key + '" aria-pressed="' + (view.filter === key) + '">' +
+    html(t(filterKeys[key])) + ' <span class="count">' + html(fmt(view.counts[key])) + "</span></button>").join("");
+  const reset = '<button type="button" class="btn ghost" data-workspace-clear>' + html(t("workspace.clear")) + "</button>";
+  const results = '<p id="workspace-results" class="muted" role="status" aria-live="polite" aria-atomic="true">' + html(t("workspace.results", { from: fmt(view.from), to: fmt(view.to), matched: fmt(view.matched), total: fmt(view.total) })) + "</p>";
+  const pager = view.pages > 1 ? '<div class="workspace-pager" role="group" aria-label="' + html(t("workspace.pages")) + '"><button type="button" class="btn secondary" data-workspace-page="prev"' + (view.page === 0 ? " disabled" : "") + ">" + html(t("fix.pageBack")) +
+    '</button><span>' + html(t("workspace.page", { n: fmt(view.page + 1), total: fmt(view.pages) })) + '</span><button type="button" class="btn secondary" data-workspace-page="next"' + (view.page === view.pages - 1 ? " disabled" : "") + ">" + html(t("fix.pageNext")) + "</button></div>" : "";
+  return '<section class="panel import-workspace"><div class="panel-head"><h2 class="sr-only">' + html(t("title.imports")) + '</h2><span class="count">' + html(fmt(state.imports.length)) + "</span>" + templateAction() + '</div><div class="workspace-search" role="search" aria-label="' + html(t("workspace.search")) + '"><label class="input-field" for="workspace-query">' +
+    html(t("workspace.search")) + '<input type="search" class="form-input" id="workspace-query" maxlength="160" value="' + html(importWorkspace.query) + '" aria-controls="workspace-files" /></label>' + reset + '</div>' + listIntegrityBanner(state.imports) + '<div class="workspace-filters" role="group" aria-label="' + html(t("workspace.filters")) + '">' + filters + '</div><p class="panel-note">' + html(t("workspace.countHelp")) +
+    '</p><details class="more"><summary>' + icon("info", 16) + html(t("workspace.explain")) + '</summary><p>' + html(t("workspace.validationHelp")) + '</p><p>' + html(t("workspace.integrityHelp")) + "</p></details>" + results + '<div id="workspace-files">' +
+    (view.items.length ? reportTable(view.items) : empty(t("workspace.noMatches"), reset, { icon: "folder-open", text: t("workspace.noMatchesHelp") })) + "</div>" + pager + "</section>";
 }
+
+function searchImports(event) {
+  if (event.target.id !== "workspace-query" || event.isComposing || state.view !== "imports" || state.scopeLoading) return;
+  importWorkspace.query = event.target.value.slice(0, 160); importWorkspace.page = 0; render();
+}
+document.addEventListener("input", searchImports);
+document.addEventListener("compositionend", searchImports);
+document.addEventListener("click", event => {
+  if (state.view !== "imports" || state.scopeLoading) return;
+  const filter = event.target.closest("[data-workspace-filter]"), page = event.target.closest("[data-workspace-page]"), clear = event.target.closest("[data-workspace-clear]");
+  if (filter && window.EnvironmentalWorkspace.FILTERS.includes(filter.dataset.workspaceFilter)) { importWorkspace.filter = filter.dataset.workspaceFilter; importWorkspace.page = 0; }
+  else if (page) importWorkspace.page += page.dataset.workspacePage === "next" ? 1 : -1;
+  else if (clear) Object.assign(importWorkspace, { query: "", filter: "all", page: 0 });
+  else return;
+  render();
+  if (clear) $("#workspace-query")?.focus();
+});
 
 function auditTable(entries) {
   return '<div class="table-wrap"><table><thead><tr>' + th("audit.time") + th("audit.actor") + th("col.file") + th("audit.row", "num") +
@@ -1649,6 +1699,53 @@ function fixDialog(v) {
     '<p class="field-error" id="fix-reason-error" hidden>' + icon("triangle-alert", 16) + "<span>" + html(t("fix.reasonEmpty")) + "</span></p></div>" +
     '<div class="dialog-actions"><button type="button" class="btn secondary" data-fix-dialog-close>' + html(t("fix.cancel")) + '</button><button type="submit" class="btn primary">' + html(t("fix.saveNow")) + "</button></div></form></div>";
 }
+function findingsView(r) {
+  const model = window.EnvironmentalFindings;
+  const settings = fileTab.findings;
+  const basisKeys = { data: "findings.basis.data", heuristic: "findings.basis.heuristic", screen: "findings.basis.screen", unknown: "findings.basis.unknown" };
+  const nextKeys = { data: "findings.next.data", heuristic: "findings.next.heuristic", screen: "findings.next.screen", unknown: "findings.next.unknown" };
+  const severityKeys = { error: "findings.severityLabel.error", warning: "findings.severityLabel.warning", unknown: "findings.severityLabel.unknown" };
+  const records = new Map((r.records || []).map(record => [record.row, record]));
+  const items = (r.issues || []).map(issue => {
+    const rec = Number.isSafeInteger(issue.row) ? records.get(issue.row) || null : null;
+    const originalRow = model.fileRow(r.source_rows, issue.row);
+    const basis = model.basis(r.validation_ruleset ?? null, issue.code);
+    const explanation = basis === "unknown" ? t(nextKeys.unknown) : issueText(issue.code, issue.message);
+    const source = rec?.source_id || "";
+    const indicator = rec?.indicator || "";
+    const substance = indicator ? substanceName(indicator, formula(indicator)) : "";
+    const searchText = [originalRow, source, indicator, substance, explanation].filter(value => value !== "").join(" ");
+    return { issue, rec, originalRow, basis, explanation, source, substance, searchText,
+      severity: issue.severity === "error" || issue.severity === "warning" ? issue.severity : "unknown" };
+  });
+  const counts = model.summary(items.map(item => item.issue));
+  const selected = model.select(items, { severity: settings.severity, kind: settings.kind, query: settings.query, page: settings.page });
+  settings.page = selected.page;
+  const options = (values, chosen) => values.map(([value, label]) => '<option value="' + value + '"' + (chosen === value ? " selected" : "") + ">" + html(t(label)) + "</option>").join("");
+  const controls = '<div class="finding-filters"><label class="finding-search"><span>' + html(t("findings.search")) + '</span><input class="form-input" type="search" id="findings-search" maxlength="200" autocomplete="off" value="' + html(settings.query) + '" /></label>' +
+    '<label><span>' + html(t("findings.severity")) + '</span><select class="form-input" id="findings-severity">' + options([["all", "findings.allSeverities"], ["error", "findings.error"], ["warning", "findings.warning"]], settings.severity) + '</select></label>' +
+    '<label><span>' + html(t("findings.kind")) + '</span><select class="form-input" id="findings-kind">' + options([["all", "findings.allKinds"], ["data", "findings.data"], ["heuristic", "findings.heuristic"], ["screen", "findings.screen"], ["unknown", "findings.unknown"]], settings.kind) + '</select></label></div>';
+  const cards = selected.items.map(item => {
+    const issue = item.issue, sev = item.severity;
+    const severity = t(severityKeys[sev]);
+    const row = item.originalRow === null ? t("findings.fileLevel") : t("issues.row", { n: fmt(item.originalRow) });
+    const integrityBlocked = r.integrity?.status === "mismatch";
+    const canNavigate = !integrityBlocked && item.rec && item.originalRow !== null;
+    const rowAction = canNavigate ? '<button type="button" class="btn secondary finding-row-button" data-finding-row="' + issue.row + '">' + html(t("findings.showRow")) + '</button>' : '<span class="muted">' + html(integrityBlocked ? t("findings.untrusted") : t("findings.rowUnavailable")) + '</span>';
+    const subject = [item.source, item.substance].filter(Boolean).join(" · ");
+    const basisLabel = t(basisKeys[item.basis]);
+    const evidence = item.basis === "unknown" ? "" : issueEvidence(issue);
+    const code = item.basis === "unknown" ? '<p class="finding-code"><span>' + html(t("findings.code")) + ":</span> <code>" + html(issue.code || "unknown") + "</code></p>" : "";
+    return '<article class="finding-card"><div class="finding-card-head"><span class="finding-severity ' + html(sev) + '">' + html(severity) + '</span><span class="finding-basis ' + html(item.basis) + '">' + html(basisLabel) + '</span></div>' +
+      '<div class="finding-subhead"><strong>' + html(row) + '</strong>' + (subject ? '<span>' + html(subject) + '</span>' : "") + '</div>' +
+      '<p class="finding-explanation">' + html(item.explanation) + evidence + '</p><p class="finding-next">' + html(t(nextKeys[item.basis])) + '</p>' + code + '<div class="finding-actions">' + rowAction + '</div></article>';
+  }).join("");
+  const noResults = selected.matched === 0 ? (items.length ? empty(t("findings.empty.title"), "", { icon: "info", text: t("findings.empty.text") }) : empty(t("findings.none.title"), "", { icon: "circle-check", text: t("findings.none.text") })) : "";
+  const pager = selected.matched > model.PAGE_SIZE ? '<div class="finding-pager"><span role="status" aria-live="polite">' + html(t("findings.matched", { matched: fmt(selected.matched) })) + '</span><button type="button" class="btn secondary" data-findings-page="prev"' + (selected.page === 0 ? " disabled" : "") + ">" + html(t("findings.pageBack")) + '</button><span class="finding-page-count" aria-label="' + html(t("findings.pageStatus", { page: fmt(selected.page + 1), pages: fmt(selected.pages) })) + '">' + fmt(selected.page + 1) + " / " + fmt(selected.pages) + '</span><button type="button" class="btn secondary" data-findings-page="next"' + (selected.page >= selected.pages - 1 ? " disabled" : "") + ">" + html(t("findings.pageNext")) + "</button></div>" : selected.matched ? '<p class="finding-pager muted" role="status" aria-live="polite">' + html(t("findings.matched", { matched: fmt(selected.matched) })) + "</p>" : "";
+  return '<section class="findings-workspace" aria-labelledby="findings-heading"><div class="panel finding-summary"><h2 id="findings-heading">' + html(t("findings.heading")) + '</h2><p>' + html(t("findings.summary", { findings: fmt(counts.findings), records: fmt(counts.records) })) + '</p></div>' +
+    (r.integrity?.status === "mismatch" ? '<p class="finding-untrusted" role="alert">' + html(t("findings.untrusted")) + '</p>' : "") + controls +
+    (selected.items.length ? '<div class="finding-list">' + cards + "</div>" : '<div role="status" aria-live="polite">' + noResults + "</div>") + pager + '</section>';
+}
 function detailsView() {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
@@ -1675,7 +1772,7 @@ function detailsView() {
   const table = '<div class="card fix-table"><div class="table-wrap fix-wrap"><table><caption class="sr-only">' + html(t("fix.caption", { name: r.dataset.filename })) + "</caption><thead><tr>" +
     th("fix.col.row", "c-row") + th("fix.col.time", "c-time", { zone: zoneLabel(v.zone) }) + th("fix.col.equipment", "c-eq") + th("fix.col.substance", "c-sub") + th("fix.col.value", "c-val") + th("fix.col.unit", "c-unit") +
     "</tr></thead><tbody>" + (body || '<tr><td colspan="6" class="fix-none">' + html(t("fix.noRows")) + "</td></tr>") + "</tbody></table></div>" + pager + "</div>";
-  // «Мои файлы → файл» (19.1): the PEK statement to download; the check, its code and the findings list under «Подробнее».
+  // Downloads and technical import evidence remain secondary; all findings are available in their own review tab.
   const downloads = '<div class="file-downloads"><span>' + html(t("file.download")) + '</span><button type="button" class="btn secondary" data-pek="xlsx">' + icon("file-spreadsheet") + "<span>" + html(t("details.pekXlsx")) +
     '</span></button><button type="button" class="btn ghost" data-pek="csv">' + html(t("details.pekCsv")) + "</button></div>";
   const more = '<details class="more fix-more" id="file-more"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" + downloads +
@@ -1685,27 +1782,26 @@ function detailsView() {
       techDetails([[t('gateway.run'), r.gateway_evidence.run_id], [t('gateway.chain'), chainStatus(r.gateway_evidence.chain)], [t('gateway.profileHash'), r.gateway_evidence.profile_sha256]]) : '') +
     '<dl class="facts">' + "<div><dt>" + html(t("details.accepted")) + "</dt><dd>" + html(fmt(r.summary.accepted_rows) + " / " + fmt(r.summary.rows)) + "</dd></div>" +
     "<div><dt>" + html(t("details.errors")) + "</dt><dd>" + html(fmt(r.summary.errors)) + "</dd></div><div><dt>" + html(t("details.warnings")) + "</dt><dd>" + html(fmt(r.summary.warnings)) + "</dd></div></dl></div>" +
-    skippedPanel(r) + (r.issues.length ? '<div class="panel"><h2>' + html(t("issues.title")) + '</h2><div class="issues">' + [...r.issues].sort((a, b) => (a.severity === "error" ? 0 : 1) - (b.severity === "error" ? 0 : 1) || a.row - b.row).slice(0, 150).map(item => {
-      const sev = item.severity === "error" ? "error" : "warning";
-      return '<div class="issue"><span class="issue-row ' + sev + '">' + icon(sev === "error" ? "triangle-alert" : "info", 16) + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
-    }).join("") + "</div>" + (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") + "</div>" : "") + "</details>";
-  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, history: false });
+    skippedPanel(r) + "</details>";
+  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   const tab = (key, label, selected) => '<button type="button" role="tab" class="tab" data-file-tab="' + key + '" aria-selected="' + String(selected) + '" tabindex="' + (selected ? "0" : "-1") + '">' + label + "</button>";
   const tabs = '<div class="tabs" role="tablist" aria-label="' + html(r.dataset.filename) + '">' +
-    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), !fileTab.history && fixState.filter.errors) +
-    tab("data", html(t("file.dataTab")), !fileTab.history && !fixState.filter.errors) + tab("history", html(t("file.historyTab")), fileTab.history) + "</div>";
+    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), fileTab.active === "fix") +
+    tab("data", html(t("file.dataTab")), fileTab.active === "data") + tab("findings", html(t("file.findingsTab")) + (r.issues.length ? ' <span class="tab-count">' + html(fmt(r.issues.length)) + "</span>" : ""), fileTab.active === "findings") +
+    tab("history", html(t("file.historyTab")), fileTab.active === "history") + "</div>";
   const history = state.audit.filter(e => e.import_id === r.id);
-  const content = fileTab.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
+  const content = fileTab.active === "findings" ? findingsView(r) : fileTab.active === "history" ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
     fixToolbar(v) + fixZoneCard(v, fileRow) + table;
   return integrityBanner(r) + tabs + content + more + fixDialog(v);
 }
-/** The tab of the open file (19.1): «Нужно исправить» and «Данные» are the rows filter of «Исправить», «История» the file's corrections. */
-const fileTab = { id: null, history: false };
+/** Tabs for correction, source data, findings, and the append-only correction history. */
+const fileTab = { id: null, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } };
 document.addEventListener("click", event => {
   const tab = event.target.closest("[data-file-tab]");
   if (!tab || state.view !== "details") return;
-  fileTab.history = tab.dataset.fileTab === "history";
-  if (!fileTab.history) fixState.filter.errors = tab.dataset.fileTab === "fix";
+  fileTab.active = tab.dataset.fileTab;
+  if (fileTab.active === "fix") fixState.filter.errors = true;
+  else if (fileTab.active === "data") fixState.filter.errors = false;
   state.recordPage = 0; render();
   $('[data-file-tab="' + tab.dataset.fileTab + '"]')?.focus();
 });
@@ -1964,7 +2060,7 @@ async function openDetails(id) {
 }
 
 const inFlight = new Set();
-async function run(action, successKey, form = null) {
+async function run(action, successKey, form = null, { refresh = true, button = null } = {}) {
   if(state.scopeLoading)return null;
   const key = form || successKey;
   if (inFlight.has(key)) return null;
@@ -1973,22 +2069,32 @@ async function run(action, successKey, form = null) {
   const current = () => sequence === reloadSequence && navigation === navigationSequence && org === state.orgId && facility === state.facilityId;
   const buttons = form ? [...form.querySelectorAll("button")] : [];
   for (const b of buttons) b.disabled = true;
+  if (button) { button.disabled = true; button.setAttribute("aria-busy", "true"); }
   if (form) clearFormError(form);
   try {
     const result = await action();
     if (!current()) return null;
     if (result) {
-      await reload();
-      if (reloadSequence !== sequence + 1 || navigationSequence !== navigation || org && org !== state.orgId || facility && facility !== state.facilityId) return null;
+      // Saving an artifact changes no facility data. Preserve the review, focus
+      // and pagination instead of replaying historical imports after a native save.
+      if (refresh) {
+        await reload();
+        if (reloadSequence !== sequence + 1 || navigationSequence !== navigation || org && org !== state.orgId || facility && facility !== state.facilityId) return null;
+      }
       if (successKey) notify(t(successKey));
     }
     return result;
   } catch (error) {
+    // Read-only saves must use the same generation guard for errors as success.
+    if (!refresh && !current()) return null;
     if (navigationSequence !== navigation || org !== state.orgId || facility !== state.facilityId) return null;
     const message = errorText(error, t("msg.localError"));
     if (form?.isConnected) formError(form, message); else notify(message, true);
     return null;
-  } finally { inFlight.delete(key); for (const b of buttons) b.disabled = false; }
+  } finally {
+    inFlight.delete(key); for (const b of buttons) b.disabled = false;
+    if (button?.isConnected) { button.disabled = Boolean(state.scopeLoading); button.removeAttribute("aria-busy"); }
+  }
 }
 
 /**
@@ -2071,7 +2177,30 @@ async function verifyIntegrity() {
 document.addEventListener("invalid", event => { if (event.target.validity?.valueMissing) event.target.setCustomValidity(t("msg.fieldRequired")); }, true);
 document.addEventListener("input", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("change", event => event.target.setCustomValidity?.(""), true);
+document.addEventListener("input", event => {
+  if (event.target.id !== "findings-search" || state.view !== "details") return;
+  fileTab.findings.query = event.target.value; fileTab.findings.page = 0; render();
+});
+document.addEventListener("change", event => {
+  if (state.view !== "details" || !["findings-severity", "findings-kind"].includes(event.target.id)) return;
+  if (event.target.id === "findings-severity") fileTab.findings.severity = event.target.value;
+  else fileTab.findings.kind = event.target.value;
+  fileTab.findings.page = 0; render();
+});
 document.addEventListener("click", async event => {
+  const findingPage = event.target.closest("[data-findings-page]");
+  if (findingPage && state.view === "details" && fileTab.active === "findings") {
+    fileTab.findings.page += findingPage.dataset.findingsPage === "next" ? 1 : -1;
+    render(); $('[data-findings-page="' + findingPage.dataset.findingsPage + '"]')?.focus(); return;
+  }
+  const findingRow = event.target.closest("[data-finding-row]");
+  if (findingRow && state.view === "details" && state.detail?.integrity?.status !== "mismatch") {
+    const row = Number(findingRow.dataset.findingRow);
+    if (!Number.isSafeInteger(row) || !state.detail.records.some(record => record.row === row)) return;
+    fileTab.active = "data";
+    Object.assign(fixState.filter, { errors: false, date: null, sub: null });
+    state.recordPage = 0; render(); showFixRow(row, true); return;
+  }
   if (event.target.closest("#notice-close")) { dismissNotice(); return; }
   if (event.target.closest(".skip-link")) { $("#page-title").focus(); return; }
   const lang = event.target.closest("[data-lang]");
@@ -2098,22 +2227,22 @@ document.addEventListener("click", async event => {
     control?.focus({ preventScroll: true }); control?.select?.();
     return;
   }
-  if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
+  if (event.target.closest("#intake-cancel")) { setPage(state.intake?.queue_job_id ? "hub" : "imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (action === "coverage") { await checkCoverage(); return; }
   if (action === "cancel-fix") { const row = state.fixRow; state.fixRow = null; fixState.draft.delete(row); fixState.errors.delete(row); render(); return; }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
-    await run(() => api.backup(), "msg.backupSaved");
+    await run(() => api.backup(), "msg.backupSaved", null, { refresh: false, button: event.target.closest("#backup-button") });
     return;
   }
   if (event.target.closest("#template-button")) {
-    await run(() => api.template(state.facilityId), "msg.templateSaved");
+    await run(() => api.template(state.facilityId), "msg.templateSaved", null, { refresh: false, button: event.target.closest("#template-button") });
     return;
   }
   const pek = event.target.closest("[data-pek]");
   if (pek && state.detail) {
-    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "msg.pekSaved");
+    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "msg.pekSaved", null, { refresh: false, button: pek });
     return;
   }
   if (event.target.closest("#verify-button")) await verifyIntegrity();
@@ -2123,6 +2252,7 @@ document.addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.target, r = state.intake;
     if (!r || form.dataset.pending) return;
+    if (r.profile_editor) { await window.ImportProfiles.save(r, form); return; }
     const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
     const sameContext = contextGuard();
     const current = () => sameContext() && sequence === reloadSequence;
@@ -2253,7 +2383,7 @@ document.addEventListener("change", async event => {
     $("#intake-form")?.setAttribute("data-preview-busy", "true");
     try {
       const review = await api.reviewSheet(r.token, Number(target.value));
-      if (state.intake === r && version === intakePreviewVersion) { state.intake = review; render(); }
+      if (state.intake === r && version === intakePreviewVersion) { state.intake = { ...review, profile_editor: r.profile_editor || null, queue_job_id: r.queue_job_id || null }; render(); }
     } catch (error) {
       $("#intake-form")?.removeAttribute("data-preview-busy");
       if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true);
@@ -2328,6 +2458,7 @@ $("#facility-picker").addEventListener("change", async event => {
 });
 async function changeSiteScope() {
   detailRequest++; navigationSequence++;
+  Object.assign(fileTab, { id: null, active: "fix", findings: { severity: "all", kind: "all", query: "", page: 0 } });
   discardGatewayReview();
   if (state.intake) api.cancelImport(state.intake.token).catch(() => {});
   if (["details", "intake"].includes(state.view)) state.view = "imports";

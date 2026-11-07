@@ -1,5 +1,5 @@
 "use strict";
-// Every released Desktop schema (1-16) upgrades on open without changing what its imports mean.
+// Every released Desktop schema (1-19) upgrades on open without changing what its imports mean.
 // The fixtures were written by the storage code of each schema (scripts/historical-fixtures.cjs);
 // "before" is read from the old file with plain SQL and node:crypto, never through LocalStore.
 const test = require("node:test");

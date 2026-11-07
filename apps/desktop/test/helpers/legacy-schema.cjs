@@ -17,5 +17,8 @@ function removeApprovalFixture(db) {
   removeForecastFixture(db);
   for(const table of ["approval_decisions","approval_packets"])db.run("DROP TABLE IF EXISTS "+table);
 }
-function removeForecastFixture(db) { db.run("DROP TABLE IF EXISTS forecast_runs"); }
+function removeForecastFixture(db) {
+  require("./import-guards.cjs").dropHub(db);
+  db.run("DROP TABLE IF EXISTS forecast_runs");
+}
 module.exports = { removeAccountingFixture, removeCoreFixture, removeApprovalFixture, removeForecastFixture };
