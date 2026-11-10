@@ -48,6 +48,7 @@ export const en: Dict = {
   "login.showPassword": "Show password", "login.hidePassword": "Hide password", "login.mfaHint": "Enter the 6 digits from the app", "login.mfaCode": "Authenticator or recovery code", "login.mfaRequired": "Enter the code", "login.mfaSubmit": "Confirm", "login.mfaBack": "Back",
   "login.tenant": "Company (optional)", "login.tenantInvalid": "3–64 characters: Latin letters, digits, hyphen",
   "login.tenantHint": "If your email is used in several companies, enter the company.",
+  "login.changeTitle": "Change your password", "login.changeHint": "An administrator set this password. Choose your own to continue.", "login.newPassword": "New password", "login.newPasswordInvalid": "12 to 256 characters, different from the current one", "login.repeatPassword": "Repeat the new password", "login.repeatMismatch": "The passwords do not match", "login.changeSubmit": "Change password",
   "err.network": "No connection to the server", "err.loginFailed": "Wrong email or password", "err.mfaFailed": "Wrong code or the confirmation has expired", "err.sessionExpired": "Session expired", "err.forbidden": "No access",
   "err.notFound": "Not found", "err.conflict": "This file is already uploaded for this site", "err.validation": "The file failed the format check. Check the columns and upload again",
   "err.throttledIn": "Too many attempts. Try again in {s} s", "err.throttled": "Too many attempts", "err.unavailable": "Service unavailable", "err.generic": "Request failed",

@@ -48,6 +48,7 @@ export const kk: Dict = {
   "login.showPassword": "Құпиясөзді көрсету", "login.hidePassword": "Құпиясөзді жасыру", "login.mfaHint": "Қолданбадағы 6 цифрды енгізіңіз", "login.mfaCode": "Қолданбадағы код немесе резервтік код", "login.mfaRequired": "Кодты енгізіңіз", "login.mfaSubmit": "Растау", "login.mfaBack": "Артқа",
   "login.tenant": "Кәсіпорын (міндетті емес)", "login.tenantInvalid": "3–64 таңба: латын әріптері, сандар, сызықша",
   "login.tenantHint": "Email бірнеше кәсіпорында тіркелген болса, кәсіпорынды көрсетіңіз.",
+  "login.changeTitle": "Құпиясөзді ауыстырыңыз", "login.changeHint": "Құпиясөзді әкімші орнатқан. Жалғастыру үшін өзіңіздікін ойлап табыңыз.", "login.newPassword": "Жаңа құпиясөз", "login.newPasswordInvalid": "12-ден 256 таңбаға дейін, ағымдағыдан өзгеше", "login.repeatPassword": "Жаңа құпиясөзді қайталаңыз", "login.repeatMismatch": "Құпиясөздер сәйкес келмейді", "login.changeSubmit": "Құпиясөзді ауыстыру",
   "err.network": "Сервермен байланыс жоқ", "err.loginFailed": "Email немесе құпиясөз қате", "err.mfaFailed": "Код қате немесе растау мерзімі өтті", "err.sessionExpired": "Сессия аяқталды", "err.forbidden": "Қолжетімділік жоқ",
   "err.notFound": "Табылмады", "err.conflict": "Бұл файл осы алаң үшін бұрын жүктелген", "err.validation": "Файл пішім тексеруінен өтпеді. Бағандарды тексеріп, қайта жүктеңіз",
   "err.throttledIn": "Әрекет тым көп. {s} с кейін қайталаңыз", "err.throttled": "Әрекет тым көп", "err.unavailable": "Қызмет қолжетімсіз", "err.generic": "Сұрау қатесі",

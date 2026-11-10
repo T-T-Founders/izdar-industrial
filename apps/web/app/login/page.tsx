@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 
 export default function LoginPage() {
-  const { user, login, mfaPending, verifyMfa, cancelMfa } = useSession();
+  const { user, login, mfaPending, verifyMfa, cancelMfa, changePassword, logout } = useSession();
   const { t } = useI18n();
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -24,8 +24,12 @@ export default function LoginPage() {
   const [code, setCode] = useState("");
   const [codeTouched, setCodeTouched] = useState(false);
   const [errorContext, setErrorContext] = useState<"login" | "mfa">("login");
+  const [newPassword, setNewPassword] = useState("");
+  const [repeatPassword, setRepeatPassword] = useState("");
+  const [changeTouched, setChangeTouched] = useState(false);
 
-  useEffect(() => { if (user) router.replace("/workspace"); }, [user, router]);
+  const mustChange = user?.must_change_password === true;
+  useEffect(() => { if (user && !mustChange) router.replace("/workspace"); }, [user, mustChange, router]);
 
   const emailValid = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
   const passwordValid = password.length > 0;
@@ -63,10 +67,58 @@ export default function LoginPage() {
     finally { setBusy(false); }
   }
 
+  // The API takes 12-256 characters and refuses the current password.
+  const newPasswordValid = newPassword.length >= 12 && newPassword.length <= 256 && newPassword !== password;
+  const repeatValid = repeatPassword === newPassword;
+
+  async function submitChange(e: FormEvent) {
+    e.preventDefault();
+    setChangeTouched(true);
+    if (!newPasswordValid || !repeatValid) return;
+    setBusy(true);
+    setError(null);
+    setErrorContext("login");
+    try { await changePassword(password, newPassword); setPassword(""); }
+    catch (err) { setError(err); }
+    finally { setBusy(false); }
+  }
+
   function back() {
     cancelMfa();
     setCode("");
     setError(null);
+  }
+
+  if (mustChange) {
+    return (
+      <div className="login-page">
+        <form className="login-form" onSubmit={submitChange} noValidate>
+          <Wordmark />
+          <h1>{t("login.changeTitle")}</h1>
+          <p className="muted">{t("login.changeHint")}</p>
+          {error !== null && <div role="alert" className="banner error"><Icon name="triangle-alert" /><span>{describeError(error, "load", t)}</span></div>}
+          {password.length === 0 && (
+            <label className="field">
+              <span>{t("login.password")}</span>
+              <input type="password" name="current-password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} disabled={busy} />
+            </label>
+          )}
+          <label className="field">
+            <span>{t("login.newPassword")}</span>
+            <input type="password" name="new-password" autoComplete="new-password" maxLength={256} autoFocus value={newPassword} onChange={e => setNewPassword(e.target.value)} aria-invalid={changeTouched && !newPasswordValid} aria-describedby={changeTouched && !newPasswordValid ? "new-password-error" : undefined} disabled={busy} />
+            {changeTouched && !newPasswordValid && <div className="field-error" id="new-password-error"><Icon name="triangle-alert" size={16} /><span>{t("login.newPasswordInvalid")}</span></div>}
+          </label>
+          <label className="field">
+            <span>{t("login.repeatPassword")}</span>
+            <input type="password" name="repeat-password" autoComplete="new-password" maxLength={256} value={repeatPassword} onChange={e => setRepeatPassword(e.target.value)} aria-invalid={changeTouched && !repeatValid} aria-describedby={changeTouched && !repeatValid ? "repeat-password-error" : undefined} disabled={busy} />
+            {changeTouched && !repeatValid && <div className="field-error" id="repeat-password-error"><Icon name="triangle-alert" size={16} /><span>{t("login.repeatMismatch")}</span></div>}
+          </label>
+          <button type="submit" className="btn primary block" disabled={busy}>{busy ? t("login.submitting") : t("login.changeSubmit")}</button>
+          <button type="button" className="btn block" onClick={() => void logout()} disabled={busy}>{t("login.mfaBack")}</button>
+          <LanguageLinks />
+        </form>
+      </div>
+    );
   }
 
   if (mfaPending) {

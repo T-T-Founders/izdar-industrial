@@ -196,6 +196,18 @@ export const mockApi: MockDataSource = {
     throw new ApiError(401, "Invalid or expired MFA challenge");
   },
   async me(token) { await sleep(120); return userFor(token); },
+  async changePassword(token, currentPassword, newPassword) {
+    await sleep(LATENCY_MS);
+    const user = userFor(token);
+    // Same refusals as the API: the sandbox has no stored password, only the length rules.
+    if (currentPassword.length < 8) throw new ApiError(401, "Invalid credentials");
+    if (newPassword.length < 12) throw new ApiError(422, "Password length must be between 12 and 256 characters");
+    if (newPassword === currentPassword) throw new ApiError(422, "The new password must differ from the old one");
+    const updated = { ...user, must_change_password: false };
+    sessions.set(token, updated);
+    recordAudit(user.id, "auth.password_changed", "user", user.id);
+    return { success: true, user: updated };
+  },
   async logout(token) {
     await sleep(120);
     const user = sessions.get(token);

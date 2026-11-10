@@ -26,7 +26,8 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
   const [menu, setMenu] = useState(false);
   const nav = useRef<HTMLElement>(null), bar = useRef<HTMLSpanElement>(null);
 
-  useEffect(() => { if (!user) router.replace("/login"); }, [user, router]);
+  // A password chosen by an administrator is replaced on the sign-in page first (the API refuses the rest).
+  useEffect(() => { if (!user || user.must_change_password) router.replace("/login"); }, [user, router]);
   useEffect(() => { setMenu(false); }, [pathname]);
   // One bar slides to the active item (transform through CSSOM, 280 ms; instant on the first placement).
   useLayoutEffect(() => {
@@ -43,7 +44,7 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
     return () => window.removeEventListener("resize", place);
   });
 
-  if (!user) return null;
+  if (!user || user.must_change_password) return null;
   // «Мои файлы» stays active on /imports/new and /imports/[id].
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 

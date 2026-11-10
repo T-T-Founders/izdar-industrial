@@ -1,7 +1,8 @@
+import { resolveApiBase } from "./api-base";
 import { ApiError } from "./errors";
-import type { AuditIntegrity, AuditPage, DataSource, EvidenceManifest, Facility, FacilityHistory, ImportComparison, ImportListItem, ImportReport, IntegrityReport, LoginResponse, LoginResult, Page, RemediationRequest, User } from "./types";
+import type { AuditIntegrity, AuditPage, DataSource, EvidenceManifest, Facility, FacilityHistory, ImportComparison, ImportListItem, ImportReport, IntegrityReport, LoginResponse, LoginResult, Page, PasswordChangeResponse, RemediationRequest, User } from "./types";
 
-export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000").replace(/\/$/, "");
+export const API_BASE = resolveApiBase(process.env.NEXT_PUBLIC_API_BASE_URL, process.env.NODE_ENV);
 
 function authHeaders(token: string): HeadersInit {
   return { Authorization: `Bearer ${token}` };
@@ -79,6 +80,8 @@ export const liveApi: DataSource = {
   verifyMfa: (mfaToken, code) =>
     request<LoginResponse>("/api/v1/auth/mfa/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mfa_token: mfaToken, code }) }),
   me: token => request<User>("/api/v1/auth/me", { headers: authHeaders(token) }),
+  changePassword: (token, currentPassword, newPassword) =>
+    request<PasswordChangeResponse>("/api/v1/auth/password", { method: "POST", headers: { ...authHeaders(token), "Content-Type": "application/json" }, body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }) }),
   logout: token => request<void>("/api/v1/auth/logout", { method: "POST", headers: authHeaders(token) }),
   facilities: (token, signal) => request<Facility[]>("/api/v1/facilities", { headers: authHeaders(token), signal }),
   createImport: (token, facilityId, file, onProgress) => {

@@ -33,6 +33,7 @@ export class SessionChangedError extends Error {
 
 export type SessionSource = Pick<DataSource, "login" | "verifyMfa" | "logout"> & {
   facilities(token: string, signal?: AbortSignal): Promise<Facility[]>;
+  changePassword?: DataSource["changePassword"];
 };
 
 export interface FacilityStorage {
@@ -110,8 +111,18 @@ export class SessionController {
       this.timer = timer;
     }
     this.set({ ...EMPTY_SESSION, user: session.user, token: session.access_token, expiresAt: session.expires_at });
-    void this.loadFacilities();
+    // An administrator-chosen password: the API refuses everything but the change until then.
+    if (!session.user.must_change_password) void this.loadFacilities();
   }
+
+  /** Смена собственного пароля; после неё открывается обычная работа (площадки загружаются). */
+  changePassword = async (currentPassword: string, newPassword: string): Promise<void> => {
+    const change = this.source.changePassword;
+    if (!change) throw new ApiError(503, "Password change is not available");
+    const result = await this.withToken(token => change(token, currentPassword, newPassword));
+    this.update({ user: result.user });
+    void this.loadFacilities();
+  };
 
   login = async (email: string, password: string, tenant?: string): Promise<"signed_in" | "mfa"> => {
     const attempt = ++this.authAttempt;

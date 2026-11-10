@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { headers } from "next/headers";
 import { DemoBanner } from "@/components/DemoBanner";
 import { I18nProvider } from "@/lib/i18n";
 import { SessionProvider } from "@/lib/session";
@@ -18,10 +19,12 @@ const preferencesScript = `try{var d=document.documentElement,t=localStorage.get
   `if(t!=="light"&&t!=="dark")t=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";d.dataset.theme=t;` +
   `if(l==="kk"||l==="en")d.lang=l}catch(e){}`;
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Set by middleware.ts; the Content-Security-Policy runs only scripts with this nonce.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="ru" className={inter.variable} suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: preferencesScript }} /></head>
+      <head><script nonce={nonce} dangerouslySetInnerHTML={{ __html: preferencesScript }} /></head>
       <body><I18nProvider><DemoBanner /><SessionProvider>{children}</SessionProvider></I18nProvider></body>
     </html>
   );

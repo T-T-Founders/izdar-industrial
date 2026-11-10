@@ -10,7 +10,13 @@ export interface User {
   tenant_id: string;
   email: string;
   role: Role;
+  /** Пароль задал администратор (создание, сброс): до смены сессия может только сменить его. */
+  must_change_password?: boolean;
 }
+
+/** POST /auth/password: владелец учётной записи меняет свой пароль. */
+export interface PasswordChangeRequest { current_password: string; new_password: string }
+export interface PasswordChangeResponse { success: true; user: User }
 
 export interface LoginResponse {
   access_token: string;
@@ -137,9 +143,10 @@ export interface AdminStepUpRequest { current_password: string }
 export interface AdminPasswordResetRequest { password: string; current_password: string }
 export interface AdminCreateUserRequest {
   email: string; password: string; role: Role;
-  /** Обязателен при создании администратора. */
-  current_password?: string;
+  /** Обязателен для любой роли. */
+  current_password: string;
 }
+export interface AdminSetActiveRequest { active: boolean; current_password: string }
 
 export interface RemediationRequest {
   row_number: number;
@@ -220,6 +227,8 @@ export interface DataSource {
   /** Второй шаг входа: TOTP-код или одноразовый recovery-код. */
   verifyMfa(mfaToken: string, code: string): Promise<LoginResponse>;
   me(token: string): Promise<User>;
+  /** Смена собственного пароля; остальные сессии учётной записи завершаются. */
+  changePassword(token: string, currentPassword: string, newPassword: string): Promise<PasswordChangeResponse>;
   logout(token: string): Promise<void>;
   facilities(token: string, signal?: AbortSignal): Promise<Facility[]>;
   createImport(token: string, facilityId: string, file: File, onProgress?: (fraction: number) => void): Promise<ImportReport>;

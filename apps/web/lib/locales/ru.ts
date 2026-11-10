@@ -47,6 +47,7 @@ export const ru = {
   "login.showPassword": "Показать пароль", "login.hidePassword": "Скрыть пароль", "login.mfaHint": "Введите 6 цифр из приложения", "login.mfaCode": "Код из приложения или резервный код", "login.mfaRequired": "Введите код", "login.mfaSubmit": "Подтвердить", "login.mfaBack": "Назад",
   "login.tenant": "Предприятие (необязательно)", "login.tenantInvalid": "3–64 символа: латинские буквы, цифры, дефис",
   "login.tenantHint": "Если ваш email есть в нескольких предприятиях, укажите предприятие.",
+  "login.changeTitle": "Смените пароль", "login.changeHint": "Пароль задал администратор. Придумайте свой, чтобы продолжить.", "login.newPassword": "Новый пароль", "login.newPasswordInvalid": "От 12 до 256 символов, не совпадает с текущим", "login.repeatPassword": "Повторите новый пароль", "login.repeatMismatch": "Пароли не совпадают", "login.changeSubmit": "Сменить пароль",
   "err.network": "Нет связи с сервером", "err.loginFailed": "Неверный email или пароль", "err.mfaFailed": "Неверный код или истёк срок подтверждения", "err.sessionExpired": "Сессия истекла", "err.forbidden": "Нет доступа",
   "err.notFound": "Не найдено", "err.conflict": "Такой файл уже загружен для этой площадки", "err.validation": "Файл не прошёл проверку формата. Проверьте столбцы и загрузите снова",
   "err.throttledIn": "Слишком много попыток. Повторите через {s} с", "err.throttled": "Слишком много попыток", "err.unavailable": "Сервис недоступен", "err.generic": "Ошибка запроса",

@@ -11,6 +11,8 @@ interface SessionApi extends SessionState {
   /** "mfa" — пароль принят, нужен второй шаг через verifyMfa. */
   login(email: string, password: string, tenant?: string): Promise<"signed_in" | "mfa">;
   verifyMfa(code: string): Promise<void>;
+  /** Смена собственного пароля (обязательна, если user.must_change_password). */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
   cancelMfa(): void;
   logout(): Promise<void>;
   selectFacility(id: string): void;
@@ -26,7 +28,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, () => EMPTY_SESSION);
   const value = useMemo<SessionApi>(() => ({
     ...state,
-    login: controller.login, verifyMfa: controller.verifyMfa, cancelMfa: controller.cancelMfa, logout: controller.logout,
+    login: controller.login, verifyMfa: controller.verifyMfa, changePassword: controller.changePassword, cancelMfa: controller.cancelMfa, logout: controller.logout,
     selectFacility: controller.selectFacility, loadFacilities: controller.loadFacilities, withToken: controller.withToken,
   }), [state, controller]);
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
