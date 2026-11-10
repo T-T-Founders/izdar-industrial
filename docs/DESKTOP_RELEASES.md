@@ -1,13 +1,13 @@
 # IZDAR Desktop downloads and release infrastructure
 
-GitHub Releases: **https://github.com/kandykbayevtagir-wq/izdar-industrial/releases**.
+GitHub Releases: **https://github.com/T-T-Founders/izdar-industrial/releases**.
 
 **Current access note:** this repository is private. Viewing Releases or
 downloading these artifacts requires GitHub authorization; it is not an
 anonymous public download channel. Product website: https://izdar.org.
 A future public distribution route requires a separate security, licensing
 and visibility decision.
-The old `izdar-desktop-releases` repository did not exist. Creating a separate repository is unavailable to the current GitHub integration (403), so distribution uses the existing source repository. That repository is currently **private** (see the access note above). Both release workflows deliberately fail closed unless the repository is **public** at dispatch time, so no release can be created until the separate visibility decision is made. Electron's publishing target and both release workflows point here. No cross-repository PAT is required: only the publishing job receives `contents: write` on its own `GITHUB_TOKEN`.
+The old `izdar-desktop-releases` repository did not exist. Creating a separate repository is unavailable to the current GitHub integration (403), so distribution uses the existing source repository. That repository is currently **private** (see the access note above). Both release workflows deliberately fail closed unless the repository is **public** at dispatch time, so no release can be created until the separate visibility decision is made. Electron's publishing target (the auto-update feed baked into installers, `build.publish` in `apps/desktop/package.json`) and both release workflows point here. The signed release refuses to build when that feed names any repository other than the one running the workflow (`release-preflight.cjs`), so a feed left on a former account name cannot ship. The signing job restores no caches: Electron and electron-builder downloads are fetched fresh for every signed build. No cross-repository PAT is required: only the publishing job receives `contents: write` on its own `GITHUB_TOKEN`.
 
 ## Preview releases
 

@@ -6,6 +6,9 @@
  * an absolute local path (no network share, device or extended-length prefix, which could make the computer
  * contact another machine), a .csv or .xlsx name, an existing regular file after links are resolved, within the
  * import size limit, and outside the application data folder. readLocalTable checks size and stability again.
+ * The identity (device + file id) of the checked file travels with the path: the reader opens the path again
+ * and refuses a handle on any other file, so swapping the file between this check and the read (a rename or
+ * link change by another local process) cannot slip a different file past the checks.
  */
 const fs = require("node:fs/promises");
 const path = require("node:path");
@@ -18,8 +21,8 @@ const NOT_LOCAL = "Перетащите файл с диска этого ком
 const NOT_FOUND = "Файл не найден: перетащите его ещё раз";
 const TOO_BIG = "Размер файла превышает 2 МиБ";
 
-/** Checks the dropped path; returns the resolved path of the file to read, or throws a message for the operator. */
-async function droppedTablePath(candidate, isProtected = () => false, { files = fs, platform = process.platform } = {}) {
+/** Checks the dropped path; returns { path, identity } of the file to read, or throws a message for the operator. */
+async function droppedTable(candidate, isProtected = () => false, { files = fs, platform = process.platform } = {}) {
   if (typeof candidate !== "string" || !candidate || candidate.length > PATH_LIMIT || /[\u0000-\u001f]/.test(candidate)) throw new Error(NOT_FOUND);
   const paths = platform === "win32" ? path.win32 : path.posix;
   // \\server\share, \\?\ and \\.\ (also written with /): never followed from a drop.
@@ -34,7 +37,12 @@ async function droppedTablePath(candidate, isProtected = () => false, { files = 
   if (!stat.isFile()) throw new Error(WRONG_TYPE);
   if (stat.size > LIMIT_BYTES) throw new Error(TOO_BIG);
   if (isProtected(real)) throw new Error(WRONG_TYPE);
-  return real;
+  return { path: real, identity: { dev: stat.dev, ino: stat.ino } };
 }
 
-module.exports = { droppedTablePath, EXTENSIONS, PATH_LIMIT };
+/** The resolved path only (callers that do not read the file themselves). */
+async function droppedTablePath(candidate, isProtected, options) {
+  return (await droppedTable(candidate, isProtected, options)).path;
+}
+
+module.exports = { droppedTable, droppedTablePath, EXTENSIONS, PATH_LIMIT };

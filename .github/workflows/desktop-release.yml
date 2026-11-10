@@ -87,20 +87,12 @@ jobs:
     environment: desktop-release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # No restored caches in the signing job: a cache written by another workflow run would feed
+      # unverified Electron / electron-builder binaries (NSIS, signing helpers) into signed
+      # installers. Everything is downloaded fresh (setup-node v4 caches nothing without `cache:`).
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-      - name: Cache Electron and electron-builder downloads
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~\AppData\Local\electron\Cache
-            ~\AppData\Local\electron-builder\Cache
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-          key: eb-release-${{ runner.os }}-${{ hashFiles('apps/desktop/package-lock.json') }}
       - name: Install desktop dependencies
         working-directory: apps/desktop
         run: npm ci --no-audit --no-fund

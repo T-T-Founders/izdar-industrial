@@ -24,7 +24,7 @@ Create a company and site (example code DEMO_PLANT), export the sample CSV, load
 
 ## Windows/macOS downloads and releases
 
-Permanent downloads: [IZDAR Industrial Releases](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases). Distribution uses this existing public repository; the former `izdar-desktop-releases` target returned 404. Both workflows use their own GitHub token, so a separate publishing PAT is unnecessary.
+Permanent downloads: [IZDAR Industrial Releases](https://github.com/T-T-Founders/izdar-industrial/releases). Distribution uses this existing public repository; the former `izdar-desktop-releases` target returned 404. Both workflows use their own GitHub token, so a separate publishing PAT is unnecessary.
 
 **Desktop Preview Release** can be dispatched on main with a version-matched `vX.Y.Z-preview.N` tag. It builds Windows Setup.exe and universal macOS DMG/ZIP, tests desktop/security and runs npm audit, then publishes an unsigned prerelease with SHA256SUMS.txt and source/build provenance. Preview installers keep automatic updates disabled and do not update the stable feed. Downloads remain available after Actions artifacts expire.
 

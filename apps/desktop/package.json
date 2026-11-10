@@ -68,7 +68,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "kandykbayevtagir-wq",
+        "owner": "T-T-Founders",
         "repo": "izdar-industrial",
         "releaseType": "release"
       }

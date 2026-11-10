@@ -419,10 +419,91 @@ const BLOCK_PLACEHOLDERS = {
   lookup_pick: ["value", "kind", "with_row", "picked", "column", "with_column", "a_value", "b_value", "op"],
   entitlement_coverage: ["value", "kind", "item", "required", "valid", "expired"], expression: ["left", "right", "diff", "op", "value"],
 };
+/**
+ * Why a pack regular expression could backtrack catastrophically, or null. JavaScript cannot interrupt a running
+ * match, so a hostile pattern such as (a+)+$ would hang the import worker on one crafted cell. Conservative subset:
+ * at most 256 characters, no back-references or lookaround, and no repeating quantifier (*, +, {n,} / {n,m}) applied
+ * to a group that itself repeats or alternates. "(kg|t)?" and "^\\d{12}$" are fine; "(a+)+", "(a|aa)*" are not.
+ */
+const REGEX_LIMIT = 256;
+function unsafeRegex(source) {
+  if (source.length > REGEX_LIMIT) return "regular expression longer than " + REGEX_LIMIT + " characters";
+  if (/\\(?:[1-9]|k<)/.test(source)) return "back-references are not allowed";
+  if (/\(\?<?[=!]/.test(source)) return "lookaround is not allowed";
+  const groups = [{ risky: false }];
+  let lastGroup = null, i = 0;
+  // A quantifier at `at` that repeats (more than once); returns [repeats, length] or null.
+  const quantifier = at => {
+    const ch = source[at];
+    if (ch === "*" || ch === "+") return [true, 1];
+    if (ch === "?") return [false, 1];
+    if (ch === "{") {
+      const m = /^\{(\d+)(,(\d*))?\}/.exec(source.slice(at));
+      if (!m) return null;
+      const repeats = m[2] !== undefined && (m[3] === "" || Number(m[3]) > 1) || (m[2] === undefined && Number(m[1]) > 1);
+      return [repeats, m[0].length];
+    }
+    return null;
+  };
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "\\") { i += 2; lastGroup = null; continue; }
+    if (ch === "[") {
+      i++;
+      while (i < source.length && source[i] !== "]") i += source[i] === "\\" ? 2 : 1;
+      i++; lastGroup = null; continue;
+    }
+    if (ch === "(") {
+      groups.push({ risky: false });
+      i++;
+      if (source[i] === "?") { const m = /^\?(?::|<[A-Za-z_][A-Za-z0-9_]*>)/.exec(source.slice(i)); i += m ? m[0].length : 1; }
+      lastGroup = null; continue;
+    }
+    if (ch === ")") {
+      // A risky group directly inside this one (e.g. the inner group of "((a+))+") makes it risky too.
+      if (lastGroup && lastGroup.risky) groups[groups.length - 1].risky = true;
+      lastGroup = groups.length > 1 ? groups.pop() : null;
+      i++; continue;
+    }
+    if (ch === "|") { groups[groups.length - 1].risky = true; i++; lastGroup = null; continue; }
+    const q = quantifier(i);
+    if (q) {
+      const [repeats, length] = q;
+      if (repeats) {
+        if (lastGroup && lastGroup.risky) return "nested repetition (for example (a+)+ or (a|b)*) is not allowed";
+        groups[groups.length - 1].risky = true;
+      }
+      // An inner quantifier (or alternation) makes every enclosing group risky.
+      if (lastGroup && lastGroup.risky) groups[groups.length - 1].risky = true;
+      i += length;
+      if (source[i] === "?") i++; // lazy
+      lastGroup = null; continue;
+    }
+    if (lastGroup && lastGroup.risky) groups[groups.length - 1].risky = true;
+    lastGroup = null; i++;
+  }
+  return null;
+}
+/** Every regular expression of a rule: params.regex (pattern) and the value of each "matches" condition. */
+function ruleRegexes(node, path, out = []) {
+  if (Array.isArray(node)) node.forEach((x, i) => ruleRegexes(x, path + "[" + i + "]", out));
+  else if (node && typeof node === "object") {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "regex" && typeof v === "string") out.push([path + ".regex", v]);
+      else if (k === "value" && node.op === "matches" && typeof v === "string") out.push([path + ".value", v]);
+      else ruleRegexes(v, path + "." + k, out);
+    }
+  }
+  return out;
+}
 function lintPack(pack) {
   const out = [];
   for (const [i, r] of (pack.rules || []).entries()) {
     const path = "$.rules[" + i + "]";
+    for (const [where, source] of ruleRegexes(r.params, path + ".params")) {
+      const problem = unsafeRegex(source);
+      if (problem) out.push({ path: where, message: problem });
+    }
     if (Object.prototype.hasOwnProperty.call(Object.prototype, r.id) || r.id === "__proto__") out.push({ path: path + ".id", message: "reserved name" });
     if (r.block === "range") {
       const resolve = v => (isParamRef(v) ? pack.parameters?.[v.$param]?.default : v);
@@ -444,4 +525,4 @@ function assertValidPack(pack) { const r = validatePack(pack); if (!r.ok) throw 
 /** sha256 of canonical JSON (sorted keys, no whitespace) of the whole pack. */
 const canonicalPackHash = pack => sha256Hex(canonicalJson(pack));
 
-module.exports = { BLOCKS, SEVERITIES, lintPack, validatePack, assertValidPack, validateResolvedParams, canonicalPackHash, PackError, isParamRef };
+module.exports = { BLOCKS, SEVERITIES, lintPack, unsafeRegex, validatePack, assertValidPack, validateResolvedParams, canonicalPackHash, PackError, isParamRef };

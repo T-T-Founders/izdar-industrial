@@ -4,6 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
 const pkg = require("../package.json");
+// The repository that builds the release (set by GitHub Actions); the update feed names the same one.
+const SOURCE_REPOSITORY = process.env.GITHUB_REPOSITORY || `${pkg.build.publish[0].owner}/${pkg.build.publish[0].repo}`;
 
 /**
  * Signature evidence written by the release workflow's verification steps (one JSON per
@@ -71,8 +73,8 @@ function createManifest(directory, tag, sourceSha, mode, evidenceDir = null, { m
   const signatures = mode === "signed" ? signatureEvidence(evidenceDir, artifacts) : [];
   return {
     format: "izdar-desktop-release-v2", tag, version: pkg.version,
-    source_repository: "kandykbayevtagir-wq/izdar-industrial", source_commit: sourceSha,
-    build_run_url: process.env.GITHUB_RUN_ID ? `https://github.com/kandykbayevtagir-wq/izdar-industrial/actions/runs/${process.env.GITHUB_RUN_ID}` : null,
+    source_repository: SOURCE_REPOSITORY, source_commit: sourceSha,
+    build_run_url: process.env.GITHUB_RUN_ID ? `https://github.com/${SOURCE_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : null,
     platform_signatures_verified: signatures.length > 0, signature_evidence: signatures, auto_updates_enabled: mode === "signed",
     channel: mode, artifacts,
     gateway_requires_python: "3.11+",

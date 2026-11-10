@@ -30,7 +30,7 @@ const need = (ok) => { if (!ok) throw invalid(); };
 /**
  * service: { facility(id), listPacks(), getPack(hash), installPack(pack), listDatasets(facilityId), getDataset(id), getDatasetRows(id, rows), previewDataset(...),
  *            addDataset(...), run(...), listRuns(facilityId), getRun(id), replayRun(id), addCorrections(...), exportRunXlsx(id, lang) }
- * deps:    { pick() -> file path | null, droppedPath(candidate) -> checked path, read(path) -> bytes, save(runId, lang, bytes) -> result | null, clock }
+ * deps:    { pick() -> file path | null, droppedPath(candidate) -> checked path or { path, identity }, read(path, files, identity) -> bytes, save(runId, lang, bytes) -> result | null, clock }
  */
 function bindRulesIpc(ipcMain, guarded, service, { pick, droppedPath, read = require("./intake-boundary.cjs").readLocalTable, save, clock = Date.now }) {
   let pending = null, picking = false;
@@ -53,8 +53,11 @@ function bindRulesIpc(ipcMain, guarded, service, { pick, droppedPath, read = req
   });
 
   // A table for a dataset of a pack: pick (or drop) a file, review the suggested mapping, then commit with the token.
-  async function review(facilityId, packHash, datasetId, file) {
-    const bytes = await read(file), filename = path.basename(file);
+  async function review(facilityId, packHash, datasetId, chosen) {
+    // A dropped file carries the identity of the file that was checked (dropped-file.cjs).
+    const file = typeof chosen === "string" ? chosen : chosen.path;
+    const bytes = typeof chosen === "string" ? await read(file) : await read(file, undefined, chosen.identity);
+    const filename = path.basename(file);
     const preview = await service.previewDataset(facilityId, packHash, datasetId, filename, bytes);
     const token = randomUUID();
     pending = { token, facilityId, packHash, datasetId, filename, bytes, expires: clock() + 300000, busy: false };

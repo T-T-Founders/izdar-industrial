@@ -133,7 +133,7 @@ function bindDesktopApi() {
       });
       return selected.canceled ? null : selected.filePaths[0] || null;
     },
-    droppedPath: dropped => require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate)),
+    droppedPath: dropped => require("./dropped-file.cjs").droppedTable(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate)),
     save: async (runId, lang, bytes) => {
       const choice = await dialog.showSaveDialog(mainWindow, {
         title: "IZDAR — Rule check report / Отчёт проверки",
@@ -252,9 +252,9 @@ function bindDesktopApi() {
     return intakeFile(facilityId, selected.filePaths[0]);
   }));
   // The file dialog and a dropped file share one import path: read, review when the layout needs it, import.
-  async function intakeFile(facilityId, file) {
+  async function intakeFile(facilityId, file, identity = null) {
     pending.clear();
-    const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
+    const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file, undefined, identity), expires: Date.now() + 300000 };
     const review = await reviewOf(randomUUID(), entry);
     if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping]) };
     pending.clear(); pending.set(review.token, entry);
@@ -265,8 +265,8 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:importDropped", guarded(async (facilityId, dropped) => {
     localStore._facilityForIntake(facilityId);
     if (picking) return null;
-    const file = await require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate));
-    return intakeFile(facilityId, file);
+    const checked = await require("./dropped-file.cjs").droppedTable(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate));
+    return intakeFile(facilityId, checked.path, checked.identity);
   }));
   const pendingEntry = token => {
     if (typeof token !== "string" || !/^[0-9a-f-]{36}$/.test(token)) throw new Error("intake.invalidMapping");

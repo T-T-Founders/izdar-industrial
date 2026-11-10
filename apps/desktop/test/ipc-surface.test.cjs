@@ -528,8 +528,8 @@ test("source-level guard: the dropped path is checked before the shared import r
   const main = fs.readFileSync(path.join(DESKTOP, "src", "main.cjs"), "utf8");
   const start = main.indexOf('ipcMain.handle("izdar:importDropped"'), handler = main.slice(start, main.indexOf("}));", start));
   assert.ok(start > 0);
-  const check = handler.indexOf("droppedTablePath(dropped,"), read = handler.indexOf("intakeFile(facilityId, file)");
-  assert.ok(check > 0 && read > check, "droppedTablePath must run before intakeFile");
+  const check = handler.indexOf("droppedTable(dropped,"), read = handler.indexOf("intakeFile(facilityId, checked.path, checked.identity)");
+  assert.ok(check > 0 && read > check, "droppedTable must run before intakeFile, which reads only the checked file");
   assert.match(handler, /isDatabasePath\(candidate\) \|\| localStore\.isInsideDataFolder\(candidate\)/);
   // The preload sends only what Electron reports for a dropped File, never a path given by the page.
   const preload = fs.readFileSync(path.join(DESKTOP, "src", "preload.cjs"), "utf8");

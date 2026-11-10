@@ -5,10 +5,13 @@ const { LIMIT_BYTES } = require("./validation.cjs");
 // extended or rewritten while it is read (a logger still writing, a sync client) is refused,
 // never imported in part. Plant files and gateway packages are read through here.
 const same = (a, b) => a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino === b.ino && a.dev === b.dev;
-async function readLocalTable(filename, files = fs) {
+// `expected` ({ dev, ino } from dropped-file.cjs) is the file that was checked: a handle on any other file
+// (swapped in after the check) is refused before a byte is read.
+async function readLocalTable(filename, files = fs, expected = null) {
   const handle = await files.open(filename, "r");
   try {
     const stat = await handle.stat();
+    if (expected && (stat.dev !== expected.dev || stat.ino !== expected.ino)) throw new Error("intake.fileChanged");
     if (!stat.isFile()) throw new Error("Поддерживаются файлы CSV и XLSX");
     if (stat.size > LIMIT_BYTES) throw new Error("Размер файла превышает 2 МиБ");
     const bytes = Buffer.alloc(LIMIT_BYTES + 1);

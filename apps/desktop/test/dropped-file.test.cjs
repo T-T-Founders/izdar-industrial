@@ -6,7 +6,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { droppedTablePath, PATH_LIMIT } = require("../src/dropped-file.cjs");
+const { droppedTable, droppedTablePath, PATH_LIMIT } = require("../src/dropped-file.cjs");
+const { readLocalTable } = require("../src/intake-boundary.cjs");
 const { LIMIT_BYTES } = require("../src/validation.cjs");
 
 function folder(t) {
@@ -75,4 +76,18 @@ test("files inside the application data are refused", async t => {
   await assert.rejects(droppedTablePath(file, isProtected), /CSV или XLSX/);
   // The check applies to where a link leads.
   await assert.rejects(droppedTablePath(link, isProtected), /CSV или XLSX/);
+});
+
+test("a file swapped in after the check is refused by the reader", async t => {
+  const dir = folder(t), file = write(dir, "a.csv", "observation_id\nchecked\n");
+  const checked = await droppedTable(file);
+  assert.equal(checked.path, file);
+  // Unchanged: the checked file is read.
+  assert.equal(String(await readLocalTable(checked.path, undefined, checked.identity)), "observation_id\nchecked\n");
+  // Another process replaces the path between the check and the read (rename over it).
+  const other = write(dir, "other.csv", "observation_id\nswapped\n");
+  fs.renameSync(other, file);
+  await assert.rejects(readLocalTable(checked.path, undefined, checked.identity), /intake\.fileChanged/);
+  // Without an identity (file dialog) the reader keeps its own stability checks only.
+  assert.equal(String(await readLocalTable(file)), "observation_id\nswapped\n");
 });

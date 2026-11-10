@@ -193,6 +193,19 @@ test("expression: total = net + vat in exact decimals with a tolerance; blanks a
 });
 
 // ---- 5. pack meaning ----------------------------------------------------------------------------------------------------
+test("lintPack refuses regular expressions that can backtrack catastrophically; shipped packs pass", () => {
+  const { unsafeRegex } = require("../src/rules/pack-schema.cjs");
+  for (const source of ["(a+)+$", "(a|aa)*", "((ab)+)+", "(\\d+){2,}", "((a+))+", "\\1(a)", "(?=a)b", "x".repeat(257)]) assert.ok(unsafeRegex(source), source);
+  for (const source of ["^\\d{12}$", "(kg|t)?", "^[A-Z]{2}-\\d+$", "(?:ab)+", "^[a+]+$", "\\(a+\\)+"]) assert.equal(unsafeRegex(source), null, source);
+  const pack = loadBuiltinPack("acc-esf-kz-v1");
+  const rule = pack.rules.find(r => typeof r.params?.regex === "string");
+  assert.ok(rule, "a shipped pack uses a pattern rule");
+  const hostile = structuredClone(pack);
+  hostile.rules.find(r => r.id === rule.id).params.regex = "^(\\d+)+$";
+  assert.ok(validatePack(hostile).ok, "structurally valid: installed packs are never re-judged");
+  assert.deepEqual(lintPack(hostile).map(e => e.message), ["nested repetition (for example (a+)+ or (a|b)*) is not allowed"]);
+});
+
 test("lintPack: min above max, unknown placeholders and reserved rule ids are refused at install; shipped packs are clean", () => {
   const def = dataset("d", { n: "number" });
   const bad = pack([def], [{ ...rule("R", "range", "d", { column: "n", min: 10, max: 5 }), message: { ru: "{value} {nope}", kk: "{value}", en: "{value}" } }, rule("constructor", "required", "d", {})]);
