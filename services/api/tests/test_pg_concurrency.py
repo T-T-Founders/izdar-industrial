@@ -720,7 +720,11 @@ def revocation(race: Race, how: str, engineer: dict, admin: dict) -> Future:
     victim = user_id(race.factory, ENGINEER)
     if how == "deactivate":
         return race.send(
-            "revoke", "put", f"/api/v1/admin/users/{victim}/active", admin, json={"active": False}
+            "revoke",
+            "put",
+            f"/api/v1/admin/users/{victim}/active",
+            admin,
+            json={"active": False, "current_password": PASSWORD},
         )
     return race.send(
         "revoke",
@@ -836,7 +840,11 @@ def reset(race, role, header, victim) -> Future:
 
 def deactivate(race, role, header, victim) -> Future:
     return race.send(
-        role, "put", f"/api/v1/admin/users/{victim}/active", header, json={"active": False}
+        role,
+        "put",
+        f"/api/v1/admin/users/{victim}/active",
+        header,
+        json={"active": False, "current_password": PASSWORD},
     )
 
 

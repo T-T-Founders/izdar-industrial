@@ -44,7 +44,14 @@ def main() -> None:
         tenant = Tenant(slug=slug, name=values["IZDAR_BOOTSTRAP_TENANT_NAME"])
         db.add(tenant)
         db.flush()
-        user = User(tenant_id=tenant.id, email=email, password_hash=pw_hash, role="admin")
+        user = User(
+            tenant_id=tenant.id,
+            email=email,
+            password_hash=pw_hash,
+            role="admin",
+            # The password passed through the environment: replace it at first sign-in.
+            must_change_password=True,
+        )
         facility = Facility(tenant_id=tenant.id, code=facility_code, name=facility_code)
         db.add_all([user, facility])
         db.commit()

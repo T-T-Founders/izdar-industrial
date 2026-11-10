@@ -235,10 +235,14 @@ FOREIGN = {
     ],
     ("PUT", "/api/v1/admin/users/{user_id}/active"): [
         lambda c, h, x: c.put(
-            f"/api/v1/admin/users/{x.engineer_a}/active", headers=h, json={"active": False}
+            f"/api/v1/admin/users/{x.engineer_a}/active",
+            headers=h,
+            json={"active": False, "current_password": PASSWORD},
         ),
         lambda c, h, x: c.put(
-            f"/api/v1/admin/users/{x.admin_a}/active", headers=h, json={"active": True}
+            f"/api/v1/admin/users/{x.admin_a}/active",
+            headers=h,
+            json={"active": True, "current_password": PASSWORD},
         ),
     ],
 }
@@ -257,7 +261,12 @@ CREATING = {
     ("POST", "/api/v1/admin/users"): lambda c, h, x: c.post(
         "/api/v1/admin/users",
         headers=h,
-        json={"email": "fresh-b@test.invalid", "password": LONG, "role": "engineer"},
+        json={
+            "email": "fresh-b@test.invalid",
+            "password": LONG,
+            "role": "engineer",
+            "current_password": PASSWORD,
+        },
     ),
     ("POST", "/api/v1/admin/facilities"): lambda c, h, x: c.post(
         "/api/v1/admin/facilities", headers=h, json={"code": "PLANTC", "name": "B's own"}
@@ -269,6 +278,11 @@ SELF = {
     ("GET", "/api/v1/auth/me"): lambda c, h, x: c.get("/api/v1/auth/me", headers=h),
     ("POST", "/api/v1/auth/logout"): lambda c, h, x: c.post(
         "/api/v1/auth/logout?all_sessions=true", headers=h
+    ),
+    ("POST", "/api/v1/auth/password"): lambda c, h, x: c.post(
+        "/api/v1/auth/password",
+        headers=h,
+        json={"current_password": PASSWORD, "new_password": LONG},
     ),
     ("POST", "/api/v1/auth/mfa/setup"): lambda c, h, x: c.post(
         f"{MFA}/setup", headers=h, json={"password": PASSWORD}

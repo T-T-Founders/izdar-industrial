@@ -61,8 +61,8 @@ def locked_actor(db, actor, *, serialize_tenant=False):
 def confirmed_admin(db, actor, request, password, *, serialize_tenant=False):
     """Step-up: the acting admin re-enters their own current password.
 
-    Account creation with the admin role and credential resets are the actions a stolen
-    admin bearer token would use to take over a tenant. Failures are throttled like sign-in
+    Account creation, (de)activation and credential resets are the actions a stolen admin bearer
+    token would use to take over a tenant or keep access after the token expires. Failures are throttled like sign-in
     failures (login_guard.StepUp, taken before any row lock) and answered with a plain 401.
     """
     guard = StepUp(db, actor.id, actor.tenant_id, request)
@@ -82,6 +82,7 @@ def public_user(user):
         "role": user.role,
         "active": user.active,
         "totp_enabled": user.totp_enabled,
+        "must_change_password": user.must_change_password,
     }
 
 
@@ -93,8 +94,9 @@ class UserInput(AdminInput):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=12, max_length=256)
     role: str = Field(pattern="^(admin|engineer|auditor)$")
-    # Required (and checked) only when creating an administrator.
-    current_password: str | None = Field(default=None, min_length=1, max_length=256)
+    # The acting administrator's own password, for every role: an account outlives the
+    # two-hour token, so a stolen token alone must not be able to plant one.
+    current_password: str = Field(min_length=1, max_length=256)
 
 
 class PasswordInput(AdminInput):
@@ -108,6 +110,7 @@ class StepUpInput(AdminInput):
 
 class ActiveInput(AdminInput):
     active: bool
+    current_password: str = Field(min_length=1, max_length=256)
 
 
 class FacilityInput(AdminInput):
@@ -132,12 +135,7 @@ def create_user(
     actor: User = Depends(admin),
     db: Session = Depends(get_db),
 ):
-    if request.role == "admin":
-        if request.current_password is None:
-            raise HTTPException(422, "current_password is required to create an administrator")
-        actor = confirmed_admin(db, actor, req, request.current_password)
-    else:
-        actor = locked_actor(db, actor)
+    actor = confirmed_admin(db, actor, req, request.current_password)
     email = request.email.strip().lower()
     if not re.fullmatch(r"[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+", email):
         raise HTTPException(422, "Invalid account email")
@@ -146,6 +144,8 @@ def create_user(
         email=email,
         role=request.role,
         password_hash=hash_password(request.password),
+        # The administrator chose this password: the holder replaces it at first sign-in.
+        must_change_password=True,
     )
     db.add(user)
     try:
@@ -194,6 +194,7 @@ def reset_password(
     actor = confirmed_admin(db, actor, req, request.current_password, serialize_tenant=True)
     user = scoped_user(db, actor, user_id)
     user.password_hash = hash_password(request.password)
+    user.must_change_password = True
     revoke_sessions(db, user)
     audit(db, actor, "user.password_reset", "user", user.id)
     commit(db)
@@ -224,10 +225,15 @@ def admin_reset_mfa(
 
 @router.put("/users/{user_id}/active")
 def set_active(
-    user_id: str, request: ActiveInput, actor: User = Depends(admin), db: Session = Depends(get_db)
+    user_id: str,
+    request: ActiveInput,
+    req: Request,
+    actor: User = Depends(admin),
+    db: Session = Depends(get_db),
 ):
+    # Step-up: a stolen token must not lock every other administrator out (or revive an account).
     # Two admins must not simultaneously deactivate each other and strand a tenant.
-    actor = locked_actor(db, actor, serialize_tenant=True)
+    actor = confirmed_admin(db, actor, req, request.current_password, serialize_tenant=True)
     if user_id == actor.id and not request.active:
         raise HTTPException(422, "An administrator cannot deactivate their own account")
     user = scoped_user(db, actor, user_id)

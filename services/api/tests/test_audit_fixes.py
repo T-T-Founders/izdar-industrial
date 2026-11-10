@@ -165,7 +165,12 @@ def test_engine_refuses_non_postgresql_unless_test_opt_in(monkeypatch, tmp_path)
 def test_email_conflict_is_tenant_scoped_and_message_is_generic(workspace):
     client, _, _, _ = workspace
     header = auth(client, ADMIN_B)
-    body = {"email": "engineer-a@test.invalid", "role": "engineer", "password": PASSWORD}
+    body = {
+        "email": "engineer-a@test.invalid",
+        "role": "engineer",
+        "password": PASSWORD,
+        "current_password": PASSWORD,
+    }
     # An account in tenant A no longer blocks (or is revealed to) tenant B's admin.
     created = client.post("/api/v1/admin/users", headers=header, json=body)
     assert created.status_code == 201

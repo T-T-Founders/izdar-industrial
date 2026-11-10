@@ -45,7 +45,12 @@ ATTEMPTS = {
     "create_user": lambda c, h, t: c.post(
         "/api/v1/admin/users",
         headers=h,
-        json={"email": "new@test.invalid", "password": LONG_PASSWORD, "role": "auditor"},
+        json={
+            "email": "new@test.invalid",
+            "password": LONG_PASSWORD,
+            "role": "auditor",
+            "current_password": PASSWORD,
+        },
     ),
     "reset_password": lambda c, h, t: c.post(
         f"/api/v1/admin/users/{t}/password",
@@ -59,7 +64,9 @@ ATTEMPTS = {
         "/api/v1/admin/facilities", headers=h, json={"code": "LATE", "name": "Late plant"}
     ),
     "set_active": lambda c, h, t: c.put(
-        f"/api/v1/admin/users/{t}/active", headers=h, json={"active": False}
+        f"/api/v1/admin/users/{t}/active",
+        headers=h,
+        json={"active": False, "current_password": PASSWORD},
     ),
 }
 

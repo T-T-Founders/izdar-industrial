@@ -95,7 +95,7 @@ def test_email_with_control_characters_cannot_forge_a_scoped_key(shared):  # noq
 
 
 def test_mfa_failures_count_against_the_account_organization(shared, monkeypatch):  # noqa: F811
-    from app.login_guard import identifier_hash
+    from app.login_guard import identifier_hash, mfa_subject
     from app.mfa import encrypt_totp_secret, generate_totp_secret
     from app.models import Tenant, User
 
@@ -112,7 +112,9 @@ def test_mfa_failures_count_against_the_account_organization(shared, monkeypatch
     assert bad.status_code == 401
     with factory() as db:
         stored = set(db.scalars(select(LoginAttempt.subject_hash)))
-    assert stored == {identifier_hash(throttle_key(SHARED, "site-b"))}
+    # The sign-in counter and the per-account second-factor ceiling, both of site-b's account.
+    key = throttle_key(SHARED, "site-b")
+    assert stored == {identifier_hash(key), mfa_subject(key)}
 
 
 def test_bare_and_organization_spellings_of_one_account_share_a_counter(shared, monkeypatch):  # noqa: F811

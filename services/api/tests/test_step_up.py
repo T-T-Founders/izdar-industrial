@@ -130,9 +130,36 @@ def test_creating_an_administrator_needs_the_current_password(workspace):
     created = admin_users(client, admin, **body, current_password=PASSWORD)
     assert created.status_code == 201 and created.json()["role"] == "admin"
     assert "current_password" not in created.text
-    # Other roles are unchanged: no step-up.
-    engineer = {"email": "new-engineer@test.invalid", "password": LONG, "role": "engineer"}
-    assert admin_users(client, admin, **engineer).status_code == 201
+
+
+@pytest.mark.parametrize("role", ["engineer", "auditor"])
+def test_creating_any_account_needs_the_current_password(workspace, role):
+    # An engineer or auditor account outlives a stolen two-hour token just as an admin would.
+    client, factory, _, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    body = {"email": f"new-{role}@test.invalid", "password": LONG, "role": role}
+    assert admin_users(client, admin, **body).status_code == 422
+    assert admin_users(client, admin, **body, current_password="wrong").status_code == 401
+    with factory() as db:
+        assert db.scalar(select(User.id).where(User.email == body["email"])) is None
+    created = admin_users(client, admin, **body, current_password=PASSWORD)
+    assert created.status_code == 201 and created.json()["must_change_password"] is True
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_activation_changes_need_the_current_password(workspace, active):
+    client, factory, _, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    with factory() as db:
+        target = db.scalar(select(User.id).where(User.email == "engineer-a@test.invalid"))
+    route = f"/api/v1/admin/users/{target}/active"
+    assert client.put(route, headers=admin, json={"active": active}).status_code == 422
+    wrong = client.put(route, headers=admin, json={"active": active, "current_password": "no"})
+    assert wrong.status_code == 401
+    with factory() as db:
+        assert db.scalar(select(User.active).where(User.id == target)) is True
+    done = client.put(route, headers=admin, json={"active": active, "current_password": PASSWORD})
+    assert done.status_code == 200 and done.json()["active"] is active
 
 
 def test_credential_resets_need_the_current_password(workspace):

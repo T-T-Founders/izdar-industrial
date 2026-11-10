@@ -4,7 +4,7 @@ import asyncio
 
 import pytest
 
-from app.body_limit import MULTIPART_OVERHEAD, UploadSizeLimitMiddleware
+from app.body_limit import DEFAULT_BODY_BYTES, MULTIPART_OVERHEAD, UploadSizeLimitMiddleware
 from app.validation import MAX_BYTES
 from test_integrity_state import post_rows
 from test_persistence import auth
@@ -72,12 +72,44 @@ def test_a_bad_or_oversized_declared_length_is_refused_unread(declared):
     assert status == 413 and consumed["requests"] == 0
 
 
-def test_bodies_within_the_limit_and_other_routes_pass_through():
+def test_bodies_within_the_limit_pass_through():
     chunks = [b"x" * CHUNK for _ in range(4)]
     assert drive({"transfer-encoding": "chunked"}, chunks)[0] == 200
-    big = [b"x" * CHUNK for _ in range((LIMIT // CHUNK) + 3)]
-    status, consumed = drive({"transfer-encoding": "chunked"}, big, path="/api/v1/auth/login")
-    assert status == 200 and consumed["finished"]  # only upload routes are bounded here
+    small = [b"x" * 1024 for _ in range(8)]
+    status, consumed = drive({"transfer-encoding": "chunked"}, small, path="/api/v1/auth/login")
+    assert status == 200 and consumed["finished"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/v1/auth/login", "/api/v1/auth/mfa/verify", "/api/v1/admin/users", "/x"]
+)
+def test_json_routes_are_bounded_before_any_handler(path):
+    # Sign-in, MFA, administration and unknown routes read at most DEFAULT_BODY_BYTES.
+    big = [b"x" * CHUNK for _ in range(40)]
+    status, consumed = drive({"transfer-encoding": "chunked"}, big, path=path)
+    assert status == 413 and not consumed["finished"]
+    assert consumed["bytes"] <= DEFAULT_BODY_BYTES
+    status, consumed = drive({"content-length": str(DEFAULT_BODY_BYTES + 1)}, [b"x"], path=path)
+    assert status == 413 and consumed["requests"] == 0
+
+
+def test_telemetry_is_bounded_at_the_package_limit():
+    path = "/api/v1/imports/telemetry"
+    status, _ = drive({"content-length": str(MAX_BYTES + 1)}, [b"x"], path=path)
+    assert status == 413
+    ok = [b"x" * CHUNK for _ in range(MAX_BYTES // CHUNK)]
+    assert drive({"transfer-encoding": "chunked"}, ok, path=path)[0] == 200
+
+
+def test_oversized_sign_in_through_the_application_is_refused(workspace):
+    client, *_ = workspace
+    response = client.post(
+        "/api/v1/auth/login",
+        headers={"Content-Type": "application/json"},
+        content=b'{"email": "' + b"a" * (DEFAULT_BODY_BYTES + 10) + b'"}',
+    )
+    assert response.status_code == 413
+    assert response.json() == {"detail": "Request body is too large"}
 
 
 def test_chunked_upload_through_the_application_is_refused(workspace):

@@ -5,10 +5,11 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
+from typing import cast
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -55,9 +56,16 @@ def new_session(db: Session, user: User) -> tuple[str, datetime]:
     return raw_token, expires
 
 
+# What a session whose password was chosen by someone else may still do.
+PASSWORD_CHANGE_ROUTES = frozenset(
+    {"/api/v1/auth/me", "/api/v1/auth/logout", "/api/v1/auth/password"}
+)
+
+
 def auth_user(
     credential: HTTPAuthorizationCredentials | None = Depends(BEARER),
     db: Session = Depends(get_db),
+    request: Request = cast(Request, None),  # FastAPI injects the request by its annotation
 ) -> User:
     if credential is None or credential.scheme.lower() != "bearer":
         raise HTTPException(
@@ -83,6 +91,11 @@ def auth_user(
     )
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    path = request.url.path if request is not None else None
+    if user.must_change_password and path not in PASSWORD_CHANGE_ROUTES:
+        # The administrator who set this password knows it: nothing the account does is
+        # attributable to its holder until they choose their own.
+        raise HTTPException(status_code=403, detail="Password change required")
     db.info["authenticated_token_hash"] = session.token_hash
     return user
 

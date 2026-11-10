@@ -190,7 +190,12 @@ CASES = {
         lambda c, h, x: c.post(
             "/api/v1/admin/users",
             headers=h,
-            json={"email": "late@test.invalid", "password": LONG, "role": "engineer"},
+            json={
+                "email": "late@test.invalid",
+                "password": LONG,
+                "role": "engineer",
+                "current_password": PASSWORD,
+            },
         ),
     ),
     "reset_password": (
@@ -218,7 +223,9 @@ CASES = {
         ("revoked", "deactivated", "demoted"),
         lambda c, f, s: {"target": user_id(f, ENGINEER)},
         lambda c, h, x: c.put(
-            f"/api/v1/admin/users/{x['target']}/active", headers=h, json={"active": False}
+            f"/api/v1/admin/users/{x['target']}/active",
+            headers=h,
+            json={"active": False, "current_password": PASSWORD},
         ),
     ),
     "create_facility": (

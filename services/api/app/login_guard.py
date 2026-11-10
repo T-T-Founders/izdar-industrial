@@ -30,12 +30,18 @@ FAILURES_ALLOWED_IP = 20
 FAILURES_ALLOWED_IP_HARD = 100
 DISTRIBUTED_SPRAY_THRESHOLD = 15
 WINDOW = timedelta(minutes=15)
+# Second-factor failures per account across ALL addresses. Only someone who already holds the
+# password can produce them, so a hard lock is safe (no anti-lockout exception as for passwords);
+# the long window is what bounds a guesser rotating through many IPv4 or IPv6 /64 addresses.
+MFA_FAILURES_ACCOUNT = 20
+MFA_ACCOUNT_WINDOW = timedelta(hours=24)
 
 ENV_FAILURES_ACCOUNT_IP = "IZDAR_LOGIN_FAILURES_ACCOUNT_IP"
 ENV_FAILURES_IP = "IZDAR_LOGIN_FAILURES_IP"
 ENV_FAILURES_IP_HARD = "IZDAR_LOGIN_FAILURES_IP_HARD"
 ENV_SPRAY_THRESHOLD = "IZDAR_LOGIN_SPRAY_THRESHOLD"
 ENV_WINDOW_MINUTES = "IZDAR_LOGIN_WINDOW_MINUTES"
+ENV_MFA_FAILURES_ACCOUNT = "IZDAR_MFA_FAILURES_ACCOUNT"
 
 
 def _env_positive_int(name: str, default: int) -> int:
@@ -70,6 +76,10 @@ def spray_threshold() -> int:
     return _env_positive_int(ENV_SPRAY_THRESHOLD, DISTRIBUTED_SPRAY_THRESHOLD)
 
 
+def mfa_account_limit() -> int:
+    return _env_positive_int(ENV_MFA_FAILURES_ACCOUNT, MFA_FAILURES_ACCOUNT)
+
+
 def window() -> timedelta:
     return timedelta(
         minutes=_env_positive_int(ENV_WINDOW_MINUTES, int(WINDOW.total_seconds() // 60))
@@ -78,7 +88,14 @@ def window() -> timedelta:
 
 def validate_login_limit_config() -> None:
     """Fail fast at startup on malformed throttling settings."""
-    for read in (account_ip_limit, ip_limit, ip_hard_limit, spray_threshold, window):
+    for read in (
+        account_ip_limit,
+        ip_limit,
+        ip_hard_limit,
+        spray_threshold,
+        window,
+        mfa_account_limit,
+    ):
         read()
 
 
@@ -317,9 +334,57 @@ def ip_throttle_retry_after(db: Session, client_ip: str) -> int | None:
     return None
 
 
+def mfa_subject(email: str) -> str:
+    """Pseudonym of an account's second-factor failures, apart from its password failures.
+
+    Wrong passwords can come from anyone; counting them here would let a stranger lock the
+    owner's second factor. Second-factor failures need the password, so they get their own key.
+    """
+    return identifier_hash(f"mfa\x00{email}")
+
+
 def enforce_mfa_limit(db: Session, email: str, client_ip: str = "127.0.0.1") -> str:
-    """Enforce brute-force rate limits on second-factor challenge verifications."""
-    return enforce_login_limit(db, email, client_ip)
+    """Brute-force limits on second-factor verification.
+
+    The sign-in limits per account+IP and per IP, plus a ceiling per account across every
+    address (default 20 failures / 24 h): without it an attacker holding the password could
+    request fresh challenges from many addresses and keep guessing six-digit codes.
+    """
+    subject = enforce_login_limit(db, email, client_ip)
+    account = mfa_subject(email)
+    _pg_serialize_digests(db, [account])
+    limit = mfa_account_limit()
+    failures = db.scalars(
+        select(LoginAttempt)
+        .where(
+            LoginAttempt.subject_hash == account,
+            LoginAttempt.attempted_at >= datetime.now(timezone.utc) - MFA_ACCOUNT_WINDOW,
+        )
+        .order_by(LoginAttempt.attempted_at)
+        .limit(limit)
+    ).all()
+    if len(failures) >= limit:
+        first = failures[0].attempted_at
+        if first.tzinfo is None:
+            first = first.replace(tzinfo=timezone.utc)
+        remaining = int((first + MFA_ACCOUNT_WINDOW - datetime.now(timezone.utc)).total_seconds())
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed verification codes for this account. Try again later.",
+            headers={"Retry-After": str(max(1, remaining + 1))},
+        )
+    return subject
+
+
+def register_mfa_failure(db: Session, subject: str, client_ip: str, email: str) -> None:
+    """Count a wrong second-factor code: the sign-in counters plus the per-account MFA ceiling.
+
+    The extra row carries no IP pseudonyms, so it never spends the per-IP budgets twice. It is
+    not cleared by a later success: the ceiling must outlive the owner signing in meanwhile.
+    """
+    register_login_failure(db, subject, client_ip=client_ip, email=email, commit=False)
+    db.add(LoginAttempt(subject_hash=mfa_subject(email)))
+    db.flush()
 
 
 def register_login_failure(

@@ -138,6 +138,9 @@ def migrated_postgresql():
 def allow_sqlite_for_tests(monkeypatch):
     # engine() refuses non-PostgreSQL URLs unless this opt-in is set (tests only).
     monkeypatch.setenv("IZDAR_ALLOW_SQLITE_TESTS", "1")
+    # The suites connect as the schema owner that ran the migrations (app/db_role.py);
+    # test_runtime_role.py exercises the API as a non-owner izdar_app member.
+    monkeypatch.setenv("IZDAR_ALLOW_OWNER_DB_ROLE", "1")
 
 
 @pytest.fixture(autouse=True)

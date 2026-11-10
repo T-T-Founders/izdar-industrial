@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     event,
+    false,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -72,6 +73,11 @@ class User(Base):
     recovery_codes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
     pending_totp_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
     pending_recovery_codes_json: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Set when someone other than the account holder chose the password (account creation,
+    # administrator reset, bootstrap): the session may then only change it (main.change_password).
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -224,6 +230,8 @@ class AuditEvent(Base):
         UniqueConstraint("tenant_id", "sequence", name="uq_audit_tenant_sequence"),
         CheckConstraint("sequence >= 1", name="ck_audit_sequence_positive"),
         Index("ix_audit_events_tenant_subject", "tenant_id", "subject_id"),
+        # Per-account rate limit of audited exports (main.export_rate_limit).
+        Index("ix_audit_events_actor_action_time", "actor_user_id", "action", "happened_at"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)

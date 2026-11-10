@@ -103,7 +103,7 @@ WAL-aware restore, limits and remaining methodology requirements.
 
 ### Database write-once controls
 
-Alembic migration `20261014_0004` installs PostgreSQL `BEFORE UPDATE OR DELETE` guards on **both** `row_remediations` and `audit_events`. Application roles must not own or disable these triggers; the CI migration test checks their presence. SQLite offline remediation events are likewise protected against update/delete through local triggers. Append-only rows remain vulnerable to privileged database replacement or trigger disabling, so verification is explicitly tamper-evident rather than independently signed nonrepudiation.
+Alembic migration `20261014_0004` installs PostgreSQL `BEFORE UPDATE OR DELETE` guards on **both** `row_remediations` and `audit_events`. Application roles must not own or disable these triggers; the CI migration test checks their presence. Since revision `20261110_0013` this is enforced: migrations run as the schema owner and create the `izdar_app` group role with only the row privileges the API needs (no TRUNCATE, no UPDATE/DELETE on the append-only tables); the API must log in as a member of `izdar_app` and refuses to start as a superuser or as a member of the table owner (`IZDAR_ALLOW_OWNER_DB_ROLE=1` exists for local development and tests only). `test_runtime_role.py` runs the whole API as such a role and shows it cannot disable, drop or bypass the triggers. SQLite offline remediation events are likewise protected against update/delete through local triggers. Append-only rows remain vulnerable to privileged database replacement or trigger disabling, so verification is explicitly tamper-evident rather than independently signed nonrepudiation.
 
 ### Desktop facility settings are not evidence records
 

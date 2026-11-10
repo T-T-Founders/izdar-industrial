@@ -97,10 +97,20 @@ Behavior behind NAT (one egress address for a whole plant):
 - A **hard per-IP ceiling** (100 failures in 15 minutes) blocks every sign-in from
   that address, correct or not, so spraying many accounts from one address stays
   bounded. Raise it only for very large sites behind one NAT address.
+- A **per-account second-factor ceiling** (20 wrong codes in 24 hours, from any
+  addresses) answers 429 to every MFA verification of that account, correct code
+  or not, until the oldest failure is 24 hours old. Without it, someone holding the
+  password could request fresh challenges from many IPv4 addresses or IPv6 /64s and
+  keep guessing six-digit codes. Only wrong *codes* count (they need the password),
+  so strangers typing wrong passwords cannot lock an owner's second factor. A
+  success does not reset it. If it trips for a real user, treat the password as
+  compromised and reset it.
 - Thresholds are configurable (positive integers; invalid values stop startup):
   `IZDAR_LOGIN_FAILURES_ACCOUNT_IP` (default 5), `IZDAR_LOGIN_FAILURES_IP` (20),
   `IZDAR_LOGIN_FAILURES_IP_HARD` (100, not lower than the soft limit),
-  `IZDAR_LOGIN_SPRAY_THRESHOLD` (15) and `IZDAR_LOGIN_WINDOW_MINUTES` (15).
+  `IZDAR_LOGIN_SPRAY_THRESHOLD` (15), `IZDAR_LOGIN_WINDOW_MINUTES` (15) and
+  `IZDAR_MFA_FAILURES_ACCOUNT` (20 per 24 hours). Keep the `izdar-auth-prune`
+  job's retention at one day or more, or the 24-hour ceiling shrinks with it.
 MFA failure budgets survive challenge replacement. This is application throttling,
 not a certified WAF or unlimited distributed-attack defense. Trusted proxies must
 be explicitly configured with controlled IPs/CIDRs and sanitize/append forwarding
@@ -109,12 +119,21 @@ resolution, so request.client is the transport peer. Do not run two independent
 forwarded-header trust layers. HSTS is HTTPS-only; protect operator secret handling
 and keep the API inaccessible over public plaintext HTTP.
 
-Upload size: the API answers 413 to `POST /api/v1/imports` and `/api/v1/validate`
-whose declared `Content-Length` exceeds the 2 MiB file limit plus 64 KiB multipart
-overhead, before the body is parsed. A chunked request without `Content-Length` is
-not bounded by the application, so the reverse proxy must enforce a limit too, for
-example nginx `client_max_body_size 2100k;` (Caddy: `request_body { max_size 2100KB }`)
-on the API location.
+Request size: every route is bounded by the application before any handler,
+parser or authentication runs: file uploads (`POST /api/v1/imports`,
+`/api/v1/validate`) at the 2 MiB file limit plus 64 KiB multipart overhead, the
+telemetry package at 2 MiB, and every other route (sign-in, MFA, corrections,
+limits, administration) at 64 KiB. A declared `Content-Length` above the limit is
+refused unread; a chunked or lying body is cut off as soon as it crosses it (413).
+The telemetry route also authenticates before reading its body and parses it off
+the event loop. A reverse-proxy limit is still recommended as an outer layer, for
+example nginx `client_max_body_size 2100k;` (Caddy: `request_body { max_size 2100KB }`).
+
+Exports: each evidence or PEK export appends an audit event, so an account may
+make at most 120 per hour (`IZDAR_EXPORTS_PER_HOUR`); more are answered 429 with
+`Retry-After` and append nothing. `GET /audit/integrity` recomputes the whole
+tenant chain every time (no cached verdict) and runs once at a time per tenant; a
+concurrent call gets 429 with `Retry-After: 5`.
 
 Swagger UI, ReDoc and `/openapi.json` are disabled unless `IZDAR_ENABLE_DOCS=1`
 (development only; never enable on an internet-reachable deployment).
@@ -130,7 +149,8 @@ implied by technical acceptance.
 ## Confirming sensitive actions (step-up)
 
 Re-entering a password or code with a session is throttled exactly like sign-in:
-`POST /auth/mfa/setup`, `/auth/mfa/disable`, `/auth/mfa/recovery-codes` and the
+`POST /auth/mfa/setup`, `/auth/mfa/enable` (wrong confirmation codes),
+`/auth/mfa/disable`, `/auth/mfa/recovery-codes`, `/auth/password` and the
 admin actions below count wrong passwords **and wrong codes** per account+IP (5 in
 15 minutes, then 429 even for the correct secret), per IP (shared with sign-in) and
 across addresses for the account (spray guard: 15 failures, then 429 for any
@@ -139,11 +159,30 @@ email-based sign-in key, so a stolen bearer token cannot guess the owner's passw
 or TOTP code without limit and cannot lock the owner's sign-in.
 
 Admin step-up: the acting administrator must send their own current password as
-`current_password` for `POST /admin/users/{id}/password`,
-`POST /admin/users/{id}/mfa/reset` (now has a JSON body) and
-`POST /admin/users` **when `role` is `admin`** (other roles are unchanged).
+`current_password` for `POST /admin/users` (**every role**: an engineer or auditor
+account outlives a stolen two-hour token just like an administrator would),
+`PUT /admin/users/{id}/active` (activation and deactivation),
+`POST /admin/users/{id}/password` and `POST /admin/users/{id}/mfa/reset`.
 A missing field is 422, a wrong value is 401 (counted by the throttle). The field
-is never stored or logged.
+is never stored or logged. `POST /admin/facilities` needs no step-up: an empty
+facility gives a stolen token nothing it could not already do by importing.
+
+## Own password and first sign-in
+
+`POST /api/v1/auth/password` with `{"current_password", "new_password"}` (12-256
+characters, different from the current one) lets the account holder change their
+password. Wrong current passwords are throttled like every step-up. Every other
+session and pending MFA challenge of the account ends; the calling session stays.
+The audit log records `auth.password_changed`.
+
+A password chosen by someone else - account creation, an administrator reset, the
+bootstrap CLI - sets `must_change_password`. Sign-in still succeeds and reports
+`"must_change_password": true` in `user`, but until the holder changes it the
+session may only call `/auth/me`, `/auth/logout` and `/auth/password`; anything
+else answers 403 `Password change required`. Administrators therefore never keep
+working knowledge of a colleague's password, and actions in the audit log are
+attributable to the holder. The Web client shows the change form right after
+sign-in.
 
 ## Stored data guarantees and their limit
 

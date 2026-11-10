@@ -29,7 +29,7 @@ These values are **examples**; generate your own strong private secrets.
 
 ```bash
 export IZDAR_DB_PASSWORD="replace-with-a-private-password"
-export IZDAR_DATABASE_URL="postgresql+psycopg://izdar:replace-with-a-private-password@localhost:5432/izdar"
+export IZDAR_DB_RUNTIME_PASSWORD="replace-with-another-private-password"
 export IZDAR_LOGIN_HMAC_SECRET="replace-with-a-secret-of-at-least-32-characters"
 export IZDAR_MFA_ENCRYPTION_KEY="replace-with-an-independent-key-of-at-least-32-characters"
 docker compose up -d postgres
@@ -37,9 +37,24 @@ python -m venv .venv
 source .venv/bin/activate
 pip install --require-hashes -r services/api/requirements-dev.lock
 export PYTHONPATH=services/api
-alembic -c services/api/alembic.ini upgrade head
+# Migrations run as the owner (izdar) ...
+IZDAR_DATABASE_URL="postgresql+psycopg://izdar:$IZDAR_DB_PASSWORD@localhost:5432/izdar" \
+  alembic -c services/api/alembic.ini upgrade head
+# ... the API as izdar_runtime, a member of izdar_app that does not own the tables.
+export IZDAR_DATABASE_URL="postgresql+psycopg://izdar_runtime:$IZDAR_DB_RUNTIME_PASSWORD@localhost:5432/izdar"
 uvicorn app.main:app --reload
 ```
+
+**Database roles.** The append-only triggers bind only roles that do not own the
+tables, so the API refuses to start as a superuser or table owner. Revision
+`20261110_0013` creates the group role `izdar_app` (NOLOGIN) and grants it what the
+API needs in the migrated schema. `compose.yaml` creates the login role
+`izdar_runtime` in `izdar_app` on a fresh volume (`ops/postgres/10-runtime-role.sh`).
+For an existing database, run once as a privileged role:
+`CREATE ROLE izdar_runtime LOGIN PASSWORD '...' IN ROLE izdar_app;` (after the
+migration, or create `izdar_app NOLOGIN` first if the migrating role lacks
+CREATEROLE). Set `IZDAR_ALLOW_OWNER_DB_ROLE=1` only for throwaway local databases;
+the test suite sets it because it migrates and serves from one role.
 
 Never commit secrets, customer observations or production certificates.
 Configure `IZDAR_TRUSTED_PROXIES` and forwarded-header handling for an

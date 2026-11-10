@@ -10,7 +10,8 @@ import json
 import os
 import re
 import secrets
-from contextlib import asynccontextmanager
+import threading
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 
 from fastapi import (
@@ -29,13 +30,15 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ConfigDict, ValidationError, field_validator
-from sqlalchemy import Select, delete, func, select, true
+from sqlalchemy import Select, delete, func, select, text, true
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session, load_only
 
 from .administration import router as administration_router
+from .db_role import validate_runtime_role
 from .database import RETRY_AFTER_SECONDS, get_db, is_contention, validate_pool_config
 from .login_guard import (
     check_distributed_spray,
@@ -45,6 +48,7 @@ from .login_guard import (
     StepUp,
     ip_throttle_retry_after,
     register_login_failure,
+    register_mfa_failure,
     resolve_client_ip,
     throttle_key,
     validate_login_limit_config,
@@ -106,6 +110,7 @@ from .models import (
 from .security import (
     BEARER,
     auth_user,
+    hash_password,
     new_session,
     permitted_roles,
     token_digest,
@@ -130,6 +135,7 @@ def _startup_checks() -> None:
     validate_trusted_proxies_config()
     validate_login_limit_config()
     validate_pool_config()
+    validate_runtime_role()
 
 
 @asynccontextmanager
@@ -257,6 +263,12 @@ class MfaDisableInput(BaseModel):
     code: str = Field(min_length=6, max_length=64)
 
 
+class PasswordChangeInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
+
+
 class MfaRecoveryInput(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     password: str = Field(min_length=1, max_length=256)
@@ -311,6 +323,7 @@ def user_payload(user: User) -> dict:
         "email": user.email,
         "role": user.role,
         "totp_enabled": user.totp_enabled,
+        "must_change_password": user.must_change_password,
     }
 
 
@@ -684,7 +697,7 @@ def verify_mfa(payload: MfaVerifyInput, req: Request, db: Session = Depends(get_
             method = "recovery_code"
 
     if not verified:
-        register_login_failure(db, subject, client_ip=client_ip, email=key, commit=False)
+        register_mfa_failure(db, subject, client_ip, key)
         if challenge.attempts >= 3:
             db.delete(challenge)
         db.commit()
@@ -777,9 +790,12 @@ def setup_mfa(
 @app.post("/api/v1/auth/mfa/enable", tags=["auth"])
 def enable_mfa(
     payload: MfaCodeInput,
+    req: Request,
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    # Wrong confirmation codes are throttled like every other step-up (advisory locks first).
+    step_up = StepUp(db, user.id, user.tenant_id, req)
     u = locked_auth_user(db, user)
     if u is None or not u.pending_totp_secret_enc or not u.pending_recovery_codes_json:
         raise HTTPException(status_code=400, detail="MFA setup has not been initiated")
@@ -792,8 +808,10 @@ def enable_mfa(
 
     is_valid, step = verify_totp_code(secret, payload.code)
     if not is_valid or step is None:
+        step_up.failed()
         raise HTTPException(status_code=401, detail="Invalid verification code")
 
+    step_up.succeeded()
     u.totp_enabled = True
     u.totp_secret_enc = u.pending_totp_secret_enc
     u.totp_key_version = pending_version
@@ -919,6 +937,49 @@ def regenerate_recovery_codes(
 @app.get("/api/v1/auth/me", tags=["auth"])
 def whoami(user: User = Depends(auth_user)) -> dict:
     return user_payload(user)
+
+
+@app.post("/api/v1/auth/password", tags=["auth"])
+def change_password(
+    payload: PasswordChangeInput,
+    req: Request,
+    credential: HTTPAuthorizationCredentials = Depends(BEARER),
+    user: User = Depends(auth_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """The account holder replaces their own password (required after creation or a reset).
+
+    Needs the current password (throttled like every step-up). Every other session and pending
+    MFA challenge of the account ends; this session stays signed in.
+    """
+    step_up = StepUp(db, user.id, user.tenant_id, req)
+    u = locked_auth_user(db, user)
+    if not verify_password(u.password_hash, payload.current_password):
+        step_up.failed()
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    step_up.succeeded()
+    if verify_password(u.password_hash, payload.new_password):
+        raise HTTPException(status_code=422, detail="The new password must differ from the old one")
+    try:
+        u.password_hash = hash_password(payload.new_password)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    u.must_change_password = False
+    db.execute(
+        delete(SessionToken).where(
+            SessionToken.user_id == u.id,
+            SessionToken.tenant_id == u.tenant_id,
+            SessionToken.token_hash != token_digest(credential.credentials),
+        )
+    )
+    db.execute(
+        delete(MfaChallenge).where(
+            MfaChallenge.user_id == u.id, MfaChallenge.tenant_id == u.tenant_id
+        )
+    )
+    store_audit(db, u, "auth.password_changed", "user", u.id)
+    db.commit()
+    return {"success": True, "user": user_payload(u)}
 
 
 @app.post("/api/v1/auth/logout", tags=["auth"])
@@ -1326,6 +1387,12 @@ class TelemetryInput(BaseModel):
 
 
 async def bounded_telemetry(request: Request) -> TelemetryInput:
+    """Read at most 2 MiB, then parse in the worker pool.
+
+    The route declares the authenticating dependency first, so an anonymous request is refused
+    before its body is read; parsing 2 MiB of JSON numbers takes a noticeable fraction of a second,
+    which on the event loop would stall every other request.
+    """
     if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
         raise HTTPException(status_code=415, detail="Telemetry requires application/json")
     raw = bytearray()
@@ -1333,6 +1400,10 @@ async def bounded_telemetry(request: Request) -> TelemetryInput:
         if len(raw) + len(chunk) > MAX_BYTES:
             raise HTTPException(status_code=413, detail="Telemetry exceeds 2 MiB")
         raw.extend(chunk)
+    return await run_in_threadpool(parse_telemetry, bytes(raw))
+
+
+def parse_telemetry(raw: bytes) -> TelemetryInput:
     try:
 
         def exact_float(literal: str) -> float:
@@ -1377,8 +1448,10 @@ async def bounded_telemetry(request: Request) -> TelemetryInput:
 )
 def create_telemetry_import(
     response: Response,
-    request: TelemetryInput = Depends(bounded_telemetry),
+    # Order matters: FastAPI resolves dependencies in declaration order, so the caller is
+    # authenticated and authorized before the request body is read or parsed.
     user: User = Depends(permitted_roles("admin", "engineer")),
+    request: TelemetryInput = Depends(bounded_telemetry),
     db: Session = Depends(get_db),
 ) -> dict:
     # Serialize batches at the facility boundary; the unique constraint is the
@@ -1779,6 +1852,42 @@ def list_audit(
     }
 
 
+# One tenant-wide audit verification at a time per tenant (in-process fallback for SQLite).
+_AUDIT_VERIFY_LOCKS: dict[str, threading.Lock] = {}
+_AUDIT_VERIFY_GUARD = threading.Lock()
+
+
+@contextmanager
+def audit_verification_slot(db: Session, tenant_id: str):
+    """Refuse (429) a tenant-wide verification while another one for the tenant is running.
+
+    The walk reads the whole audit log and every import, so its cost grows with the tenant; one
+    token looping on this endpoint must not multiply that cost. Nothing is cached: every answer
+    is a fresh recomputation, so tampering is never hidden behind an earlier verdict.
+    """
+    busy = HTTPException(
+        status_code=429,
+        detail="An audit verification for this organization is already running",
+        headers={"Retry-After": "5"},
+    )
+    if db.get_bind().dialect.name == "postgresql":
+        key = int.from_bytes(
+            hashlib.sha256(f"audit-verify:{tenant_id}".encode()).digest()[:8], "big", signed=True
+        )
+        if not db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": key}):
+            raise busy
+        yield
+        return
+    with _AUDIT_VERIFY_GUARD:
+        lock = _AUDIT_VERIFY_LOCKS.setdefault(tenant_id, threading.Lock())
+    if not lock.acquire(blocking=False):
+        raise busy
+    try:
+        yield
+    finally:
+        lock.release()
+
+
 @app.get("/api/v1/audit/integrity", tags=["audit"])
 def get_audit_integrity(
     user: User = Depends(permitted_roles("admin", "auditor")),
@@ -1790,8 +1899,9 @@ def get_audit_integrity(
     the log, not with one import) and is not an input of any import's evidence or PEK, so it
     must neither slow those down nor block them. Read-only; it writes no audit event.
     """
-    chain = verify_audit_chain(db, user.tenant_id)
-    binding = verify_import_binding(db, user.tenant_id)
+    with audit_verification_slot(db, user.tenant_id):
+        chain = verify_audit_chain(db, user.tenant_id)
+        binding = verify_import_binding(db, user.tenant_id)
     return {
         **chain,
         "tenant_id": user.tenant_id,
@@ -1799,6 +1909,38 @@ def get_audit_integrity(
         "chain_status": chain["status"],
         "import_binding": binding,
     }
+
+
+# Audited exports per account and hour: each one appends an audit event, so an unbounded loop
+# of a read-only token would grow the tenant's log (and every later chain verification) at will.
+EXPORT_ACTIONS = ("evidence.exported", "pek.exported")
+EXPORTS_PER_HOUR = 120
+ENV_EXPORTS_PER_HOUR = "IZDAR_EXPORTS_PER_HOUR"
+
+
+def export_rate_limit(db: Session, user: User) -> None:
+    raw = os.getenv(ENV_EXPORTS_PER_HOUR, "").strip()
+    limit = int(raw) if raw.isdigit() and int(raw) > 0 else EXPORTS_PER_HOUR
+    since = datetime.now(timezone.utc) - timedelta(hours=1)
+    recent = db.scalars(
+        select(AuditEvent.happened_at)
+        .where(
+            AuditEvent.actor_user_id == user.id,
+            AuditEvent.tenant_id == user.tenant_id,
+            AuditEvent.action.in_(EXPORT_ACTIONS),
+            AuditEvent.happened_at >= since,
+        )
+        .order_by(AuditEvent.happened_at)
+        .limit(limit)
+    ).all()
+    if len(recent) >= limit:
+        first = recent[0] if recent[0].tzinfo else recent[0].replace(tzinfo=timezone.utc)
+        wait = int((first + timedelta(hours=1) - datetime.now(timezone.utc)).total_seconds()) + 1
+        raise HTTPException(
+            status_code=429,
+            detail="Too many exports from this account. Try again later.",
+            headers={"Retry-After": str(min(max(1, wait), 3600))},
+        )
 
 
 def _owned_import(db: Session, user: User, import_id: str) -> ImportBatch:
@@ -1834,6 +1976,7 @@ def export_import_evidence(
     db: Session = Depends(get_db),
 ) -> dict:
     """Unsigned deterministic evidence manifest; never returns original CSV bytes."""
+    export_rate_limit(db, user)
     batch = _owned_import(db, user, import_id)
     detail = batch_detail(db, batch)
     checked = import_integrity(db, batch, detail)
@@ -1871,6 +2014,7 @@ def export_import_pek(
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    export_rate_limit(db, user)
     batch = db.scalar(
         select(ImportBatch)
         .where(

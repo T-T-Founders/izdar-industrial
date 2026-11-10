@@ -77,7 +77,12 @@ def test_admin_lifecycle_and_tenant_scope(workspace):
     admin = auth(client, "admin-a@test.invalid")
     other = auth(client, "admin-b@test.invalid")
     auditor = auth(client, "auditor-a@test.invalid")
-    body = {"email": "new-engineer@test.invalid", "password": PASSWORD, "role": "engineer"}
+    body = {
+        "email": "new-engineer@test.invalid",
+        "password": PASSWORD,
+        "role": "engineer",
+        "current_password": PASSWORD,
+    }
     assert client.post("/api/v1/admin/users", headers=auditor, json=body).status_code == 403
     created = client.post("/api/v1/admin/users", headers=admin, json=body)
     assert created.status_code == 201, created.text
@@ -86,20 +91,26 @@ def test_admin_lifecycle_and_tenant_scope(workspace):
     engineer = auth(client, body["email"])
     assert (
         client.put(
-            f"/api/v1/admin/users/{identifier}/active", headers=other, json={"active": False}
+            f"/api/v1/admin/users/{identifier}/active",
+            headers=other,
+            json={"active": False, "current_password": PASSWORD},
         ).status_code
         == 404
     )
     assert (
         client.put(
-            f"/api/v1/admin/users/{identifier}/active", headers=admin, json={"active": False}
+            f"/api/v1/admin/users/{identifier}/active",
+            headers=admin,
+            json={"active": False, "current_password": PASSWORD},
         ).status_code
         == 200
     )
     assert client.get("/api/v1/auth/me", headers=engineer).status_code == 401
     assert (
         client.put(
-            f"/api/v1/admin/users/{identifier}/active", headers=admin, json={"active": True}
+            f"/api/v1/admin/users/{identifier}/active",
+            headers=admin,
+            json={"active": True, "current_password": PASSWORD},
         ).status_code
         == 200
     )

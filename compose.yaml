@@ -7,10 +7,13 @@ services:
       POSTGRES_DB: izdar
       POSTGRES_USER: izdar
       POSTGRES_PASSWORD: ${IZDAR_DB_PASSWORD:?Set IZDAR_DB_PASSWORD}
+      # Login role of the API (not the table owner); see ops/postgres/10-runtime-role.sh.
+      IZDAR_DB_RUNTIME_PASSWORD: ${IZDAR_DB_RUNTIME_PASSWORD:?Set IZDAR_DB_RUNTIME_PASSWORD}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - izdar-postgres-data:/var/lib/postgresql/data
+      - ./ops/postgres/10-runtime-role.sh:/docker-entrypoint-initdb.d/10-runtime-role.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U izdar -d izdar"]
       interval: 5s
