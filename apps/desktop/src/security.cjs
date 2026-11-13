@@ -2,9 +2,9 @@
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
-/** The renderer is restricted to the bundled UI files, the Lucide icon set, the local Inter font and its preload. */
+/** The renderer is restricted to the bundled UI files, the Lucide icon set and its preload. */
 const RENDERER_PARTITION = "izdar-offline-ui";
-const UI_FILES = Object.freeze(["index.html", "styles.css", "icons.js", "i18n.js", "app.js", "hse.js", "fonts/InterVariable.woff2"]);
+const UI_FILES = Object.freeze(["index.html", "styles.css", "icons.js", "i18n.js", "app.js", "hse.js"]);
 
 function resolveRendererPaths(appDirectory) {
   if (typeof appDirectory !== "string" || !path.isAbsolute(appDirectory)) throw new Error("Absolute application directory required");
