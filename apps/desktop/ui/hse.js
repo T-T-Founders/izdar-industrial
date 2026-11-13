@@ -209,7 +209,7 @@
     } catch (error) { if (hse.fix) { hse.fix.loading = false; hse.fix.error = errorText(error, t("hse.fixFailed")); } }
     render();
     $("#hse-fix-value")?.focus({ preventScroll: true });
-    $("#hse-f-" + index)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    $("#hse-f-" + index)?.scrollIntoView({ block: "center" });
   }
   async function saveFix() {
     const fix = hse.fix;

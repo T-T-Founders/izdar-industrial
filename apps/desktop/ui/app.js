@@ -18,20 +18,9 @@ const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_u
 const STATUS_LABELS = ["raw","reviewed","rejected"].map(s => [s,"intake."+s]);
 const TIME_ZONES = Array.from({length: 57}, (_,i) => (i-28)*30).map(v => [v, "UTC" + (v<0?"-":"+") + String(Math.floor(Math.abs(v)/60)).padStart(2,"0")+":"+String(Math.abs(v)%60).padStart(2,"0")]);
 
-let renderedView = null, intakePreviewVersion = 0, detailRequest = 0, navigationSequence = 0, animatingView = false;
-const revealedKeys = new Map();
+let renderedView = null, intakePreviewVersion = 0, detailRequest = 0, navigationSequence = 0;
 function isScreenBusy() {
   return Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading || state.coverageLoading);
-}
-function revealOnce(slot, token) {
-  if (!token) {
-    if (!isScreenBusy()) revealedKeys.delete(slot);
-    return "";
-  }
-  const prev = revealedKeys.get(slot);
-  revealedKeys.set(slot, token);
-  const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
-  return !animatingView && renderedView === viewKey && prev !== token ? " result-reveal" : "";
 }
 
 function discardGatewayReview() {
@@ -49,10 +38,10 @@ function gatewayView() {
   const r = state.gatewayReview;
   const pick = '<button type="button" class="btn ' + (r ? 'secondary' : 'primary') + '" id="gateway-pick"' + (!state.facilityId ? ' disabled' : '') + '>' + html(t("gateway.pick")) + '</button>';
   const controls = '<section class="panel">' + (r ? pick : empty(t("gateway.policy"), pick)) + '</section>';
-  if (!r) { revealOnce("gateway", null); return controls; }
+  if (!r) { return controls; }
   const fact = (key, value) => '<dt>' + html(t('gateway.' + key)) + '</dt><dd>' + html(value) + '</dd>';
   const rows = r.samples.map(s => '<tr><td>' + html(s.sequence) + '</td><td>' + html(s.channel_id) + '</td><td class="nowrap">' + html(date(s.observed_at_utc)) + '</td><td>' + html(t('gateway.' + s.quality)) + '</td><td>' + html(s.value === null ? t('gateway.noValue') : formatDecimal(s.value) + ' ' + unitLabel(s.unit)) + '</td></tr>').join('');
-  return controls + '<section class="panel' + revealOnce("gateway", r.token) + '" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
+  return controls + '<section class="panel" id="gateway-preview"><h2>' + html(r.filename) + '</h2>' + note(t(r.synthetic ? 'gateway.synthetic' : 'gateway.deviceEvidence')) + '<dl>' +
     fact('run', r.run_id + ' · ' + r.facility_code) + fact('count', r.tick_count + ' / ' + r.sample_count) + fact('chain', chainStatus(r.chain)) + '</dl><ul>' +
     r.channels.map(c => '<li>' + html(c.id + ' · ' + c.source_id + ' · ' + c.indicator + ' · ') + html(t('gateway.' + c.quantity_kind)) + ' · ' + html(unitLabel(c.unit)) + '</li>').join('') + '</ul><div class="table-wrap"><table><thead><tr>' +
     ['sequence', 'channel', 'time', 'quality', 'value'].map(k => '<th>' + html(t('gateway.' + k)) + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' + (r.samples.length < r.sample_count ? '<p class="muted">' + html(t('gateway.previewLimit')) + '</p>' : '') + '<ul>' +
@@ -166,7 +155,6 @@ function quantity(value, unit = "", options = {}) {
 }
 // A number as written in a file ("1.98" from XLSX) takes the UI decimal separator; digits are kept as is.
 const fileNumber = text => /^-?\d+\.\d+$/.test(String(text ?? "")) ? String(text).replace(".", formatDecimal("0.1")[1]) : String(text ?? "");
-const scrollBehavior = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 const time = iso => '<time datetime="' + html(iso) + '">' + html(date(iso)) + "</time>";
 const utcTime = iso => date(iso, "UTC");
 
@@ -197,22 +185,11 @@ function notify(message, error = false) {
   el.setAttribute("aria-live", error ? "assertive" : "polite");
   $("#notice-text").textContent = String(message || "");
   $("#notice-icon").innerHTML = error ? icon("triangle-alert") : String(message) === t("msg.imported") ? '<span class="success-mark">' + icon("check", 24) + "</span>" : icon("circle-check");
-  // Re-trigger the arrival animation unless an identical-severity notice is already steady on screen.
-  const steady = !el.classList.contains("hidden") && !el.classList.contains("leaving") && el.classList.contains("error") === Boolean(error);
-  if (!steady) { el.classList.add("hidden"); void el.offsetWidth; el.classList.remove("hidden"); }
+  el.classList.remove("hidden");
   el.classList.toggle("error", error);
-  el.classList.remove("leaving");
-  if (!error) noticeTimer = window.setTimeout(dismissNotice, 5000);
+  if (!error) noticeTimer = window.setTimeout(clearNotice, 5000);
 }
-function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.remove("leaving"); $("#notice").classList.add("hidden"); }
-// A closed or expired notice slides out the way it came, then hides.
-function dismissNotice() {
-  const el = $("#notice");
-  window.clearTimeout(noticeTimer);
-  if (el.classList.contains("hidden")) return;
-  el.classList.add("leaving");
-  noticeTimer = window.setTimeout(clearNotice, 160);
-}
+function clearNotice() { window.clearTimeout(noticeTimer); $("#notice").classList.add("hidden"); }
 
 // A failed save keeps what was typed: the screen is drawn again and the values are put back.
 function keepInputs() {
@@ -391,20 +368,14 @@ function render(animate = false) {
   if (state.uploadCard && state.uploadCard.view !== state.view) state.uploadCard = null;
   // A section the user opened stays open when the same screen is drawn again.
   const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
-  animatingView = Boolean(animate || viewKey !== renderedView);
   // The Главная places the upload slot under its steps (17.2); other screens show it on top.
   content.innerHTML = (home ? "" : sectionTabs() + uploadCard()) + views[state.view]();
-  animatingView = false;
   const saveFocused = ["fix-save", "fix-next"].includes(document.activeElement?.id);
   $("#page-action").innerHTML = fixing ? fixSaveButton(fixView(state.detail)) : "";
   if (saveFocused) $("#fix-save, #fix-next")?.focus();
-  for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
+  for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) node.open = true;
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
-  // Animate a change of view or language, not every data refresh.
   const changed = renderedView !== null && viewKey !== renderedView;
-  if (animate || viewKey !== renderedView) { content.classList.remove("enter"); void content.offsetWidth; content.classList.add("enter"); }
-  // A redraw of the same screen (a corrected row, a filter) does not replay the entrance.
-  else content.classList.remove("enter");
   renderedView = viewKey;
   accessibleContent();
   if (changed) $("#page-title").focus();
@@ -445,22 +416,10 @@ function accessibleContent() {
     const wrap = table.closest(".table-wrap");
     if (wrap) { wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", label + " · " + (i + 1)); }
   }
-  const intakeWrap = $("#intake-form .table-wrap");
-  if (intakeWrap && state.intake && !state.intake.preview?.error) {
-    if (revealOnce("intake-preview", state.intake.token + ":" + intakePreviewVersion)) intakeWrap.classList.add("result-reveal");
-  } else revealOnce("intake-preview", null);
-  const reportPreview = $("#report-preview");
-  if (reportPreview && state.reportDraft) {
-    if (revealOnce("report", state.reportDraft.output_sha256)) reportPreview.classList.add("result-reveal");
-  } else revealOnce("report", null);
   if (state.reportDraft?.manifest?.id) {
     const activeReport = $(`[data-report-open="${CSS.escape(state.reportDraft.manifest.id)}"]`)?.closest("li");
     activeReport?.classList.add("active-item");
   }
-  const ncaConn = $("#approval-connection");
-  if (ncaConn && state.ncalayerStatus) {
-    if (revealOnce("ncalayer", state.ncalayerStatus.checked_at)) ncaConn.classList.add("result-reveal");
-  } else revealOnce("ncalayer", null);
   updateTableScrolling();
 }
 function updateTableScrolling() {
@@ -564,9 +523,8 @@ function wizard(name, w, steps, { finish, skip = [], cancel = "" }) {
       (kind === "done" ? '<button type="button" class="step-pill" data-wizard-go="' + name + ":" + k + '" aria-label="' + html(label) + '">' + pill + "</button>" : '<span class="step-pill" aria-label="' + html(label) + '">' + pill + "</span>") +
       (k < n ? '<span class="step-line" aria-hidden="true"></span>' : "") + "</li>";
   }).join("");
-  const panels = steps.map((step, i) => '<div class="wizard-step' + (i + 1 === at && w.entered ? " entering" : "") + '" data-step="' + (i + 1) + '"' + (i + 1 === at ? "" : " hidden") + '><h3 class="wizard-title" tabindex="-1">' +
+  const panels = steps.map((step, i) => '<div class="wizard-step' + '" data-step="' + (i + 1) + '"' + (i + 1 === at ? "" : " hidden") + '><h3 class="wizard-title" tabindex="-1">' +
     html(t("wizard.step", { n: i + 1, total: n }) + ". " + step.title) + "</h3>" + step.body + "</div>").join("");
-  w.entered = false;
   const back = at > 1 ? '<button type="button" class="btn secondary" data-wizard-go="' + name + ":" + near(at, -1) + '">' + icon("chevron-left", 16) + "<span>" + html(t("wizard.back")) + "</span></button>" : "";
   const next = at < n ? '<button type="button" class="btn primary" data-wizard-go="' + name + ":" + near(at, 1) + '"><span>' + html(t("wizard.next")) + "</span>" + icon("chevron-right", 16) + "</button>" : finish;
   return '<div class="wizard" data-wizard="' + name + '"><nav aria-label="' + html(t("wizard.label")) + '"><ol class="steps wizard-steps">' + dots + "</ol></nav>" + panels +
@@ -578,7 +536,7 @@ document.addEventListener("click", event => {
   if (!go) return;
   const [name, step] = go.dataset.wizardGo.split(":"), w = wizards.get(name);
   if (!w) return;
-  w.step = Number(step); w.entered = true;
+  w.step = Number(step);
   wizardMoved(name, w);
   const kept = keepInputs(); render(); restoreInputs(kept);
   document.querySelector('[data-wizard="' + name + '"] .wizard-step:not([hidden]) .wizard-title')?.focus();
@@ -591,12 +549,11 @@ function scopeHeader() {
   one("#facility-picker", sites.length < 2);
   $("#scope-site").innerHTML = sites.length < 2 && site ? icon("map-pin", 16) + "<span>" + html(site.name || "") + "</span>" : "";
 }
-// The sidebar: one bar slides to the active item (transform only, 280 ms), and the user block below.
+// The sidebar: one bar marks the active item; the user block is below.
 function placeNavIndicator() {
   const active = $(".nav:not([hidden]) .nav-item.active"), bar = (active?.closest(".nav") || $("#nav-ecology"))?.querySelector(".nav-indicator");
   if (!bar) return;
   if (!active || !active.offsetParent) { bar.classList.remove("placed"); return; }
-  bar.classList.toggle("moving", bar.classList.contains("placed"));
   bar.style.transform = "translateY(" + Math.round(active.offsetTop + (active.offsetHeight - 48) / 2) + "px)";
   bar.classList.add("placed");
 }
@@ -729,18 +686,26 @@ const tn = (key, n) => window.I18N.tn(key, n, fmt);
 const siteDay = (ms, offset) => { const d = new Date(ms + offset * 60000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 // Electron ships ICU without Kazakh data (months come out as «M10»): Kazakh month names are written out.
 const KK_MONTHS = ["қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым", "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"];
+// Intl formatters are costly to build: one per kind, locale and options is kept.
+const intlCache = new Map();
+function intl(Type, locale, options) {
+  const key = Type.name + "|" + locale + "|" + JSON.stringify(options);
+  let made = intlCache.get(key);
+  if (!made) intlCache.set(key, made = new Type(locale, options));
+  return made;
+}
 function dayMonth(year, month, day) {
   const at = new Date(Date.UTC(year, month, day));
-  return window.I18N.language === "kk" ? at.getUTCDate() + " " + KK_MONTHS[at.getUTCMonth()] : new Intl.DateTimeFormat(homeLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(at);
+  return window.I18N.language === "kk" ? at.getUTCDate() + " " + KK_MONTHS[at.getUTCMonth()] : intl(Intl.DateTimeFormat, homeLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(at);
 }
 const monthName = (year, month) => window.I18N.language === "kk" ? KK_MONTHS[new Date(Date.UTC(year, month, 1)).getUTCMonth()] :
-  new Intl.DateTimeFormat(homeLocale(), { month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, 1));
+  intl(Intl.DateTimeFormat, homeLocale(), { month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, 1));
 const monthWord = (year, month) => dayMonth(year, month, 1).replace(/^\d+\.?\s*/, "").replace(/\s*\d+$/, "");
 const dayList = (year, month, days) => (window.I18N.language === "kk" && days.length > 1 ? days.slice(0, -1).join(", ") + " және " + days[days.length - 1] :
-  new Intl.ListFormat(homeLocale(), { type: "conjunction" }).format(days.map(String))) + " " + monthWord(year, month);
+  intl(Intl.ListFormat, homeLocale(), { type: "conjunction" }).format(days.map(String))) + " " + monthWord(year, month);
 const dayRange = (year, month, from, to) => (from === to ? from : from + "–" + to) + " " + monthWord(year, month);
-const shortDate = ms => new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(ms);
-const tonnes = value => new Intl.NumberFormat(window.I18N.language === "en" ? "en-GB" : "ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+const shortDate = ms => intl(Intl.DateTimeFormat, "ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(ms);
+const tonnes = value => intl(Intl.NumberFormat, window.I18N.language === "en" ? "en-GB" : "ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
 const ratio = q => { try { return Number(BigInt(q.numerator)) / Number(BigInt(q.denominator)); } catch { return NaN; } };
 const badRows = summary => Number(summary?.invalid_rows ?? summary?.errors ?? 0) || 0;
 
@@ -1028,7 +993,7 @@ document.addEventListener("click", event => {
   if (bar) {
     homeEquipment = homeEquipment === bar.dataset.equipment ? null : bar.dataset.equipment;
     render();
-    if (homeEquipment) $("#home-files-title")?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+    if (homeEquipment) $("#home-files-title")?.scrollIntoView({ block: "start" });
     return;
   }
   if (event.target.closest("[data-equipment-clear]")) { homeEquipment = null; render(); $("#home-files-title")?.focus(); return; }
@@ -1185,30 +1150,28 @@ function organizationsView() {
   const ui = uiPreferences();
   const appearance = '<section class="panel settings-card"><h2>' + html(t("settings.appearance")) + "</h2>" +
     row("ui.language", [["ru", "Русский"], ["kk", "Қазақша"], ["en", "English"]].map(([v, l]) => choice("data-lang", v, l, state.preferences.language === v, ' lang="' + v + '"')).join("")) +
-    row("settings.textSize", [["normal", "settings.textSize.normal"], ["large", "settings.textSize.large"], ["xlarge", "settings.textSize.xlarge"]].map(([v, key]) => choice("data-text-size", v, t(key), ui.textSize === v)).join("")) +
-    row("settings.motion", [["on", "settings.motion.on"], ["off", "settings.motion.off"]].map(([v, key]) => choice("data-motion-choice", v, t(key), ui.motion === v)).join("")) + "</section>";
+    row("settings.textSize", [["normal", "settings.textSize.normal"], ["large", "settings.textSize.large"], ["xlarge", "settings.textSize.xlarge"]].map(([v, key]) => choice("data-text-size", v, t(key), ui.textSize === v)).join("")) + "</section>";
   const trial = state.status?.demo ? '<section class="panel settings-card"><h2>' + html(t("settings.trial")) + '</h2><p class="settings-org">' + icon("flask-conical") + "<span>" + html(t("settings.trialOn")) + "</span></p></section>" : "";
   return company + limits + '<div class="settings-pair">' + backup + trial + "</div>" + appearance;
 }
-// Text size and animations are preferences of this computer's interface (4.3): kept in localStorage, applied through CSSOM.
+// Text size is a preference of this computer's interface (4.3): kept in localStorage, applied through CSSOM.
 const TEXT_SIZES = { normal: 17, large: 19, xlarge: 21 };
 function uiPreferences() {
-  let textSize = "normal", motion = "on";
-  try { textSize = localStorage.getItem("izdar.textSize") || textSize; motion = localStorage.getItem("izdar.motion") || motion; } catch { /* defaults */ }
-  return { textSize: TEXT_SIZES[textSize] ? textSize : "normal", motion: motion === "off" ? "off" : "on" };
+  let textSize = "normal";
+  try { textSize = localStorage.getItem("izdar.textSize") || textSize; } catch { /* default */ }
+  return { textSize: TEXT_SIZES[textSize] ? textSize : "normal" };
 }
 function applyUiPreferences() {
-  const { textSize, motion } = uiPreferences(), root = document.documentElement, step = TEXT_SIZES[textSize] - 17;
+  const { textSize } = uiPreferences(), root = document.documentElement, step = TEXT_SIZES[textSize] - 17;
   root.style.fontSize = TEXT_SIZES[textSize] + "px";
   for (const [token, px] of [["--fs-sm", 15], ["--fs-base", 17], ["--fs-lg", 20], ["--fs-xl", 24], ["--fs-2xl", 30]]) {
     if (step) root.style.setProperty(token, px + step + "px"); else root.style.removeProperty(token);
   }
-  if (motion === "off") root.dataset.motion = "off"; else delete root.dataset.motion;
 }
 document.addEventListener("click", event => {
-  const size = event.target.closest("[data-text-size]"), motion = event.target.closest("[data-motion-choice]");
-  if (!size && !motion) return;
-  try { localStorage.setItem(size ? "izdar.textSize" : "izdar.motion", size ? size.dataset.textSize : motion.dataset.motionChoice); } catch { /* applies for this session only */ }
+  const size = event.target.closest("[data-text-size]");
+  if (!size) return;
+  try { localStorage.setItem("izdar.textSize", size.dataset.textSize); } catch { /* applies for this session only */ }
   applyUiPreferences(); render(); placeNavIndicator();
 });
 applyUiPreferences();
@@ -1281,7 +1244,7 @@ function accountingView() {
       return file ? '<button type="button" class="link" data-open="' + html(file.id) + '">' + html(file.dataset.filename) +
         " · " + html(t("issues.row", { n: fmt(fileRowOf(file.id, f.row_number)) })) + "</button>" : html(id);
     }).join(", ");
-    report = '<section class="panel' + revealOnce("coverage", result.output_sha256) + '" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
+    report = '<section class="panel" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
       html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
       "</dt><dd>" + fmt(result.covered_ms / 3600000) + "</dd></div><div><dt>" + html(t("accounting.missing")) + "</dt><dd>" +
       fmt(result.missing_ms / 3600000) + "</dd></div></dl><h3>" + html(t("accounting.gaps")) + "</h3><ul>" +
@@ -1293,7 +1256,7 @@ function accountingView() {
       result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
         " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
       techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
-  } else revealOnce("coverage", null);
+  }
   // «Настройка расчёта» (19.2, 27): 1 Площадка → 2 Оборудование → 3 Вещества и нормативы → 4 Период. The accounting forms and the
   // typed reference forms of «Расчёт» are placed by step; #core-kind picks the reference and with it the step.
   const core = coreParts(), w = wizardState("setup", state.facilityId);
@@ -1721,25 +1684,24 @@ function fixAnnounce(text) {
   requestAnimationFrame(() => { live.textContent = text; });
 }
 /** Scrolls a row into the middle, focuses «Да» / the field / the upload button and lets the row flash once. */
-function focusFixRow(row, flash = false) {
+function focusFixRow(row) {
   const line = document.querySelector('[data-fix-line="' + row + '"]');
   if (!line) return false;
   const control = document.querySelector('[data-fix-focus="' + row + '"]') || line.querySelector("[data-fix]");
-  line.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+  line.scrollIntoView({ block: "center" });
   control.focus({ preventScroll: true });
   if (control.select) control.select();
-  if (flash) for (const tr of document.querySelectorAll('[data-fix-line="' + row + '"], [data-fix-detail="' + row + '"]')) { tr.classList.remove("fix-flash"); void tr.offsetWidth; tr.classList.add("fix-flash"); }
   fixState.last = row;
   return true;
 }
 /** Shows the page of the filtered list that holds the row, then focuses it. */
-function showFixRow(row, flash = false) {
+function showFixRow(row) {
   if (!state.detail) return;
   const v = fixView(state.detail), index = v.list.findIndex(item => item.rec.row === row);
   if (index < 0) return;
   const page = Math.floor(index / FIX_PAGE);
   if (page !== state.recordPage) { state.recordPage = page; render(); }
-  focusFixRow(row, flash);
+  focusFixRow(row);
 }
 const fixWhat = (row, fileRowNumber) => {
   const read = row.kind === "unit" ? readUnitValue(row.rec.value, row.rec.unit) : null;
@@ -1754,7 +1716,7 @@ function stepFixRow(direction) {
   const here = Number(document.activeElement?.closest?.("[data-fix-line], [data-fix-detail]")?.dataset.fixLine || document.activeElement?.closest?.("[data-fix-detail]")?.dataset.fixDetail || fixState.last);
   const at = open.findIndex(item => item.rec.row === here);
   const index = at < 0 ? (direction > 0 ? 0 : open.length - 1) : (at + direction + open.length) % open.length, target = open[index];
-  showFixRow(target.rec.row, true);
+  showFixRow(target.rec.row);
   const fileRowNumber = r.source_rows?.[target.rec.row - 2] ?? target.rec.row;
   fixAnnounce(t("fix.live.step", { n: fmt(fileRowNumber), i: fmt(index + 1), total: fmt(open.length), text: fixWhat(target, fileRowNumber) }));
 }
@@ -1835,7 +1797,7 @@ document.addEventListener("click", event => {
   if (target.closest("#fix-save")) {
     const v = fixView(state.detail);
     // Nothing typed yet: the button leads to the next open row (a row needing a corrected file when only those are left).
-    if (v.fixable.length || !fixState.pending.size) { const first = v.fixable.length ? v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0] : v.list.find(item => v.open(item)) || v.left[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
+    if (v.fixable.length || !fixState.pending.size) { const first = v.fixable.length ? v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0] : v.list.find(item => v.open(item)) || v.left[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row); return; }
     fixState.dialog = true; render();
     $("#fix-reason")?.focus();
     return;
@@ -1853,7 +1815,7 @@ document.addEventListener("click", event => {
     if (point.hasAttribute("data-mini-bad")) { focusFixRow(row); return; }
     const v = fixView(state.detail);
     if (!v.list.some(item => item.rec.row === row)) Object.assign(fixState.filter, { errors: false, date: null, sub: null });
-    showFixRow(row, true);
+    showFixRow(row);
     document.querySelector('[data-fix-line="' + row + '"] [data-fix]')?.focus({ preventScroll: true });
   }
 });
@@ -1936,7 +1898,7 @@ function formError(form, message, field = null) {
     field.setAttribute("aria-describedby", [...new Set([...(field.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean), note.id])].join(" "));
     field.focus({ preventScroll: true });
   } else note.focus({ preventScroll: true });
-  note.scrollIntoView({ behavior: scrollBehavior(), block: "nearest" });
+  note.scrollIntoView({ block: "nearest" });
 }
 function clearFormError(form) {
   const note = form.querySelector(".form-error");
@@ -2072,7 +2034,7 @@ document.addEventListener("invalid", event => { if (event.target.validity?.value
 document.addEventListener("input", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("change", event => event.target.setCustomValidity?.(""), true);
 document.addEventListener("click", async event => {
-  if (event.target.closest("#notice-close")) { dismissNotice(); return; }
+  if (event.target.closest("#notice-close")) { clearNotice(); return; }
   if (event.target.closest(".skip-link")) { $("#page-title").focus(); return; }
   const lang = event.target.closest("[data-lang]");
   if (lang) { const kept = keepInputs(); await savePreferences({ language: lang.dataset.lang }); restoreInputs(kept); return; }
@@ -2093,7 +2055,7 @@ document.addEventListener("click", async event => {
   if (fix) {
     // The row number opens the correction of that row (a fixed row opens again); focus goes into its panel.
     state.fixRow = Number(fix.dataset.fix); fixState.pending.delete(state.fixRow); render();
-    $("#remediation-panel")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+    $("#remediation-panel")?.scrollIntoView({ block: "center" });
     const control = document.querySelector('[data-fix-focus="' + state.fixRow + '"]');
     control?.focus({ preventScroll: true }); control?.select?.();
     return;
@@ -2209,7 +2171,7 @@ document.addEventListener("submit", async event => {
         if (facility !== state.facilityId || navigation !== navigationSequence || request !== detailRequest || reloadSequence !== sequence + 1) return;
       }
       state.view = "details"; state.detail = updated; render();
-      document.querySelector("tr.flash")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+      document.querySelector("tr.flash")?.scrollIntoView({ block: "center" });
       $("#fix-next")?.focus({ preventScroll: true });
       state.flashRow = null;
       notify(t("fix.savedToast", { n: fmt(items.length) }));
@@ -2401,14 +2363,14 @@ function coreParts() {
   // The result names its source and substance; a missing total carries no unit.
   const limitName=id=>{const l=state.coreRevisions.find(r=>r.id===id);return l?l.code+' v'+l.version+' · '+formatDecimal(l.payload.value)+' '+unitLabel(l.payload.unit):id;};
   const none=key=>'<p class="muted">'+html(coreLabel(key))+'</p>';
-  const output=result?'<section class="panel'+revealOnce("core",run.output_sha256)+'" id="core-result" aria-live="polite"><div><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p class="muted">'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p></div>'+
+  const output=result?'<section class="panel" id="core-result" aria-live="polite"><div><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p class="muted">'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p></div>'+
     '<dl class="facts"><div><dt>'+html(coreLabel('mass'))+'</dt><dd>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</dd></div>'+
     '<div><dt>'+html(coreLabel('missing'))+'</dt><dd>'+fmt(result.coverage.missing_ms/3600000)+'</dd></div></dl><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
     '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
     '<h3>'+html(coreLabel('limit'))+'</h3>'+(result.limit_status.length?coreLimitTable(result):none('noLimit'))+
     '<details><summary>' + icon("chevron-down", 16)+html(coreLabel('provenance'))+'</summary><ul>'+[...result.input_manifest.facts,...result.input_manifest.excluded_facts].slice(0,100).map(f=>'<li><button type="button" class="link" data-open="'+html(f.import_id)+'">'+html(importName(f.import_id)+' · '+t('issues.row',{n:fmt(fileRowOf(f.import_id,f.row_number))}))+'</button> · '+html(fileNumber(f.value_text)+' '+unitLabel(f.unit))+'</li>').join('')+'</ul></details>'+
     techDetails([[coreLabel('algorithm'),run.algorithm_version],[t('ui.checkCode'),run.output_sha256],[coreLabel('inputCode'),result.input_sha256],[coreLabel('parameterCode'),result.parameter_sha256]])+
-    '<div class="actions"><button type="button" class="btn secondary" data-nav="reports"><span>'+html(t('core.toReport'))+'</span>'+icon('chevron-right',16)+'</button></div></section>':(revealOnce("core",null),'');
+    '<div class="actions"><button type="button" class="btn secondary" data-nav="reports"><span>'+html(t('core.toReport'))+'</span>'+icon('chevron-right',16)+'</button></div></section>':'';
   const history=state.coreRuns.length?'<section class="panel"><h2>'+html(coreLabel('runs'))+'</h2><ul>'+state.coreRuns.map(r=>'<li'+(run?.id===r.id?' class="active-item"':'')+'><button type="button" class="link" data-core-run="'+html(r.id)+'">'+html(runLabel(r)+' · '+date(r.created_at))+'</button></li>').join('')+'</ul><form id="core-close-form" class="inline-form">'+coreField('closureRuns',coreSelect('core-close-runs',state.coreRuns.map(r=>[r.id,runLabel(r)+' · '+date(r.created_at)]),'',false,true))+coreField('reason',coreInput('core-close-reason'))+'<button class="btn secondary" type="submit">'+html(coreLabel('close'))+'</button></form></section>':'';
   const closed=state.corePeriodState?.status==='closed_snapshot'?'<section class="panel"><div class="panel-head"><h2>'+html(coreLabel('periodClosed'))+'</h2><button type="button" class="btn small" id="core-verify-closure">'+html(coreLabel('verifyClosure'))+'</button></div>'+
     (state.corePeriodState.source_state?'<p>'+html(coreLabel(state.corePeriodState.source_state))+'</p>':'')+techDetails([[t('ui.checkCode'),state.corePeriodState.output_sha256]])+'</section>':'';
@@ -2548,9 +2510,7 @@ function financeView() {
       .join("") +
     "</ul></section>";
   const preview = result
-    ? '<section class="panel' +
-      revealOnce("finance", draft.output_sha256) +
-      '" id="finance-preview" aria-live="polite"><h2>' +
+    ? '<section class="panel" id="finance-preview" aria-live="polite"><h2>' +
       html(financeLabel(result.status)) +
       " · v" +
       html(m.version) +
@@ -2663,7 +2623,7 @@ function financeView() {
       ]) +
       downloadButtons("data-finance-export") +
       "</section>"
-    : (revealOnce("finance", null), "");
+    : "";
   const runs = [
     ...state.coreRuns,
     ...(result?.input_manifest.items.map((i) => i.run) || []).filter(
@@ -3091,11 +3051,11 @@ function approvalsView() {
     field('reason', coreInput('approval-create-reason', '')) + '<button class="btn primary">' + html(approvalLabel('prepare')) + '</button></form></section>' : '';
   const history = '<section class="panel"><h2>' + html(approvalLabel('packets')) + '</h2><ul>' + state.approvalPackets.map(p => '<li' + (state.approvalDraft?.root.id === p.id ? ' class="active-item"' : '') + '><button type="button" class="link" data-approval-open="' + html(p.id) + '">' + html(date(p.created_at) + ' · ' + approvalLabel(p.state)) + '</button></li>').join('') + '</ul>' + (state.approvalPackets.length ? '' : '<p class="muted">' + html(approvalLabel('noPackets')) + '</p>') + '</section>';
   const p = state.approvalDraft;
-  if (!p) { revealOnce("approval", null); return context + create + history; }
+  if (!p) { return context + create + history; }
   const r = p.root, next = ({ PREPARED: ['REQUESTED'], REQUESTED: ['RETURNED', 'REVIEWED_INTERNALLY'], RETURNED: ['REQUESTED'], REVIEWED_INTERNALLY: [] })[p.state];
   const decision = next.length && p.source_state === 'unchanged' ? '<form id="approval-decision-form">' + field('decision', coreSelect('approval-decision', next.map(k => [k, approvalLabel(k)]), next[0])) +
     field('reason', coreInput('approval-decision-reason', '')) + '<button class="btn primary">' + html(approvalLabel('append')) + '</button></form>' : '';
-  const preview = '<section class="panel' + revealOnce("approval", p.head_sha256) + '" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p>' +
+  const preview = '<section class="panel" id="approval-preview" aria-live="polite"><h2>' + html(approvalLabel(p.state)) + '</h2><p>' + html(approvalLabel(p.source_state)) + '</p>' +
     '<button type="button" class="link" id="approval-open-report">' + html(approvalLabel('report') + ' · ' + reportLabel(r.report_manifest.report_type) + ' · v' + r.report_manifest.version) + '</button><ol>' +
     p.decisions.map(d => '<li>' + html(approvalLabel(d.payload.decision) + ' · ' + d.payload.actor + ' · ' + date(d.payload.created_at) + ' · ' + d.payload.reason) + '</li>').join('') + '</ol>' + decision +
     techDetails([[approvalLabel('rootHash'), p.root_sha256], [approvalLabel('headHash'), p.head_sha256], [approvalLabel('reportData'), r.report_json_sha256], [approvalLabel('reportExcel'), r.report_xlsx_sha256],
@@ -3172,9 +3132,9 @@ function forecastView() {
     field('limit', coreSelect('forecast-limit', [['', forecastLabel('not_selected')], ...limits.map(x => [x.id, x.code + ' · ' + formatDecimal(x.payload.value) + ' ' + unitLabel(x.payload.unit)])], same ? r.input_manifest.limit_revision_id || '' : '')) +
     field('reason', coreInput('forecast-reason', '')) + '<button class="btn primary">' + html(forecastLabel('create')) + '</button></form></section>' : '<section class="panel"><p>' + html(forecastLabel('needRun')) + '</p><button class="link" type="button" data-nav="core">' + html(t('nav.core')) + '</button></section>';
   const history = '<section class="panel"><h2>' + html(forecastLabel('history')) + '</h2>' + (state.forecastRuns.length ? '<ul>' + state.forecastRuns.map(x => '<li' + (m?.id === x.id ? ' class="active-item"' : '') + '><button class="link" type="button" data-forecast-open="' + html(x.id) + '">' + html(runLabel(x) + ' · ' + date(x.created_at)) + '</button></li>').join('') + '</ul>' : '<p class="muted">' + html(forecastLabel('noHistory')) + '</p>') + '</section>';
-  if (!r) { revealOnce("forecast", null); return context + form + history; }
+  if (!r) { return context + form + history; }
   const value = v => quantity(v, '', { missing: forecastLabel('unavailable') });
-  const preview = '<section class="panel' + revealOnce("forecast", draft.output_sha256) + '" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
+  const preview = '<section class="panel" id="forecast-preview" aria-live="polite"><h2>' + html(forecastLabel(r.status)) + '</h2><p>' + html(forecastLabel(draft.source_state)) + '</p><p>' + html(forecastLabel('stream') + ': ' + (state.sources.find(s => s.id === m.source_id)?.code || m.source_id) + ' · ' + saved.result.input_manifest.catalog.code) + '</p><dl>' +
     ['history_mass_kg','baseline_mass_kg','lower_mass_kg','upper_mass_kg','rate_kg_per_hour'].map(k => '<dt>' + html(forecastLabel(k)) + '</dt><dd>' + value(r[k]) + '</dd>').join('') +
     '<dt>' + html(forecastLabel('threshold')) + '</dt><dd>' + html(forecastLabel(r.threshold.status) + ' · ' + forecastLabel(r.threshold.reach_status)) + '</dd><dt>' + html(forecastLabel('reachTime')) + '</dt><dd>' + html(r.threshold.estimated_reach_at_utc ? date(r.threshold.estimated_reach_at_utc) : forecastLabel('unavailable')) + '</dd></dl><ul>' + r.issues.map(k => '<li>' + html(forecastLabel(k)) + '</li>').join('') + '</ul><p class="muted">' + html(forecastLabel('basis') + ': ' + r.interval_count + ' · ' + date(r.input_manifest.as_of)) + '</p>' + note(forecastLabel('policy')) +
     techDetails([[t('ui.checkCode'), draft.output_sha256], [forecastLabel('coreHash'), m.core_run_sha256], [t('ui.author'), m.actor + ' · ' + date(m.created_at)], [t('ui.reason'), m.reason]]) +

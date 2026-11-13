@@ -693,27 +693,36 @@ function t(key, vars) {
   const entry = DICTIONARIES[language][key] ?? DICTIONARIES.ru[key] ?? key;
   return interpolate(entry, vars);
 }
+// Intl formatters are costly to build and are asked for per table cell: one of each kind per locale is kept.
+const formatters = new Map();
+const formatter = (kind, locale, build) => {
+  const key = kind + "|" + locale;
+  let made = formatters.get(key);
+  if (!made) formatters.set(key, made = build(locale));
+  return made;
+};
+const DATE_OPTIONS = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short" };
 function tn(key, count, format) {
   const forms = DICTIONARIES[language][key] || DICTIONARIES.ru[key];
-  const form = new Intl.PluralRules(LOCALES[language]).select(Number(count) || 0);
+  const form = formatter("plural", LOCALES[language], locale => new Intl.PluralRules(locale)).select(Number(count) || 0);
   return interpolate(forms[form] ?? forms.other, { n: format ? format(count) : count });
 }
-const formatNumber = value => new Intl.NumberFormat(FORMAT_LOCALES[language], { maximumFractionDigits: 2 }).format(Number(value || 0));
+const formatNumber = value => formatter("number", FORMAT_LOCALES[language], locale => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })).format(Number(value || 0));
 /** A plain decimal string ("8559673.60") in the UI locale, every digit kept; other text is returned as is. */
 function formatDecimal(text) {
   const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(String(text ?? "").trim());
   if (!match) return String(text ?? "");
   const locale = FORMAT_LOCALES[language];
-  const separator = new Intl.NumberFormat(locale).formatToParts(1.5).find(part => part.type === "decimal")?.value || ".";
-  return match[1] + BigInt(match[2]).toLocaleString(locale) + (match[3] ? separator + match[3] : "");
+  const separator = formatter("separator", locale, l => new Intl.NumberFormat(l).formatToParts(1.5).find(part => part.type === "decimal")?.value || ".");
+  return match[1] + formatter("integer", locale, l => new Intl.NumberFormat(l)).format(BigInt(match[2])) + (match[3] ? separator + match[3] : "");
 }
 // `timeZone` (e.g. "UTC") shows the instant in that zone instead of the computer's.
 function formatDate(value, timeZone) {
   const parsed = new Date(value);
   return Number.isFinite(parsed.getTime()) ?
     // Local time always carries its zone, so it cannot be confused with UTC values nearby.
-    parsed.toLocaleString(FORMAT_LOCALES[language], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
-      ...(typeof timeZone === "string" ? { timeZone } : {}) }) : String(value || "");
+    formatter("date|" + (typeof timeZone === "string" ? timeZone : ""), FORMAT_LOCALES[language],
+      locale => new Intl.DateTimeFormat(locale, { ...DATE_OPTIONS, ...(typeof timeZone === "string" ? { timeZone } : {}) })).format(parsed) : String(value || "");
 }
 const issueText = (code, fallback) => ISSUES[language]?.[code] || fallback;
 function serverText(message) {
@@ -2637,8 +2646,8 @@ const TEXT_COPY = {
     "ui.fileChecked": "Файл проверен ✓",  "org.facilityName": "Название площадки",
      "org.card": "Предприятие и площадки", "upload.limitWizard": "До 5000 строк и 2 МБ за раз",
     "settings.appearance": "Внешний вид", "settings.textSize": "Размер текста", "settings.textSize.normal": "Обычный",
-    "settings.textSize.large": "Крупный", "settings.textSize.xlarge": "Очень крупный", "settings.motion": "Анимации",
-    "settings.motion.on": "Включены", "settings.motion.off": "Выключены", "status.draft": "Черновик",
+    "settings.textSize.large": "Крупный", "settings.textSize.xlarge": "Очень крупный",
+    "status.draft": "Черновик",
     "status.review": "На проверке у коллеги", "status.approved": "Согласовано в компании", "wizard.step": "Шаг {n} из {total}",
     "wizard.next": "Дальше", "wizard.back": "Назад", "substance.NO2": "Диоксид азота (NO₂)",
     "substance.NOX": "Оксиды азота (NOₓ)", "substance.CO": "Оксид углерода (CO)", "substance.CO2": "Диоксид углерода (CO₂)",
@@ -2649,8 +2658,8 @@ const TEXT_COPY = {
     "ui.fileChecked": "Файл тексерілді ✓",  "org.facilityName": "Алаң атауы",
      "org.card": "Кәсіпорын және алаңдар", "upload.limitWizard": "Бір рет 5000 жолға және 2 МБ-қа дейін",
     "settings.appearance": "Сыртқы түрі", "settings.textSize": "Мәтін өлшемі", "settings.textSize.normal": "Қалыпты",
-    "settings.textSize.large": "Ірі", "settings.textSize.xlarge": "Өте ірі", "settings.motion": "Анимациялар",
-    "settings.motion.on": "Қосулы", "settings.motion.off": "Өшірулі", "status.draft": "Жоба",
+    "settings.textSize.large": "Ірі", "settings.textSize.xlarge": "Өте ірі",
+    "status.draft": "Жоба",
     "status.review": "Әріптестің тексеруінде", "status.approved": "Компанияда келісілді", "wizard.step": "{total} қадамның {n}-қадамы",
     "wizard.next": "Әрі қарай", "wizard.back": "Артқа", "substance.NO2": "Азот диоксиді (NO₂)",
     "substance.NOX": "Азот оксидтері (NOₓ)", "substance.CO": "Көміртек оксиді (CO)", "substance.CO2": "Көміртек диоксиді (CO₂)",
@@ -2661,8 +2670,8 @@ const TEXT_COPY = {
     "ui.fileChecked": "File checked ✓",  "org.facilityName": "Site name",
      "org.card": "Company and sites", "upload.limitWizard": "Up to 5,000 rows and 2 MB at a time",
     "settings.appearance": "Appearance", "settings.textSize": "Text size", "settings.textSize.normal": "Normal",
-    "settings.textSize.large": "Large", "settings.textSize.xlarge": "Extra large", "settings.motion": "Animations",
-    "settings.motion.on": "On", "settings.motion.off": "Off", "status.draft": "Draft",
+    "settings.textSize.large": "Large", "settings.textSize.xlarge": "Extra large",
+    "status.draft": "Draft",
     "status.review": "With a colleague for review", "status.approved": "Approved in company", "wizard.step": "Step {n} of {total}",
     "wizard.next": "Next", "wizard.back": "Back", "substance.NO2": "Nitrogen dioxide (NO₂)",
     "substance.NOX": "Nitrogen oxides (NOₓ)", "substance.CO": "Carbon monoxide (CO)", "substance.CO2": "Carbon dioxide (CO₂)",
