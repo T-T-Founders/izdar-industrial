@@ -282,7 +282,8 @@ async function reload() {
     const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
     const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
     const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
-    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex,home]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId),api.homeSummary(facilityId,null).catch(()=>null)]):[[],[],{limits:[]},[],[],[],[],[],null];
+    // The home summary goes first: it reads every file of the site once, and the file list then reuses that work.
+    const [home,imports,audit,profile,sources,periods,revisions,financeRules,importIndex]=facilityId?await Promise.all([api.homeSummary(facilityId,null).catch(()=>null),api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId)]):[null,[],[],{limits:[]},[],[],[],[],[]];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     // Without a choice yet, open the most recently finished period: that is where the work is.
     const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
@@ -618,7 +619,7 @@ function openChecksDialog() {
   const scrim = document.createElement("div");
   scrim.className = "scrim"; scrim.id = "dialog-scrim";
   scrim.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><h2 id="dialog-title">' + html(t("ui.howFilesChecked")) +
-    "</h2><p>" + html(t("dialog.checks.intro")) + "</p><ul><li>" + html(t("dialog.checks.format")) + "</li><li>" + html(t("dialog.checks.dates")) + "</li><li>" +
+    "</h2><ul><li>" + html(t("dialog.checks.format")) + "</li><li>" + html(t("dialog.checks.dates")) + "</li><li>" +
     html(t("dialog.checks.units")) + "</li><li>" + html(t("dialog.checks.duplicates")) + "</li></ul>" +
     '<div class="dialog-actions"><button type="button" class="btn primary" data-dialog-close>' + html(t("dialog.checks.ok")) + "</button></div></div>";
   document.body.append(scrim);
@@ -940,7 +941,7 @@ function homeFiles(m) {
 
 function overviewView() {
   if (!homeActive()) return trustBanner() + '<section class="panel">' +
-    empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") }) + "</section>";
+    empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory" }) + "</section>";
   const m = homeData();
   if (homeEquipment && !m.equipment?.some(e => e.id === homeEquipment)) homeEquipment = null;
   const pair = [homeEquipmentChart(m), homeLimitsChart(m)].filter(Boolean);
@@ -1112,10 +1113,9 @@ function intakeView() {
   const w = wizardState("intake", state.facilityId + "|" + r.filename);
   const kind = '<div class="choice-row" role="group" aria-label="' + html(t("upload.kind")) + '"><button type="button" class="choice" aria-pressed="true">' + icon("file-spreadsheet") + "<span>" + html(t("upload.kind.table")) + "</span></button>" +
     '<button type="button" class="choice" aria-pressed="false" data-nav="gateway">' + icon("hard-drive-download") + "<span>" + html(t("nav.gateway")) + "</span></button></div>";
-  const file = '<div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' + fmt(r.rows) + "</span></div>" + kind + '<p class="muted">' + html(t("upload.limitWizard")) + "</p>";
+  const file = '<div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' + fmt(r.rows) + "</span></div>" + kind;
   const columns = (r.sheets.length > 1 ? '<div class="mapping-grid"><div class="input-field"><label for="map-sheet">' + html(t("intake.sheet")) + '</label><select class="form-input" id="map-sheet">' +
       r.sheets.map((name, i) => option(i, name + ((r.hiddenSheets || []).includes(i) ? " (" + t("intake.hidden") + ")" : ""), m.sheet === i)).join("") + "</select></div></div>" : "") +
-    '<p class="muted">' + html(t("intake.checkColumns")) + "</p>" +
     '<div class="mapping-grid">' + INTAKE_FIELDS.map(fieldSelect).join("") +
     '<div class="input-field"><label for="map-time">' + html(t("intake.timeColumn")) + '</label><select class="form-input" id="map-time">' +
       option("", t("intake.noTimeColumn"), m.time_column == null) + r.headers.map((label, i) => option(i, label, m.time_column === i)).join("") + "</select></div></div>" +
@@ -1157,8 +1157,8 @@ function organizationsView() {
   const orgForm = '<form id="org-form" class="inline-form">' + label("org.name", '<input class="form-input" id="org-name" maxlength="160" required />') +
     '<button class="btn secondary" type="submit">' + html(t("org.add")) + "</button></form>";
   const facilityForm = '<form id="facility-form" class="inline-form">' +
-    label("org.facilityName", '<input class="form-input" id="facility-name" required maxlength="160" />', "<small>" + html(t("org.facilityNameHint")) + "</small>") +
-    label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />', "<small>" + html(t("org.codeHint")) + "</small>") +
+    label("org.facilityName", '<input class="form-input" id="facility-name" required maxlength="160" />') +
+    label("org.code", '<input class="form-input mono" id="facility-code" required maxlength="64" pattern="[A-Za-z0-9_\\-]+" placeholder="PLANT_A" />') +
     '<button type="submit" class="btn primary">' + html(t("org.addFacility")) + "</button></form>";
   const zoneOf = minutes => Number.isInteger(minutes) ? zoneLabel(minutes) : "";
   const company = '<section class="panel settings-card"><h2>' + html(t("org.card")) + "</h2>" + (state.orgId ?
@@ -1178,7 +1178,7 @@ function organizationsView() {
       label("limits.source", '<input class="form-input mono" id="limit-source" maxlength="64" pattern="[A-Za-z0-9_\\-]*" placeholder="' + html(t("limits.allSources")) + '" />') +
       label("limits.value", '<input class="form-input" id="limit-value" inputmode="decimal" required />') +
       '<button class="btn secondary" type="submit">' + html(t("limits.save")) + "</button></form>", !state.limits.length) + "</section>" : "";
-  const backup = '<section class="panel settings-card"><h2>' + html(t("ui.backup")) + '</h2><p class="muted">' + html(t("settings.backupText")) + "</p>" +
+  const backup = '<section class="panel settings-card"><h2>' + html(t("ui.backup")) + '</h2>' +
     '<div class="actions"><button id="backup-button" type="button" class="btn secondary">' + icon("hard-drive-download") + "<span>" + html(t("settings.backupNow")) + "</span></button></div></section>";
   const choice = (attr, value, text, pressed, extra = "") => '<button type="button" ' + attr + '="' + value + '" aria-pressed="' + String(pressed) + '"' + extra + ">" + html(text) + "</button>";
   const row = (key, buttons) => '<div class="pref-row"><span class="pref-label" id="pref-' + key.replace(/\./g, "-") + '">' + html(t(key)) + '</span><div class="segmented" role="group" aria-labelledby="pref-' + key.replace(/\./g, "-") + '">' + buttons + "</div></div>";
@@ -1231,7 +1231,7 @@ function auditTable(entries) {
 }
 function auditView() {
   return '<section class="panel">' + (state.audit.length ? auditTable(state.audit) :
-      empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>";
+      empty(t("empty.history.title"), "", { icon: "history" })) + "</section>";
 }
 
 function accountingView() {
@@ -1249,7 +1249,7 @@ function accountingView() {
       (i === state.coverageIndicator ? " selected" : "") + ">" + html(i) + "</option>").join("") + "</select>") +
     '<button class="btn secondary" type="button" data-action="coverage"' +
       (!state.sourceId || !state.periodId || state.coverageLoading ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
-    note(t("accounting.noMass")) + "</div>";
+    "</div>";
   const sourceForm = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
     field("accounting.code", input("source-code", 'maxlength="64" pattern="[A-Za-z0-9_\\-]+"')) +
     field("accounting.name", input("source-name", 'maxlength="160"')) +
@@ -1308,7 +1308,7 @@ function accountingView() {
   const sourceList = state.sources.length ? '<ul class="plain-list">' + state.sources.map(src => "<li>" + html(src.name || src.code) + "</li>").join("") + "</ul>" : "";
   const manual = mapping || core.bind ? '<details class="more" id="setup-binding"><summary>' + icon("chevron-down", 16) + html(t("ui.more")) + "</summary>" + mapping + core.bind + "</details>" : "";
   const finish = '<button type="button" class="btn primary" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
-  return '<section class="panel setup-wizard"><h2>' + html(t("nav.accounting")) + "</h2>" + wizard("setup", w, [
+  return '<section class="panel setup-wizard">' + wizard("setup", w, [
     { title: t(SETUP_TITLES[0]), body: siteStep },
     { title: t(SETUP_TITLES[1]), body: sourceList + sourceForm + here(2) + manual },
     { title: t(SETUP_TITLES[2]), body: here(3) },
@@ -1521,7 +1521,7 @@ function fixZoneCard(v, fileRow) {
     FIX_ZONES.map(o => '<option value="' + o + '"' + (String(o) === z.choice ? " selected" : "") + ">" + html(t(["fix", "zone", "o" + o].join("."))) + "</option>").join("") +
     '</select><button type="button" class="btn secondary" data-fix-zone>' + html(t("fix.zone.apply")) + "</button></div>" +
     (z.error ? '<p class="field-error" id="fix-zone-error">' + icon("triangle-alert", 16) + "<span>" + html(t("fix.zone.error")) + "</span></p>" : "") +
-    (z.applied ? '<div class="fix-zone-after"><p>' + html(t("fix.reupload")) + '</p><button type="button" class="btn secondary" data-action="import">' + icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button></div>" : "") + "</section>";
+    (z.applied ? '<div class="fix-zone-after"><button type="button" class="btn secondary" data-action="import">' + icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button></div>" : "") + "</section>";
 }
 /** The cell as it was written, in an amber plate (18.3). */
 const fixPlate = text => '<span class="fix-plate">' + icon("triangle-alert", 16) + "<span>" + html(text) + "</span></span>";
@@ -1543,7 +1543,7 @@ function fixPanel(row, v) {
   const rec = row.rec, r = rec.row, id = r === state.fixRow ? "fix-value" : "fix-value-" + r;
   const confirm = row.outlier ? '<button type="button" class="btn ghost" data-fix-confirm="' + r + '">' + html(t("fix.correct")) + "</button>" : "";
   if (row.kind === "upload") {
-    return '<div class="fix-panel"><p class="fix-why">' + icon("triangle-alert", 16) + "<span>" + html(cellText(row.code)) + "</span></p><p>" + html(t("fix.reupload")) + "</p>" +
+    return '<div class="fix-panel"><p class="fix-why">' + icon("triangle-alert", 16) + "<span>" + html(cellText(row.code)) + "</span></p>" +
       '<div class="fix-actions"><button type="button" class="btn secondary" data-action="import" data-fix-focus="' + r + '">' + icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button>" + confirm + "</div></div>";
   }
   const typed = fixState.typed.get(r), read = typed ? readUnitValue(typed, rec.unit) : row.kind === "unit" && !fixState.manual.has(r) ? readUnitValue(rec.value, rec.unit) : null;
@@ -1695,7 +1695,7 @@ function detailsView() {
     tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), !fileTab.history && fixState.filter.errors) +
     tab("data", html(t("file.dataTab")), !fileTab.history && !fixState.filter.errors) + tab("history", html(t("file.historyTab")), fileTab.history) + "</div>";
   const history = state.audit.filter(e => e.import_id === r.id);
-  const content = fileTab.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
+  const content = fileTab.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history" })) + "</section>" :
     fixToolbar(v) + fixZoneCard(v, fileRow) + table;
   return integrityBanner(r) + tabs + content + more + fixDialog(v);
 }
@@ -2374,8 +2374,7 @@ function coreParts() {
     let value=p[name]??(name==='source_id'?state.sourceId:name==='period_id'?state.periodId:'');
     if(Array.isArray(value))value=value.join('; ');
     return coreField(name,Array.isArray(type)?coreSelect('core-f-'+name,type.map(v=>[v,coreLabel(v)]),value):
-      ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value,false,type==='time'?TIME_EXAMPLE:'')+
-      (type==='list'?'<small>'+html(coreLabel('listHint'))+'</small>':'')+(name==='valid_to'?'<small>'+html(coreLabel('valid_toHint'))+'</small>':''));
+      ['sources','periods','optional-periods','permit','catalog','targets'].includes(type)?coreSelect('core-f-'+name,coreRefs(type==='optional-periods'?'periods':type),value,type==='optional-periods'):coreInput('core-f-'+name,value,false,type==='time'?TIME_EXAMPLE:''));
   }).join('');
   const kinds='<select class="form-input" id="core-kind">'+SETUP_KINDS.map((list,i)=>list.length?'<optgroup label="'+html(t('wizard.step',{n:i+1,total:4})+'. '+t(SETUP_TITLES[i]))+'">'+list.map(k=>'<option value="'+k+'"'+(k===kind?' selected':'')+'>'+html(coreLabel(k))+'</option>').join('')+'</optgroup>':'').join('')+'</select>';
   const configuration='<section class="panel" id="core-configuration"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',kinds)+
@@ -2991,7 +2990,7 @@ function reportsView(){
  const entries=m?.result.input_manifest.manual_entries||[];
  // «Новый отчёт» (19.3): 1 Форма → 2 Период → 3 Реквизиты → 4 Что включить; the same selects, fields and form as before, placed by step.
  const typeStep=reportField('type',coreSelect('report-type',state.reportDefinitions.map(d=>[d.report_type,reportLabel(d.report_type)]),state.reportType));
- const periodStep=reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId))+note(reportLabel('periodHint'));
+ const periodStep=reportField('period',coreSelect('report-period',coreRefs('periods'),state.periodId));
  if(!definition)return trustBanner()+'<section class="panel">'+typeStep+periodStep+'</section>';
  const selected=new Set(m?.result.input_manifest.runs.map(r=>r.id)||[]);
  const savedRuns=m?.result.input_manifest.runs||[],availableRuns=[...state.coreRuns,...savedRuns.filter(r=>!state.coreRuns.some(current=>current.id===r.id))];
@@ -3007,7 +3006,7 @@ function reportsView(){
  const include='<div class="inline-form">'+reportField('runs',runSelect)+reportField('reason',coreInput('report-reason'))+'</div>';
  const w=wizardState('report',[state.facilityId,state.reportType,state.periodId,m?.id||''].join('|'));
  const steps=[{title:t('wizard.report.form'),body:typeStep},{title:t('wizard.report.period'),body:periodStep},
-  {title:t('wizard.report.details'),body:canDraft?details:chooseLatest||note(reportLabel('periodHint'))},{title:t('wizard.report.include'),body:canDraft?include:chooseLatest||note(reportLabel('periodHint'))}];
+  {title:t('wizard.report.details'),body:canDraft?details:chooseLatest||''},{title:t('wizard.report.include'),body:canDraft?include:chooseLatest||''}];
  const finish=canDraft?'<button class="btn primary" type="submit">'+html(t('wizard.report.create'))+'</button>':'';
  const inputForm=(canDraft?'<form id="report-draft-form" class="panel report-wizard">':'<section class="panel report-wizard">')+'<h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2>'+
   wizard('report',w,steps,{finish})+(canDraft?'</form>':'</section>');

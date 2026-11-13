@@ -1346,8 +1346,9 @@ class LocalStore {
   // Corrections carry the file name and the row number as the plant file shows it.
   auditTrail(facilityId=null) {
     return this.imports(facilityId).flatMap(r=>{
-      const rows=this._sourceRows(r.id);
-      return this.remediationHistory(r.id).map(e=>({...e,filename:r.dataset.filename,file_row:rows?.[e.row_number-2]??e.row_number}));
+      // Most files have no corrections: their row numbers are not read.
+      const events=this.remediationHistory(r.id),rows=events.length?this._sourceRows(r.id):null;
+      return events.map(e=>({...e,filename:r.dataset.filename,file_row:rows?.[e.row_number-2]??e.row_number}));
     }).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
   // Chain status of a stored page as of now: a later page may have confirmed its head.

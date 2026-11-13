@@ -320,7 +320,7 @@
   }
 
   // ---- screens -----------------------------------------------------------------------------------------------------------------
-  const needFacility = () => '<section class="panel">' + empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") }) + "</section>";
+  const needFacility = () => '<section class="panel">' + empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory" }) + "</section>";
   function gate() {
     if (!state.facilityId) return needFacility();
     if (hse.error) return '<section class="panel" role="alert">' + empty(hse.error, '<button type="button" class="btn secondary" data-hse-reload>' + html(t("hse.retry")) + "</button>", { icon: "triangle-alert" }) + "</section>";
@@ -571,7 +571,7 @@
       String(hse.params[name]) !== String(def.default) ? t("hse.default", { n: def.default }) : "")).join("");
     const seen = new Set(), sources = hse.pack.rules.filter(r => r.source && Object.keys(hse.pack.parameters).some(n => JSON.stringify(r.params).includes('"$param":"' + n + '"')) && !seen.has(r.source.citation) && seen.add(r.source.citation));
     const sourceList = sources.map(r => '<p class="hse-source">' + statusPill(r.source.verified ? "ok" : "neutral", r.source.verified ? "badge-check" : "info", t(r.source.verified ? "hse.verified" : "hse.unverified")) + "<span>" + html(r.source.citation) + "</span></p>").join("");
-    return '<form id="hse-settings-form" class="hse-settings"><section class="panel"><p class="muted hse-configure">' + html(t("hse.configure")) + '</p><div class="hse-param-list">' +
+    return '<form id="hse-settings-form" class="hse-settings"><section class="panel"><div class="hse-param-list">' +
       row("hse-run-date", t("hse.runDate"), '<input class="form-input" type="date" id="hse-run-date" value="' + html(hse.runDate) + '" required />') + fields + "</div>" +
       '<div class="actions"><button type="submit" class="btn primary" id="hse-settings-run"' + (hse.busy ? " disabled" : "") + ">" + icon("shield-check") + "<span>" + html(t("hse.checkWith")) + '</span></button><button type="button" class="btn ghost" id="hse-settings-reset">' + html(t("hse.reset")) + "</button></div></section>" +
       (sourceList ? '<details class="more hse-sources"><summary>' + icon("chevron-down", 16) + html(t("hse.sources")) + "</summary>" + sourceList + "</details>" : "") + "</form>";
