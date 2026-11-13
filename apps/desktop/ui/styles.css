@@ -556,6 +556,7 @@ td .pct{margin-left:var(--s-2)}
 .module-switch button{white-space:normal;overflow-wrap:break-word;line-height:1.2;padding:var(--s-1) var(--s-2)}
 /* Narrow window or large zoom: the two modules one above the other, each word whole. */
 @media (max-width:760px){.module-switch{flex-direction:column}}
+.hse-configure{margin:0}
 .hse-registers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:var(--s-5)}
 .hse-reg{align-content:start}
 .hse-reg.done{gap:var(--s-2)}

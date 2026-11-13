@@ -2829,7 +2829,7 @@ for (const lang of Object.keys(STRUCTURE_COPY)) Object.assign(DICTIONARIES[lang]
 const HSE_COPY = {
   ru: {
     "module.label": "Модуль", "module.ecology": "Экология", "module.hse": "Охрана труда",
-    "hse.nav.home": "Главная", "hse.nav.registers": "Реестры", "hse.nav.check": "Проверка", "hse.nav.settings": "Настройки", "hse.nav.report": "Отчёт",
+    "hse.nav.home": "Главная", "hse.nav.registers": "Реестры", "hse.nav.check": "Проверка", "hse.configure": "Настройте под ваш завод", "hse.nav.settings": "Настройки", "hse.nav.report": "Отчёт",
     "title.hseHome": "Охрана труда", "title.hseRegisters": "Реестры", "title.hseCheck": "Проверка", "title.hseSettings": "Настройки проверки", "title.hseReport": "Отчёт",
     "hse.userRole": "Охрана труда",
     "hse.empty.title": "Реестров пока нет", "hse.empty.text": "Загрузите таблицы: сотрудники, медосмотры, инструктажи, проверки знаний, СИЗ.",
@@ -2891,7 +2891,7 @@ const HSE_COPY = {
   },
   kk: {
     "module.label": "Модуль", "module.ecology": "Экология", "module.hse": "Еңбекті қорғау",
-    "hse.nav.home": "Басты бет", "hse.nav.registers": "Тізілімдер", "hse.nav.check": "Тексеру", "hse.nav.settings": "Баптаулар", "hse.nav.report": "Есеп",
+    "hse.nav.home": "Басты бет", "hse.nav.registers": "Тізілімдер", "hse.nav.check": "Тексеру", "hse.configure": "Зауытыңызға бейімдеңіз", "hse.nav.settings": "Баптаулар", "hse.nav.report": "Есеп",
     "title.hseHome": "Еңбекті қорғау", "title.hseRegisters": "Тізілімдер", "title.hseCheck": "Тексеру", "title.hseSettings": "Тексеру баптаулары", "title.hseReport": "Есеп",
     "hse.userRole": "Еңбекті қорғау",
     "hse.empty.title": "Тізілімдер әлі жоқ", "hse.empty.text": "Кестелерді жүктеңіз: қызметкерлер, медқарау, нұсқамалар, білім тексеру, ЖҚҚ.",
@@ -2953,7 +2953,7 @@ const HSE_COPY = {
   },
   en: {
     "module.label": "Module", "module.ecology": "Ecology", "module.hse": "Labor safety",
-    "hse.nav.home": "Home", "hse.nav.registers": "Registers", "hse.nav.check": "Check", "hse.nav.settings": "Settings", "hse.nav.report": "Report",
+    "hse.nav.home": "Home", "hse.nav.registers": "Registers", "hse.nav.check": "Check", "hse.configure": "Adjust to your plant", "hse.nav.settings": "Settings", "hse.nav.report": "Report",
     "title.hseHome": "Labor safety", "title.hseRegisters": "Registers", "title.hseCheck": "Check", "title.hseSettings": "Check settings", "title.hseReport": "Report",
     "hse.userRole": "Labor safety",
     "hse.empty.title": "No registers yet", "hse.empty.text": "Upload tables: employees, checkups, briefings, knowledge checks, PPE.",
