@@ -127,8 +127,8 @@ function foreignFacilities(ids, code) {
  * version (legacy..v5) and remediation derive them this way, so a legitimate import always passes; a summary
  * or totals edited on its own (the list shows them before any replay) fails here. Altered rows are the replay's job.
  */
-function derivedConsistency(row) {
-  const summary = parsed(row.summary_json), records = parsed(row.records_json), issues = parsed(row.issues_json), totals = parsed(row.totals_json);
+function derivedConsistency(row, records = parsed(row.records_json), issues = parsed(row.issues_json)) {
+  const summary = parsed(row.summary_json), totals = parsed(row.totals_json);
   const result = { summary: false, totals: false };
   if (!Array.isArray(records) || records.some(r => !r || typeof r !== "object")) return result;
   const accepted = records.filter(r => r.quality !== "error" && r.status !== "rejected");
@@ -857,11 +857,14 @@ class LocalStore {
     const revision = this._revisions?.get(id) ?? null;
     const fp = this._fingerprint(id), { original: row, events, legacy, ledgerOk } = fp;
     const quick = { inputs: false, file_sha256: false, canonical_source: false, remediation_chain: false, summary: false, totals: false };
+    // The rows parsed for the quick checks also feed the home summary (rowsParsed), so it does not read them again.
+    const records = parsed(row.records_json), issues = parsed(row.issues_json);
+    this.rowsParsed?.(id, fp.key, records, issues, row.source_rows_json);
     try {
-      Object.assign(quick, derivedConsistency(row));
+      Object.assign(quick, derivedConsistency(row, records, issues));
       quick.inputs = Boolean(row.input_seal) && inputSeal(row) === row.input_seal && (!legacy || legacy.seal === row.input_seal);
-      quick.file_sha256 = createHash("sha256").update(Buffer.from(row.original_csv)).digest("hex") === row.sha256;
-      quick.canonical_source = row.canonical_csv ? createHash("sha256").update(Buffer.from(row.canonical_csv)).digest("hex") === row.canonical_sha256 :
+      quick.file_sha256 = createHash("sha256").update(row.original_csv).digest("hex") === row.sha256;
+      quick.canonical_source = row.canonical_csv ? createHash("sha256").update(row.canonical_csv).digest("hex") === row.canonical_sha256 :
         row.canonical_sha256 === null && row.source_format === null && row.conversion_version === null;
       quick.remediation_chain = ledgerOk && verifyChain(events, row.remediation_head, row.sha256, id);
     } catch { /* unreadable stays a failed check */ }

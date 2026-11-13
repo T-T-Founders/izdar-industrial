@@ -60,6 +60,12 @@ class HomeSummary {
     this.compacts = new BoundedCache(COMPACT_LIMIT, COMPACT_ROWS, entry => entry.value.rows.length);
     this.heads = new Map();
     this.answers = new Map();
+    // Given to the store on the first summary: rows it parses for an import's quick checks become that import's
+    // head here (rows are not kept), so a cold start reads each file of the site once instead of twice.
+    this.adoptRows = (id, key, records, issues, sourceRowsJson) => {
+      try { remember(this.heads, id, { key, value: headOf(this._build(records, issues, parsed(sourceRowsJson))) }, HEAD_LIMIT); }
+      catch { /* the head is built from the stored row when asked for */ }
+    };
   }
   get db() { return this.store.db; }
 
@@ -84,7 +90,14 @@ class HomeSummary {
     const hit = this.compacts.get(id);
     if (key && hit?.key === key) { remember(this.compacts, id, hit, COMPACT_LIMIT); return hit.value; }
     const row = one(this.db, "SELECT records_json, issues_json, source_rows_json FROM imports WHERE id=?", [id]);
-    const records = parsed(row?.records_json), issues = parsed(row?.issues_json), sourceRows = parsed(row?.source_rows_json);
+    const value = this._build(parsed(row?.records_json), parsed(row?.issues_json), parsed(row?.source_rows_json));
+    if (key) {
+      if (keepRows(value)) remember(this.compacts, id, { key, value }, COMPACT_LIMIT);
+      remember(this.heads, id, { key, value: headOf(value) }, HEAD_LIMIT);
+    }
+    return value;
+  }
+  _build(records, issues, sourceRows) {
     // first/last: the earliest and latest readable time of its rows (none: Infinity/-Infinity).
     const value = { readable: Array.isArray(records) && Array.isArray(issues), rows: [], byRow: new Map(), sources: [], problems: [], problemRows: 0, first: Infinity, last: -Infinity };
     if (value.readable) {
@@ -113,10 +126,6 @@ class HomeSummary {
         const fileRow = Array.isArray(sourceRows) && Number.isInteger(sourceRows[issue.row - 2]) ? sourceRows[issue.row - 2] : issue.row;
         return { row: issue.row, file_row: fileRow, field: text(issue.field), code: text(issue.code), value: rec ? rec.value : "", unit: rec ? rec.unit : "" };
       });
-    }
-    if (key) {
-      if (keepRows(value)) remember(this.compacts, id, { key, value }, COMPACT_LIMIT);
-      remember(this.heads, id, { key, value: headOf(value) }, HEAD_LIMIT);
     }
     return value;
   }
@@ -215,6 +224,7 @@ class HomeSummary {
   }
 
   homeSummary(facilityId, periodId, now = Date.now()) {
+    this.store.rowsParsed ??= this.adoptRows;
     const facility = this._facility(facilityId), offset = offsetOf(facility);
     if (periodId !== null && typeof periodId !== "string") throw new Error("Период не найден");
     const epoch = this.store._epoch(), today = siteDay(now, offset);
