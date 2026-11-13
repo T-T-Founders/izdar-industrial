@@ -44,7 +44,6 @@ const SCHEMA_VERSION = 18;
 const { SEALED, inputSeal, migrateImportIntegrity, verifyImportIntegritySchema } = require("./import-integrity-schema-v16.cjs");
 const importIndex = require("./import-index-schema-v17.cjs");
 const { migrateRules, verifyRulesSchema } = require("./rules-schema-v18.cjs");
-const { RulesStore } = require("./rules-store.cjs");
 const { compactRows, rowsDigest, computeHistory } = require("./import-history.cjs");
 const { BoundedCache } = require("./bounded-cache.cjs");
 const intake = require("./intake-v4.cjs");
@@ -52,8 +51,9 @@ const gateway = require("./gateway-evidence-v1.cjs");
 const gatewayChain = require("./gateway-chain.cjs");
 // Summaries are small (three fields per record); the bound keeps memory flat on long runs.
 const GATEWAY_CACHE_LIMIT = 2000;
-// Stored imports replay the converter version that produced them.
-const CONVERTERS = new Map([require("./intake-v1.cjs"), require("./intake-v2.cjs"), require("./intake-v3.cjs"), intake, gateway].map(c => [c.VERSION, c]));
+// Stored imports replay the converter version that produced them; the archived converters load on first use.
+const CONVERTERS = new Map([["intake-v1", () => require("./intake-v1.cjs")], ["intake-v2", () => require("./intake-v2.cjs")], ["intake-v3", () => require("./intake-v3.cjs")],
+  [intake.VERSION, () => intake], [gateway.VERSION, () => gateway]]);
 // Converters whose imports always carry an input seal (an unsealed one is damaged, not old).
 const SEALED_CONVERTERS = ["intake-v3", intake.VERSION, gateway.VERSION];
 const NAME_LIMIT = 160;
@@ -266,6 +266,8 @@ function selectOne(db, statement, params = []) {
 }
 
 class LocalStore {
+  /** Rule-pack engine store; its parser and evaluator load on first use. */
+  get rules() { return this._rules ??= new (require("./rules-store.cjs").RulesStore)(this); }
   constructor(db, directory) {
     this.db = db;
     this.directory = directory;
@@ -279,7 +281,6 @@ class LocalStore {
     this.approvals = new ApprovalStore(this);
     this.forecasts = new ForecastStore(this);
     this.home = new HomeSummary(this);
-    this.rules = new RulesStore(this);
     // The import worker takes the write lock at BEGIN (its connection is not the one the main process writes on).
     this.beginSql = "BEGIN TRANSACTION";
   }
@@ -827,7 +828,7 @@ class LocalStore {
     const legacy = selectOne(this.db, "SELECT seal FROM import_legacy_seals WHERE import_id=?", [id]);
     const digest = createHash("sha256");
     for (const [name, value] of Object.entries(original))
-      digest.update(name + "\0").update(value instanceof Uint8Array ? Buffer.from(value) : JSON.stringify(value ?? null)).update("\0");
+      digest.update(name + "\0").update(value instanceof Uint8Array ? value : typeof value === "string" ? "s" + value.length + ":" + value : JSON.stringify(value ?? null)).update("\0");
     const key = digest.update(JSON.stringify([events, ledger, facility?.code ?? null, legacy?.seal ?? null])).digest("hex");
     return { original, facility, events, legacy, ledgerOk, key };
   }
@@ -914,7 +915,7 @@ class LocalStore {
     }
     if (CONVERTERS.has(original.conversion_version) && original.canonical_csv && original.intake_mapping_json) {
       try {
-        const converter = CONVERTERS.get(original.conversion_version);
+        const converter = CONVERTERS.get(original.conversion_version)();
         const source = converter.readSource(bytes, original.filename), mapping = JSON.parse(original.intake_mapping_json);
         const converted = converter.convert(source, mapping, facility.code);
         canonicalValid = converted.equals(Buffer.from(original.canonical_csv)) &&
@@ -1207,7 +1208,7 @@ class LocalStore {
       const cacheKey = row.id + ":" + row.sha256;
       if (row.conversion_version === "intake-v3" && !this._sourceNameCache.has(cacheKey)) {
         try {
-          const v3 = CONVERTERS.get("intake-v3"), bytes = selectOne(this.db, "SELECT original_csv FROM imports WHERE id=?", [row.id]).original_csv;
+          const v3 = CONVERTERS.get("intake-v3")(), bytes = selectOne(this.db, "SELECT original_csv FROM imports WHERE id=?", [row.id]).original_csv;
           const source = v3.readSource(Buffer.from(bytes), row.filename), sheet = source.sheets[mapping.sheet], col = mapping.columns.source_id;
           this._sourceNameCache.set(cacheKey, v3.inspect(source, mapping, facility.code).rows.map(r =>
             [r.values[2], String(sheet.shown?.get((r.source_row - 1) + ":" + col) ?? sheet.rows[r.source_row - 1][col] ?? "").trim()]));

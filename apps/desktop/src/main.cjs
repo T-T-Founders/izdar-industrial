@@ -116,13 +116,13 @@ function bindDesktopApi() {
     return selected.canceled ? null : selected.filePaths[0] || null;
   });
   // Rule-pack engine: cheap reads on the main connection, everything that parses, evaluates or writes in the import worker.
-  const rules = localStore.rules, inWorker = (operation, args) => importWorker.run("rules." + operation, args);
+  const inWorker = (operation, args) => importWorker.run("rules." + operation, args);
   require("./rules-ipc.cjs").bindRulesIpc(ipcMain, guardedVariadic, {
     facility: facilityId => localStore._facilityForIntake(facilityId),
-    listPacks: () => rules.listPacks(), getPack: hash => rules.getPack(hash), installPack: pack => inWorker("installPack", [pack]),
-    listDatasets: facilityId => rules.listDatasets(facilityId), getDataset: id => rules.getDataset(id), getDatasetRows: (id, rowNumbers) => inWorker("getDatasetRows", [id, rowNumbers]),
+    listPacks: () => localStore.rules.listPacks(), getPack: hash => localStore.rules.getPack(hash), installPack: pack => inWorker("installPack", [pack]),
+    listDatasets: facilityId => localStore.rules.listDatasets(facilityId), getDataset: id => localStore.rules.getDataset(id), getDatasetRows: (id, rowNumbers) => inWorker("getDatasetRows", [id, rowNumbers]),
     previewDataset: (...args) => inWorker("previewDataset", args), addDataset: (...args) => tracked("rules.addDataset", args), carryDataset: (...args) => inWorker("carryDataset", args),
-    run: (...args) => tracked("rules.run", args), listRuns: facilityId => rules.listRuns(facilityId),
+    run: (...args) => tracked("rules.run", args), listRuns: facilityId => localStore.rules.listRuns(facilityId),
     getRun: id => inWorker("getRun", [id]), replayRun: id => inWorker("replayRun", [id]),
     addCorrections: (...args) => inWorker("addCorrections", args), exportRunXlsx: (id, lang) => inWorker("exportRunXlsx", [id, lang]),
   }, {
