@@ -1427,7 +1427,7 @@ class LocalStore {
       "SELECT r.payload_json, i.id AS import_id, i.filename, i.source_rows_json " +
         "FROM row_remediations r JOIN imports i ON i.id = r.import_id " +
         clause +
-        "ORDER BY r.import_id, r.sequence",
+        "ORDER BY i.created_at DESC, i.id DESC, r.sequence",
       facilityId ? [facilityId] : []
     ).map(row => {
       let sourceRows = rowsCache.get(row.import_id);

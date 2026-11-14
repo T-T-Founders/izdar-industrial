@@ -83,7 +83,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
     };
     checkOverflowRef.current = check;
     check();
-  }, [list, pending, current, typed, manual, errors, zoneError, zoneApplied, canFix, t]);
+  }, [list, pending, current, typed, manual, errors, zoneError, zoneApplied, canFix, siteName, t]);
   useEffect(() => {
     const onResize = () => checkOverflowRef.current();
     window.addEventListener("resize", onResize);
