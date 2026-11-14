@@ -73,3 +73,41 @@ test("db-helpers falls back to prepare/bind/step/free when db.all is absent", as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("db-helpers fallback frees its statement after a read and after a failing step", () => {
+  const events = [];
+  const handle = failing => ({
+    prepare: () => ({
+      bind: values => events.push("bind:" + values.join(",")),
+      step: () => { if (failing) throw new Error("step failed"); return false; },
+      getAsObject: () => ({}),
+      free: () => events.push("free"),
+    }),
+  });
+  assert.deepEqual(selectAll(handle(false), "SELECT 1 WHERE 1=?", [7]), []);
+  assert.deepEqual(events, ["bind:7", "free"]);
+  events.length = 0;
+  assert.throws(() => selectAll(handle(true), "SELECT 1"), /step failed/);
+  assert.deepEqual(events, ["free"], "a failed read still releases the statement");
+});
+
+test("DiskDatabase drops the least recently used statement, not the oldest prepared one", () => {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), "izdar-stmt-lru-"));
+  const db = new DiskDatabase(path.join(dir, "lru.sqlite"));
+  try {
+    const sql = n => `SELECT ${n} AS n`;
+    for (let n = 0; n < 128; n++) assert.equal(selectOne(db, sql(n)).n, n);   // cache full: 0 is the oldest
+    assert.equal(selectOne(db, sql(0)).n, 0);                                 // 0 used again: 1 is now the least recent
+    assert.equal(selectOne(db, sql(128)).n, 128);                             // one more statement: one must go
+    let prepares = 0;
+    const prepare = db.native.prepare.bind(db.native);
+    db.native.prepare = (...args) => { prepares++; return prepare(...args); };
+    assert.equal(selectOne(db, sql(0)).n, 0);
+    assert.equal(prepares, 0, "the statement used last is kept");
+    assert.equal(selectOne(db, sql(1)).n, 1);
+    assert.equal(prepares, 1, "the least recently used statement was the one dropped");
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
