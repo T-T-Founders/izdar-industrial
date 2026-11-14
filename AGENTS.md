@@ -22,6 +22,9 @@ Build the narrowest useful demonstration of IZDAR's industrial data integrity wo
 - Do not add credentials, secrets, real plant measurements, or production endpoints.
 - Do not present demo-only calculations or sample values as legally accepted emissions results.
 - Leave main stable; changes via feature branch and pull request.
+- Static analysis is the `Semgrep` check (`.github/workflows/semgrep.yml`). The CodeQL check is
+  skipped while the repository is private; a skipped check is not a pass, so never cite it.
+  New Semgrep exceptions need a written reason in `docs/SECURITY_SCANNING.md`.
 
 ## Historical compatibility
 

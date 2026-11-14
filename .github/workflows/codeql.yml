@@ -1,4 +1,6 @@
-name: CodeQL security analysis
+# Skipped while the repository is private: the check is named so that the skip cannot be
+# read as a pass. Static analysis that actually runs is semgrep.yml (docs/SECURITY_SCANNING.md).
+name: CodeQL (public repo only; skipped while private)
 on:
   pull_request:
   push:
@@ -18,9 +20,10 @@ concurrency:
 jobs:
   analyze:
     # Code scanning needs GitHub Advanced Security on private repositories; skip
-    # (instead of failing every PR) while this repository is private.
+    # (instead of failing every PR) while this repository is private. Running the CodeQL
+    # CLI on private code without that licence is not permitted, so there is no fallback.
     if: ${{ !github.event.repository.private }}
-    name: CodeQL / ${{ matrix.language }}
+    name: CodeQL (not run while private) / ${{ matrix.language }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

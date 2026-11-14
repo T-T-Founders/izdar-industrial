@@ -1,0 +1,64 @@
+name: Semgrep static analysis
+# Licence-free static analysis. CodeQL code scanning needs GitHub Advanced Security on a
+# private repository, so codeql.yml is skipped here; this job is the static-analysis gate
+# (docs/SECURITY_SCANNING.md). Semgrep CE runs without an account, token or uploaded code;
+# only the public rule packs are downloaded from semgrep.dev.
+#
+# Pull requests fail on findings that are new relative to the base commit, so a change in
+# the registry rule packs never blocks an unrelated pull request. Pushes, the weekly
+# schedule and manual runs scan the whole tree and fail on any finding; that is where a new
+# rule matching existing code shows up.
+on:
+  pull_request:
+  push:
+    branches: [main, 'release/**', 'integration/**']
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request supersedes this run; pushes to branches always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      # Semgrep CE 1.183.0, multi-arch index digest pinned.
+      image: semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The base commit of a pull request must be present for --baseline-commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -eu
+          # The container user is not the owner of the checked-out workspace.
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          semgrep --version
+          baseline=''
+          if [ -n "$BASE_SHA" ]; then
+            echo "Reporting only findings that are not present in base commit $BASE_SHA"
+            baseline="--baseline-commit=$BASE_SHA"
+          else
+            echo 'Full scan: every finding fails the job'
+          fi
+          # Test code, dependencies and the archived converter are excluded by .semgrepignore.
+          # shellcheck disable=SC2086
+          semgrep scan --metrics=off --disable-version-check --error $baseline \
+            --config p/javascript --config p/typescript --config p/react --config p/nodejs \
+            --config p/security-audit --config p/secrets --config p/owasp-top-ten \
+            --config p/sql-injection --config p/python --config p/github-actions \
+            apps/desktop/src apps/desktop/ui apps/desktop/scripts \
+            apps/web/components apps/web/lib apps/web/app \
+            services .github

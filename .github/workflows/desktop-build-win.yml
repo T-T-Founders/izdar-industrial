@@ -73,7 +73,10 @@ jobs:
       # The packaged app.asar is verified by installed-drill on Windows (and on every PR by
       # ci-desktop); this container lacks Chromium's Linux libraries, so no Electron runs here.
       - name: Build unsigned Windows NSIS installer
-        run: npx electron-builder --win nsis --x64 --publish never -c.compression=${{ inputs.compression || 'normal' }}
+        # Inputs reach the shell through env, never by template expansion inside run.
+        env:
+          NSIS_COMPRESSION: ${{ inputs.compression || 'normal' }}
+        run: npx electron-builder --win nsis --x64 --publish never "--config.compression=$NSIS_COMPRESSION"
       - name: Checksums
         run: cd release && sha256sum ./*-Setup.exe | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -111,7 +114,9 @@ jobs:
       - name: Generate local-only runtime settings
         run: node scripts/configure.cjs
       - name: Build unsigned Windows NSIS installer
-        run: npx electron-builder --win nsis --x64 --publish never -c.compression=${{ inputs.compression }}
+        env:
+          NSIS_COMPRESSION: ${{ inputs.compression || 'store' }}
+        run: npx electron-builder --win nsis --x64 --publish never "--config.compression=$env:NSIS_COMPRESSION"
       - name: Verify workers inside the packaged app.asar
         run: node scripts/smoke-packaged-accounting.cjs "release/win-unpacked/IZDAR Industrial.exe"
       - name: Checksums

@@ -139,12 +139,16 @@ scheduled runs are skipped when nothing was committed, and release workflows
 call it before building. Windows install/upgrade/restore QA
 (`desktop-package-smoke.yml`) runs weekly and on demand; an unsigned QA
 Setup.exe is built on `v*` tags or on demand by `desktop-build-win.yml`
-(Linux container with wine by default, Windows runner as fallback; pass
-`-c.compression=store` for faster QA builds). A CodeQL workflow
-is configured, but it is skipped while the repository is private (code
-scanning there requires GitHub Advanced Security); do not cite CodeQL
-results until it actually runs. Third-party GitHub Actions are pinned to
-full commit SHAs.
+(Linux container with wine by default, Windows runner as fallback; a manual
+run's `compression` input defaults to the faster `store`, tag builds use
+`normal`). Static
+analysis runs as the `Semgrep` job (`semgrep.yml`, Semgrep CE, no licence or
+account): pull requests fail on findings new relative to their base, other runs
+on any finding; see `docs/SECURITY_SCANNING.md` for scope and exceptions. The
+CodeQL workflow is skipped while the repository is private (code scanning there
+requires GitHub Advanced Security) and its check is labelled accordingly; a
+skipped CodeQL check is not a result, so do not cite it. Third-party GitHub
+Actions are pinned to full commit SHAs.
 
 ### Branch protection
 

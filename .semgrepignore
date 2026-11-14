@@ -1,0 +1,27 @@
+# Paths the Semgrep CI job (.github/workflows/semgrep.yml) does not scan.
+# A .semgrepignore file replaces Semgrep's built-in default list, so the first block
+# restates that default (dependencies, build output and test code) to keep the scope
+# the baseline was measured with. Every other entry is a documented exception; see
+# docs/SECURITY_SCANNING.md before adding one.
+
+# Semgrep defaults
+node_modules/
+build/
+dist/
+vendor/
+.env/
+.venv/
+.tox/
+*.min.js
+.npm/
+.yarn/
+test/
+tests/
+*_test.go
+.semgrep
+.semgrep_logs/
+
+# Archived converter, frozen by data/contracts/archive-sha256.json (AGENTS.md: never edit
+# archived converters). use-defused-xml: _xml() rejects DTD/entity declarations before
+# ElementTree parses, the same guard as services/api/app/openxml.py.
+services/api/app/openxml_v1.py
