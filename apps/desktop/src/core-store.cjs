@@ -20,8 +20,7 @@ const engines=Object.freeze({"industrial-accounting-v1":require("./industrial-ac
 const SNAPSHOT_VERSION=3, SNAPSHOT_VERSIONS=Object.freeze([1,2,3]);
 // Ledger head after the last correction of one of `rows`; the genesis head when none was corrected.
 const usedHead=(report,rows)=>[...(report.remediations||[])].reverse().find(e=>rows.has(e.row_number))?.hash||GENESIS;
-function all(db,sql,args=[]) {const s=db.prepare(sql);try{s.bind(args);const rows=[];while(s.step())rows.push(s.getAsObject());return rows;}finally{s.free();}}
-const one=(db,sql,args)=>all(db,sql,args)[0]||null;
+const { selectAll: all, selectOne: one } = require("./db-helpers.cjs");
 const stamp=()=>({id:randomUUID(),actor:os.userInfo().username,created_at:new Date().toISOString()});
 function insert(db,table,entry) {const keys=Object.keys(entry);db.run(`INSERT INTO ${table}(${keys.join(",")}) VALUES(${keys.map(()=>"?").join(",")})`,Object.values(entry));}
 function revisionRow(row) {
