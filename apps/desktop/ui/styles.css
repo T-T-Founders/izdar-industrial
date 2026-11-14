@@ -486,8 +486,9 @@ button.cal-day:hover,button.cal-day:focus-visible{transform:translateY(-2px)}
 }
 @media (max-width:760px){
   .now-text{min-width:0}
-  .step-line{min-width:8px;margin:0 var(--s-1)}
-  td.file{min-width:0}
+  .btn{max-width:100%;min-width:0;flex-wrap:wrap;padding-inline:var(--s-4);overflow-wrap:break-word}
+  .step-line{min-width:4px;margin:0 2px}
+  td.file,.workspace-status{min-width:0}
   .status{white-space:normal}
   .scope-field{flex:1 1 200px}
   .scope-field select{width:100%}
