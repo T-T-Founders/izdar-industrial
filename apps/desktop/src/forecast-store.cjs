@@ -7,18 +7,7 @@ const d = require("./core-domain.cjs"),
 const fail = (code) => {
   throw Error("forecast." + code);
 };
-function all(db, sql, args = []) {
-  const s = db.prepare(sql);
-  try {
-    s.bind(args);
-    const rows = [];
-    while (s.step()) rows.push(s.getAsObject());
-    return rows;
-  } finally {
-    s.free();
-  }
-}
-const one = (db, sql, args) => all(db, sql, args)[0] || null;
+const { selectAll: all, selectOne: one } = require("./db-helpers.cjs");
 function input(value) {
   d.object(value, ["core_run_id", "as_of", "limit_revision_id", "reason"]);
   return {

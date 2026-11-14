@@ -4,16 +4,7 @@ const os = require("node:os");
 const domain = require("./accounting.cjs");
 const { safeText } = require("./core-domain.cjs");
 
-function all(db, sql, args = []) {
-  const statement = db.prepare(sql);
-  try {
-    statement.bind(args);
-    const rows = [];
-    while (statement.step()) rows.push(statement.getAsObject());
-    return rows;
-  } finally { statement.free(); }
-}
-const one = (db, sql, args) => all(db, sql, args)[0] || null;
+const { selectAll: all, selectOne: one } = require("./db-helpers.cjs");
 const stamp = () => ({ id: randomUUID(), actor: os.userInfo().username, created_at: new Date().toISOString() });
 function insert(db, table, entry) {
   const keys = Object.keys(entry);
