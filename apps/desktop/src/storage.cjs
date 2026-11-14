@@ -1398,17 +1398,20 @@ class LocalStore {
   }
   // The plant-file row of every canonical row (row n is index n-2); null when an import
   // numbers its rows as the file does (imports made before intake-v3).
+  _parseSourceRows(json) {
+    const rows = json ? parsed(json) : null;
+    return Array.isArray(rows) ? rows : null;
+  }
   _sourceRows(importId) {
     const row = selectOne(this.db, "SELECT source_rows_json FROM imports WHERE id=?", [importId]);
-    const rows = row?.source_rows_json ? parsed(row.source_rows_json) : null;
-    return Array.isArray(rows) ? rows : null;
+    return this._parseSourceRows(row?.source_rows_json);
   }
   /** Read-only: per import of a site, the file row numbers and substances shown on other screens. */
   importIndex(facilityId) {
     if (!selectOne(this.db, "SELECT id FROM facilities WHERE id=?", [facilityId])) throw new Error("Площадка не найдена");
-    return selectAll(this.db, "SELECT id, totals_json FROM imports WHERE facility_id=? ORDER BY created_at DESC, id DESC", [facilityId]).map(row => {
+    return selectAll(this.db, "SELECT id, totals_json, source_rows_json FROM imports WHERE facility_id=? ORDER BY created_at DESC, id DESC", [facilityId]).map(row => {
       const totals = parsed(row.totals_json);
-      return { id: row.id, source_rows: this._sourceRows(row.id), indicators: Array.isArray(totals) ? totals.map(t => t.indicator) : [] };
+      return { id: row.id, source_rows: this._parseSourceRows(row.source_rows_json), indicators: Array.isArray(totals) ? totals.map(t => t.indicator) : [] };
     });
   }
   /** Read-only: what the Главная shows for a site (days, equipment, rows to fix, stored limit results); see home-summary.cjs. */
@@ -1417,9 +1420,23 @@ class LocalStore {
   readingHistory(importId, rows) { return this.home.readingHistory(importId, rows); }
   // Corrections carry the file name and the row number as the plant file shows it.
   auditTrail(facilityId=null) {
-    return this.imports(facilityId).flatMap(r=>{
-      const rows=this._sourceRows(r.id);
-      return this.remediationHistory(r.id).map(e=>({...e,filename:r.dataset.filename,file_row:rows?.[e.row_number-2]??e.row_number}));
+    const clause = facilityId ? "WHERE i.facility_id = ? " : "";
+    const rowsCache = new Map();
+    return selectAll(
+      this.db,
+      "SELECT r.payload_json, i.id AS import_id, i.filename, i.source_rows_json " +
+        "FROM row_remediations r JOIN imports i ON i.id = r.import_id " +
+        clause +
+        "ORDER BY i.created_at DESC, i.id DESC, r.sequence",
+      facilityId ? [facilityId] : []
+    ).map(row => {
+      let sourceRows = rowsCache.get(row.import_id);
+      if (sourceRows === undefined) {
+        sourceRows = this._parseSourceRows(row.source_rows_json);
+        rowsCache.set(row.import_id, sourceRows);
+      }
+      const event = JSON.parse(row.payload_json);
+      return { ...event, filename: row.filename, file_row: sourceRows?.[event.row_number - 2] ?? event.row_number };
     }).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
   // Chain status of a stored page as of now: a later page may have confirmed its head.

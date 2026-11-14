@@ -11,18 +11,7 @@ const engines = Object.freeze({ [engine.VERSION]: engine });
 const exporters = Object.freeze({
   "finance-export-v1": require("./finance-export-v1.cjs"),
 });
-function all(db, sql, args = []) {
-  const stmt = db.prepare(sql);
-  try {
-    stmt.bind(args);
-    const rows = [];
-    while (stmt.step()) rows.push(stmt.getAsObject());
-    return rows;
-  } finally {
-    stmt.free();
-  }
-}
-const one = (db, sql, args) => all(db, sql, args)[0] || null;
+const { selectAll: all, selectOne: one } = require("./db-helpers.cjs");
 const stamp = () => ({
   id: randomUUID(),
   actor: os.userInfo().username,

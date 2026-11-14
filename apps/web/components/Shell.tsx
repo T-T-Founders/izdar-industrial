@@ -28,6 +28,7 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
 
   useEffect(() => { if (!user) router.replace("/login"); }, [user, router]);
   useEffect(() => { setMenu(false); }, [pathname]);
+  const mounted = Boolean(user);
   // One bar slides to the active item (transform through CSSOM, 280 ms; instant on the first placement).
   useLayoutEffect(() => {
     const place = () => {
@@ -41,7 +42,7 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
     place();
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
-  });
+  }, [pathname, user?.role, mounted, t]);
 
   if (!user) return null;
   // «Мои файлы» stays active on /imports/new and /imports/[id].
