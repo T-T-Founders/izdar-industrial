@@ -45,7 +45,7 @@ if (Test-Path (Join-Path $extract 'AppxSignature.p7x')) { throw 'Submission pack
 Run 'node' @('scripts/validate-store.cjs',$extract)
 $submissionHash = (Get-FileHash $Package -Algorithm SHA256).Hash.ToLowerInvariant()
 $submissionName = Split-Path $Package -Leaf
-$provenance = @{ artifact=$submissionName; sha256=$submissionHash; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; format='appx'; architecture='x64'; identity='TTLabs.IZDARIndustrial'; publisher='CN=4976180B-9C73-4187-A3A1-4AA2BE00F9C9'; builder='26.17.0'; electron='44.7.1'; submission_signature='unsigned; Store signing required' }
+$provenance = @{ artifact=$submissionName; sha256=$submissionHash; source_sha=$env:GITHUB_SHA; run_id=$env:GITHUB_RUN_ID; format='appx'; architecture='x64'; identity='TTLabs.IZDARIndustrial'; publisher='CN=4976180B-9C73-4187-A3A1-4AA2BE00F9C9'; builder='26.17.0'; electron='44.10.2'; submission_signature='unsigned; Store signing required' }
 $provenance | ConvertTo-Json | Set-Content (Join-Path (Split-Path $Package) 'store-provenance.json')
 "$submissionHash  $submissionName" | Set-Content (Join-Path (Split-Path $Package) 'SHA256SUMS.txt')
 # Preserve an existing NSIS profile if present; a fresh runner is expected. Use
