@@ -32,7 +32,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   const unit = (code: string) => (UNIT_KEYS[code] ? t(UNIT_KEYS[code]) : code);
   const cell = (code: string | null, value = "") => code && CELL_KEYS.includes(code) ? t(`issue.cell.${code}` as Key, { value }) : issueText(code || "", code || "");
   const zoneSet = false, zone = 0; // The web site record has no time zone yet (00-RULES.md 26, item 3).
-  const confirmable = confirmableCodes(report);
+  const confirmable = useMemo(() => confirmableCodes(report), [report]);
   const rows = useMemo(() => fixRows(report, zoneSet, confirmable), [report, confirmable]);
   const [filter, setFilter] = useState<FixFilter>(initial);
   const [seen] = useState(() => new Set<number>());
@@ -58,7 +58,8 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   const last = useRef<number | null>(null), focusNext = useRef<(() => void) | null>(null), saveRef = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
   const open = (row: FixRow) => row.error && !pending.has(row.rec.row);
-  const list = rows.filter(row => (!filter.errors || seen.has(row.rec.row)) && (!filter.date || reportingDayRows([row], filter.date, reportingOffset(report)).length > 0) && (!filter.sub || row.rec.indicator === filter.sub));
+  const offset = useMemo(() => reportingOffset(report), [report]);
+  const list = useMemo(() => rows.filter(row => (!filter.errors || seen.has(row.rec.row)) && (!filter.date || reportingDayRows([row], filter.date, offset).length > 0) && (!filter.sub || row.rec.indicator === filter.sub)), [rows, filter, seen, offset]);
   const left = rows.filter(open), fixable = left.filter(row => row.kind !== "upload");
   const maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1), current = Math.min(page, maxPage);
   const paged = list.slice(current * FIX_PAGE, (current + 1) * FIX_PAGE);
@@ -66,10 +67,11 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
 
   useEffect(() => { const run = focusNext.current; focusNext.current = null; run?.(); });
   // «Предыдущее / Следующее» only while the open rows do not fit in the window (18.4).
+  const checkOverflowRef = useRef<() => void>(() => {});
   useLayoutEffect(() => {
     const check = () => {
       const lines = document.querySelectorAll<HTMLElement>("tr.open[data-fix-line]"), lastLine = lines[lines.length - 1];
-      const total = list.filter(open).length;
+      const total = list.filter(row => row.error && !pending.has(row.rec.row)).length;
       let overflow = total > lines.length;
       if (lastLine && !overflow) {
         const end = document.querySelector<HTMLElement>(`[data-fix-detail="${lastLine.dataset.fixLine}"]`) || lastLine;
@@ -79,10 +81,14 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
       }
       setSteps(overflow);
     };
+    checkOverflowRef.current = check;
     check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
-  });
+  }, [list, pending, current, typed, manual, errors, zoneError, zoneApplied, canFix, t]);
+  useEffect(() => {
+    const onResize = () => checkOverflowRef.current();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   const focusRow = (row: number, flash = false) => {
     const line = document.querySelector<HTMLElement>(`[data-fix-line="${row}"]`);
