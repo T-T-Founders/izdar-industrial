@@ -27,7 +27,7 @@ async function seed() {
   console.log("Genuine installed 0.7 / SQLite 5 source, correction and audit reference produced.");
 }
 async function verify() {
-  assert.equal(SCHEMA_VERSION, 20, "1.1.0 upgrades an installed 0.7 database to schema 20");
+  assert.equal(SCHEMA_VERSION, 24, "1.1.0 upgrades an installed 0.7 database to schema 24");
   const receipt = JSON.parse(await fs.readFile(receiptFile, "utf8"));
   const check = async (store, extended = true, wal = true) => {
     assert.equal(store.verifyImport(receipt.id).status, "verified");
@@ -56,6 +56,8 @@ async function verify() {
   };
   const store = await LocalStore.open(data); let writer;
   try {
+    assert.equal(Number(store.db.exec("PRAGMA user_version")[0]?.values?.[0]?.[0] || 0), SCHEMA_VERSION, "SQLite user_version must advance to SCHEMA_VERSION");
+    assert.equal(store.db.exec("PRAGMA foreign_key_check").length, 0, "Upgraded installed DB must have zero foreign key violations");
     await check(store, false, false);
     if (!receipt.snapshots) {
       const { reportFixture } = require("../test/helpers/report-fixture.cjs"), { forecastFixture } = require("../test/helpers/forecast-fixture.cjs");
@@ -101,7 +103,7 @@ async function verify() {
       const bytes = await fs.readFile(file); await assert.rejects(LocalStore.open(target)); assert.deepEqual(await fs.readFile(file), bytes);
     }
     writer.close(); writer = null;
-    console.log("Installed 1.0: real schema5→15 upgrade, exact source/remediation/closure/report/finance/approval/forecast evidence, committed WAL, manual/preupdate/preupgrade restore and fail-closed corrupt/future DB passed.");
+    console.log("Installed 1.1: real schema5→24 upgrade, exact source/remediation/closure/report/finance/approval/forecast evidence, committed WAL, manual/preupdate/preupgrade restore and fail-closed corrupt/future DB passed.");
   } finally { writer?.close(); await store.close(); }
 }
 (mode === "seed" ? seed() : verify()).catch(e => { console.error(e); process.exitCode = 1; });
