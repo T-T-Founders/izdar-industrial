@@ -13,8 +13,8 @@ import re
 import zipfile
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from xml.etree import ElementTree as ET
-from xml.sax.saxutils import escape, quoteattr
+from xml.etree import ElementTree as ET  # nosemgrep: use-defused-xml
+from xml.sax.saxutils import escape, quoteattr  # nosemgrep: use-defused-xml
 
 NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -25,6 +25,9 @@ MAX_COLUMNS = 64
 
 
 def _xml(data: bytes) -> ET.Element:
+    # Why stdlib ElementTree, not defusedxml (Semgrep use-defused-xml exception, see
+    # docs/SECURITY_SCANNING.md): any DTD or entity declaration is rejected before parsing, so
+    # no XXE or entity expansion is reachable. xml.sax.saxutils only escapes text for writing.
     text = data.decode("utf-8-sig")
     if re.search(r"<!DOCTYPE|<!ENTITY", text, re.I) or "\x00" in text:
         raise ValueError("DTD/entities and NUL are forbidden in XLSX XML")

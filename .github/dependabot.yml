@@ -1,12 +1,15 @@
 version: 2
 # One grouped pull request per ecosystem and interval: Dependabot itself is free, but CI on
-# each of its pull requests spends Actions minutes.
+# each of its pull requests spends Actions minutes. The cooldown gives a newly published version
+# a week to be yanked or flagged before Dependabot proposes it; security updates are not delayed.
 updates:
   - package-ecosystem: npm
     directory: /apps/desktop
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       desktop-npm:
         patterns: ['*']
@@ -15,6 +18,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       web-npm:
         patterns: ['*']
@@ -23,6 +28,8 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       api-pip:
         patterns: ['*']
@@ -31,6 +38,8 @@ updates:
     schedule:
       interval: monthly
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
     groups:
       github-actions:
         patterns: ['*']

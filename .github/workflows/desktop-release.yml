@@ -26,6 +26,7 @@ jobs:
     environment: desktop-release
     env:
       RELEASE_TAG: ${{ inputs.tag }}
+      PREFLIGHT_ONLY: ${{ inputs.preflight_only }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -53,7 +54,7 @@ jobs:
           expected="v$(node -p "require('./apps/desktop/package.json').version")"
           test "$RELEASE_TAG" = "$expected"
           node apps/desktop/scripts/release-preflight.cjs
-          if [[ "${{ inputs.preflight_only }}" != true ]]; then
+          if [[ "$PREFLIGHT_ONLY" != true ]]; then
             git fetch origin --tags
             test "$(git rev-list -n 1 "refs/tags/$RELEASE_TAG")" = "$GITHUB_SHA"
           fi
