@@ -7,18 +7,7 @@ const d = require("./report-domain.cjs"),
 const engine = require("./report-package-v1.cjs"),
   registry = require("./regulatory-sources-v1.json"),
   { definitions } = require("./report-definitions-v1.cjs");
-function all(db, sql, args = []) {
-  const s = db.prepare(sql);
-  try {
-    s.bind(args);
-    const result = [];
-    while (s.step()) result.push(s.getAsObject());
-    return result;
-  } finally {
-    s.free();
-  }
-}
-const one = (db, sql, args) => all(db, sql, args)[0] || null;
+const { selectAll: all, selectOne: one } = require("./db-helpers.cjs");
 // Report content site definition. Absent in older content, which embedded the
 // complete facility and organization rows (see ReportStore.siteContent).
 const SITE_PROJECTION = "report-site-v1";

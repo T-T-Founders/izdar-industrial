@@ -33,7 +33,7 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   const [chartIndicator, setChartIndicator] = useState(report.totals[0]?.indicator || "CO2");
   const focusRef = useRef<HTMLTableRowElement>(null);
   const [editRow, setEditRow] = useState<number | null>(null);
-  const confirmable = confirmableCodes(report);
+  const confirmable = useMemo(() => confirmableCodes(report), [report]);
   // An import that failed its integrity check may be neither corrected, confirmed nor exported (the API answers 409).
   // The page passes the gate that also accounts for the manual check; without it the report's own verdict decides.
   const gate = gateProp ?? integrityGate(report.integrity, { state: "idle" });
@@ -41,8 +41,11 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   const mayFix = canRemediate && !blocked;
   const failedChecks = Object.entries(gate.checks).filter(([, ok]) => !ok).map(([key]) => key).sort();
   // The latest decision per row decides the badge: confirming an anomaly leaves the value untouched.
-  const decision = new Map<number, "replace" | "confirm">();
-  for (const event of report.remediations ?? []) decision.set(event.row_number, event.kind);
+  const decision = useMemo(() => {
+    const m = new Map<number, "replace" | "confirm">();
+    for (const event of report.remediations ?? []) m.set(event.row_number, event.kind);
+    return m;
+  }, [report.remediations]);
   const checkLabel = (key: string) => { const label = ("report.check." + key) as Key; return label in ru ? t(label) : key; };
   const [editValue, setEditValue] = useState("");
   const [reason, setReason] = useState("");
@@ -75,7 +78,11 @@ export function ReportView({ report, initialTab = "overview", initialRow, facili
   const indicatorOf = useMemo(() => new Map(report.records.map(r => [r.row, r.indicator])), [report.records]);
   const issuesByRow = useMemo(() => {
     const m = new Map<number, Issue[]>();
-    for (const i of report.issues) m.set(i.row, [...(m.get(i.row) || []), i]);
+    for (const i of report.issues) {
+      let bucket = m.get(i.row);
+      if (!bucket) { bucket = []; m.set(i.row, bucket); }
+      bucket.push(i);
+    }
     return m;
   }, [report.issues]);
 
