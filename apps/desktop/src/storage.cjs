@@ -1420,23 +1420,27 @@ class LocalStore {
   readingHistory(importId, rows) { return this.home.readingHistory(importId, rows); }
   // Corrections carry the file name and the row number as the plant file shows it.
   auditTrail(facilityId=null) {
-    const clause = facilityId ? "WHERE i.facility_id = ? " : "";
-    const rowsCache = new Map();
-    return selectAll(
+    const scoped = Boolean(facilityId), params = scoped ? [facilityId] : [];
+    // Events first: an import they name already has its row map, and a stored map never changes.
+    const events = selectAll(
       this.db,
-      "SELECT r.payload_json, i.id AS import_id, i.filename, i.source_rows_json " +
+      "SELECT r.payload_json, i.id AS import_id, i.filename " +
         "FROM row_remediations r JOIN imports i ON i.id = r.import_id " +
-        clause +
+        (scoped ? "WHERE i.facility_id = ? " : "") +
         "ORDER BY i.created_at DESC, i.id DESC, r.sequence",
-      facilityId ? [facilityId] : []
-    ).map(row => {
-      let sourceRows = rowsCache.get(row.import_id);
-      if (sourceRows === undefined) {
-        sourceRows = this._parseSourceRows(row.source_rows_json);
-        rowsCache.set(row.import_id, sourceRows);
-      }
+      params
+    );
+    // The row map of each corrected import is read once. Selected with the events it would be returned
+    // again for every correction (about 24 KB each time for a 5000-row file).
+    const sourceRows = new Map(selectAll(
+      this.db,
+      "SELECT i.id, i.source_rows_json FROM imports i WHERE " + (scoped ? "i.facility_id = ? AND " : "") + "i.source_rows_json IS NOT NULL " +
+        "AND EXISTS (SELECT 1 FROM row_remediations r WHERE r.import_id = i.id)",
+      params
+    ).map(row => [row.id, this._parseSourceRows(row.source_rows_json)]));
+    return events.map(row => {
       const event = JSON.parse(row.payload_json);
-      return { ...event, filename: row.filename, file_row: sourceRows?.[event.row_number - 2] ?? event.row_number };
+      return { ...event, filename: row.filename, file_row: sourceRows.get(row.import_id)?.[event.row_number - 2] ?? event.row_number };
     }).sort((a,b)=>b.timestamp.localeCompare(a.timestamp)||b.sequence-a.sequence);
   }
   // Chain status of a stored page as of now: a later page may have confirmed its head.

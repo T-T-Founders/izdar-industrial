@@ -68,11 +68,11 @@ test("auditTrail and importIndex match reference output and execute O(1) SQL que
       cold.db.all = (...args) => { queryCount++; return origAll(...args); };
 
       const auditA = cold.auditTrail(siteA.id);
-      assert.equal(queryCount, 1, "auditTrail(facilityId) should issue exactly 1 SQL query");
+      assert.equal(queryCount, 2, "auditTrail(facilityId) should issue exactly 2 SQL queries (events, then one query for the row maps of all corrected imports)");
       queryCount = 0;
 
       const auditAll = cold.auditTrail(null);
-      assert.equal(queryCount, 1, "auditTrail(null) should issue exactly 1 SQL query");
+      assert.equal(queryCount, 2, "auditTrail(null) should issue exactly 2 SQL queries (events, then one query for the row maps of all corrected imports)");
       queryCount = 0;
 
       const idxA = cold.importIndex(siteA.id);
