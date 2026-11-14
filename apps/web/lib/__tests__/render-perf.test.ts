@@ -358,7 +358,7 @@ test("Shell/FixScreen skip layout reflow and resize churn on unrelated re-render
     const container2 = new FakeElement("div");
     fakeDoc.body.appendChild(container2);
     const root2 = createRoot(container2 as any);
-    for (const tab of ["overview", "rows", "issues"] as const) {
+    for (const tab of ["overview", "records", "issues"] as const) {
       flushSync(() => {
         root2.render(
           React.createElement(I18nProvider, null,
