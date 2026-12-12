@@ -12,6 +12,8 @@ Emission accounting for an industrial site: upload a table, check it, get a repo
 
 Windows-first · macOS-compatible · Kazakhstan-focused · RU / KK / EN
 
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE) [![Commercial license available](https://img.shields.io/badge/commercial-license%20available-green.svg)](COMMERCIAL.md)
+
 </div>
 
 ---
@@ -54,7 +56,7 @@ The Desktop edition works offline for its core workflows and does **not** requir
 
 **Current:** [IZDAR Industrial Desktop v1.0.1-preview.1](https://github.com/kandykbayevtagir-wq/izdar-industrial/releases/tag/v1.0.1-preview.1) — interface update ([notes](docs/releases/1.0.1.md)) · [Roadmap and acceptance gates](docs/ROADMAP.md).
 
-The repository is **private**. Source code and GitHub Release downloads require the relevant repository access; general product information is available at **[izdar.org](https://izdar.org)**.
+Source code is open under the [AGPL-3.0](LICENSE); a [commercial license](COMMERCIAL.md) is available for proprietary use. General product information: **[izdar.org](https://izdar.org)**.
 
 Current preview installers for Windows and macOS are **unsigned**, with automatic updates disabled. Published artifacts include an unsigned SHA-256 build manifest (source commit, build URL, sizes; not a signed attestation), SHA-256 checksums, an npm dependency SBOM (CycloneDX; it excludes Electron/Chromium binaries) and a separate gateway package (Python 3.11+). Desktop itself requires no Python.
 
@@ -83,10 +85,23 @@ Current preview installers for Windows and macOS are **unsigned**, with automati
 
 **Для партнёров из Казахстана:** [Описание IZDAR на русском языке](docs/ABOUT_RU.md).
 
-## Security, licensing and enquiries
+## Security and enquiries
 
-The Desktop database and backups are **not encrypted by IZDAR**: use OS encryption, restrictive accounts and protected backups. Desktop does not provide per-employee RBAC; the API's account/MFA controls do **not** apply to local Desktop data. No confidential plant data or industrial-network deployment is authorized by this preview.
-
-**Proprietary — all rights reserved.** Access to the repository does not grant an MIT, Apache, GPL or other open-source license. See [LICENSE](LICENSE) and [Licensing information](docs/LICENSING.md). Third-party components remain subject to their own licenses.
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). The Desktop database and backups are **not encrypted by IZDAR**: use OS encryption, restrictive accounts and protected backups. Desktop does not provide per-employee RBAC; the API's account/MFA controls do **not** apply to local Desktop data. No confidential plant data or industrial-network deployment is authorized by this preview.
 
 **Website and enterprise enquiries: [izdar.org](https://izdar.org).**
+
+## Contributing
+
+Issues and focused pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md) and the [Contributor License Agreement](CLA.md). Use synthetic data only.
+
+## License
+
+Copyright (C) 2026 IZDAR Industrial authors.
+
+IZDAR Industrial is **dual-licensed**:
+
+- **Open source:** [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). If you distribute IZDAR or run a modified version as a network service, you must make the corresponding source available under the AGPL.
+- **Commercial:** [IZDAR Industrial Commercial License](COMMERCIAL.md) for proprietary embedding, closed modifications, hosted use without source disclosure, support and warranty. Contact [izdar.org](https://izdar.org).
+
+Details, third-party components and LGPL notes: [Licensing](docs/LICENSING.md). Neither license is a regulatory certification.
