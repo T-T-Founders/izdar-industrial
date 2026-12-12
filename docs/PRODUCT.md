@@ -74,6 +74,6 @@ until site security and legal gates are completed.
 [Technical acceptance](IZDAR_1_0_PROGRESS.md) · [Release notes](releases/1.0.0.md) ·
 [Security](SECURITY.md).
 
-IZDAR Industrial is proprietary software. Commercial rights are governed
-by separate written agreements with its lawful rights holders.
-[LICENSE](../LICENSE) · [izdar.org](https://izdar.org).
+IZDAR Industrial is dual-licensed: open source under the
+[AGPL-3.0](../LICENSE) and under a [commercial license](../COMMERCIAL.md)
+by written agreement. [Licensing](LICENSING.md) · [izdar.org](https://izdar.org).

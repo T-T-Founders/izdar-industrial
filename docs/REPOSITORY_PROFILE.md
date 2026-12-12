@@ -3,29 +3,37 @@
 These values should be set in **Repository → About → gear icon → Save changes**.
 This markdown file does **not** modify the GitHub About fields itself.
 
-**Repository:** `kandykbayevtagir-wq/izdar-industrial`
+**Repository:** `T-T-Founders/izdar-industrial`
 
 **Description (paste exactly):**
 
-> Offline-first industrial environmental data integrity, traceability and reporting workflows.
+> Open-source (AGPL-3.0) offline-first environmental data integrity and emissions reporting workstation for Kazakhstan industry.
 
 **Website:** https://izdar.org
 
-**Topics:** `industrial-software`, `environmental-data`, `data-quality`,
-`offline-first`, `electron`, `industrial-iot`, `kazakhstan`.
+**Topics:** `open-source`, `agpl-3.0`, `environmental-data`, `emissions`,
+`climate`, `sustainability`, `data-quality`, `offline-first`, `electron`,
+`industrial-software`, `industrial-iot`, `kazakhstan`.
 
-## Access and presentation
+## Open-source publication checklist
 
-The repository is currently **private**. Investors and prospective customers
-cannot see its README or download GitHub Releases without authorization.
-Do not make the full source public just to showcase it: that would disclose
-the proprietary code and repository history. Use [izdar.org](https://izdar.org)
-or a separately curated public presentation for unrestricted discovery.
+The project is dual-licensed: [AGPL-3.0](../LICENSE) and a
+[commercial license](../COMMERCIAL.md). Programs for open-source maintainers
+(for example, OpenAI Codex for Open Source) require a **public** repository and
+a public maintainer GitHub profile.
+
+The repository is public. Keep in place:
+
+- written confirmation from all current copyright holders that they release
+  the code under AGPL-3.0 and authorize commercial licensing on the project's
+  behalf;
+- clean secrets scans of the full git history;
+- Settings → Security: enable private vulnerability reporting, secret scanning
+  and Dependabot alerts;
+- GitHub detects the license as **AGPL-3.0** in the About sidebar;
+- About fields, topics and website are set as above.
 
 **Presentation checklist:** real Desktop screenshots (not fabricated
 renders), current version/limitations, clear Website link, audited
-technical claims, visible proprietary LICENSE, accurate description of
-API-only TOTP MFA, and signed-installer status.
-
-Before moving the repository to an organization, agree copyright ownership
-and maintainers' roles in writing.
+technical claims, visible LICENSE and COMMERCIAL terms, accurate description
+of API-only TOTP MFA, and signed-installer status.

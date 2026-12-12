@@ -5,7 +5,7 @@
   "private": true,
   "main": "src/main.cjs",
   "author": "IZDAR Industrial",
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "scripts": {
     "start": "electron .",
     "demo": "node scripts/dev-demo.cjs",
@@ -36,7 +36,7 @@
   "build": {
     "appId": "kz.izdar.industrial.desktop",
     "productName": "IZDAR Industrial",
-    "copyright": "Copyright © IZDAR Industrial. All rights reserved.",
+    "copyright": "Copyright © 2026 IZDAR Industrial authors. AGPL-3.0-only or commercial license.",
     "asar": true,
     "electronFuses": {
       "runAsNode": false,
