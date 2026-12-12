@@ -15,16 +15,16 @@
     "pretest": "node scripts/sync-demo-data.cjs --check"
   },
   "dependencies": {
-    "next": "^15.5.0",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "@types/react": "^19.0.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.0.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.8.0"
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "postcss": "8.5.30"
