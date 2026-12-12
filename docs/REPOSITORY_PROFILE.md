@@ -22,11 +22,12 @@ The project is dual-licensed: [AGPL-3.0](../LICENSE) and a
 (for example, OpenAI Codex for Open Source) require a **public** repository and
 a public maintainer GitHub profile.
 
-Before switching visibility to public:
+The repository is public. Keep in place:
 
-- all current copyright holders confirm in writing that they release the code
-  under AGPL-3.0 and authorize commercial licensing on the project's behalf;
-- secrets scan of the full git history is clean (history becomes public);
+- written confirmation from all current copyright holders that they release
+  the code under AGPL-3.0 and authorize commercial licensing on the project's
+  behalf;
+- clean secrets scans of the full git history;
 - Settings → Security: enable private vulnerability reporting, secret scanning
   and Dependabot alerts;
 - GitHub detects the license as **AGPL-3.0** in the About sidebar;
