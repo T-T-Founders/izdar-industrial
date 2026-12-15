@@ -178,6 +178,121 @@ class GatewayRestoreTests(unittest.TestCase):
                     self.assertNotEqual(code, 0, f"{label}: the flag reinitialized a damaged file")
                     self.assertEqual(self.spool.read_bytes(), content)
 
+    def test_collect_validates_run_before_creating_or_reinitializing_a_journal(self):
+        args = ("collect", "--config", str(SIMULATOR), "--run", "invalid run")
+        code, out, err = self.cli(*args)
+        self.assertEqual((code, out, err.strip()), (2, "", "invalid_identifier"))
+        self.assertFalse(self.spool.exists())
+
+        self.spool.touch()
+        code, out, err = self.cli(*args, "--reinitialize-empty-spool")
+        self.assertEqual((code, out, err.strip()), (2, "", "invalid_identifier"))
+        self.assertEqual(self.spool.read_bytes(), b"")
+        for suffix in SIDE[1:]:
+            self.assertFalse(Path(str(self.spool) + suffix).exists())
+
+    def test_unreadable_result_documents_produce_a_stable_error_without_publication(self):
+        from services.gateway.gateway_v1 import synthetic_time
+        from services.gateway.spool import Spool
+
+        # A disposable journal with an incomplete result document. No change
+        # to frozen v1 validation, SQLite schema or its append-only guards.
+        for i, document in enumerate(("null", "[]", "[" * 1500 + "]" * 1500)):
+            path = self.dir / f"broken-{i}.sqlite"
+            with contextlib.closing(Spool(path)) as spool:
+                config = spool.create_run("synthetic", json.loads(SIMULATOR.read_bytes()))
+                tick, _ = spool.reserve("synthetic", 0, synthetic_time(config, 0))
+                spool.db.execute(
+                    "INSERT INTO results VALUES(1, ?, ?, ?, NULL)",
+                    (tick["id"], document, "0" * 64),
+                )
+            before = table_state(path)
+            output = self.dir / f"copy-{i}.sqlite"
+            for command in (
+                ("verify",),
+                ("backup", "--output", str(output)),
+                ("export", "--run", "synthetic", "--output", str(output)),
+                ("collect", "--run", "synthetic", "--config", str(SIMULATOR)),
+            ):
+                with self.subTest(case=i, command=command[0]):
+                    code, out, err = run_cli("--spool", str(path), *command)
+                    self.assertEqual(
+                        (code, out, err.strip()), (2, "", "evidence_integrity_mismatch")
+                    )
+                    self.assertFalse(output.exists())
+                    self.assertEqual(table_state(path), before)
+
+    def test_missing_or_empty_main_file_must_not_be_mixed_with_orphaned_sidecars(self):
+        args = ["collect", "--config", str(SIMULATOR), "--run", "synthetic"]
+        for suffix in ("-wal", "-shm", "-journal"):
+            for existing in (False, True):
+                with self.subTest(suffix=suffix, existing=existing):
+                    target = self.dir / f"journal{suffix}{existing}.sqlite"
+                    if existing:
+                        target.touch()
+                    companion = Path(str(target) + suffix)
+                    companion.write_bytes(b"Synthetic interrupted recovery")
+                    code, _, err = run_cli(
+                        "--spool", str(target), *args, "--reinitialize-empty-spool"
+                    )
+                    self.assertEqual(code, 2, err)
+                    self.assertIn("spool_recovery_required", err)
+                    self.assertEqual(target.exists(), existing)
+                    if existing:
+                        self.assertEqual(target.read_bytes(), b"")
+                    self.assertEqual(companion.read_bytes(), b"Synthetic interrupted recovery")
+
+    def test_backup_does_not_publish_next_to_an_old_companion(self):
+        self.collect(2)
+        for suffix in ("-wal", "-shm", "-journal"):
+            with self.subTest(suffix=suffix):
+                destination = self.dir / f"copy{suffix}.sqlite"
+                companion = Path(str(destination) + suffix)
+                companion.write_bytes(b"Synthetic previous journal")
+                code, _, err = self.cli("backup", "--output", str(destination))
+                self.assertEqual(code, 2, err)
+                self.assertIn("backup_destination_in_use", err)
+                self.assertFalse(destination.exists())
+                self.assertEqual(companion.read_bytes(), b"Synthetic previous journal")
+        self.assertEqual(self.cli("verify")[0], 0)
+
+    def test_preflight_uses_live_wal_and_uri_escapes_the_full_spool_path(self):
+        self.collect(2)
+        live = self.dir / "прибор #100%.sqlite"
+        with (
+            contextlib.closing(sqlite3.connect(self.spool)) as source,
+            contextlib.closing(sqlite3.connect(live)) as target,
+        ):
+            target.execute("PRAGMA journal_mode=WAL")
+            target.execute("PRAGMA wal_autocheckpoint=0")
+            source.backup(target)
+            # The application ID is still unset on disk; only the WAL has the database.
+            self.assertEqual(live.read_bytes()[68:72], bytes(4))
+            code, _, err = run_cli("--spool", str(live), "verify")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(target.execute("SELECT COUNT(*) FROM ticks").fetchone()[0], 2)
+
+    def test_empty_sqlite_from_another_app_is_not_a_gateway_journal(self):
+        with contextlib.closing(sqlite3.connect(self.spool)) as db:
+            db.execute("VACUUM")
+        original = self.spool.read_bytes()
+        self.assertGreater(len(original), 100)
+        for args in [
+            ["verify"],
+            [
+                "collect",
+                "--config",
+                str(SIMULATOR),
+                "--run",
+                "synthetic",
+                "--reinitialize-empty-spool",
+            ],
+        ]:
+            code, _, err = self.cli(*args)
+            self.assertEqual(code, 2, err)
+            self.assertIn("not_a_supported_gateway_database", err)
+            self.assertEqual(self.spool.read_bytes(), original)
+
     def test_empty_spool_is_reinitialized_only_with_the_explicit_flag(self):
         self.collect(3)
         for suffix in SIDE:

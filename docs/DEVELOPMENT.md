@@ -19,35 +19,85 @@ npm run check
 npm start
 ```
 
-To launch a separate synthetic demo profile, pass `--demo` to Electron or
-the installed executable. See [Demo guide](DEMO.md).
+To launch the persistent [synthetic demo profile](DEMO.md), run
+`npm start -- --demo` from `apps/desktop`. The similarly named `npm run demo`
+is a developer-only, throwaway Home screen scene, not the seeded database.
+
+For a headless smoke test use `node --test test/getting-started.test.cjs`.
+It verifies [first-import.csv](../data/synthetic/first-import.csv) with a
+fresh workspace for `KZ-DEMO-A`, including a close and reopen. The older
+`observations.csv` contains **two facilities** and is not suitable for a
+single-facility import. A mixed-facility rejection is intentional.
 
 ## API development
 
-Requirements: Python 3.11+, PostgreSQL and optional Docker Compose.
-These values are **examples**; generate your own strong private secrets.
+Requires Python 3.11+, PostgreSQL (the local Compose example uses 16)
+and, for the database command below, Docker Compose v2. Run from the repository
+root in Bash. This is a **fresh, synthetic development database**, not a
+migration or recovery procedure for an existing deployment. Use a dedicated
+development port and data volume. For an existing test installation load its
+own saved secrets instead.
+
+1. Create a virtual environment and install the locked dependencies.
 
 ```bash
-export IZDAR_DB_PASSWORD="replace-with-a-private-password"
-export IZDAR_DATABASE_URL="postgresql+psycopg://izdar:replace-with-a-private-password@localhost:5432/izdar"
-export IZDAR_LOGIN_HMAC_SECRET="replace-with-a-secret-of-at-least-32-characters"
-export IZDAR_MFA_ENCRYPTION_KEY="replace-with-an-independent-key-of-at-least-32-characters"
-docker compose up -d postgres
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
-pip install --require-hashes -r services/api/requirements-dev.lock
+python -m pip install --require-hashes -r services/api/requirements-dev.lock
 export PYTHONPATH=services/api
+```
+
+2. Generate **three independent random secrets** (for example, with a
+password manager, 64 hex characters each). Keep them private and stable
+across restarts. Use a URL-safe database password. The database volume
+retains its initial password, and replacing the MFA key can lock users out.
+The prompts keep values out of shell history. Do not enable shell tracing.
+
+```bash
+read -rsp 'Development DB password: ' IZDAR_DB_PASSWORD; echo
+read -rsp 'Login HMAC secret: ' IZDAR_LOGIN_HMAC_SECRET; echo
+read -rsp 'MFA encryption key: ' IZDAR_MFA_ENCRYPTION_KEY; echo
+export IZDAR_DB_PASSWORD IZDAR_LOGIN_HMAC_SECRET IZDAR_MFA_ENCRYPTION_KEY
+export IZDAR_DATABASE_URL="postgresql+psycopg://izdar:${IZDAR_DB_PASSWORD}@127.0.0.1:5432/izdar"
+docker compose up -d --wait postgres
 alembic -c services/api/alembic.ini upgrade head
-uvicorn app.main:app --reload
+alembic -c services/api/alembic.ini current
+```
+
+With a standalone local PostgreSQL instance, skip Compose and use the URL
+of a dedicated empty development database with schema creation privileges.
+Confirm Alembic reports `(head)` before continuing.
+
+3. Create one synthetic tenant, administrator and facility **once**. Choose
+a separate, single-line private password of 12–256 characters for the
+administrator. Spaces at either end count: `IFS=` keeps Bash from silently
+removing them. An existing tenant is never overwritten.
+
+```bash
+(
+  export IZDAR_BOOTSTRAP_TENANT_SLUG=qa-synthetic
+  export IZDAR_BOOTSTRAP_TENANT_NAME="Synthetic local QA"
+  export IZDAR_BOOTSTRAP_ADMIN_EMAIL=admin@example.test
+  export IZDAR_BOOTSTRAP_FACILITY_CODE=KZ-DEMO-A
+  IFS= read -rsp 'New synthetic admin password: ' IZDAR_BOOTSTRAP_ADMIN_PASSWORD || exit 1; echo
+  export IZDAR_BOOTSTRAP_ADMIN_PASSWORD
+  python -m app.bootstrap
+)
+```
+
+4. Start the API in this shell. In another terminal check
+[the local health endpoint](http://127.0.0.1:8000/health), then follow
+[Web](#web). To restart later, restore the environment from steps 1–2,
+reuse the same secrets and database, and skip bootstrap.
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
 Never commit secrets, customer observations or production certificates.
-Configure `IZDAR_TRUSTED_PROXIES` and forwarded-header handling for an
-approved reverse-proxy deployment. Follow [API MFA guide](API_MFA.md)
-for enrollment, recovery, concurrency, key custody and revocation.
-
-For admin bootstrapping, use [the API setup documentation](V03_BACKEND.md)
-with a fresh synthetic tenant and a private password.
+Configure `IZDAR_TRUSTED_PROXIES` and forwarded-header handling only for an
+approved reverse-proxy deployment. See the [API contract](V03_BACKEND.md)
+and [API MFA guide](API_MFA.md) for enrollment, recovery and revocation.
 
 The interactive API docs (`/docs`, `/redoc`, `/openapi.json`) are **disabled by
 default**. For local development only, start the API with `IZDAR_ENABLE_DOCS=1`
@@ -112,38 +162,77 @@ prints the manifest); CI fails on any edited, removed or unlisted revision.
 
 ## Web
 
+From a second terminal at the repository root, with the API running:
+
 ```bash
 cd apps/web
 npm ci
 npm test
 npm run typecheck
 npm run build
-npm run dev
+npm run start -- --hostname 127.0.0.1 --port 3000
 ```
 
-Web connects to FastAPI in live mode. `NEXT_PUBLIC_API_MODE=mock` is
-for synthetic UI demonstrations only and **does not authenticate users**.
-Although the API supports authenticator-app TOTP, the Web UI has no
-corresponding complete second-factor sign-in screen.
+At [http://127.0.0.1:3000](http://127.0.0.1:3000) sign in with
+`admin@example.test`, the chosen admin password and organization
+`qa-synthetic`. In the new import flow select `KZ-DEMO-A` and upload
+[first-import.csv](../data/synthetic/first-import.csv). Expect three
+measurements, 4 kg CO2 and 0.25 kg SO2. Open the saved report. Uploading
+the same file again for this facility should produce a duplicate, not
+another import. Browser and Desktop do not share a database.
+
+For hot reload use `npm run dev -- --hostname 127.0.0.1` instead of building
+and starting the production bundle. The default API base is
+`http://localhost:8000`; set `NEXT_PUBLIC_API_BASE_URL` **before** building
+if you need to use `http://127.0.0.1:8000` explicitly. For different Web
+origins, configure `IZDAR_CORS_ORIGINS` on the API to match them.
+
+Web supports the TOTP/recovery challenge for enrolled accounts; enrollment
+is API-only. Bearer tokens are held in memory. A page reload requires a new
+login, not a new bootstrap. `NEXT_PUBLIC_API_MODE=mock` is an explicit
+development-only demonstration with no authentication; do not use it in a
+production build. See the [Web guide (RU)](../apps/web/README.md).
 
 ## Quality and releases
 
-CI is split by area and path filtered, so a documentation-only pull request
-starts no jobs: `ci-desktop.yml` (Desktop unit tests, Linux Electron UI
+Run checks locally before requesting hosted work. From the repository
+root with both npm installations, the Python environment and a dedicated
+**test** PostgreSQL database, not a production or shared workspace:
+
+```bash
+npm --prefix apps/desktop run check
+npm --prefix apps/desktop test
+npm --prefix apps/web run lint
+npm --prefix apps/web test
+npm --prefix apps/web run build
+export PYTHONPATH=services/api
+python scripts/check-migration-manifest.py
+python scripts/check-archive-imports.py
+python scripts/check-validator-parity.py
+IZDAR_REQUIRE_DESKTOP_PARITY=1 pytest -q -rs -n 2 --dist loadgroup services/api/tests
+python -m services.gateway.tests.ci_run
+node services/gateway/tests/desktop-handoff.cjs
+```
+
+The test database account needs permission to create and drop isolated
+schemas. Check the skip reasons: SQLite-only coverage does not validate
+PostgreSQL concurrency or migrations. Installed upgrade/recovery, signing
+and interactive accessibility checks still require the target platform.
+
+The main test workflows are path-filtered: `ci-desktop.yml` (Desktop unit tests, Linux Electron UI
 smokes, unpacked Windows packaging check), `ci-api.yml` (lint/types, API
 tests on SQLite, API/Desktop parity, golden corpus, archive closure, Linux
 gateway) and `ci-web.yml`. `nightly-integrity.yml` runs the PostgreSQL
 migrations and suite, the cross-engine differential, the API and Desktop
 mutation checks, dependency audits and the Windows gateway/Desktop tests;
-scheduled runs are skipped when nothing was committed, and release workflows
-call it before building. Windows install/upgrade/restore QA
+scheduled runs are skipped when nothing was committed. A preview build can
+opt into the full suite; do not assume a preview ran it. Windows install/upgrade/restore QA
 (`desktop-package-smoke.yml`) runs weekly and on demand; an unsigned QA
 Setup.exe is built on `v*` tags or on demand by `desktop-build-win.yml`
 (Linux container with wine by default, Windows runner as fallback; pass
-`-c.compression=store` for faster QA builds). A CodeQL workflow
-is configured, but it is skipped while the repository is private (code
-scanning there requires GitHub Advanced Security); do not cite CodeQL
-results until it actually runs. Third-party GitHub Actions are pinned to
+`-c.compression=store` for faster QA builds). The CodeQL workflow is not path-filtered: on public
+repositories it can run even for documentation-only pull requests. Do not
+cite a result without checking the actual run and commit. Third-party GitHub Actions are pinned to
 full commit SHAs.
 
 ### Branch protection

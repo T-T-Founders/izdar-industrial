@@ -339,6 +339,61 @@ def upload(race: Race, role: str, header: dict, name: str, body: bytes, site=Non
 # --- a. imports of one facility ----------------------------------------------------------------
 
 
+@pytest.mark.parametrize("stage", ["audit_chain_heads", "import_batches"])
+def test_audit_replay_and_bindings_use_one_snapshot_without_blocking_an_import(race, stage):
+    header = login(race.client, ADMIN)
+    first = race.result(upload(race, "first", header, "first.csv", FILE_A))
+    assert first.status_code == 201, first.text
+    path = "/api/v1/audit/integrity"
+    before = race.client.get(path, headers=header).json()
+    assert before["status"] == "verified" and before["import_binding"]["imports"] == 1
+
+    gate = race.gate("reader", sql_has("from " + stage))
+    reading = race.send("reader", "get", path, header)
+    gate.wait_reached()
+    writing = upload(race, "writer", header, "second.csv", FILE_B)
+    blocked = race.blocked_or_done("writer", writing)
+    gate.release()
+    read, wrote = race.result(reading), race.result(writing)
+    assert not blocked, "checking old history must not lock out new uploads"
+    assert read.status_code == 200 and wrote.status_code == 201, (read.text, wrote.text)
+    assert read.json() == before
+
+    latest = race.client.get(path, headers=header).json()
+    assert latest["status"] == "verified"
+    assert latest["import_binding"]["imports"] == 2
+    assert latest["events"] == before["events"] + 1
+
+
+@pytest.mark.parametrize("view", ["imports", "offset", "analytics"])
+def test_concurrent_upload_never_splits_an_import_page_from_its_count(race, view):
+    """The count and items must describe one committed state, including an empty last page."""
+    header = login(race.client, ENGINEER)
+    first = race.result(upload(race, "first", header, "first.csv", FILE_A))
+    assert first.status_code == 201, first.text
+    offset = 1 if view == "offset" else 0
+    if view == "analytics":
+        route = f"/api/v1/facilities/{race.site}/analytics"
+    else:
+        route = f"/api/v1/imports?facility_id={race.site}&offset={offset}"
+
+    gate = race.gate("reader", sql_has("count(", "from import_batches"))
+    reading = race.send("reader", "get", route, header)
+    gate.wait_reached()
+    writing = upload(race, "writer", header, "second.csv", FILE_B)
+    race.blocked_or_done("writer", writing)
+    gate.release()
+    read, wrote = race.result(reading), race.result(writing)
+    assert read.status_code == 200 and wrote.status_code == 201, (read.text, wrote.text)
+    body = read.json()
+    if view == "analytics":
+        assert body["total_imports"] == body["returned_imports"] == len(body["snapshots"])
+    else:
+        assert body["total"] - offset == len(body["items"])
+    final = race.client.get(route, headers=header).json()
+    assert final["total_imports" if view == "analytics" else "total"] == 2
+
+
 @pytest.mark.parametrize("first", ["a", "b"])
 def test_two_imports_of_one_facility_serialize_and_the_later_one_screens_the_earlier(race, first):
     """The second import waits for the first (facility row lock) and screens against it."""
@@ -529,6 +584,27 @@ def target(race):
     return SimpleNamespace(id=response.json()["id"], header=engineer)
 
 
+def test_analytics_verifies_the_same_totals_it_displays(race, target):
+    """A correction cannot land between the chart projection and its integrity check."""
+    route = f"/api/v1/facilities/{race.site}/analytics"
+    gate = race.gate("reader", sql_has("import_batches.totals", "from import_batches"))
+    reading = race.send("reader", "get", route, target.header)
+    gate.wait_reached()
+    correcting = correct(race, "correct", target.header, target.id, "11")
+    race.blocked("correct", correcting)
+    gate.release()
+    read, corrected = race.result(reading), race.result(correcting)
+    assert read.status_code == 200 and corrected.status_code == 200, (read.text, corrected.text)
+
+    def total(response):
+        body = response.json()
+        assert body["integrity"] == {"verified": 1, "excluded": 0}
+        return body["snapshots"][0]["indicators"][0]["total_kg"]
+
+    assert total(read) == 22
+    assert total(race.client.get(route, headers=target.header)) == 23
+
+
 @pytest.mark.parametrize("same_value", [False, True], ids=["different", "same"])
 def test_two_corrections_of_one_import_append_one_linear_ledger(race, target, same_value):
     second_value = "21" if same_value else "22"
@@ -552,6 +628,39 @@ def test_two_corrections_of_one_import_append_one_linear_ledger(race, target, sa
     log = audit_log(race.factory, tenant_of(race.factory))
     hashes = [r.metadata_json["remediation_hash"] for r in actions(log, "import.row_remediated")]
     assert hashes == [e["hash"] for e in entries]  # one audit event per ledger entry, in order
+    assert verified(race.client, target.header, target.id)
+    api_audit_verified(race.client, login(race.client, ADMIN))
+
+
+def test_competing_reviewers_cannot_commit_two_edits_against_one_head(race, target):
+    def propose(role, value):
+        return race.send(
+            role,
+            "post",
+            f"/api/v1/imports/{target.id}/remediations",
+            target.header,
+            json={
+                "row_number": 2,
+                "action": "replace",
+                "new_value": value,
+                "reason": "synthetic",
+                "expected_remediation_head": GENESIS,
+            },
+        )
+
+    gate = race.gate("one", AUDIT_INSERT)
+    holder = propose("one", "21")
+    gate.wait_reached()
+    waiter = propose("two", "22")
+    race.blocked("two", waiter)
+    gate.release()
+    one, two = race.result(holder), race.result(waiter)
+    assert one.status_code == 200, one.text
+    assert two.status_code == 409 and "Correction history changed" in two.json()["detail"]
+    entries = ledger(race.factory, target.id)
+    assert [(entry["old_value"], entry["new_value"]) for entry in entries] == [("10", "21")]
+    logged = actions(audit_log(race.factory, tenant_of(race.factory)), "import.row_remediated")
+    assert [row.metadata_json["remediation_hash"] for row in logged] == [entries[0]["hash"]]
     assert verified(race.client, target.header, target.id)
     api_audit_verified(race.client, login(race.client, ADMIN))
 

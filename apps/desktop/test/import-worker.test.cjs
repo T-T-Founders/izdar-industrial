@@ -70,7 +70,7 @@ test("a correction made in the worker is seen by the main store; main writes are
 
 test("a cancelled import stores nothing; the next one works", async t => withWorker(t, async (store, worker, site) => {
   const count = () => store.db.native.prepare("SELECT count(*) c FROM imports").get().c;
-  // The cancel is raised through the shared flag as the request is sent, after run() has cleared it: setting it
+  // The cancel is raised through the shared flag as the request is sent: setting it
   // from a progress message raced the worker, which on a loaded machine could reach the save first.
   const post = worker._post.bind(worker);
   worker._post = (...request) => { worker.cancelImport(); return post(...request); };
@@ -85,3 +85,66 @@ test("a cancelled import stores nothing; the next one works", async t => withWor
   await assert.rejects(worker.run("importCsv", [site.id, "again.csv", day(1)]), /уже сохранён/);
   await assert.rejects(worker.run("dropTables", []), /ipc\.invalidRequest/);
 }));
+
+test("stop while queued cancels only the first import, not a later retry", async t => withWorker(t, async (store, worker, site) => {
+  // The operator can press Stop while a main-process write is ahead of the import.
+  const gate = Promise.withResolvers();
+  const prior = store._exclusive(() => gate.promise);
+  const cancelled = worker.run("importCsv", [site.id, "day1.csv", day(1)]);
+  const retry = worker.run("importCsv", [site.id, "day2.csv", day(2)]);
+  const stopped = worker.cancelImport();
+  gate.resolve();
+  await prior;
+  const [first, second] = await Promise.allSettled([cancelled, retry]);
+  assert.equal(stopped, true);
+  assert.equal(first.status, "rejected");
+  assert.match(first.reason.message, /intake\.cancelled/);
+  assert.equal(second.status, "fulfilled");
+  assert.deepEqual(store.imports(site.id).map(item => item.id), [second.value.id]);
+  assert.equal(worker.cancelImport(), false, "there is no active import left");
+}));
+
+test("an overlapping read cannot take the importing call's progress or verdict", async t => withWorker(t, async (store, worker, site) => {
+  const previous = await worker.run("importCsv", [site.id, "day1.csv", day(1)]);
+  const steps = [], readSteps = [];
+  // Send the read as soon as the import is dispatched, while its daily backup checks yield.
+  const post = worker._post.bind(worker);
+  let read;
+  worker._post = (...args) => {
+    const result = post(...args);
+    if (args[0] === "importCsv") read = post("getImport", [previous.id], step => readSteps.push(step.stage));
+    return result;
+  };
+  const next = await worker.run("importCsv", [site.id, "day2.csv", day(2)], step => steps.push(step.stage));
+  assert.equal((await read).id, previous.id);
+  assert.deepEqual([...new Set(steps)], ["checking", "history", "screening", "saving", "verifying"]);
+  assert.deepEqual(readSteps, []);
+  let replays = 0;
+  const verify = store._verifyLocal;
+  store._verifyLocal = function(...args) { replays++; return verify.apply(this, args); };
+  assert.equal(store.getImport(next.id).integrity.status, "verified");
+  assert.equal(replays, 0, "the main store received the importing call's verdict");
+}));
+
+test("prechecks share a read, not a calculation, and keep both two-worker limits", async () => {
+  const worker = new ImportWorker({ _coldCalculationInputs: list => list() });
+  const pending = Promise.withResolvers(), events = [];
+  worker.run = (name, ids) => { events.push([name, ids]); return pending.promise; };
+  const start = (kind, answer) => worker.calculate(kind, () => ["one"], () => {
+    events.push(answer);
+    return answer;
+  });
+  const jobs = [start("core", 1), start("core", 2), start("accounting", 3), start("accounting", 4)];
+  await assert.rejects(start("core", 5), /core.busy/);
+  await assert.rejects(start("accounting", 6), /accounting.busy/);
+  assert.deepEqual(events, [["verifyImport", ["one"]]]);
+  pending.resolve({ status: "verified" });
+  assert.deepEqual(await Promise.all(jobs), [1, 2, 3, 4]);
+  assert.equal(worker.preparing.size, 0);
+  worker.run = async () => { throw new Error("read unavailable"); };
+  await assert.rejects(start("core", 7), /read unavailable/);
+  assert.ok(!events.includes(7));
+  worker.run = async () => ({ status: "verified" });
+  assert.equal(await start("core", 8), 8);
+  await worker.close();
+});

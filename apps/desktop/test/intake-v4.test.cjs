@@ -371,3 +371,36 @@ test("a layout remembered by intake-v3 is reused by intake-v4", async t => {
   assert.equal(proposal.mapping.utc_offset_minutes, 300);
   assert.equal(proposal.reasons.includes("new_layout"), false);
 });
+
+test("a small import does not retain or clone an entire maximum-size buffer", async t => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-compact-"));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "small.csv");
+  for (const bytes of [Buffer.alloc(0), Buffer.from("id,value\n1,2\n"), Buffer.alloc(65536, 50)]) {
+    await fs.writeFile(file, bytes);
+    const table = await readLocalTable(file);
+    assert.deepEqual(table, bytes);
+    assert.ok(table.buffer.byteLength <= table.byteLength + 1, "retain at most one growth-detection byte");
+    assert.deepEqual(Buffer.from(structuredClone(table)), bytes);
+  }
+});
+
+test("same-size edits while reading signal a changed file even if mtime was preserved", async () => {
+  const initial = { size: 4, ino: 1, dev: 1, mtimeMs: 500, ctimeMs: 510, isFile: () => true };
+  const edited = { ...initial, ctimeMs: 511 };
+  let reads = 0, closed = false;
+  const files = {
+    open: async () => ({
+      stat: async () => reads ? edited : initial,
+      read: async (buffer, offset) => {
+        if (reads++) return { bytesRead: 0 };
+        buffer.write("a,b\n", offset);
+        return { bytesRead: 4 };
+      },
+      close: async () => { closed = true; },
+    }),
+    stat: async () => edited,
+  };
+  await assert.rejects(readLocalTable("synthetic.csv", files), /intake\.fileChanged/);
+  assert.equal(closed, true);
+});

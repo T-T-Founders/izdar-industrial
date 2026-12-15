@@ -1,7 +1,5 @@
 """Small tenant administration surface; passwords never enter audit metadata."""
 
-import re
-
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select
@@ -11,7 +9,13 @@ from sqlalchemy.orm import Session
 from .database import get_db
 from .models import AuditEvent, Facility, MfaChallenge, SessionToken, Tenant, User
 from .login_guard import StepUp
-from .security import hash_password, locked_role_user, permitted_roles, verify_password
+from .security import (
+    account_email,
+    hash_password,
+    locked_role_user,
+    permitted_roles,
+    verify_password,
+)
 
 router = APIRouter(prefix="/api/v1/admin", tags=["administration"])
 admin = permitted_roles("admin")
@@ -138,8 +142,8 @@ def create_user(
         actor = confirmed_admin(db, actor, req, request.current_password)
     else:
         actor = locked_actor(db, actor)
-    email = request.email.strip().lower()
-    if not re.fullmatch(r"[^@\s\x00-\x1f]+@[^@\s\x00-\x1f]+\.[^@\s\x00-\x1f]+", email):
+    email = account_email(request.email)
+    if email is None:
         raise HTTPException(422, "Invalid account email")
     user = User(
         tenant_id=actor.tenant_id,

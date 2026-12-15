@@ -142,6 +142,7 @@ export interface AdminCreateUserRequest {
 }
 
 export interface RemediationRequest {
+  expected_remediation_head?: string;
   row_number: number;
   action: "replace" | "confirm";
   new_value?: string;
@@ -154,6 +155,8 @@ export interface ImportReport extends ImportListItem {
   limit_profile_snapshot?: { facility_id: string; limits: { indicator: string; source_id?: string | null; max_kg_per_observation: number }[] } | null;
   remediations?: RemediationEvent[];
   remediation_head?: string;
+  /** Earlier API builds reject unknown request fields. Opt in only with this signal. */
+  supports_remediation_precondition?: boolean;
   /** Коды, допускающие действие confirm; задаёт сервер по ruleset импорта. */
   confirmable_codes?: string[];
   /** Только в ответе remediation: что стало со строкой после записанного решения. */
@@ -179,6 +182,7 @@ export interface Page<T> {
 
 export interface AuditEvent {
   id: string;
+  in_chain?: boolean;
   actor_user_id: string | null;
   action: string;
   subject_type: string | null;
@@ -200,9 +204,22 @@ export interface AuditPage {
 export type AuditChainFailureReason =
   | "sequence_gap" | "previous_hash_mismatch" | "event_hash_mismatch" | "head_missing" | "head_mismatch" | "event_beyond_head";
 
+interface AuditSample { count: number; ids: string[] }
+interface AuditBinding {
+  status: "verified" | "mismatch";
+  imports: number;
+  imports_without_event: AuditSample;
+  events_without_import: AuditSample;
+  events_not_matching_import: AuditSample;
+  duplicated_events: AuditSample;
+}
+
 /** GET /audit/integrity: пересчёт хэш-цепочки аудита организации (admin и auditor). */
 export interface AuditIntegrity {
   tenant_id: string;
+  /** Absent as a pair on the original chain-only API. */
+  chain_status?: "verified" | "mismatch";
+  import_binding?: AuditBinding;
   status: "verified" | "mismatch";
   events: number;
   head_sequence: number;
@@ -224,16 +241,17 @@ export interface DataSource {
   facilities(token: string, signal?: AbortSignal): Promise<Facility[]>;
   createImport(token: string, facilityId: string, file: File, onProgress?: (fraction: number) => void): Promise<ImportReport>;
   createTelemetry(token: string, input: TelemetryRequest): Promise<ImportReport>;
-  exportPek(token: string, id: string, format: "xlsx" | "csv"): Promise<Blob>;
+  exportPek(token: string, id: string, format: "xlsx" | "csv", expectedHead?: string): Promise<Blob>;
   listImports(token: string, limit: number, offset: number, facilityId?: string): Promise<Page<ImportListItem>>;
   getImport(token: string, id: string): Promise<ImportReport>;
   remediateImport(token: string, id: string, input: RemediationRequest): Promise<ImportReport>;
-  getIntegrity(token: string, id: string): Promise<IntegrityReport>;
-  getEvidence(token: string, id: string): Promise<EvidenceManifest>;
+  getIntegrity(token: string, id: string, expectedHead?: string): Promise<IntegrityReport>;
+  getEvidence(token: string, id: string, expectedHead?: string): Promise<EvidenceManifest>;
+  exportEvidence(token: string, id: string, sourceSha256: string, expectedHead?: string): Promise<Blob>;
   facilityAnalytics(token: string, facilityId: string, limit: number): Promise<FacilityHistory>;
-  compareImports(token: string, baseId: string, againstId: string): Promise<ImportComparison>;
+  compareImports(token: string, baseId: string, againstId: string, facilityId?: string): Promise<ImportComparison>;
   audit(token: string, limit: number, offset: number): Promise<AuditPage>;
-  auditIntegrity(token: string): Promise<AuditIntegrity>;
+  auditIntegrity(token: string, tenantId?: string): Promise<AuditIntegrity>;
 }
 
 export interface TelemetryRequest {
@@ -256,6 +274,8 @@ export interface ImportIntegrity {
 }
 export interface IntegrityReport extends ImportIntegrity {
   import_id: string;
+  /** Present only for a conditional check of a reviewed revision. */
+  remediation_head?: string;
   disclaimer: string;
 }
 /** Evidence manifest v2: facility вместо facility_id, плюс contract, remediation, timeline и дайджест записей. */

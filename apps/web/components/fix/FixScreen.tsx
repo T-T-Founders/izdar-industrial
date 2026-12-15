@@ -11,9 +11,10 @@ import { Toast } from "@/components/ui";
 import { confirmableCodes } from "@/lib/confirmable";
 import { number } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { protectCorrectionDraft } from "./draft-navigation";
 import type { Key } from "@/lib/locales/ru";
-import { FIX_PAGE, ZONES, fileNumber, fixRows, formula, miniChart, plainNumber, plantDay, plantTime, readUnitValue, readable, convertedShown, convertedSaved, zoneLabel,
-  reportingDayRows, settlePending, type FixReport, type FixRow, type Pending } from "./fix-model";
+import { FIX_PAGE, ZONES, fileNumber, fixRows, formula, miniChart, plainNumber, plantTime, readUnitValue, readable, convertedShown, convertedSaved, zoneLabel,
+  correctionState, reportingDayRows, settlePending, type FixReport, type FixRow, type Pending } from "./fix-model";
 
 export interface FixFilter { errors: boolean; date: string | null; sub: string | null; subName: string }
 export interface FixItem { row: number; action: "replace" | "confirm"; value: string }
@@ -24,17 +25,23 @@ const CELL_KEYS = ["negative_value", "below_detection_limit", "not_detected", "i
   "unsupported_status", "invalid_identifier", "column_count", "demo_range", "scale_suspect", "facility_offline", "source_rejected", "ambiguous_thousands_separator",
   "relative_outlier", "relative_drop", "flatline", "approaching_limit", "limit_exceeded"];
 
-export function FixScreen({ report, siteName, from, initial, canFix, onSave, more }: {
-  report: FixReport; siteName: string; from: "overview" | "imports"; initial: FixFilter; canFix: boolean;
-  onSave: (items: FixItem[], reason: string) => Promise<number>; more: ReactNode;
+export function FixScreen({ report, siteName, from, initial, canFix: allowed, structuralRow, onSave, refreshAlert, more }: {
+  report: FixReport; siteName: string; from: "overview" | "imports"; initial: FixFilter; canFix: boolean; structuralRow: number | null;
+  onSave: (items: FixItem[], reason: string) => Promise<number>; refreshAlert?: ReactNode; more: (editing: boolean) => ReactNode;
 }) {
+  const canFix = allowed && structuralRow === null;
   const { lang, t, issueText } = useI18n(), plural = usePlural();
   const unit = (code: string) => (UNIT_KEYS[code] ? t(UNIT_KEYS[code]) : code);
   const cell = (code: string | null, value = "") => code && CELL_KEYS.includes(code) ? t(`issue.cell.${code}` as Key, { value }) : issueText(code || "", code || "");
-  const zoneSet = false, zone = 0; // The web site record has no time zone yet (00-RULES.md 26, item 3).
+  // A reporting offset tells us what day to show. It cannot establish the
+  // original time zone of Excel serial dates, which still need a warning.
+  const zoneSet = false, zone = reportingOffset(report);
   const confirmable = confirmableCodes(report);
   const rows = useMemo(() => fixRows(report, zoneSet, confirmable), [report, confirmable]);
-  const [filter, setFilter] = useState<FixFilter>(initial);
+  // A missing record cannot match a Home shortcut's filter. Keep the
+  // remaining rows readable under the file-level error.
+  const [filter, setFilter] = useState<FixFilter>(structuralRow === null
+    ? initial : { errors: false, date: null, sub: null, subName: "" });
   const [seen] = useState(() => new Set<number>());
   for (const row of rows) if (row.error) seen.add(row.rec.row);
   const [pending, setPending] = useState(new Map<number, Pending>());
@@ -48,7 +55,6 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   const [reasonError, setReasonError] = useState(false);
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(0);
   const [toast, setToast] = useState("");
   const [live, setLive] = useState("");
   const [zoneChoice, setZoneChoice] = useState("");
@@ -57,9 +63,13 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   const [steps, setSteps] = useState(false);
   const last = useRef<number | null>(null), focusNext = useRef<(() => void) | null>(null), saveRef = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
 
-  const open = (row: FixRow) => row.error && !pending.has(row.rec.row);
-  const list = rows.filter(row => (!filter.errors || seen.has(row.rec.row)) && (!filter.date || reportingDayRows([row], filter.date, reportingOffset(report)).length > 0) && (!filter.sub || row.rec.indicator === filter.sub));
-  const left = rows.filter(open), fixable = left.filter(row => row.kind !== "upload");
+  const { open, needsReview, showPanel, unsaved } = correctionState(pending, drafts, typed, manual);
+  useEffect(() => {
+    if (unsaved && !saving) return protectCorrectionDraft(t("fix.discard"));
+  }, [unsaved, saving, t]);
+  const list = rows.filter(row => (!filter.errors || seen.has(row.rec.row)) && (!filter.date || reportingDayRows([row], filter.date, zone).length > 0) && (!filter.sub || row.rec.indicator === filter.sub));
+  const left = rows.filter(open);
+  const fixable = rows.filter(needsReview);
   const maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1), current = Math.min(page, maxPage);
   const paged = list.slice(current * FIX_PAGE, (current + 1) * FIX_PAGE);
   const fileRow = (row: number) => row;
@@ -114,11 +124,26 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
     show(target.rec.row, true);
     setLive(t("fix.live.step", { n: number(fileRow(target.rec.row)), i: number(index + 1), total: number(items.length), text: what(target) }));
   }
+  function reopen(row: FixRow) {
+    if (!canFix || saving) return;
+    const r = row.rec.row, change = pending.get(r);
+    const next = new Map(pending); next.delete(r); setPending(next);
+    // Converted values are already in the column unit. Reopen the exact
+    // proposed digits instead of suggesting the original conversion again.
+    if (change?.action === "replace") setDrafts(new Map(drafts).set(r, change.value));
+    if (!row.error || change?.action === "replace") setManual(new Set(manual).add(r));
+    focusNext.current = () => focusRow(r);
+  }
+  function clearEditor(row: number) {
+    const nextErrors = new Map(errors); nextErrors.delete(row); setErrors(nextErrors);
+    const nextTyped = new Map(typed); nextTyped.delete(row); setTyped(nextTyped);
+    const nextDrafts = new Map(drafts); nextDrafts.delete(row); setDrafts(nextDrafts);
+    const nextManual = new Set(manual); nextManual.delete(row); setManual(nextManual);
+  }
   function done(row: number, change: Pending) {
     const nextPending = new Map(pending).set(row, change);
     setPending(nextPending);
-    for (const [map, set] of [[errors, setErrors], [typed, setTyped], [drafts, setDrafts]] as const) { const copy = new Map(map as Map<number, string>); copy.delete(row); (set as (m: Map<number, string>) => void)(copy); }
-    const nextManual = new Set(manual); nextManual.delete(row); setManual(nextManual);
+    clearEditor(row);
     const still = (item: FixRow) => item.error && !nextPending.has(item.rec.row);
     const remaining = rows.filter(still), position = list.findIndex(item => item.rec.row === row);
     const next = list.filter(still).find(item => list.indexOf(item) > position) || list.find(still);
@@ -143,26 +168,42 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   }
   function openSave() {
     if (fixable.length) {
-      const first = list.find(item => open(item) && item.kind !== "upload");
+      const first = list.find(needsReview);
       if (first) show(first.rec.row, true);
-      else { const all = rows; setFilter({ errors: true, date: null, sub: null, subName: "" }); focusNext.current = () => show(fixable[0].rec.row, true, all.filter(item => seen.has(item.rec.row))); }
+      else {
+        const hidden = fixable[0], all = hidden.error ? rows.filter(item => seen.has(item.rec.row)) : rows;
+        setFilter({ errors: hidden.error, date: null, sub: null, subName: "" });
+        setPage(Math.floor(all.indexOf(hidden) / FIX_PAGE));
+        focusNext.current = () => focusRow(hidden.rec.row, true);
+      }
       return;
     }
     setDialog(true); setReasonError(false); setSaveError("");
   }
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (!canFix || saving || !pending.size || fixable.length) return;
     if (!reason.trim()) { setReasonError(true); document.getElementById("fix-reason")?.focus(); return; }
     setSaving(true); setSaveError("");
     const items = [...pending].map(([row, change]) => ({ row, ...change }));
     try {
       const count = await onSave(items, reason.trim());
-      setPending(new Map()); setDialog(false); setSaved(count); setReason("");
+      setPending(new Map()); setDialog(false); setReason("");
       setToast(t("fix.savedToast", { n: number(count) }));
       focusNext.current = () => saveRef.current?.focus();
     } catch (error) {
-      const failed = error as Error & { row?: number; saved?: number[] };
-      if (failed.saved?.length) setPending(settlePending(pending, failed.saved));
+      const failed = error as Error & { row?: number; saved?: number[]; stale?: boolean };
+      const remaining = settlePending(pending, failed.saved ?? []);
+      if (failed.stale) {
+        // Keep unsent values editable, but never carry a confirmation or a
+        // ready-to-submit value forward to a different, unreviewed state.
+        const nextDrafts = new Map(drafts), nextManual = new Set(manual);
+        for (const [row, change] of remaining) if (change.action === "replace") {
+          nextDrafts.set(row, change.value);
+          nextManual.add(row);
+        }
+        setDrafts(nextDrafts); setManual(nextManual); setPending(new Map());
+      } else setPending(remaining);
       setSaveError((failed.row ? t("fix.rowFailed", { n: number(failed.row), text: failed.message }) : failed.message) + (failed.saved?.length ? " " + t("fix.partial", { n: number(failed.saved.length) }) : ""));
     } finally { setSaving(false); }
   }
@@ -173,7 +214,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
     if (!dialog) return;
     document.getElementById("fix-reason")?.focus();
     const key = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); setDialog(false); focusNext.current = () => saveRef.current?.focus(); return; }
+      if (e.key === "Escape") { e.preventDefault(); if (saving) return; setDialog(false); focusNext.current = () => saveRef.current?.focus(); return; }
       if (e.key !== "Tab" || !dialogRef.current) return;
       const items = [...dialogRef.current.querySelectorAll<HTMLElement>("button, input")].filter(el => !(el as HTMLButtonElement).disabled);
       const first = items[0], lastItem = items[items.length - 1];
@@ -183,15 +224,20 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
     };
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
-  }, [dialog]);
+  }, [dialog, saving]);
 
   const back = <Link href={from === "overview" ? "/workspace" : "/imports"} className="link-button back-link"><Icon name="chevron-left" size={16} /><span>{t(from === "overview" ? "fix.back.overview" : "fix.back.imports")}</span></Link>;
   const meta = [plural("home.rows", report.summary.rows || report.records.length), t("fix.meta.loaded", { date: plantTime(report.created_at, zone).slice(0, 10) }), siteName].filter(Boolean).join(" · ");
-  const save = saved || (!pending.size && !fixable.length) || !canFix
-    ? <Link href="/analytics" className="btn primary" id="fix-next" ref={el => { saveRef.current = el; }}><Icon name="calculator" /><span>{t("fix.toCalc")}</span></Link>
-    : fixable.length
-      ? <button type="button" className="btn primary" id="fix-save" aria-disabled="true" ref={el => { saveRef.current = el; }} onClick={openSave}><Icon name="pencil" /><span>{plural("fix.saveCount", fixable.length)}</span></button>
-      : <button type="button" className="btn primary" id="fix-save" ref={el => { saveRef.current = el; }} onClick={openSave}><Icon name="check" /><span>{t("fix.saveNow")}</span></button>;
+  // A successful earlier save cannot suppress a new batch on the same screen.
+  const editing = saving || unsaved;
+  const save = structuralRow !== null
+    ? allowed && <Link href="/imports/new" className="btn primary"><Icon name="upload" /><span>{t("fix.reuploadButton")}</span></Link>
+    : (!pending.size && !fixable.length) || !canFix
+      ? <Link href="/analytics" className="btn primary" id="fix-next" ref={el => { saveRef.current = el; }}><Icon name="calculator" /><span>{t("fix.toCalc")}</span></Link>
+      : <button type="button" className="btn primary" id="fix-save" ref={el => { saveRef.current = el; }} onClick={openSave}>
+          <Icon name={fixable.length ? "pencil" : "check"} />
+          <span>{fixable.length ? plural("fix.saveCount", fixable.length) : t("fix.saveNow")}</span>
+        </button>;
 
   const chips: ReactNode[] = [];
   if (filter.date) { const [y, m, d] = filter.date.split("-").map(Number), label = dayMonth(lang, y, m - 1, d);
@@ -219,6 +265,11 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
       </div>);
     const shown = errors.get(r), base = row.error && !manual.has(r) && !text ? cell(row.code, row.rec.value) : "", message = shown || base;
     const initialValue = row.error ? "" : row.rec.value;
+    const updateDraft = (value: string) => {
+      const next = new Map(drafts);
+      if (value === initialValue) next.delete(r); else next.set(r, value);
+      setDrafts(next);
+    };
     const keys = (e: KeyboardEvent<HTMLInputElement>) => {
       if (e.key === "Enter") { e.preventDefault(); check(row, e.currentTarget); }
       if (e.key === "Escape") { const d = new Map(drafts); d.delete(r); setDrafts(d); const er = new Map(errors); er.delete(r); setErrors(er); }
@@ -228,9 +279,9 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
         <label className="fix-label" htmlFor={id}>{t("fix.valueLabel", { unit: unit(row.rec.unit) })}</label>
         <div className="fix-field">
           <input id={id} className={"fix-input" + (row.error ? " warn" : "")} inputMode="decimal" maxLength={128} autoComplete="off" data-fix-focus={r} value={drafts.get(r) ?? initialValue}
-            aria-invalid={shown ? true : undefined} aria-describedby={shown ? `fix-err-${r}` : undefined} onChange={e => setDrafts(new Map(drafts).set(r, e.target.value))} onKeyDown={keys} />
+            aria-invalid={shown ? true : undefined} aria-describedby={shown ? `fix-err-${r}` : undefined} onChange={e => updateDraft(e.target.value)} onKeyDown={keys} />
           <button type="button" className="btn" onClick={e => check(row, (e.currentTarget.previousElementSibling as HTMLInputElement))}>{t("fix.done")}</button>
-          {!row.error && <button type="button" className="btn ghost" onClick={() => setManual(new Set([...manual].filter(x => x !== r)))}>{t("common.cancel")}</button>}
+          {!row.error && <button type="button" className="btn ghost" onClick={() => clearEditor(r)}>{t("common.cancel")}</button>}
           {confirm}
         </div>
         {message && <p className="field-error" id={`fix-err-${r}`}><Icon name="triangle-alert" size={16} /><span>{message}</span></p>}
@@ -240,7 +291,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   function mini(row: FixRow) {
     const m = miniChart(row, rows, open, pending, report.history || []);
     if (!m) return null;
-    const rec = row.rec, u = unit(rec.unit), when = plantTime(rec.observed_at_utc, zone), n = number(fileRow(rec.row));
+    const rec = row.rec, u = unit(rec.unit), when = row.rejectedTime ? rec.observed_at_utc : plantTime(rec.observed_at_utc, zone), n = number(fileRow(rec.row));
     const range = readable(m.from, lang) + "–" + readable(m.to, lang) + " " + u, last = plural("fix.mini.last", m.points.length + 1), substance = formula(rec.indicator);
     const tip = m.bad === null ? t("fix.mini.tipNone", { n, date: when }) : m.read || m.above ? t("fix.mini.tipUnit", { n, date: when, raw: rec.value, unit: u, value: readable(m.bad, lang) + " " + u }) : t("fix.mini.tipRaw", { n, date: when, raw: rec.value });
     const label = (text: string, y: number) => <text className="mini-label" x={(m.badX - 12).toFixed(1)} y={y.toFixed(1)} textAnchor="end">{text}</text>;
@@ -272,8 +323,13 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
   }
 
   return (
-    <Shell title={report.dataset.filename} subtitle={<>{back}<p className="fix-meta">{meta}</p></>} actions={save}>
-      {left.length ? (
+    <Shell fileFacilityId={report.demo ? undefined : report.facility_id} title={report.dataset.filename} subtitle={<>{back}<p className="fix-meta">{meta}</p></>} actions={save}>
+      {!dialog && refreshAlert}
+      {structuralRow !== null ? (
+        <div className="banner error" role="alert" id="fix-structural">
+          <Icon name="triangle-alert" /><span>{t("fix.structural", { n: number(fileRow(structuralRow)) })}</span>
+        </div>
+      ) : left.length ? (
         <div className="card fix-tools" role="group" aria-label={t("fix.onlyErrors")}>
           <span className="fix-counter" aria-live="polite"><Icon name="triangle-alert" size={16} /><span>{plural("fix.count", left.length)}</span></span>
           {steps && <><button type="button" className="btn fix-step" onClick={() => step(-1)}><Icon name="chevron-left" size={16} /><span>{t("fix.prev")}</span></button>
@@ -285,7 +341,7 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
           <span className="fix-done-mark"><Icon name="check" size={24} /></span><p className="fix-done" aria-live="polite">{t(seen.size ? "fix.allFixed" : "fix.allOk")}</p>{chips}<span className="fix-spacer" />{only}
         </div>
       )}
-      {zoneRows.length > 0 && !zoneSet && (
+      {structuralRow === null && zoneRows.length > 0 && !zoneSet && (
         <section className="fix-zone" aria-labelledby="fix-zone-title">
           <div className="fix-zone-text"><h2 id="fix-zone-title">{t("fix.zone.title")}</h2><p>{t("fix.zone.rows", { site: siteName, rows: zoneRows.slice(0, 6).map(r => number(fileRow(r.rec.row))).join(", ") + (zoneRows.length > 6 ? "…" : "") })}</p></div>
           <div className="fix-zone-pick">
@@ -310,16 +366,16 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
             <tbody>
               {paged.map(row => {
                 const rec = row.rec, r = rec.row, change = pending.get(r), isOpen = open(row), fixed = Boolean(change) || (row.remediated && !row.error);
-                const panelShown = canFix && ((isOpen && !(row.kind === "upload" && row.field === "observed_at_utc")) || (manual.has(r) && !row.error && !change));
-                const time = plantTime(rec.observed_at_utc, zone);
+                const panelShown = canFix && showPanel(row);
+                const time = row.rejectedTime ? rec.observed_at_utc : plantTime(rec.observed_at_utc, zone);
                 const value = change ? <span className="fix-ok"><Icon name="check" size={16} /><span>{change.action === "confirm" ? fileNumber(rec.value, lang) : change.value}</span></span>
                   : fixed ? <span className="fix-ok"><Icon name="check" size={16} /><span>{fileNumber(rec.value, lang)}</span></span>
                     : isOpen && row.field === "value" ? plate(rec.value.trim() ? rec.value : t("fix.cell.empty")) : fileNumber(rec.value, lang);
                 const cls = [panelShown ? "fix-row" : "", isOpen ? "open" : "", isOpen && !panelShown ? "warn-row" : "", fixed ? "fixed" : ""].filter(Boolean).join(" ");
                 return [
                   <tr key={r} className={cls || undefined} data-fix-line={r}>
-                    <td className="c-row"><button type="button" className="row-link" data-fix={r} aria-label={t("fix.title", { n: number(fileRow(r)) })}
-                      onClick={() => { if (!canFix) return; const p = new Map(pending); p.delete(r); setPending(p); if (!row.error) setManual(new Set(manual).add(r)); focusNext.current = () => focusRow(r); }}>{number(fileRow(r))}</button></td>
+                    <td className="c-row">{canFix ? <button type="button" className="row-link" data-fix={r} aria-label={t("fix.title", { n: number(fileRow(r)) })}
+                      onClick={() => reopen(row)}>{number(fileRow(r))}</button> : number(fileRow(r))}</td>
                     <td className="c-time">{row.noZone && isOpen ? <>{time}<span className="fix-plate fix-zone-plate"><Icon name="triangle-alert" size={16} /><span>{t("fix.noZone")}</span></span></> : isOpen && row.field === "observed_at_utc" ? plate(rec.observed_at_utc) : time}</td>
                     <td className="c-eq">{isOpen && row.field === "source_id" ? plate(rec.source_id) : rec.source_id}</td>
                     <td className="c-sub">{isOpen && row.field === "indicator" ? plate(rec.indicator) : formula(rec.indicator)}</td>
@@ -340,21 +396,22 @@ export function FixScreen({ report, siteName, from, initial, canFix, onSave, mor
             <button type="button" className="btn" disabled={current === maxPage} onClick={() => setPage(current + 1)}><span>{t("fix.pageNext")}</span><Icon name="chevron-right" size={16} /></button></div>
         )}
       </div>
-      <details className="more fix-more"><summary><Icon name="chevron-down" size={16} />{t("ui.more")}</summary>{more}</details>
+      <details className="more fix-more"><summary><Icon name="chevron-down" size={16} />{t("ui.more")}</summary>{more(editing)}</details>
       <p className="sr-only" role="status" aria-live="polite">{live}</p>
       {dialog && (
-        <div className="scrim" onMouseDown={e => { if (e.target === e.currentTarget) { setDialog(false); focusNext.current = () => saveRef.current?.focus(); } }}>
+        <div className="scrim" onMouseDown={e => { if (!saving && e.target === e.currentTarget) { setDialog(false); focusNext.current = () => saveRef.current?.focus(); } }}>
           <form ref={dialogRef} className="dialog" role="dialog" aria-modal="true" aria-labelledby="fix-dialog-title" noValidate onSubmit={e => void submit(e)}>
             <h2 id="fix-dialog-title">{t("fix.dialog.title")}</h2>
             <p>{t("fix.dialog.text", { n: number(pending.size) })}</p>
             <div className="field"><label htmlFor="fix-reason">{t("fix.reason")}</label>
-              <input id="fix-reason" required maxLength={1000} autoComplete="off" placeholder={t("fix.reasonPlaceholder")} value={reason} aria-invalid={reasonError || undefined}
+              <input id="fix-reason" readOnly={saving} required maxLength={1000} autoComplete="off" placeholder={t("fix.reasonPlaceholder")} value={reason} aria-invalid={reasonError || undefined}
                 aria-describedby={reasonError ? "fix-reason-error" : undefined} onChange={e => { setReason(e.target.value); setReasonError(false); }} />
               {reasonError && <p className="field-error" id="fix-reason-error"><Icon name="triangle-alert" size={16} /><span>{t("fix.reasonEmpty")}</span></p>}</div>
+            {refreshAlert}
             {saveError && <p className="field-error" role="alert"><Icon name="triangle-alert" size={16} /><span>{saveError}</span></p>}
             <div className="dialog-actions">
               <button type="button" className="btn" disabled={saving} onClick={() => { setDialog(false); focusNext.current = () => saveRef.current?.focus(); }}>{t("common.cancel")}</button>
-              <button type="submit" className="btn primary" disabled={saving}>{saving ? t("fix.saving") : t("fix.saveNow")}</button>
+              <button type="submit" className="btn primary" disabled={saving || !canFix || !pending.size}>{saving ? t("fix.saving") : t("fix.saveNow")}</button>
             </div>
           </form>
         </div>

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Shell } from "@/components/Shell";
 import { EmptyState, ErrorBanner, RowsSkeleton } from "@/components/ui";
+import { matchesAuditPage } from "@/lib/audit-checks";
 import { auditActionKey, metadataPairs } from "@/lib/audit-view";
 import { dataSource } from "@/lib/data-source";
 import { dateTime } from "@/lib/format";
@@ -19,22 +20,40 @@ export default function AuditPage() {
   const { t } = useI18n();
   const [offset, setOffset] = useState(0);
   const allowed = user?.role === "admin" || user?.role === "auditor";
-  const log = useRequest(() => (allowed ? withToken(tk => dataSource.audit(tk, PAGE, offset)) : Promise.resolve(null)), [offset, allowed]);
-  const chain = useRequest(() => (allowed ? withToken(tk => dataSource.auditIntegrity(tk)) : Promise.resolve(null)), [allowed]);
+  const tenant = user?.tenant_id;
+  const log = useRequest(() => (allowed ? withToken(tk => dataSource.audit(tk, PAGE, offset)) : Promise.resolve(null)), [offset, allowed, tenant]);
+  const chain = useRequest(() => (allowed ? withToken(tk => dataSource.auditIntegrity(tk, tenant)) : Promise.resolve(null)), [allowed, tenant]);
+  const refresh = () => { log.reload(); chain.reload(); };
   const reasonLabel = (reason: string) => { const key = ("audit.reason." + reason) as Key; return key in ru ? t(key) : reason; };
   const actionLabel = (e: AuditEvent) => { const key = auditActionKey(e); return key ? t(key) : e.action; };
+
+  function receipt() {
+    if (!allowed || chain.status !== "ready" || !chain.data) return null;
+    const check = chain.data;
+    if (check.status === "verified") {
+      if (log.status !== "ready" || !log.data) return null;
+      if (!matchesAuditPage(log.data, check)) return <ErrorBanner message={t("audit.changed")} onRetry={refresh} />;
+      return <div role="status" className="integrity ok audit-chain">{t("audit.chainOk", { n: check.events, seq: check.head_sequence })}</div>;
+    }
+    const binding = check.import_binding;
+    const message = check.chain_status === "verified" && binding?.status === "mismatch"
+      ? t("audit.bindingBad", {
+          missing: binding.imports_without_event.count, orphan: binding.events_without_import.count,
+          changed: binding.events_not_matching_import.count, duplicate: binding.duplicated_events.count,
+        })
+      : t("audit.chainBad", { reason: reasonLabel(check.failure?.reason ?? "—"), seq: check.failure?.sequence ?? "—" });
+    return <div role="alert" className="banner alarm audit-chain"><span>{message}</span></div>;
+  }
 
   return (
     <Shell title={t("audit.title")}>
       {allowed && chain.status === "loading" && <p className="note" role="status">{t("audit.chainChecking")}</p>}
-      {allowed && chain.status === "error" && <ErrorBanner message={t("audit.chainFailed") + ": " + chain.message} onRetry={chain.reload} />}
-      {allowed && chain.status === "ready" && chain.data && (chain.data.status === "verified"
-        ? <div role="status" className="integrity ok audit-chain">{t("audit.chainOk", { n: chain.data.events, seq: chain.data.head_sequence })}</div>
-        : <div role="alert" className="banner alarm audit-chain"><span>{t("audit.chainBad", { reason: reasonLabel(chain.data.failure?.reason ?? "—"), seq: chain.data.failure?.sequence ?? "—" })}</span></div>)}
+      {allowed && chain.status === "error" && <ErrorBanner message={t("audit.chainFailed") + ": " + chain.message} onRetry={refresh} />}
+      {receipt()}
       <section className="panel">
         {!allowed && <EmptyState title={t("audit.noAccess")} />}
         {allowed && log.status === "loading" && <RowsSkeleton rows={6} />}
-        {allowed && log.status === "error" && <ErrorBanner message={log.message} onRetry={log.reload} />}
+        {allowed && log.status === "error" && <ErrorBanner message={log.message} onRetry={refresh} />}
         {allowed && log.status === "ready" && log.data && log.data.items.length === 0 && <EmptyState icon="history" title={t("empty.history.title")} text={t("empty.history.text")} />}
         {allowed && log.status === "ready" && log.data && log.data.items.length > 0 && (
           <>

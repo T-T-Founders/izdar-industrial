@@ -47,6 +47,18 @@ const correctionHash = c => sha256Hex(json({
 }));
 const rawText = cell => cell === undefined || cell === null ? null : String(cell);
 
+function validInputMap(inputs, pack) {
+  return isPlain(inputs) && Object.keys(inputs).length === pack.datasets.length &&
+    pack.datasets.every(({ id }) => Object.hasOwn(inputs, id) && isPlain(inputs[id]) &&
+      typeof inputs[id].dataset_record_id === "string" && UUID.test(inputs[id].dataset_record_id));
+}
+
+function validPrefix(used, corrections) {
+  const count = used.corrections;
+  if (!Number.isSafeInteger(count) || count < 0 || count > corrections.length) return false;
+  return used.corrections_head === (count === 0 ? GENESIS : corrections[count - 1].hash);
+}
+
 function fileFormat(filename, bytes) {
   const zip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
   const xlsx = /\.xlsx$/i.test(filename);
@@ -189,9 +201,23 @@ class RulesStore {
       if (json(this._datasetDef(from, src.dataset_id)) !== json(def) || (from.decimal ?? "auto") !== (to.decimal ?? "auto")) fail("datasetIncompatible");
       const ledger = this._corrections(sourceId);
       this._table(to, src, ledger); // bytes and ledger hold, and the table builds under the new pack
-      // Carrying the same table again returns the copy already made (same site, pack, register, bytes and number of corrections).
-      const done = this._all("SELECT d.id, (SELECT count(*) FROM rule_corrections c WHERE c.dataset_id=d.id) AS n FROM rule_datasets d WHERE d.facility_id=? AND d.pack_hash=? AND d.dataset_id=? AND d.sha256=? AND d.filename=? ORDER BY d.created_at DESC, d.id",
-        [src.facility_id, targetPackHash, src.dataset_id, src.sha256, src.filename]).find(d => d.n === ledger.length);
+      // The same file may have been mapped differently or corrected twice in different
+      // ways. Reuse only the exact interpretation and audited correction sequence.
+      const reasonFor = c => c.reason + " [" + from.id + " " + from.version + ", " + c.author + ", " + c.created_at + "]";
+      const candidates = this._all(`SELECT d.id FROM rule_datasets d
+        WHERE d.facility_id=? AND d.pack_hash=? AND d.dataset_id=? AND d.sha256=? AND d.filename=?
+          AND d.source_format=? AND d.mapping_json=? AND d.parse_options_json=?
+          AND (SELECT count(*) FROM rule_corrections c WHERE c.dataset_id=d.id)=?
+        ORDER BY d.rowid DESC`, [src.facility_id, targetPackHash, src.dataset_id, src.sha256, src.filename,
+        src.source_format, src.mapping_json, src.parse_options_json, ledger.length]);
+      const done = candidates.find(({ id }) => {
+        const copy = this._corrections(id);
+        if (!copy.every((c, i) => c.run_id === null && c.row_number === ledger[i].row_number &&
+          c.column_id === ledger[i].column_id && c.old_raw === ledger[i].old_raw &&
+          c.new_raw === ledger[i].new_raw && c.reason === reasonFor(ledger[i]))) return false;
+        if (sha256Hex(asBuffer(this._datasetRow(id).source_bytes)) !== src.sha256) fail("datasetTampered");
+        return true;
+      });
       if (done) return { id: done.id, source_id: sourceId, pack_hash: targetPackHash, dataset_id: src.dataset_id, filename: src.filename, corrections: ledger.length, existing: true };
       const id = randomUUID(), at = now(), author = this._author();
       this.db.run("INSERT INTO rule_datasets(id,facility_id,pack_hash,dataset_id,filename,source_format,source_bytes,sha256,mapping_json,parse_options_json,author,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -199,7 +225,7 @@ class RulesStore {
       let previous = GENESIS;
       ledger.forEach((c, i) => {
         const entry = { id: randomUUID(), dataset_id: id, sequence: i + 1, run_id: null, row_number: c.row_number, column_id: c.column_id, old_raw: c.old_raw, new_raw: c.new_raw,
-          reason: c.reason + " [" + from.id + " " + from.version + ", " + c.author + ", " + c.created_at + "]", author, created_at: at, previous_hash: previous };
+          reason: reasonFor(c), author, created_at: at, previous_hash: previous };
         entry.hash = correctionHash(entry);
         this.db.run("INSERT INTO rule_corrections(id,dataset_id,sequence,run_id,row_number,column_id,old_raw,new_raw,reason,author,created_at,previous_hash,hash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
           [entry.id, id, entry.sequence, null, entry.row_number, entry.column_id, entry.old_raw, entry.new_raw, entry.reason, author, at, previous, entry.hash]);
@@ -208,10 +234,12 @@ class RulesStore {
       return { id, source_id: sourceId, pack_hash: targetPackHash, dataset_id: src.dataset_id, filename: src.filename, corrections: ledger.length };
     });
   }
+  // The UI selects the last upload and the first run. These append-only tables
+  // must follow insertion order, not wall-clock ties, clock rollbacks or random IDs.
   listDatasets(facilityId) {
     this._facility(facilityId);
     return this._all(`SELECT d.id, d.facility_id, d.pack_hash, d.dataset_id, d.filename, d.source_format, d.sha256, d.mapping_json, d.author, d.created_at,
-        (SELECT count(*) FROM rule_corrections c WHERE c.dataset_id=d.id) AS corrections FROM rule_datasets d WHERE d.facility_id=? ORDER BY d.created_at, d.id`, [facilityId])
+        (SELECT count(*) FROM rule_corrections c WHERE c.dataset_id=d.id) AS corrections FROM rule_datasets d WHERE d.facility_id=? ORDER BY d.rowid`, [facilityId])
       .map(({ mapping_json, ...row }) => ({ ...row, mapping: parse(mapping_json) }));
   }
   _datasetRow(id) {
@@ -227,18 +255,41 @@ class RulesStore {
     const corrections = this._corrections(id);
     return { ...row, mapping: parse(mapping_json), parse_options: parse(parse_options_json), corrections, version: corrections.length, head: corrections.at(-1)?.hash ?? GENESIS };
   }
+  _reviewedInput(row, pack, run) {
+    if (run.facility_id !== row.facility_id) fail("mixedFacilities");
+    if (run.pack_hash !== row.pack_hash) fail("datasetNotInRun");
+    const inputs = parse(run.inputs_json);
+    if (!validInputMap(inputs, pack)) fail("integrity");
+    const used = inputs[row.dataset_id];
+    if (used?.dataset_record_id !== row.id) fail("datasetNotInRun");
+    if (used.sha256 !== row.sha256 || used.filename !== row.filename) fail("datasetTampered");
+    return used;
+  }
+
   /**
-   * The cells of a stored table as they are now (original bytes plus all corrections), by original row number: [{ row, cells: { columnId: text | null } }].
-   * `rows` = a list of row numbers or null for every row. Read only; refuses a table whose bytes or ledger no longer hold.
+   * Current cells by original row numbers (null for all), or the full register as
+   * reviewed in {runId}. Historical findings must not acquire a later person's name.
    */
   getDatasetRows(id, rows = null) {
     const row = this._datasetRow(id), pack = this.getPack(row.pack_hash);
-    if (rows !== null && (!Array.isArray(rows) || rows.length > BATCH_LIMIT || rows.some(n => !Number.isSafeInteger(n) || n < 1))) fail("invalidRequest");
-    const table = this._table(pack, row, this._corrections(id));
+    const historical = isPlain(rows) && Object.keys(rows).length === 1 && Object.hasOwn(rows, "runId");
+    if (!historical && rows !== null && (!Array.isArray(rows) || rows.length > BATCH_LIMIT || rows.some(n => !Number.isSafeInteger(n) || n < 1))) fail("invalidRequest");
+    const corrections = this._corrections(id);
+    let version = corrections.length, engineVersion = ENGINE_VERSION;
+    if (historical) {
+      const run = this._runRow(rows.runId);
+      const used = this._reviewedInput(row, pack, run);
+      if (!validPrefix(used, corrections)) fail("correctionsTampered");
+      if (!Object.hasOwn(SEMANTICS, run.engine_version)) fail("integrity");
+      version = used.corrections;
+      engineVersion = run.engine_version;
+      rows = null;
+    }
+    const table = this._table(pack, row, corrections, version, engineVersion);
     if (rows === null && table.rows.length > READ_ROWS_LIMIT) fail("tooMuchData");
     const wanted = rows === null ? null : new Set(rows);
     const cells = r => Object.fromEntries(table.present.map(c => [c, rawText(r.raw[c])]));
-    return { dataset_id: id, dataset: row.dataset_id, version: this._all("SELECT count(*) AS n FROM rule_corrections WHERE dataset_id=?", [id])[0].n, columns: [...table.present], rows: table.rows.filter(r => !wanted || wanted.has(r.row)).map(r => ({ row: r.row, cells: cells(r) })) };
+    return { dataset_id: id, dataset: row.dataset_id, version, columns: [...table.present], rows: table.rows.filter(r => !wanted || wanted.has(r.row)).map(r => ({ row: r.row, cells: cells(r) })) };
   }
   /** The ledger of a dataset, verified link by link; throws rules.correctionsTampered when it does not hold. */
   _corrections(datasetId) {
@@ -345,7 +396,7 @@ class RulesStore {
   }
   listRuns(facilityId) {
     this._facility(facilityId);
-    return this._all("SELECT id, facility_id, pack_hash, engine_version, run_date, summary_json, result_digest, author, created_at FROM rule_runs WHERE facility_id=? ORDER BY created_at DESC, id LIMIT 200", [facilityId])
+    return this._all("SELECT id, facility_id, pack_hash, engine_version, run_date, summary_json, result_digest, author, created_at FROM rule_runs WHERE facility_id=? ORDER BY rowid DESC LIMIT 200", [facilityId])
       .map(({ summary_json, ...row }) => ({ ...row, summary: parse(summary_json) }));
   }
   /**
@@ -361,8 +412,9 @@ class RulesStore {
       parameters = parse(row.parameters_json); inputs = parse(row.inputs_json); findings = parse(row.findings_json); summary = parse(row.summary_json);
     } catch (error) { return bad(String(error?.message) === "rules.packTampered" || String(error?.message) === "rules.packNotFound" ? "pack_tampered" : "run_unreadable"); }
     // 1. The stored findings are the ones the stored digest was made from (the digest covers engine, pack, date, parameters, input digests, findings).
+    if (!validInputMap(inputs, pack)) return bad("run_unreadable");
     const inputDigests = {};
-    for (const d of pack.datasets) inputDigests[d.id] = inputs[d.id]?.input_digest;
+    for (const d of pack.datasets) inputDigests[d.id] = inputs[d.id].input_digest;
     let stored;
     try { stored = sha256Hex(json({ engineVersion: row.engine_version, packHash: row.pack_hash, runDate: row.run_date, parameters, inputDigests, findings })); } catch { return bad("findings_tampered"); }
     if (stored !== row.result_digest) return bad("findings_tampered");
@@ -371,7 +423,6 @@ class RulesStore {
     const tables = {};
     for (const d of pack.datasets) {
       const used = inputs[d.id];
-      if (!used) return bad("run_unreadable");
       const record = this._one("SELECT * FROM rule_datasets WHERE id=?", [used.dataset_record_id]);
       if (!record) return bad("dataset_missing");
       if (sha256Hex(asBuffer(record.source_bytes)) !== record.sha256 || record.sha256 !== used.sha256) return bad("dataset_tampered");
@@ -379,8 +430,7 @@ class RulesStore {
       if (record.facility_id !== row.facility_id || record.pack_hash !== row.pack_hash || record.dataset_id !== d.id || record.filename !== used.filename) return bad("dataset_tampered");
       let corrections;
       try { corrections = this._corrections(record.id); } catch { return bad("corrections_tampered"); }
-      const head = used.corrections === 0 ? GENESIS : corrections[used.corrections - 1]?.hash;
-      if (!Number.isInteger(used.corrections) || used.corrections > corrections.length || head !== used.corrections_head) return bad("corrections_tampered");
+      if (!validPrefix(used, corrections)) return bad("corrections_tampered");
       try { tables[d.id] = this._table(pack, record, corrections, used.corrections, row.engine_version); }
       catch (error) { return bad(String(error?.message) === "rules.datasetTampered" ? "dataset_tampered" : String(error?.message) === "rules.correctionsTampered" ? "corrections_tampered" : "run_unreadable"); }
     }
@@ -415,9 +465,10 @@ class RulesStore {
     return this.store._mutate(() => {
       const row = this._datasetRow(datasetId), pack = this.getPack(row.pack_hash);
       if (runId !== null) {
-        const run = this._one("SELECT facility_id FROM rule_runs WHERE id=?", [runId]);
-        if (!run) fail("runNotFound");
-        if (run.facility_id !== row.facility_id) fail("mixedFacilities");
+        // Re-check inside the write transaction. A check at the same site but on
+        // a different upload is not an audit reference for this correction.
+        this._reviewedInput(row, pack, this._runRow(runId));
+        if (!this.replayRun(runId).ok) fail("integrity");
       }
       const existing = this._corrections(datasetId);
       if (sha256Hex(asBuffer(row.source_bytes)) !== row.sha256) fail("datasetTampered");

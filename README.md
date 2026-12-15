@@ -25,55 +25,77 @@ Offline-first · Windows-first, macOS-compatible · RU / KK / EN · Engineering 
 
 ---
 
-IZDAR turns measurement files, laboratory results and equipment readings into evidence that can be checked: every source file is kept byte-for-byte with its SHA-256 digest, every validation and calculation is versioned and can be replayed, and every correction is appended to a hash-chained history instead of overwriting data.
+A lab sends a spreadsheet. A month later an engineer changes a unit, a limit
+changes, and somebody asks why the total changed. IZDAR keeps the accepted
+source file, its SHA-256, the rules used at import and the history of
+decisions. You can reopen an import and check the result against that evidence
+instead of trusting the latest spreadsheet.
 
-Environmental legislation differs from country to country. The engineering problems underneath it — messy inputs, unit and time-zone ambiguity, provenance, reproducibility, audit trails — are largely the same. IZDAR is developed in the open so that teams elsewhere can build their own national or industry-specific environmental software on this foundation instead of starting from zero.
+> **Engineering preview.** Use synthetic data only. The first implementation
+> targets Kazakhstan. Reports are internal drafts, not certified submissions.
+> No regulatory approval, independent pilot acceptance or production deployment
+> is implied.
 
-> **Status.** IZDAR is an **engineering preview**. Its first implementation targets Kazakhstan's industrial environmental workflows. It is **not** certified compliance software, its outputs are internal drafts, and no regulator, government body or industrial site has accepted it. Adaptations for other countries described below are **directions, not existing products**.
+[Try it](#getting-started) · [What works](#what-is-implemented) · [Security](#security-and-limitations) · [Adapt it](#how-adaptation-works-today) · [Русский обзор](docs/ABOUT_RU.md)
+
+## Getting started
+
+Use Node.js **22.16+** (the repository pins [22.20.0](.nvmrc)) and npm.
+From a new checkout, this runs a real import in a temporary SQLite database,
+closes it and verifies the result after reopening. No display, API, Python,
+PostgreSQL or plant connection is needed. The initial dependency install
+requires internet access.
+
+```sh
+git clone https://github.com/T-T-Founders/izdar-industrial.git
+cd izdar-industrial/apps/desktop
+npm ci
+node --test test/getting-started.test.cjs
+```
+
+Expected result: **3 rows · CO2: 4 kg · SO2: 0.25 kg · verified**.
+The test uses [first-import.csv](data/synthetic/first-import.csv), a single
+synthetic facility (`KZ-DEMO-A`) with UTC timestamps. The two CO2 readings
+are 1.25 kg and 2,750 g. The 250 g SO2 reading belongs to a separate total.
+For the unmodified UTF-8/LF file the source SHA-256 is
+`bdf9a9e3c198f78d86d08627d4025825ef8467ffe7d99760ffea6e76037c18bf`.
+`verified` means the stored evidence replayed, not that the readings are genuine
+or accepted for calculation. A file containing only `rejected` readings can
+verify with **zero accepted rows**. That is different from an accepted
+measurement of `0 kg`: the latter contributes a real observation to the total.
+
+**Try the interface.** From the same directory, run `npm start -- --demo`
+on a machine with a graphical desktop. Wait for the **DEMO / ДЕМО** title.
+Open the September journal at `DEMO-01` and run the file integrity check.
+This [seeded profile](docs/DEMO.md) is separate from the normal workspace;
+do not import `KZ-DEMO-A` readings into `DEMO-01`.
+
+| To try… | Start here |
+| --- | --- |
+| Desktop with a blank local workspace | [Desktop setup and recovery](apps/desktop/README.md) |
+| The same CSV in the browser | [Local PostgreSQL, API bootstrap and Web](docs/DEVELOPMENT.md#api-development) |
+| Verify a downloaded API evidence file without a running server | [Offline SHA-256 check](docs/DATA_CONTRACT.md#check-an-evidence-download-offline) |
+| Read-only ingestion without equipment | [Gateway simulator and manual handoff](docs/READONLY_GATEWAY.md) |
+| Your own data-quality checks | [Rule packs](apps/desktop/src/rules/README.md) · [Versioned contracts](data/contracts/README.md) |
+| Local quality checks before review | [Testing guide](docs/DEVELOPMENT.md#quality-and-releases) · [Contribution guide](CONTRIBUTING.md) |
 
 ## The problem
 
-Industrial environmental data is hard to trust, and the software that handles it is rebuilt again and again.
-
-- **Fragmented sources.** Continuous monitoring systems, laboratory reports, PLC/SCADA exports and hand-kept spreadsheets each describe part of the picture.
-- **Inconsistent formats.** The same quantity arrives in different units, decimal conventions (`1,234` — one thousand or 1.234?), date formats and time zones.
-- **Weak integrity.** Values are retyped, corrected and merged without a record of who changed what, from which original, and why.
-- **Irreproducible results.** When a formula, threshold or reference table changes, it is often impossible to reproduce what a report said last year.
-- **Regulatory divergence.** Each jurisdiction has its own pollutants, limits, reporting forms, deadlines and languages.
-- **Duplicated engineering.** Teams in every country re-implement the same intake, validation, unit handling and audit machinery — usually as closed, one-off systems.
-
-A shared, open, auditable core addresses the parts that do not depend on jurisdiction, so national and sector-specific work can concentrate on what genuinely differs.
+A file can be syntactically valid and still mean the wrong thing. For example,
+`1,234` might denote 1.234 or 1234. In the Desktop mapping workflow an
+ambiguous value requires an explicit choice. The choice is saved with the
+import; other rows must not silently decide it.
+[See the replay regression](apps/desktop/test/intake-v4.test.cjs).
 
 ## Vision: one foundation, many implementations
 
-**Build a shared, auditable industrial environmental software foundation that developers worldwide can adapt to their own countries, regulations, industries and operational requirements. Kazakhstan is the starting point, not the boundary.**
-
-IZDAR is meant to be a common technological root from which different implementations grow. The intended structure has four layers:
-
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│ 4. Applications        products built by independent developers,      │
-│                        integrators and industrial organizations       │
-├──────────────────────────────────────────────────────────────────────┤
-│ 3. Industry packages   sector logic: metallurgy, energy, oil & gas,   │
-│                        mining, chemicals, cement …                    │
-├──────────────────────────────────────────────────────────────────────┤
-│ 2. Jurisdiction        pollutants, limits, units, reporting forms,    │
-│    packages            deadlines, languages, legal sources            │
-├──────────────────────────────────────────────────────────────────────┤
-│ 1. Shared core         intake, validation, evidence, versioning,      │
-│                        exact quantities, periods, audit, replay       │
-└──────────────────────────────────────────────────────────────────────┘
-```
-
-| Layer | Exists today | Not yet |
-| --- | --- | --- |
-| **1. Shared core** | Implemented inside the Desktop application, with parity-tested Python/JavaScript/TypeScript validators shared with the API and Web editions | Not packaged as standalone libraries with a stable public API |
-| **2. Jurisdiction packages** | One implementation — Kazakhstan — partly as configuration (data contract, rule packs, legal-source register) and partly as code (report definitions) | No formal package format, registry or second jurisdiction |
-| **3. Industry packages** | The rule-pack format can express sector checks; a labor-safety (HSE) and an invoice-reconciliation pack prove the engine is not ecology-specific | No sector-specific emissions package |
-| **4. Applications** | IZDAR Desktop, plus the Web/API development edition | No third-party applications yet |
-
-The aim is a **software foundation and infrastructure layer** — not an operating system, ERP or universal regulatory engine. IZDAR does not decide what the law is; it gives the people who know the law a reliable, reproducible place to encode and check it.
+Kazakhstan is the starting point, not the boundary. Teams in other countries
+should be able to reuse the machinery for intake, unit handling, provenance,
+corrections and replay, while local specialists own the rules, terminology
+and reporting forms. The core currently lives inside the applications. There
+is no standalone SDK, jurisdiction-package registry or second-country product.
+See [what is configurable](#how-adaptation-works-today) and the
+[extraction roadmap](#roadmap-towards-an-international-foundation).
 
 ## Architecture: the reusable foundation
 
@@ -91,22 +113,21 @@ flowchart TD
 
 ### Building blocks
 
-| Component | What exists today | Where | Reuse potential |
-| --- | --- | --- | --- |
-| **Versioned intake** | CSV/XLSX readers with operator-confirmed column mapping, an operator-chosen decimal convention, row limits and refusal of files that change while being read. Each converter version is frozen and replayable | `apps/desktop/src/intake-v*.cjs`, `openxml-v*.cjs` | Any jurisdiction: the hardest, least glamorous part of environmental software |
-| **Data contracts** | JSON contract of indicators, column aliases, factors, severities and screening thresholds. Each import stores a snapshot and a portable `contract_sha256` | [`data/data-contract.json`](data/data-contract.json), [`data/contracts/`](data/contracts/README.md) | Adapting indicators and aliases to another country is a configuration change, not a code change |
-| **Validation and screening** | Versioned validators (current `unified-2026-10-14-v5`) for missing values, units, timestamps, duplicates, conflicts and statistical anomalies. Python is the numerical reference; JavaScript and TypeScript ports are checked against a shared golden corpus | `services/api/app/validation_*.py`, `apps/desktop/src/validation-*.cjs`, [`data/synthetic/`](data/synthetic/) | Cross-language parity lets the same rules run on a workstation and on a server |
-| **Evidence and integrity** | Original source bytes and SHA-256 retained; corrections append linked events with reason, actor and time; audit events are hash-chained; database triggers forbid update/delete of ledger rows; replay re-derives results and reports tampering | Desktop SQLite, API PostgreSQL | Tamper **evidence** for any audit regime (not signing or notarization — see [Security](docs/SECURITY.md)) |
-| **Reproducibility discipline** | Algorithm changes require a new version and resolver; archived evaluators and converters are never edited; CI checks them against a SHA-256 manifest | [`data/contracts/archive-sha256.json`](data/contracts/archive-sha256.json), [AGENTS.md](AGENTS.md) | Results from past years remain reproducible after rules change |
-| **Rule-pack engine** | Deterministic engine (`rules-engine-1.3.0`) evaluating versioned JSON packs built from 18 generic blocks: required, type, range, pattern, uniqueness, date order, intervals and expiry, conditional rules, lookups, two-table reconciliation, aggregates, exact-decimal expressions. Results carry a reproducible digest and per-rule coverage; runs are immutable and replayable | [`apps/desktop/src/rules/`](apps/desktop/src/rules/README.md), [platform plan](docs/platform/PLATFORM_PLAN.md) | The most direct path to jurisdiction and industry packages: new checks as data, not code |
-| **Industrial Core** | Facility sources, time-zone-aware reporting periods, permits, methods, limits and their revisions; exact rational physical quantities with dimensions (`physical-quantity-v1`); coverage and de-duplication; immutable period closure | `apps/desktop/src/core-*.cjs`, `industrial-accounting-v*.cjs`, [Environmental accounting](docs/ENVIRONMENTAL_ACCOUNTING.md) | A jurisdiction-neutral model of "what was emitted, where, when, measured how" |
-| **Offline-first Desktop** | Electron workstation with local SQLite (schema 18), bounded workers, automatic and pre-upgrade backups, tested installed upgrade and recovery; no server, Python or internet connection needed | [`apps/desktop/`](apps/desktop/) | Sites with restricted networks or no reliable connectivity |
-| **Web and API** | FastAPI + PostgreSQL with tenants, roles, Argon2id passwords, TOTP MFA, append-only imports and audit; Next.js client | [`services/api/`](services/api/), [`apps/web/`](apps/web/) | Starting point for multi-user and server deployments |
-| **Read-only gateway** | Python 3.11+ collector: Modbus TCP FC04 input-register reader and deterministic simulator, durable SQLite journal, verify/export/backup CLI. No device writes, no network listener | [`services/gateway/`](services/gateway/), [Gateway guide](docs/READONLY_GATEWAY.md) | A safe acquisition boundary for any plant: read, journal, review, then import |
+| Area | How it works | Implementation |
+| --- | --- | --- |
+| Intake | CSV/XLSX mapping, explicit number conventions, original bytes and canonical replay tables | [Desktop storage](apps/desktop/src/storage.cjs) · [Input boundary](apps/desktop/src/intake-boundary.cjs) |
+| Validation | Snapshot the contract and its digest. Check identifiers, units, timestamps, duplicates, conflicts and anomalies. Python, JavaScript and TypeScript are compared on shared fixtures. | [Contract](data/data-contract.json) · [Parity checks](scripts/check-validator-parity.py) |
+| Evidence | Corrections append reasons, actors and timestamps. Replay uses the stored contract and the corresponding frozen algorithms. | [Archive digests](data/contracts/archive-sha256.json) · [API audit chain](services/api/app/audit_chain.py) |
+| Industrial accounting | Track sources, permits and revisions. Apply reporting periods, exact physical quantities, coverage checks and period closure. | [Environmental accounting](docs/ENVIRONMENTAL_ACCOUNTING.md) |
+| Rule packs | Deterministic JSON checks include intervals, reconciliation and exact-decimal expressions. Results carry a digest and per-rule coverage. | [Rules reference](apps/desktop/src/rules/README.md) · [Platform plan](docs/platform/PLATFORM_PLAN.md) |
+| Acquisition | A separate Python process records readings in a SQLite journal. A person reviews the export before Desktop import. No industrial writes. | [Gateway](services/gateway/) · [Operations](docs/READONLY_GATEWAY.md) |
+
+For implementation boundaries and platform history, see the
+[architecture notes](docs/ARCHITECTURE.md).
 
 ### How adaptation works today
 
-Honest boundary between what an adopter can change by configuration and what still requires code:
+Configuration changes apply to new work. Preserving old results requires a versioned replay path, not rerunning imports against the latest defaults.
 
 | Change | Today |
 | --- | --- |
@@ -143,7 +164,7 @@ Honest boundary between what an adopter can change by configuration and what sti
 
 | | **Desktop — primary product** | **Web + API — development edition** |
 | --- | --- | --- |
-| Version | **1.1.0** in source (unreleased); latest published preview **v1.0.1-preview.1** | Web **0.5.0-alpha**, API **0.4.1-alpha** |
+| Version | [**1.1.0** in source](apps/desktop/package.json), SQLite schema 18 | Web **0.5.0-alpha**, API **0.4.1-alpha** |
 | Platform | Electron + local SQLite; Windows-first, macOS build | Next.js + FastAPI + PostgreSQL |
 | Identity | Local OS attribution; **not authenticated employee identity** | Tenant-aware accounts, role checks and sessions |
 | Two-factor / MFA | **Not implemented** | **API** supports TOTP authenticator-app codes, recovery codes and session revocation |
@@ -154,7 +175,11 @@ Honest boundary between what an adopter can change by configuration and what sti
 
 ### Releases
 
-Published previews: [GitHub Releases](https://github.com/T-T-Founders/izdar-industrial/releases) — latest [v1.0.1-preview.1](https://github.com/T-T-Founders/izdar-industrial/releases/tag/v1.0.1-preview.1). Release notes: [1.0.0](docs/releases/1.0.0.md) · [1.0.1](docs/releases/1.0.1.md) · [1.0.2](docs/releases/1.0.2.md) (not yet published) · [1.1.0](docs/releases/1.1.0.md) (not yet published).
+Use [GitHub Releases](https://github.com/T-T-Founders/izdar-industrial/releases)
+to check which builds are actually published. Source versions and
+[engineering release notes](docs/releases/) are not download announcements.
+See [the preview guide](docs/DESKTOP_RELEASES.md#preview-releases) for
+version matching and limitations.
 
 Preview installers for Windows and macOS are **unsigned**, with automatic updates disabled. Published artifacts include an unsigned SHA-256 build manifest (source commit, build URL, sizes; not a signed attestation), SHA-256 checksums, an npm dependency SBOM (CycloneDX; it excludes Electron/Chromium binaries) and a separate gateway package (Python 3.11+). Desktop itself requires no Python. Installation and recovery: [Desktop releases](docs/DESKTOP_RELEASES.md).
 
@@ -162,7 +187,7 @@ Preview installers for Windows and macOS are **unsigned**, with automatic update
 
 Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
-- The Desktop database and backups are **not encrypted by IZDAR**: use OS disk encryption, restrictive accounts and protected backups.
+- The Desktop database and backups are **not encrypted by IZDAR**: use OS disk encryption, restrictive accounts and [protected backups](docs/DESKTOP_RELEASES.md#backup-and-restore-with-native-sqlite).
 - Desktop has no per-employee RBAC; the API's account and MFA controls do **not** apply to local Desktop data.
 - Hash chains and replay provide **tamper evidence**, not protection against a privileged database owner, and not independent signing or notarization.
 - The gateway only reads; IZDAR sends no SCADA/PLC write commands and submits nothing to regulators.
@@ -182,7 +207,7 @@ Kazakhstan is the first practical implementation of the broader vision, not its 
 
 ## Global applications (illustrative)
 
-The examples below show how the same foundation **could** support other implementations. None of them exists today.
+Kazakhstan is the implemented reference. All other rows describe potential adaptations, not available products or approvals.
 
 | Country / region | Potential adaptation | What changes | What stays the same |
 | --- | --- | --- | --- |
@@ -197,21 +222,16 @@ Each adaptation would remain responsible for its own legal and methodological va
 
 ## Open source and licensing
 
-IZDAR is developed openly because the problems it addresses are shared and the cost of solving them repeatedly is high. Our goals:
-
-- **Reduce duplicated engineering** of intake, validation, unit handling and audit machinery.
-- **Encourage independent development** of national and sector-specific implementations.
-- **Make industrial environmental software accessible** to organizations that cannot build it from scratch.
-- **Improve transparency and reproducibility**: anyone can inspect how a number was produced.
-- **Let developers adapt the technology** to local regulations, languages and operating conditions.
-- **Build an international community** around shared, reviewable infrastructure.
+The repository includes the application source, synthetic fixtures, data
+contracts and test suites. See [licensing and third-party components](docs/LICENSING.md)
+for the scope and exclusions.
 
 Copyright (C) 2026 IZDAR Industrial authors. IZDAR Industrial is **dual-licensed**:
 
 - **Open source:** [GNU Affero General Public License v3.0](LICENSE) (`AGPL-3.0-only`). If you distribute IZDAR or run a modified version as a network service, you must make the corresponding source available under the AGPL.
 - **Commercial:** [IZDAR Industrial Commercial License](COMMERCIAL.md) for proprietary embedding, closed modifications, hosted use without source disclosure, support and warranty. Contact [izdar.org](https://izdar.org).
 
-Contributions are accepted under the [Contributor License Agreement](CLA.md), which keeps both options available. Details, third-party components and LGPL notes: [Licensing](docs/LICENSING.md). Neither license is a regulatory certification.
+Contributions are accepted under the [Contributor License Agreement](CLA.md), which keeps both options available. Neither license is a regulatory certification.
 
 ## Roadmap: towards an international foundation
 
@@ -226,15 +246,7 @@ None of the items below is complete. Current product priorities and acceptance g
 | **5. Developer experience** | Developer documentation, pack authoring guide, SDKs and example applications | Outside teams can build on IZDAR without the original authors |
 | **6. Cross-country examples** | Reference adaptations developed with contributors from other regions | Evidence that the foundation generalizes |
 
-## Getting started
-
-- **Run Desktop from source:** Node.js 22.16+ — see [Development setup](docs/DEVELOPMENT.md).
-- **API and Web:** Python 3.11+, PostgreSQL — see [Development setup](docs/DEVELOPMENT.md) and [API MFA](docs/API_MFA.md).
-- **Synthetic demo profile:** [Demo guide](docs/DEMO.md) (Russian).
-- **Write a rule pack:** [rule-pack format and blocks](apps/desktop/src/rules/README.md).
-- **Understand versioning:** [contract and algorithm versioning](data/contracts/README.md).
-
-### Repository structure
+## Repository structure
 
 | Location | Responsibility |
 | --- | --- |

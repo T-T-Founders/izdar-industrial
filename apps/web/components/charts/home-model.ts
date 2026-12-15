@@ -1,12 +1,15 @@
 // What the Главная shows (SCREENS.md 17). Display only: built from data the page loads through the existing API.
+import contract from "../../../../data/data-contract.json";
+import { rejectedTime, utcInstant } from "../../lib/observation-time";
+import { integrityFailed } from "../../lib/verdict";
 import type { Lang } from "@/lib/i18n";
-import type { ImportListItem, ImportReport, MeasurementRecord } from "@/lib/types";
+import type { ImportReport } from "@/lib/types";
 
 /** «Близко к лимиту» starts at 90% of the period limit (owner decision, 00-RULES.md 26, item 6в): change it only here. */
 export const NEAR_LIMIT = 0.9;
 
-export type Scene = "issues" | "gaps" | "over" | "ok" | "empty";
-export interface HomeFile { id: string | null; name: string; date: number; rows: number; bad: number; equipment: string[] }
+export type Scene = "blocked" | "unaccepted" | "partial" | "issues" | "gaps" | "over" | "ok" | "empty";
+export interface HomeFile { id: string | null; name: string; date: number; rows: number; bad: number; equipment: string[]; blocked?: boolean; warnings?: number }
 export interface CalendarDay { d: number; state: "ok" | "warn" | "gap" | "future" | "today"; n?: number; k?: number; missing?: string; fileId?: string | null }
 export interface HomeModel {
   name: string;
@@ -27,11 +30,28 @@ export interface HomeModel {
 const LOCALES: Record<Lang, string> = { ru: "ru-RU", kk: "kk-KZ", en: "en-GB" };
 export const dateLocale = (lang: Lang) => LOCALES[lang];
 const utcDay = (iso: string) => { const d = new Date(iso); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
-export const dayMonth = (lang: Lang, year: number, month: number, day: number) =>
-  new Intl.DateTimeFormat(LOCALES[lang], { day: "numeric", month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, day));
+// Some Chromium builds advertise kk but render October as "M10" and
+// omit the conjunction in lists. Use the same words as Desktop.
+const KK_MONTHS = ["қаңтар", "ақпан", "наурыз", "сәуір", "мамыр", "маусым",
+  "шілде", "тамыз", "қыркүйек", "қазан", "қараша", "желтоқсан"];
+
+export function monthName(lang: Lang, year: number, month: number): string {
+  const date = new Date(Date.UTC(year, month, 1));
+  return lang === "kk" ? KK_MONTHS[date.getUTCMonth()]
+    : new Intl.DateTimeFormat(LOCALES[lang], { month: "long", timeZone: "UTC" }).format(date);
+}
+
+export function dayMonth(lang: Lang, year: number, month: number, day: number): string {
+  const date = new Date(Date.UTC(year, month, day));
+  return lang === "kk" ? date.getUTCDate() + " " + KK_MONTHS[date.getUTCMonth()]
+    : new Intl.DateTimeFormat(LOCALES[lang], { day: "numeric", month: "long", timeZone: "UTC" }).format(date);
+}
 export const monthWord = (lang: Lang, year: number, month: number) => dayMonth(lang, year, month, 1).replace(/^\d+\.?\s*/, "").replace(/\s*\d+$/, "");
-export const dayList = (lang: Lang, year: number, month: number, days: number[]) =>
-  new Intl.ListFormat(LOCALES[lang], { type: "conjunction" }).format(days.map(String)) + " " + monthWord(lang, year, month);
+export function dayList(lang: Lang, year: number, month: number, days: number[]): string {
+  const list = lang === "kk" && days.length > 1 ? days.slice(0, -1).join(", ") + " және " + days.at(-1)
+    : new Intl.ListFormat(LOCALES[lang], { type: "conjunction" }).format(days.map(String));
+  return list + " " + monthWord(lang, year, month);
+}
 export const dayRange = (lang: Lang, year: number, month: number, from: number, to: number) => (from === to ? String(from) : `${from}–${to}`) + " " + monthWord(lang, year, month);
 export const shortDate = (ms: number) => new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(ms);
 export const tonnes = (lang: Lang, value: number) => new Intl.NumberFormat(lang === "en" ? "en-GB" : "ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
@@ -44,14 +64,19 @@ export const pluralForm = (lang: Lang, n: number) => {
 /** The site's reporting day of an instant (midnight UTC of the plant's calendar date). */
 const siteDay = (ms: number, offset: number) => { const d = new Date(ms + offset * 60000); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
 // The contract's default reporting day: UTC+5 (Kazakhstan), as the API builds the timeline.
-const DEFAULT_OFFSET = 300;
+const DEFAULT_OFFSET = contract.screening.default_reporting_utc_offset_minutes;
+const MAX_REPORTING_OFFSET = 840;
 /** Reporting offset of a report in minutes; the contract default (UTC+5) when it carries none. */
-export const reportingOffset = (report: { reporting_utc_offset_minutes?: number | null }): number =>
-  Number.isInteger(report.reporting_utc_offset_minutes) ? report.reporting_utc_offset_minutes as number : DEFAULT_OFFSET;
+export function reportingOffset(report: { reporting_utc_offset_minutes?: number | null }): number {
+  const n = report.reporting_utc_offset_minutes;
+  return n != null && Number.isInteger(n) && n >= -720 && n <= MAX_REPORTING_OFFSET ? n : DEFAULT_OFFSET;
+}
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Days, equipment and gaps of the current month, from the stored rows of the reports the page loaded. */
 export interface Coverage {
+  /** Accepted observations of the month; null if the loaded files cannot establish coverage. */
+  accepted: number | null;
   calendar: HomeModel["calendar"];
   equipment: HomeModel["equipment"];
   gaps: HomeModel["gaps"];
@@ -63,34 +88,43 @@ export interface Coverage {
 /**
  * Coverage of the site's current month (site reporting day, as the server builds the timeline). `reports` are the newest
  * files of the site, newest first; `total` is how many files the site has. Days and equipment are drawn only when every
- * file that can hold rows of the month is loaded (all files, or the oldest loaded one was uploaded before the month);
+ * file that can hold rows of the month is loaded (all files, or beyond the timestamp allowance at the month boundary);
  * otherwise a missing file would look like a gap. A report whose stored state failed its integrity check is left out.
  */
 export function homeCoverage(reports: ImportReport[], total: number, now = Date.now()): Coverage | null {
-  if (!reports.length) return null;
-  const offset = reportingOffset(reports[0]);
+  const trusted = reports.filter(r => !integrityFailed(r.integrity));
+  if (!trusted.length) return null;
+  const offset = reportingOffset(trusted[0]);
   const today = siteDay(now, offset), anchor = new Date(today), year = anchor.getUTCFullYear(), month = anchor.getUTCMonth();
-  const length = new Date(Date.UTC(year, month + 1, 0)).getUTCDate(), start = Date.UTC(year, month, 1) - offset * 60000, end = Date.UTC(year, month + 1, 1) - offset * 60000;
+  const length = new Date(Date.UTC(year, month + 1, 0)).getUTCDate(), monthStart = Date.UTC(year, month, 1), monthEnd = Date.UTC(year, month + 1, 1);
   const sources: Record<string, string[]> = {};
-  for (const r of reports) sources[r.id] = [...new Set(r.records.map(x => x.source_id))].sort();
-  const complete = total <= reports.length || reports.some(r => Date.parse(r.created_at) < start);
-  if (!complete) return { calendar: null, equipment: null, gaps: null, range: null, sources };
+  for (const r of trusted) sources[r.id] = [...new Set(r.records.map(x => x.source_id))].sort();
+  // A just-before-midnight upload may legitimately include next month's readings.
+  // The offset of an unseen file may differ from the newest file's.
+  const horizon = monthStart - MAX_REPORTING_OFFSET * 60000 - contract.timestamps.max_future_seconds * 1000;
+  const complete = total <= reports.length || trusted.some(r => utcInstant(r.created_at) < horizon);
+  if (!complete) return { accepted: null, calendar: null, equipment: null, gaps: null, range: null, sources };
   const days = new Map<number, { n: number; k: number; sources: Set<string>; fileId: string | null; errorFileId: string | null }>();
   const equipment = new Map<string, { id: string; name: string; total: number; bad: number }>(), seen = new Set<string>();
-  let first: number | null = null, last: number | null = null;
-  for (const r of reports) {
-    if (r.integrity?.status === "mismatch") continue;
-    const timed = (x: MeasurementRecord) => Date.parse(x.observed_at_utc);
-    const inMonth = r.records.some(x => timed(x) >= start && timed(x) < end);
-    for (const x of r.records) {
-      const at = timed(x), hasTime = Number.isFinite(at);
+  let first: number | null = null, last: number | null = null, accepted = 0;
+  for (const r of trusted) {
+    // Keep the date bound at import, even after a facility setting changes.
+    // Opening a day on the file page uses this same frozen offset.
+    const fileOffset = reportingOffset(r);
+    const start = monthStart - fileOffset * 60000, end = monthEnd - fileOffset * 60000;
+    const rejected = new Set(r.issues.filter(rejectedTime).map(i => i.row));
+    const times = r.records.map(x => rejected.has(x.row) ? NaN : utcInstant(x.observed_at_utc));
+    const inMonth = times.some(at => at >= start && at < end);
+    for (const [i, x] of r.records.entries()) {
+      const at = times[i], hasTime = Number.isFinite(at);
       if (hasTime ? !(at >= start && at < end) : !inMonth) continue;
       const e = equipment.get(x.source_id) || { id: x.source_id, name: x.source_id, total: 0, bad: 0 };
       e.total++; if (x.quality === "error") e.bad++;
       equipment.set(x.source_id, e);
       if (!hasTime) continue;
+      if (x.quality !== "error" && x.status !== "rejected") accepted++;
       seen.add(x.source_id);
-      const day = siteDay(at, offset);
+      const day = siteDay(at, fileOffset);
       first = first === null ? day : Math.min(first, day); last = last === null ? day : Math.max(last, day);
       const d = days.get(day) || { n: 0, k: 0, sources: new Set<string>(), fileId: null, errorFileId: null };
       d.n++; d.sources.add(x.source_id);
@@ -100,7 +134,7 @@ export function homeCoverage(reports: ImportReport[], total: number, now = Date.
     }
   }
   // Equipment a past day should have: all with rows this month; with none yet, that of the newest file.
-  const fallback = reports.find(r => r.integrity?.status !== "mismatch" && r.records.length);
+  const fallback = trusted.find(r => r.records.length);
   const expected = (seen.size ? [...seen] : fallback ? sources[fallback.id] : []).filter(Boolean).sort();
   let calendar: HomeModel["calendar"] = null, gaps: HomeModel["gaps"] = null;
   if (expected.length) {
@@ -119,7 +153,7 @@ export function homeCoverage(reports: ImportReport[], total: number, now = Date.
     if (gapDays.length) gaps = { equipment: names.slice(0, 3).join(", ") + (names.length > 3 ? " …" : ""), days: gapDays.map(c => c.d), year, month };
   }
   const list = [...equipment.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return { calendar, equipment: list.length ? list : null, gaps, range: first === null || last === null ? null : { from: isoDay(first), to: isoDay(last) }, sources };
+  return { accepted, calendar, equipment: list.length ? list : null, gaps, range: first === null || last === null ? null : { from: isoDay(first), to: isoDay(last) }, sources };
 }
 
 /** «1–18 октября», or «28 сентября – 3 октября» across months. */
@@ -129,7 +163,7 @@ export function rangeLabel(lang: Lang, range: { from: string; to: string } | nul
   return y1 === y2 && m1 === m2 ? dayRange(lang, y1, m1 - 1, d1, d2) : dayMonth(lang, y1, m1 - 1, d1) + " – " + dayMonth(lang, y2, m2 - 1, d2);
 }
 const monthLabel = (lang: Lang, year: number, month: number) => {
-  const word = new Intl.DateTimeFormat(LOCALES[lang], { month: "long", timeZone: "UTC" }).format(Date.UTC(year, month, 1));
+  const word = monthName(lang, year, month);
   return word.charAt(0).toLocaleUpperCase(LOCALES[lang]) + word.slice(1) + " " + year;
 };
 
@@ -138,19 +172,26 @@ const monthLabel = (lang: Lang, year: number, month: number) => {
  * current month (homeCoverage). Reporting periods and period limits have no endpoint in the API, so the deadline card,
  * «Укладываемся в нормы?» and the over state are not drawn (00-RULES.md 26, items 4 and 6б).
  */
-export function homeModel(items: ImportListItem[], latest: ImportReport | null, issueLine: (row: number, code: string, message: string) => string,
-  extra: { coverage?: Coverage | null; lang?: Lang } = {}): HomeModel {
-  const coverage = extra.coverage || null, lang = extra.lang || "ru";
-  const files: HomeFile[] = items.map(item => ({ id: item.id, name: item.dataset.filename, date: utcDay(item.created_at), rows: item.summary.rows,
-    bad: item.summary.invalid_rows ?? item.summary.errors, equipment: coverage?.sources[item.id] || [] }));
-  const withIssues = files.find(f => f.bad > 0) || null;
-  // Row texts come from the report of the newest file with rows to fix (`latest`), when the page loaded it.
-  const lines = withIssues && latest && latest.id === withIssues.id
+export function homeModel(reports: ImportReport[], total: number, issueLine: (row: number, code: string, message: string) => string,
+  extra: { now?: number; lang?: Lang } = {}): HomeModel {
+  // Use the same report versions for readiness, row counts and coverage. A list
+  // response can be older than a correction committed while details were loading.
+  const coverage = homeCoverage(reports, total, extra.now), lang = extra.lang || "ru";
+  const files: HomeFile[] = reports.map(item => ({ id: item.id, name: item.dataset.filename, date: utcDay(item.created_at), rows: item.summary.rows,
+    // Wrong-width rows have a finding but no parsed record in invalid_rows.
+    bad: item.summary.invalid_rows || item.summary.errors, warnings: item.summary.warnings,
+    equipment: coverage?.sources[item.id] || [], blocked: integrityFailed(item.integrity) }));
+  const withIssues = files.find(f => !f.blocked && f.bad > 0) || null;
+  const latest = withIssues && reports.find(r => r.id === withIssues.id);
+  const lines = latest
     ? latest.issues.filter(i => i.severity === "error").filter((i, n, all) => all.findIndex(o => o.row === i.row) === n).slice(0, 2).map(i => issueLine(i.row, i.code, i.message)) : [];
   const calendar = coverage?.calendar || null, month = calendar ? monthLabel(lang, calendar.year, calendar.month) : "";
   const gaps = coverage?.gaps || null;
+  const partial = total > reports.length && !calendar;
+  const scene: Scene = files.some(f => f.blocked) ? "blocked" : withIssues ? "issues" :
+    partial ? "partial" : !files.length ? "empty" : gaps ? "gaps" : coverage?.accepted === 0 ? "unaccepted" : "ok";
   return {
-    name: "", scene: !files.length ? "empty" : withIssues ? "issues" : gaps ? "gaps" : "ok",
+    name: "", scene,
     issues: withIssues ? { fileId: withIssues.id, file: withIssues.name, rows: withIssues.bad, lines } : null,
     gaps, over: null, ok: { period: month, files: files.length, rows: files.reduce((sum, f) => sum + f.rows, 0) },
     deadline: null, month, range: rangeLabel(lang, coverage?.range || null) || month, calendar, equipment: coverage?.equipment || null, limits: null, files,

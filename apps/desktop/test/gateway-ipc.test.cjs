@@ -88,3 +88,25 @@ test("the renderer refreshes the kept review on the acknowledgement error instea
   assert.match(preload, /reviewGateway: \(token, facilityId\) => invoke\("reviewGateway", token, facilityId\)/);
   assert.match(app, /gateway\\.unverifiedLinksAcknowledgement\/\.test\(String\(error\?\.message \|\| error\)\)\) \{\s*try \{ const refreshed = await api\.reviewGateway\(review\.token, scope\.facility\); if \(current\(\)\) state\.gatewayReview = refreshed; \}/);
 });
+
+test("a late acknowledgement request cannot revive a cancelled or superseded review", async () => {
+  for (const action of ["cancel", "replace-then-dismiss"]) {
+    const handlers = new Map(), gate = Promise.withResolvers();
+    let file = "/synthetic/evidence.json";
+    const store = {
+      _facilityForIntake() {}, previewGateway() { return { facility_code: "A" }; },
+      importGateway() { return gate.promise; },
+    };
+    bindGatewayIpc({ handle(k, v) { handlers.set(k, v); } }, fn => fn, store, async () => file, async () => Buffer.from("synthetic"));
+    const invoke = (name, ...args) => handlers.get("izdar:" + name)(...args);
+    const { token } = await invoke("pickGateway", "site-A");
+    const saving = invoke("commitGateway", token, "site-A", true, false);
+    await assert.rejects(invoke("commitGateway", token, "site-A", true, true), /expired/);
+    if (action === "cancel") await invoke("cancelGateway", token);
+    else { file = null; assert.equal(await invoke("pickGateway", "site-A"), null); }
+    gate.reject(Error("gateway.unverifiedLinksAcknowledgement"));
+    await assert.rejects(saving, /unverifiedLinksAcknowledgement/);
+    await assert.rejects(invoke("reviewGateway", token, "site-A"), /expired/, action);
+    await assert.rejects(invoke("commitGateway", token, "site-A", true, true), /expired/, action);
+  }
+});

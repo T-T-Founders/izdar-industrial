@@ -303,8 +303,7 @@ class ReportStore {
       this.db.run("BEGIN IMMEDIATE");
       try {
         const attribution = { id: randomUUID(), actor: os.userInfo().username, created_at: new Date().toISOString() };
-        const built = await require("./core-worker.cjs").runCore(
-          this.store.path,
+        const built = await this.store._runCore(
           { input: value, attribution },
           "reportDraft",
         );
@@ -336,15 +335,22 @@ class ReportStore {
             created_at: m.created_at,
           });
         this.db.run("COMMIT");
-        return {...built,source_state:"unchanged",source_scope_state:"unchanged",source_verification_version:"report-provenance-v2"};
+        // A draft can store a blocked line from an already stale run.
+        // The period scope is fresh, but that calculation is not. Use
+        // exactly the run states observed inside this write transaction.
+        const stale = result.input_manifest.runs.some(run => run.source_state !== "unchanged");
+        return {
+          ...built,
+          source_state: stale ? "changed_since_snapshot" : "unchanged",
+          source_scope_state: "unchanged",
+          source_verification_version: "report-provenance-v2",
+        };
       } catch (error) {
         this.db.run("ROLLBACK");
         throw error;
       }
     };
-    const pending = this.store.tail.then(commit);
-    this.store.tail = pending.catch(() => {});
-    return pending;
+    return this.store._queueCoreWrite({ runs: value.run_ids }, commit);
   }
   inspectReport(id) {
     const revision = this.readRevision(id),
@@ -386,17 +392,17 @@ class ReportStore {
   buildReportExport(id, format) {
     core.id(id);
     if (!["xlsx", "json"].includes(format)) d.fail();
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       { id, format },
       "reportExport",
+      { report: id },
     );
   }
   getReportRevision(id) {
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       core.id(id),
       "reportReplay",
+      { report: id },
     );
   }
 }

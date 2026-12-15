@@ -150,3 +150,55 @@ def test_xlsx_export_bytes_do_not_depend_on_the_server_os(monkeypatch):
     assert produced["win32"] == produced["linux"]
     with zipfile.ZipFile(io.BytesIO(produced["linux"])) as archive:
         assert {i.create_system for i in archive.infolist()} == {0}
+
+
+def test_summary_counts_each_decision_once_and_skips_unused_audit_data():
+    from app.pek_export import export_sheets
+
+    detail = detail_for([1, 2, 4, 8, 16])
+    records = detail["records"]
+    records[2]["source_id"] = "sensorB"
+    records[3]["status"] = "rejected"
+    records[4]["quality"] = "error"
+    detail["issues"] = [
+        {"row": 3, "code": "limit_exceeded"},
+        {"row": 4, "code": "approaching_limit"},
+    ]
+    reads = 0
+
+    class Decision(dict):
+        def __getitem__(self, key):
+            nonlocal reads
+            if key == "row_number":
+                reads += 1
+            return super().__getitem__(key)
+
+    events = [Decision(row_number=row) for row in (2, 2, 4, 5, 6)]
+    detail["remediations"] = events
+    # CSV does not need the other fields of a correction. Looking them up here
+    # would be an error, as would rescanning the history once per measurement.
+    payload = export_pek(detail, None, None, "csv")
+    assert reads == len(events)
+    rows = list(csv.reader(io.StringIO(payload.decode("utf-8-sig")), delimiter=";"))
+    assert [r[4:] for r in rows[3:]] == [
+        ["2", "3", "1,5", "2", "2", "limit_exceeded"],
+        ["1", "4", "4", "4", "1", "approaching_limit"],
+    ]
+    for seq, event in enumerate(events, 1):
+        event.update(
+            old_value="1",
+            new_value="2",
+            reason="QA",
+            actor="QA",
+            timestamp="2026-10-10T00:00:00Z",
+            kind="replace",
+            sequence=seq,
+            previous_hash="0" * 64,
+            hash="1" * 64,
+        )
+    reads = 0
+    summary, observations, audit = (rows for _, rows in export_sheets(detail, None, None))
+    assert reads == 2 * len(events)  # one index pass, then the chronological audit sheet
+    assert [r[8] for r in summary[3:]] == [2, 1]
+    assert [bool(r[11]) for r in observations[3:]] == [True, False, True, True, True]
+    assert [r[0] for r in audit[9:]] == [2, 2, 4, 5, 6]

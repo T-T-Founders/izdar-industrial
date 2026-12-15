@@ -73,3 +73,82 @@ test("distribution exists and preview/signing remain separate",()=>{
   assert.match(signed,/WIN_CSC_LINK/);assert.match(signed,/APPLE_APP_SPECIFIC_PASSWORD/);assert.match(signed,/Get-AuthenticodeSignature/);assert.match(signed,/IZDAR_WINDOWS_PUBLISHER/);assert.match(signed,/TeamIdentifier=/);assert.match(signed,/release-manifest\.cjs release-dist "\$RELEASE_TAG" "\$GITHUB_SHA" signed signature-evidence/);assert.match(signed,/codesign --verify/);
   assert.doesNotMatch(signed,/IZDAR_RELEASES_TOKEN|izdar-desktop-releases/);
 });
+
+test("release provenance follows the checkout, not the old repository owner", t => {
+  const folder = fixture();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const target = pkg.build.publish[0];
+  assert.equal(target.owner + "/" + target.repo, "T-T-Founders/izdar-industrial");
+  const manifest = env => createManifest(folder, version + "-preview.1", sha, "preview", null, { env });
+  assert.equal(manifest({}).source_repository, "T-T-Founders/izdar-industrial");
+  assert.equal(manifest({}).build_run_url, null);
+  const run = manifest({ GITHUB_REPOSITORY: "example/izdar-fork", GITHUB_RUN_ID: "17001" });
+  assert.equal(run.source_repository, "example/izdar-fork");
+  assert.equal(run.build_run_url, "https://github.com/example/izdar-fork/actions/runs/17001");
+  assert.throws(() => manifest({ GITHUB_REPOSITORY: "not a repository" }), /repository/i);
+  assert.throws(() => manifest({ GITHUB_RUN_ID: "invalid" }), /run ID/i);
+});
+
+test("large installer hashes use bounded reads, including short final reads", t => {
+  const folder = fixture();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const filename = `IZDAR-Industrial-${pkg.version}-Windows-x64-Setup.exe`;
+  const file = path.join(folder, filename);
+  const bytes = Buffer.alloc(2 * 1024 * 1024 + 37, 0x2a);
+  bytes[bytes.length - 1] = 0xde;
+  fs.writeFileSync(file, bytes);
+  const hash = require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+  const readFile = fs.readFileSync, read = fs.readSync;
+  let chunks = 0;
+  t.mock.method(fs, "readFileSync", (name, ...args) => {
+    assert.notEqual(name, file, "do not allocate the entire installer");
+    return readFile(name, ...args);
+  });
+  t.mock.method(fs, "readSync", (fd, buffer, offset, length, position) => {
+    if (fs.fstatSync(fd).size !== bytes.length) return read(fd, buffer, offset, length, position);
+    assert.ok(buffer.length <= 1024 * 1024);
+    chunks++;
+    return read(fd, buffer, offset, Math.min(length, 65521), position);
+  });
+  const result = createManifest(folder, version + "-preview.1", sha, "preview");
+  assert.deepEqual(result.artifacts.find(row => row.filename === filename),
+    { filename, size_bytes: bytes.length, sha256: hash });
+  assert.ok(chunks > 30);
+});
+
+test("an oversized SBOM is refused before reading it", t => {
+  const folder = fixture();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, "desktop-sbom.cdx.json");
+  fs.truncateSync(file, 16 * 1024 * 1024 + 1);
+  const readFile = fs.readFileSync, open = fs.openSync;
+  t.mock.method(fs, "readFileSync", (name, ...args) => {
+    assert.notEqual(name, file, "SBOM read before size check");
+    return readFile(name, ...args);
+  });
+  t.mock.method(fs, "openSync", (name, ...args) => {
+    assert.notEqual(name, file, "SBOM opened before size check");
+    return open(name, ...args);
+  });
+  assert.throws(() => createManifest(folder, version + "-preview.1", sha, "preview"), /SBOM is too large/);
+});
+
+test("a staged installer that grows during hashing cannot produce a manifest", t => {
+  const folder = fixture();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const file = path.join(folder, `IZDAR-Industrial-${pkg.version}-Windows-x64-Setup.exe`);
+  const size = 2 * 1024 * 1024 + 11;
+  fs.truncateSync(file, size);
+  const read = fs.readSync;
+  let edited = false;
+  t.mock.method(fs, "readSync", (fd, ...args) => {
+    const count = read(fd, ...args);
+    if (!edited && fs.fstatSync(fd).size === size) {
+      fs.appendFileSync(file, "late bytes");
+      edited = true;
+    }
+    return count;
+  });
+  assert.throws(() => createManifest(folder, version + "-preview.1", sha, "preview"), /changed/);
+  assert.ok(edited);
+});

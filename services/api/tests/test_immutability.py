@@ -246,6 +246,88 @@ def test_event_for_another_digest_or_a_second_event_breaks_the_binding(workspace
     assert summary["import_binding"]["duplicated_events"]["ids"] == [report["id"]]
 
 
+def test_audit_binding_agrees_with_import_on_event_subject_type(workspace, monkeypatch):
+    from app import main
+
+    save = main.store_audit
+
+    def wrong_subject(db, user, action, subject_type, subject_id, data=None):
+        # A structurally valid, hash-chained event naming the wrong kind of record.
+        if action == "import.created":
+            subject_type = "facility"
+        save(db, user, action, subject_type, subject_id, data)
+
+    monkeypatch.setattr(main, "store_audit", wrong_subject)
+    client, _, admin, report = first_import(workspace)
+    checked = client.get(f"/api/v1/imports/{report['id']}/integrity", headers=admin).json()
+    assert checked["checks"]["audit_binding"] is False
+    summary = audit(client, admin)
+    assert summary["chain_status"] == "verified"
+    assert summary["status"] == "mismatch"
+    assert summary["import_binding"]["events_not_matching_import"] == {
+        "count": 1,
+        "ids": [report["id"]],
+    }
+
+
+def test_binding_counts_and_samples_span_many_imports_and_duplicate_events(workspace):
+    client, factory, admin, report = first_import(workspace)
+    with factory() as db:
+        source = db.get(ImportBatch, report["id"])
+
+        def event(identifier, metadata):
+            db.add(
+                AuditEvent(
+                    tenant_id=source.tenant_id,
+                    actor_user_id=source.created_by,
+                    action="import.created",
+                    subject_type="import_batch",
+                    subject_id=identifier,
+                    metadata_json=metadata,
+                )
+            )
+
+        # Reversed IDs place the earliest sample last; duplicates for one
+        # import must not be counted once per excess event or per read batch.
+        for i in reversed(range(101)):
+            identifier = f"test-{i:03d}"
+            digest = f"{i:064x}"
+            db.add(
+                ImportBatch(
+                    id=identifier,
+                    tenant_id=source.tenant_id,
+                    facility_id=source.facility_id,
+                    created_by=source.created_by,
+                    filename=identifier + ".csv",
+                    original_bytes=b"synthetic",
+                    sha256=digest,
+                    summary={},
+                    totals=[],
+                    timeline=[],
+                )
+            )
+            if i % 2:
+                event(identifier, {"sha256": digest, "facility_id": source.facility_id})
+            event(f"orphan-{i:03d}", {})
+            event(source.id, {"sha256": "different", "facility_id": source.facility_id})
+        db.commit()
+    summary = audit(client, admin)
+    assert summary["status"] == "mismatch"
+    assert summary["chain_status"] == "verified"
+    binding = summary["import_binding"]
+    assert binding["imports"] == 102
+    assert binding["imports_without_event"] == {
+        "count": 51,
+        "ids": [f"test-{i:03d}" for i in range(0, 40, 2)],
+    }
+    assert binding["events_without_import"] == {
+        "count": 101,
+        "ids": [f"orphan-{i:03d}" for i in range(20)],
+    }
+    assert binding["events_not_matching_import"] == {"count": 101, "ids": [report["id"]] * 20}
+    assert binding["duplicated_events"] == {"count": 1, "ids": [report["id"]]}
+
+
 def test_event_naming_a_different_source_digest_is_reported(workspace):
     client, factory, admin, report = first_import(workspace)
     lift_guards(factory)

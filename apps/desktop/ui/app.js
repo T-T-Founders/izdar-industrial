@@ -4,7 +4,7 @@ const api = window.izdar;
 const { t, formatNumber: fmt, formatDecimal, formatDate: date, issueText, serverText } = window.I18N;
 const state = {
   view: "overview", module: "ecology", orgId: "", facilityId: "", organizations: [], facilities: [],
-  imports: [], importIndex: [], home: null, detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
+  imports: [], importIndex: [], home: null, homePending: false, detail: null, status: null, recordPage: 0, limits: [], indicators: [], audit: [], fixRow: null,
   flashRow: null, seal: null, intake: null, preferences: { language: "ru", theme: "system" },
   scopeLoading: false, gatewayReview: null, gatewayBusy: false,
   forecastRuns: [], forecastDraft: null, forecastBusy: false, forecastCoreId: "",
@@ -12,7 +12,7 @@ const state = {
   financeRules: [], financeScenarios: [], financeDraft: null, financeBusy: false, financeEdit: "",
   reportDefinitions: [], reportRevisions: [], reportType: "pek", reportDraft: null, reportBusy: false,
   coreRevisions: [], coreRuns: [], coreCatalogId: "", coreKind: "catalog", coreEdit: "", coreResult: null, coreBusy: false, corePeriodState: null,
-  sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageLoading: false,
+  sources: [], periods: [], sourceId: "", periodId: "", coverageIndicator: "CO2", coverage: null, coverageRequest: null,
 };
 const INTAKE_FIELDS = ["observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status"].map(f => [f, "intake."+f]);
 const STATUS_LABELS = ["raw","reviewed","rejected"].map(s => [s,"intake."+s]);
@@ -21,7 +21,7 @@ const TIME_ZONES = Array.from({length: 57}, (_,i) => (i-28)*30).map(v => [v, "UT
 let renderedView = null, intakePreviewVersion = 0, detailRequest = 0, navigationSequence = 0, animatingView = false;
 const revealedKeys = new Map();
 function isScreenBusy() {
-  return Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading || state.coverageLoading);
+  return Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading || state.coverageRequest);
 }
 function revealOnce(slot, token) {
   if (!token) {
@@ -83,7 +83,10 @@ document.addEventListener('click', async event => {
     } else {
       state.gatewayReview = null;
       const imported = await api.commitGateway(review.token, scope.facility, allow, acceptLinks);
-      if (current()) { await reload(); if (scope.facility === state.facilityId && scope.org === state.orgId && state.view === 'gateway') { state.detail = imported; state.view = 'details'; state.recordPage = 0; state.fixRow = null; state.seal = null; } }
+      if (current()) {
+        await reload();
+        if (scope.facility === state.facilityId && scope.org === state.orgId && state.view === "gateway") beginFileVisit(imported);
+      }
     }
   } catch (error) {
     // The chain changed after the review: the main process keeps it open; show its current chain
@@ -110,9 +113,12 @@ function techDetails(rows, extra = "") {
     (items.length ? "<dl>" + items.map(([label, value]) => "<dt>" + html(label) + "</dt><dd" + (/^[0-9a-f]{16,}$/i.test(value) ? ' class="mono"' : "") + ">" + html(value) + "</dd>").join("") + "</dl>" : "") + extra + "</details>" : "";
 }
 // Electron prefixes rejected IPC calls with "Error invoking remote method '…': Error: ".
-function errorText(error, fallback) {
+function ipcMessage(error) {
   const raw = String(error?.message || error || "");
-  const text = raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
+  return raw.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:[A-Za-z]*Error:\s*)+/, "").trim();
+}
+function errorText(error, fallback) {
+  const text = ipcMessage(error);
   // Domain codes may carry a row number: "intake.extraCells:12".
   const coded = /^((?:accounting|intake|core|report|finance|approval|forecast|gateway|rules)\.[A-Za-z]+)(?::(\d+))?$/.exec(text);
   return text ? (coded ? t(coded[1], { n: coded[2] ? fmt(Number(coded[2])) : "" }) : serverText(text)) : fallback;
@@ -134,8 +140,14 @@ const rowInput = (id, importId) => {
   return '<input class="form-input" id="' + id + '" required type="number" min="1" step="1" inputmode="numeric" value="' + html(first) + '" data-auto="' + html(first) + '" />';
 };
 document.addEventListener("change", event => {
-  // A period chosen by hand is kept when the forecast screen is left.
-  if (/^(?:accounting|core|report|finance|approval|forecast)-period$/.test(event.target.id)) state.periodBeforeForecast = null;
+  if (/^(?:workflow|accounting|core|report|finance|approval|forecast)-period$/.test(event.target.id)) {
+    // Commit the period and all of its evidence together, never a new label over the old data.
+    const periodId = event.target.value;
+    event.target.value = state.periodId;
+    state.periodBeforeForecast = null;
+    switchPeriod(periodId);
+    return;
+  }
   const input = { "measurement-import": $("#measurement-row"), "core-import": $("#core-row") }[event.target.id];
   if (input && input.value === input.dataset.auto) input.value = input.dataset.auto = String(fileRowOf(event.target.value, 2));
 });
@@ -214,25 +226,60 @@ function dismissNotice() {
   noticeTimer = window.setTimeout(clearNotice, 160);
 }
 
-// A failed save keeps what was typed: the screen is drawn again and the values are put back.
+// Setup reference forms reuse IDs such as core-code. Keep drafts apart by
+// kind and edited revision, and only carry them across explicit redraws of
+// this form. Leaving the screen or successfully saving ends their lifetime.
+const setupDrafts = new WeakMap();
 function keepInputs() {
-  return [...$("#content").querySelectorAll("input, select, textarea")].map(el => {
+  const revision = $("#core-revision-form");
+  const drafts = new Map(setupDrafts.get(revision));
+  const shared = [], fields = [];
+  for (const el of $("#content").querySelectorAll("input, select, textarea")) {
+    // The active wizard step determines the kind, not the previous form.
+    if (el.id === "core-kind") continue;
     const key = el.id ? "#" + CSS.escape(el.id) : el.dataset.financeSelect ? '[data-finance-select="' + CSS.escape(el.dataset.financeSelect) + '"]' : null;
-    return key && [key, el.type === "checkbox" ? el.checked : el.multiple ? [...el.selectedOptions].map(o => o.value) : el.value];
-  }).filter(Boolean);
+    if (!key) continue;
+    const value = el.type === "checkbox" ? el.checked : el.multiple ? [...el.selectedOptions].map(o => o.value) : el.value;
+    (revision?.contains(el) ? fields : shared).push([key, value, el.dataset.auto]);
+  }
+  if (revision) drafts.set(revision.dataset.draftKey, fields);
+  return { shared, drafts };
 }
-function restoreInputs(kept) {
-  for (const [key, value] of kept) {
+function restoreInputs({ shared, drafts }) {
+  const revision = $("#core-revision-form");
+  if (revision) setupDrafts.set(revision, drafts);
+  const fields = revision && drafts.get(revision.dataset.draftKey);
+  for (const [key, value, auto] of fields ? shared.concat(fields) : shared) {
     const el = $("#content").querySelector(key);
     if (!el) continue;
+    // A row can look manual after a redraw: rowInput initially uses the
+    // first file, not the restored selection. Keep both values together.
+    if (auto !== undefined) el.dataset.auto = auto;
     if (el.type === "checkbox") el.checked = value;
     else if (el.multiple) for (const option of el.options) option.selected = value.includes(option.value);
     else if (el.tagName !== "SELECT" || [...el.options].some(option => option.value === value)) el.value = value;
   }
+  syncMeasurementInterval();
   const basis = $("#finance-basis"), mrp = $("#finance-mrp");
   if (basis && mrp) { mrp.disabled = basis.value !== "MRP_per_t"; mrp.required = !mrp.disabled; }
 }
+// Restoring a select value does not dispatch change. Keep the interval fields
+// editable after a wizard step, a language change or a rejected submission.
+function syncMeasurementInterval() {
+  const type = $("#measurement-type");
+  if (!type) return;
+  for (const id of ["measurement-start", "measurement-end"]) {
+    $("#" + id).disabled = type.disabled || type.value !== "interval_mass";
+  }
+}
 /** After a failed action: typed values back, and the message next to the form's button when there is one. */
+// Capture the form that is on screen *now*. Do not carry an old
+// snapshot over an await: a later render may belong to another site.
+function renderKeepingInputs() {
+  const kept = keepInputs();
+  render();
+  restoreInputs(kept);
+}
 function showFailure(message, formId, kept) {
   restoreInputs(kept);
   const form = formId ? document.getElementById(formId) : null;
@@ -256,10 +303,13 @@ function applyPreferences() {
 }
 let preferenceSequence = 0;
 async function savePreferences(change) {
+  const kept = state.status && "language" in change ? keepInputs() : null;
   state.preferences = { ...state.preferences, ...change };
   applyPreferences();
   if ("language" in change) clearNotice();
-  if (state.status && "language" in change) { selectControls(); render(true); }
+  // Restore on this render, not when the disk write returns: the operator
+  // may already be typing again or working in a different organization.
+  if (kept) { selectControls(); render(true); restoreInputs(kept); }
   const sequence = ++preferenceSequence;
   // Only the reply to the latest click may replace what the screen shows.
   try { const saved = await api.setPreferences(state.preferences); if (sequence === preferenceSequence) state.preferences = saved; }
@@ -273,33 +323,82 @@ function setContentBusy(busy) {
   $("#content").setAttribute("aria-busy", String(busy));
   $("#screen-status").textContent = busy ? t("ux.loading") : "";
 }
-async function reload() {
+async function switchPeriod(periodId) {
+  const sequence = reloadSequence + 1, navigation = navigationSequence;
+  const restoreSetup = state.view === "accounting" ? keepSetupSiblings() : null;
+  try {
+    await reload({ periodId });
+    return sequence === reloadSequence;
+  } catch (error) {
+    if (sequence === reloadSequence) notify(errorText(error, t("msg.localError")), true);
+    return false;
+  } finally {
+    if (sequence === reloadSequence && navigation === navigationSequence) restoreSetup?.();
+  }
+}
+const PENDING_SUMMARY = Symbol("pending-summary");
+async function initialSummary(request) {
+  // Avoid flashing the waiting card for an ordinary local read, but do
+  // not hold the entire workspace behind a long stored-limit replay.
+  let timer;
+  const grace = new Promise(resolve => { timer = setTimeout(() => resolve(PENDING_SUMMARY), 120); });
+  try { return await Promise.race([request, grace]); }
+  finally { clearTimeout(timer); }
+}
+async function reload(selection = {}) {
+  state.homePending = false;
+  state.coverageRequest = null;
   discardGatewayReview();
-  const sequence=++reloadSequence, requested={orgId:state.orgId,facilityId:state.facilityId,sourceId:state.sourceId,periodId:state.periodId,coreCatalogId:state.coreCatalogId};
+  const sequence = ++reloadSequence, requested = {
+    orgId: state.orgId, facilityId: state.facilityId, sourceId: state.sourceId,
+    periodId: state.periodId, coreCatalogId: state.coreCatalogId, ...selection,
+  };
   state.scopeLoading=true;setContentBusy(true);$("#import-button").disabled=true;
   for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
   try {
     const [organizations,facilities,status,indicators,definitions]=await Promise.all([api.organizations(),api.facilities(),api.status(),api.indicators(),api.listReportDefinitions()]);
     const orgId=organizations.some(o=>o.id===requested.orgId)?requested.orgId:organizations[0]?.id||"";
     const sites=facilities.filter(f=>f.organization_id===orgId),facilityId=sites.some(f=>f.id===requested.facilityId)?requested.facilityId:sites[0]?.id||"";
-    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex,home]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId),api.homeSummary(facilityId,null).catch(()=>null)]):[[],[],{limits:[]},[],[],[],[],[],null];
+    const summary = facilityId ? api.homeSummary(facilityId, null).catch(() => null) : Promise.resolve(null);
+    const [imports,audit,profile,sources,periods,revisions,financeRules,importIndex]=facilityId?await Promise.all([api.imports(facilityId),api.auditTrail(facilityId),api.facilityLimits(facilityId),api.listEmissionSources(facilityId),api.listReportingPeriods(facilityId),api.listCoreRevisions(facilityId),api.listFinanceRules(facilityId),api.importIndex(facilityId)]):[[],[],{limits:[]},[],[],[],[],[]];
     const sourceId=sources.some(s=>s.id===requested.sourceId)?requested.sourceId:sources[0]?.id||"";
     // Without a choice yet, open the most recently finished period: that is where the work is.
     const finished=periods.filter(p=>p.end_utc&&p.end_utc<=new Date().toISOString()).sort((a,b)=>b.end_utc.localeCompare(a.end_utc))[0];
     const periodId=periods.some(p=>p.id===requested.periodId)?requested.periodId:finished?.id||periods[0]?.id||"";
     const [coreRuns,corePeriodState,reportRevisions,financeScenarios,approvalPackets,forecastRuns]=periodId?await Promise.all([api.listCoreRuns(periodId),api.getCorePeriodState(periodId),api.listReportRevisions(periodId),api.listFinanceScenarios(periodId),api.listApprovalPackets(periodId),api.listForecastRuns(periodId)]):[[],null,[],[],[],[]];
+    const initial = await initialSummary(summary);
     if(sequence!==reloadSequence)return;
+    const homePending = initial === PENDING_SUMMARY;
+    const home = homePending ? null : initial;
     // Until a substance is chosen, the coverage check starts with one the site's files contain.
     const siteIndicators=new Set(importIndex.flatMap(item=>item.indicators));
     const coverageIndicator=state.coverageChosen||!siteIndicators.size||siteIndicators.has(state.coverageIndicator)?state.coverageIndicator:indicators.find(i=>siteIndicators.has(i))||state.coverageIndicator;
-    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,home,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
+    Object.assign(state,{coverageIndicator,organizations,facilities,status,indicators,orgId,facilityId,imports,importIndex,home,homePending,audit,limits:profile.limits,reportingOffset:profile.reporting_utc_offset_minutes??300,sources,periods,sourceId,periodId,
       coreRevisions:revisions,coreRuns,corePeriodState,reportDefinitions:definitions,reportRevisions,financeRules,financeScenarios,financeDraft:null,approvalPackets,approvalDraft:null,forecastRuns,forecastDraft:null,
       forecastCoreId:coreRuns.some(r=>r.id===state.forecastCoreId)?state.forecastCoreId:coreRuns[0]?.id||"",
       financeEdit:financeRules.some(r=>r.id===state.financeEdit)?state.financeEdit:"",
-      coreCatalogId:revisions.some(r=>r.id===requested.coreCatalogId)?requested.coreCatalogId:revisions.find(r=>r.kind==="catalog" && !revisions.some(n=>n.supersedes_id===r.id))?.id||"",
+      coreCatalogId: selectedCatalogId(revisions, requested.coreCatalogId),
       coreEdit:revisions.some(r=>r.id===state.coreEdit)?state.coreEdit:"",coverage:null,coreResult:null,reportDraft:null,scopeLoading:false});
     $("#demo-badge").classList.toggle("hidden", !status?.demo);
     selectControls();render();
+    if (homePending) void summary.then(value => {
+      if (sequence !== reloadSequence || facilityId !== state.facilityId || !state.homePending) return;
+      state.homePending = false;
+      state.home = value;
+      // Never replace a form or a draft the operator has since opened.
+      if (state.view === "overview") {
+        const expanded = $("#workflow-more")?.open;
+        render();
+        if (expanded && $("#workflow-more")) $("#workflow-more").open = true;
+      }
+    });
+  } catch (error) {
+    if (sequence === reloadSequence && state.scopeLoading) {
+      // Unblock the previous, still-consistent view. A failed site switch has already cleared its data.
+      state.scopeLoading = false;
+      selectControls(); render();
+    }
+    throw error;
   } finally {
     if(sequence===reloadSequence){state.scopeLoading=false;setContentBusy(Boolean(state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy));}
   }
@@ -321,6 +420,7 @@ function selectControls() {
 }
 
 function setPage(view) {
+  state.coverageRequest = null;
   navigationSequence++; detailRequest++;
   discardGatewayReview();
   if (state.intake) { api.cancelImport(state.intake.token).catch(() => {}); state.intake = null; }
@@ -331,8 +431,9 @@ function setPage(view) {
   if (view === "forecast") openForecastScreen().catch(() => {});
   // Leaving the forecast puts back the period it switched away from (unless one was chosen there).
   else if (state.periodBeforeForecast) {
-    state.periodId = state.periodBeforeForecast; state.periodBeforeForecast = null;
-    reload().catch(error => notify(errorText(error, t("msg.localError")), true));
+    const periodId = state.periodBeforeForecast;
+    state.periodBeforeForecast = null;
+    switchPeriod(periodId);
   }
 }
 // Scenarios belong to a period in progress, not to the last finished one that other screens open:
@@ -347,7 +448,10 @@ async function openForecastScreen() {
     }
     target ||= state.periods.find(p => p.start_utc <= now && now < p.end_utc);
     if (sequence !== reloadSequence || state.view !== "forecast") return;
-    if (target && target.id !== state.periodId) { state.periodBeforeForecast = state.periodId; state.periodId = target.id; await reload(); }
+    if (target && target.id !== state.periodId) {
+      state.periodBeforeForecast = state.periodId;
+      if (!await switchPeriod(target.id)) return;
+    }
   }
   if (state.view === "forecast" && !state.forecastDraft && state.forecastRuns[0]) {
     await forecastAction(() => api.getForecastRun(state.forecastRuns[0].id), true);
@@ -381,7 +485,6 @@ function render(animate = false) {
   $(".page-actions").classList.toggle("hidden", cardUploads || !["overview", "imports", "details", "intake", "audit"].includes(state.view));
   scopeHeader();
   const content = $("#content");
-  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: detailsView, audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
   setContentBusy(Boolean(state.coreBusy || state.reportBusy || state.financeBusy || state.approvalBusy || state.forecastBusy || state.gatewayBusy || state.scopeLoading));
   const viewKey = [state.orgId, state.facilityId, state.view, state.detail?.id || ""].join("|");
   // A new screen or site whose data is still loading shows placeholders of the coming layout;
@@ -391,11 +494,16 @@ function render(animate = false) {
   // A section the user opened stays open when the same screen is drawn again.
   const opened = viewKey === renderedView ? new Set([...content.querySelectorAll("details[open]")].map(detailsKey)) : new Set();
   animatingView = Boolean(animate || viewKey !== renderedView);
+  // One model per redraw. Never reuse it across drafts, filters, or imports.
+  const correction = fixing ? fixView(state.detail) : null;
+  const views = { overview: overviewView, organizations: organizationsView, imports: importsView, details: () => detailsView(correction), audit: auditView, accounting: accountingView, core: coreView, reports: reportsView, finance: financeView, approvals: approvalsView, forecast: forecastView, gateway: gatewayView, intake: intakeView, ...window.HSE?.views };
   // The Главная places the upload slot under its steps (17.2); other screens show it on top.
   content.innerHTML = (home ? "" : sectionTabs() + uploadCard()) + views[state.view]();
   animatingView = false;
   const saveFocused = ["fix-save", "fix-next"].includes(document.activeElement?.id);
-  $("#page-action").innerHTML = fixing ? fixSaveButton(fixView(state.detail)) : "";
+  $("#page-action").innerHTML = fixing ? fixSaveButton(correction) : "";
+  if (fixing) guardFileActions();
+  if (state.view === "intake") guardIntakeActions();
   if (saveFocused) $("#fix-save, #fix-next")?.focus();
   for (const node of content.querySelectorAll("details")) if (opened.has(detailsKey(node))) { node.open = true; node.classList.add("restored"); }
   if(state.scopeLoading||state.coreBusy||state.reportBusy||state.financeBusy||state.approvalBusy||state.forecastBusy||state.gatewayBusy)for(const el of content.querySelectorAll("button,input,select"))el.disabled=true;
@@ -413,7 +521,13 @@ function render(animate = false) {
   for (const mark of content.querySelectorAll("[data-left]")) mark.style.left = mark.dataset.left + "%";
   for (const fill of content.querySelectorAll("[data-scale]")) fill.style.transform = "scaleX(" + fill.dataset.scale + ")";
   for (const group of content.querySelectorAll("[data-rove]")) { const items = group.querySelectorAll("[data-rove-item]"); if (items.length && !group.querySelector('[data-rove-item][tabindex="0"]')) items[0].tabIndex = 0; }
-  if (fixing) updateFixSteps();
+  if (inFlight.size) {
+    for (const form of content.querySelectorAll("form[id]")) {
+      if (inFlight.has(submissionKey(form))) markSubmitting(form);
+    }
+    guardSetupWrites();
+  }
+  if (fixing) updateFixSteps(correction);
 }
 
 const detailsKey = node => node.id || node.querySelector("summary")?.textContent || "";
@@ -481,8 +595,8 @@ const importAction = () => state.facilityId ? '<button type="button" class="btn 
 const th = (key, cls = "") => "<th" + (cls ? ' class="' + cls + '"' : "") + ">" + html(t(key)) + "</th>";
 
 // ---- Shared components (DESIGN.md 12, SCREENS.md 17.1 and 17.6). Display only: no data or API calls here. ----
-// The intake limits as the main process enforces them (src/intake-v*.cjs); shown in advance, never changed here.
-const UPLOAD_LIMIT_ROWS = 5000, UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024, UPLOAD_HEADER_SCAN = 16;
+// File metadata can flag an oversized drop before the main process checks the table.
+const UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024;
 /** The one trust banner: on Главная, Расчёт and Отчёты only; it promises nothing about where data goes. */
 function trustBanner() {
   return '<div class="trust">' + icon("shield-check") + "<span>" + html(t("ui.trustBanner")) +
@@ -496,8 +610,12 @@ const skeletonScreen = () => '<div class="skeleton-screen" aria-hidden="true"><s
 function uploadCard() {
   const c = state.uploadCard;
   if (!c) return "";
-  const text = c.kind === "size" ? (c.bytes ? t("upload.tooBig.size", { size: formatDecimal((c.bytes / 1048576).toFixed(1)) }) : t("upload.tooBig.sizeUnknown")) :
-    c.rows ? t("upload.tooBig.rows", { n: fmt(c.rows) }) : t("upload.tooBig.rowsUnknown");
+  // If 2 MiB + 1 byte would display as just "2 MiB", say it exceeds
+  // the limit. Main also reports limits after conversion without a byte count.
+  const size = c.bytes ? fmt(c.bytes / 1048576) : null;
+  const text = c.kind === "size"
+    ? (size && size !== fmt(UPLOAD_LIMIT_BYTES / 1048576) ? t("upload.tooBig.size", { size }) : t("upload.tooBig.sizeUnknown"))
+    : t("upload.tooBig.rowsUnknown");
   return '<section class="panel upload-card" id="upload-too-big" role="alert"><span class="upload-icon">' + icon("triangle-alert", 24) + "</span><h2>" +
     html(t("upload.tooBig.title")) + "</h2>" + (c.name ? '<p class="muted" title="' + html(c.name) + '">' + html(c.name) + "</p>" : "") + "<p>" + html(text) + "</p>" +
     '<details class="more"><summary>' + icon("chevron-down", 16) + html(t("upload.split.title")) + "</summary><ol><li>" + html(t("upload.split.rows")) +
@@ -579,7 +697,7 @@ document.addEventListener("click", event => {
   if (!w) return;
   w.step = Number(step); w.entered = true;
   wizardMoved(name, w);
-  const kept = keepInputs(); render(); restoreInputs(kept);
+  renderKeepingInputs();
   document.querySelector('[data-wizard="' + name + '"] .wizard-step:not([hidden]) .wizard-title')?.focus();
 });
 /** Header (4.5): one enterprise or one site is shown as text; the select stays in the DOM, hidden. The site code is never shown. */
@@ -676,21 +794,23 @@ window.addEventListener("drop", event => {
   showDropzone(false);
   if (open) droppedFile(event.dataTransfer?.files?.[0]).catch(error => notify(errorText(error, t("msg.openFailed")), true));
 });
-/** A dropped file: the limits are shown first (17.6), then it is imported as if chosen in the dialog; the main process checks it again. */
+/** Bind a drop to this site before yielding. Only main may read the file
+ * after checking its local path; its CSV parser counts records, not lines. */
 async function droppedFile(file) {
-  if (!file || importing) return;
+  if (!file || importing || state.scopeLoading || state.module === "hse" || $("#dialog-scrim")) return;
   if (!/\.(csv|xlsx)$/i.test(file.name)) { notify(t("upload.wrongType"), true); return; }
   if (file.size > UPLOAD_LIMIT_BYTES) { state.uploadCard = { view: state.view, kind: "size", name: file.name, bytes: file.size }; render(); return; }
-  if (/\.(csv|txt)$/i.test(file.name)) {
-    const lines = (await file.text()).split(/\r\n|\n|\r/).filter(line => line.trim()).length;
-    if (lines > UPLOAD_LIMIT_ROWS + UPLOAD_HEADER_SCAN) { state.uploadCard = { view: state.view, kind: "rows", name: file.name, rows: lines - 1 }; render(); return; }
-  }
   state.uploadCard = null;
   await importFile(file);
 }
 
 // A failed integrity check is shown above the numbers it concerns, not behind a button.
 function integrityBanner(r) {
+  if (r.integrity?.status === "unavailable") {
+    const action = r.integrity.uncertain ? "intake.saveUncertain" : r.integrity.changed ? "intake.reviewChanged" : "integrity.retry";
+    return '<div class="integrity-banner" role="alert"><p>' + icon("triangle-alert") + "<span>" +
+      html(t("msg.verifyFailed")) + "</span></p><p>" + html(t(action)) + "</p></div>";
+  }
   if (r.integrity?.status !== "mismatch") return "";
   const names = (r.integrity.failed || []).map(name => t(`integrity.check.${name}`));
   return '<div class="integrity-banner" role="alert"><p>' + icon("triangle-alert") + "<span>" + html(t("integrity.title")) + "</span></p><p>" + html(t("integrity.body")) + "</p>" +
@@ -706,10 +826,16 @@ function integrityBadge(r) {
   if (r.integrity?.status === "unchecked") return ' <span class="badge-icon" role="img" aria-label="' + html(t("integrity.unchecked")) + '" title="' + html(t("integrity.unchecked") + ": " + t("integrity.uncheckedTitle")) + '">' + icon("clock", 16) + "</span>";
   return "";
 }
+const integrityBlocked = r => r?.integrity?.status === "mismatch" || r?.integrity?.status === "unavailable";
+function fileStatus(blocked, bad, warnings) {
+  if (blocked) return statusPill("warn", "triangle-alert", t("status.check"));
+  if (bad) return statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(bad) }));
+  if (warnings) return statusPill("neutral", "info", t("status.checkCount", { n: fmt(warnings) }));
+  return statusPill("ok", "circle-check", t("status.ok"));
+}
 function reportTable(imports) {
   // One row = the file (date under its name), how many rows were accepted, and one status: fix, check or OK.
-  const status = r => r.summary.errors ? statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(r.summary.errors) })) :
-    r.summary.warnings ? statusPill("neutral", "info", t("status.checkCount", { n: fmt(r.summary.warnings) })) : statusPill("ok", "circle-check", t("status.ok"));
+  const status = r => fileStatus(integrityBlocked(r), badRows(r.summary), r.summary.warnings);
   return listIntegrityBanner(imports) + '<div class="table-wrap"><table class="files-table"><thead><tr>' + th("col.file") + th("col.accepted", "num") + th("col.status") + "</tr></thead><tbody>" +
     imports.map(r => '<tr><td class="file"><button type="button" class="link" data-open="' + html(r.id) + '">' + html(r.dataset.filename) +
     "</button>" + integrityBadge(r) + '<small class="file-when">' + html(date(r.created_at)) + "</small></td>" +
@@ -739,9 +865,33 @@ const dayList = (year, month, days) => (window.I18N.language === "kk" && days.le
   new Intl.ListFormat(homeLocale(), { type: "conjunction" }).format(days.map(String))) + " " + monthWord(year, month);
 const dayRange = (year, month, from, to) => (from === to ? from : from + "–" + to) + " " + monthWord(year, month);
 const shortDate = ms => new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(ms);
-const tonnes = value => new Intl.NumberFormat(window.I18N.language === "en" ? "en-GB" : "ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+const tonnes = value => new Intl.NumberFormat(window.I18N.language === "en" ? "en-GB" : "ru-RU",
+  (value > 0 && value < 0.000001) || value >= 1e8 ? { notation: "scientific", maximumSignificantDigits: 5 } :
+    { minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(value);
+const limitMassKg = p => p?.basis === "period_mass" && MASS_TO_KG[p.unit] ?
+  Number(String(p.value).replace(",", ".")) * MASS_TO_KG[p.unit] : NaN;
+// The calculation compares rational quantities. Never reverse its stored
+// verdict by recomparing display floats (or a percentage rounded to 100).
+const aboveLimit = l => l.status === "above_internal_limit" || (!l.status && l.emitted > l.limit);
+function limitAmounts(l) {
+  const x = tonnes(l.emitted), limit = tonnes(l.limit);
+  const tie = x === limit && (aboveLimit(l) || l.emitted !== l.limit);
+  return tie ? { x: "≈" + x, limit: "≈" + limit } : { x, limit };
+}
+function limitUsage(l) {
+  const share = l.emitted / l.limit, over = aboveLimit(l);
+  const tone = over ? "danger" : share >= NEAR_LIMIT ? "warn" : "ok";
+  const rounded = Math.round(share * 100), near = Math.round(NEAR_LIMIT * 100);
+  let percent = fmt(rounded);
+  if (over && rounded <= 100) percent = ">100";
+  else if (!over && rounded >= 100) percent = share < 1 ? "<100" : "100";
+  else if (rounded === near && share < NEAR_LIMIT) percent = "<" + near;
+  else if (!rounded && share > 0) percent = "<1";
+  return { share, tone, percent };
+}
 const ratio = q => { try { return Number(BigInt(q.numerator)) / Number(BigInt(q.denominator)); } catch { return NaN; } };
-const badRows = summary => Number(summary?.invalid_rows ?? summary?.errors ?? 0) || 0;
+// A malformed row may have a finding without being included in invalid_rows.
+const badRows = summary => Number(summary?.invalid_rows) || Number(summary?.errors) || 0;
 
 /** Days left in the current reporting period (00-RULES.md 26, item 6б: counted to its end, the form's own due date is an owner question). */
 function homeDeadline(now = Date.now()) {
@@ -760,17 +910,16 @@ function homeLimits(home = homeSummary()) {
   const stored = home?.limits || [];
   if (stored.length) {
     const sources = new Set(stored.map(l => l.source));
-    return stored.map(l => ({ id: l.id, name: (n => sources.size > 1 && l.source ? n + " · " + l.source : n)(substanceName(l.catalog_code, l.name)), emitted: l.emitted_kg / 1000, limit: l.limit_kg / 1000 }));
+    return stored.map(l => ({ id: l.id, name: (n => sources.size > 1 && l.source ? n + " · " + l.source : n)(substanceName(l.catalog_code, l.name)), emitted: l.emitted_kg / 1000, limit: l.limit_kg / 1000, status: l.status }));
   }
-  const run = state.coreResult, result = run?.result;
+  const run = selectedCoreRun(), result = run?.result;
   // Stored results older than the data: an opened calculation is not shown in their place either.
   if (home?.limits_stale || !result || ![state.periodId, home?.period?.id].includes(result.input_manifest?.period?.id)) return null;
   const substance = substanceName(result.input_manifest.catalog?.code, result.input_manifest.catalog?.payload?.name || "");
   const rows = (result.limit_status || []).map(status => {
     const limit = state.coreRevisions.find(r => r.id === status.revision_id)?.payload;
-    if (!limit || limit.basis !== "period_mass" || !status.compared_value || !MASS_TO_KG[limit.unit]) return null;
-    const emitted = ratio(status.compared_value) / 1000, allowed = Number(limit.value) * MASS_TO_KG[limit.unit] / 1000;
-    return Number.isFinite(emitted) && allowed > 0 ? { id: status.revision_id, name: substance, emitted, limit: allowed } : null;
+    const emitted = ratio(status.compared_value) / 1000, allowed = limitMassKg(limit) / 1000;
+    return Number.isFinite(emitted) && allowed > 0 ? { id: status.revision_id, name: substance, emitted, limit: allowed, status: status.status } : null;
   }).filter(Boolean);
   return rows.length ? rows : null;
 }
@@ -796,11 +945,21 @@ function homeRange(range) {
  */
 function homeModel() {
   const sites = state.facilities.filter(f => f.organization_id === state.orgId), site = sites.find(f => f.id === state.facilityId);
-  const h = homeSummary(), equipmentOf = new Map((h?.files || []).map(f => [f.id, f.sources]));
+  // A missing summary isn't evidence that there are no gaps. Do not
+  // combine charts from one read with a newer (or failed) list of files.
+  const summary = homeSummary(), equipmentOf = new Map((summary?.files || []).map(f => [f.id, f.sources]));
+  const complete = summary && !summary.excluded_imports && !summary.unreadable_imports &&
+    equipmentOf.size === state.imports.length && state.imports.every(r => equipmentOf.has(r.id));
+  const blocked = state.imports.find(integrityBlocked);
+  const h = complete && !blocked ? summary : null;
   const c = h?.calendar || null, monthLabel = c ? capitalized(monthName(c.year, c.month)) + " " + c.year : "";
   const periodName = h?.period?.name || monthLabel || state.periods.find(p => p.id === state.periodId)?.name || "";
-  const files = state.imports.map(r => ({ id: r.id, name: r.dataset.filename, date: siteDay(Date.parse(r.created_at), state.reportingOffset ?? 300), rows: Number(r.summary?.rows) || 0, bad: badRows(r.summary), equipment: equipmentOf.get(r.id) || [] }));
-  const limits = homeLimits(h), over = limits?.find(l => l.emitted > l.limit), stale = h?.limits_stale ? { period: h.limits_period?.name || periodName } : null;
+  const files = state.imports.map(r => ({
+    id: r.id, name: r.dataset.filename, date: siteDay(Date.parse(r.created_at), state.reportingOffset ?? 300),
+    rows: Number(r.summary?.rows) || 0, bad: badRows(r.summary), warnings: r.summary?.warnings,
+    blocked: integrityBlocked(r), equipment: equipmentOf.get(r.id) || [],
+  }));
+  const limits = h && !h.damaged_runs ? homeLimits(h) : null, over = limits?.find(aboveLimit), stale = h?.limits_stale ? { period: h.limits_period?.name || periodName } : null;
   // Stored limit results may belong to the latest finished period (the running one is not fully covered yet): named then.
   const limitsPeriod = h?.limits?.length && h.limits_period && h.limits_period.id !== h.period?.id ? h.limits_period.name || "" : "";
   const withIssues = files.find(f => f.bad > 0);
@@ -810,10 +969,12 @@ function homeModel() {
   const missing = [...new Set(gapDays.flatMap(d => d.missing || []))];
   const gaps = gapDays.length ? { equipment: missing.slice(0, 3).join(", ") + (missing.length > 3 ? " …" : ""), days: gapDays.map(d => d.d), year: c.year, month: c.month } : null;
   // A period without a single reading yet is «no files yet», not a row of gaps (the calendar still shows its days).
-  const scene = !files.length ? "empty" : over ? "over" : issues ? "issues" : stale ? "stale" : gaps ? (h && !h.range ? "empty" : "gaps") : "ok";
+  const scene = blocked ? "blocked" : state.homePending ? "checking" : !h ? "incomplete" : h.damaged_runs ? "damaged" :
+    !files.length ? "empty" : over ? "over" : issues ? "issues" : stale ? "stale" :
+    gaps ? (!h.range ? "empty" : "gaps") : h.accepted_rows === 0 ? "unaccepted" : "ok";
   return {
-    name: "", site: site?.name || "", sites: sites.length + (state.organizations.length > 1 ? 1 : 0), scene, issues, gaps,
-    over: over ? { substance: over.name, emitted: over.emitted, limit: over.limit, period: limitsPeriod || periodName } : null, limitsPeriod, stale,
+    name: "", site: site?.name || "", sites: sites.length + (state.organizations.length > 1 ? 1 : 0), scene, blocked, issues, gaps,
+    over: over ? { substance: over.name, emitted: over.emitted, limit: over.limit, status: over.status, period: limitsPeriod || periodName } : null, limitsPeriod, stale,
     ok: { period: periodName, files: files.length, rows: files.reduce((sum, f) => sum + f.rows, 0) },
     deadline: homeDeadline(), month: monthLabel || periodName, range: homeRange(h?.range) || periodName,
     calendar: c ? { year: c.year, month: c.month, days: c.days.map(d => ({ ...d, missing: (d.missing || []).join(", ") })) } : null,
@@ -841,10 +1002,23 @@ function homeStepCard(m) {
   const lines = items => items.length ? '<ul class="now-details">' + items.join("") + "</ul>" : "";
   // «Исправить» and «ещё N» open the file on «Исправить» with «Только строки с ошибками» on (18.1).
   const fixAttrs = id => id ? 'data-open="' + html(id) + '" data-fix-filter="errors"' : 'data-nav="imports"';
+  if (m.scene === "blocked") {
+    const title = m.blocked.integrity.status === "mismatch" ? "integrity.title" : "msg.verifyFailed";
+    return card("danger", "triangle-alert", t(title), m.blocked.dataset.filename, "",
+      main('data-open="' + html(m.blocked.id) + '"', "file-spreadsheet", t("details.verify")));
+  }
+  if (m.scene === "unaccepted") return card("warn", "triangle-alert", t("home.unaccepted.title"), t("home.unaccepted.detail"), "",
+    main('data-nav="imports"', "folder-open", t("home.files.all")));
+  if (m.scene === "checking") return card("neutral", "clock", t("home.checking.title"), t("home.checking.detail"), "",
+    main('data-nav="imports"', "folder-open", t("home.files.all")));
+  if (m.scene === "incomplete") return card("warn", "triangle-alert", t("home.incomplete.title"), t("home.incomplete.detail"), "",
+    main('data-action="retry-home"', "calculator", t("hse.checkAgain")));
+  if (m.scene === "damaged") return card("danger", "triangle-alert", t("home.damaged.title"), t("home.incomplete.detail"), "",
+    main('data-nav="core"', "calculator", t("home.action.openCalc")));
   if (m.scene === "over") {
-    const o = m.over;
+    const o = m.over, { x, limit } = limitAmounts(o);
     return card("danger", "triangle-alert", t("home.over.title"), o.substance,
-      lines(["<li>" + html(t("home.over.detail", { emitted: tonnes(o.emitted), limit: tonnes(o.limit), period: o.period })) + "</li>"]), main('data-nav="core"', "calculator", t("home.action.openCalc")));
+      lines(["<li>" + html(t("home.over.detail", { emitted: x, limit, period: o.period })) + "</li>"]), main('data-nav="core"', "calculator", t("home.action.openCalc")));
   }
   if (m.scene === "stale") return card("warn", "calculator", t("home.stale.title"), m.stale.period,
     lines(["<li>" + html(t("home.stale.detail")) + "</li>"]), main('data-nav="core"', "calculator", t("home.stale.action")));
@@ -914,12 +1088,12 @@ function homeLimitsChart(m) {
   if (!m.limits?.length) return "";
   const max = Math.max(1.25, ...m.limits.map(l => l.emitted / l.limit));
   const bars = m.limits.map(l => {
-    const p = l.emitted / l.limit, percent = Math.round(p * 100), tone = p > 1 ? "danger" : p >= NEAR_LIMIT ? "warn" : "ok";
-    const tip = t("chart.lim.tip", { name: l.name, x: tonnes(l.emitted), limit: tonnes(l.limit), p: fmt(percent), range: m.limitsPeriod || m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
+    const { share: p, tone, percent } = limitUsage(l), amounts = limitAmounts(l);
+    const tip = t("chart.lim.tip", { name: l.name, ...amounts, p: percent, range: m.limitsPeriod || m.range }) + (tone === "ok" ? "" : " · " + t(tone === "warn" ? "chart.lim.near" : "chart.lim.over"));
     // A substance with a file opens «Исправить» with every row of that substance (18.1).
     const target = l.fileId && l.indicator ? 'data-open="' + html(l.fileId) + '" data-fix-sub="' + html(l.indicator) + '" data-fix-sub-name="' + html(l.name) + '"' : l.substance ? 'data-nav="imports"' : 'data-nav="core"';
     return '<li><button type="button" class="hbar lbar ' + tone + '" data-limit="' + html(l.id) + '" ' + target + ' aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><span class="hbar-top"><span class="hbar-name">' + html(l.name) + '</span><span class="hbar-note">' +
-      (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + fmt(percent) + "%</b> · " + html(t("chart.lim.amount", { x: tonnes(l.emitted), limit: tonnes(l.limit) })) + "</span></span>" +
+      (tone === "ok" ? "" : icon("triangle-alert", 16)) + "<b>" + html(percent) + "%</b> · " + html(t("chart.lim.amount", amounts)) + "</span></span>" +
       '<span class="hbar-track"><i class="seg ' + tone + '" data-w="' + Math.min(p, max) / max * 100 + '"></i><span class="lbar-mark" data-left="' + 100 / max + '"></span></span></button></li>';
   }).join("");
   return '<section class="card chart" aria-labelledby="chart-lim-title"><div class="chart-head"><h3 id="chart-lim-title">' + html(t("chart.lim.title") + (m.limitsPeriod ? " · " + m.limitsPeriod : "")) + '</h3><span class="lim-key" aria-hidden="true"><i></i>' +
@@ -932,7 +1106,7 @@ function homeFiles(m) {
   const files = chosen ? m.files.filter(f => f.equipment.includes(chosen.id)) : m.files.slice(0, 4);
   const rows = files.map(f => '<button type="button" class="file-row" ' + (f.id ? 'data-open="' + html(f.id) + '"' : 'data-nav="imports"') + ">" + icon("file-spreadsheet") +
     '<span class="file-name" title="' + html(f.name) + '">' + html(f.name) + '</span><span class="file-date">' + html(shortDate(f.date)) + '</span><span class="file-rows">' + html(tn("home.rows", f.rows)) + "</span>" +
-    (f.bad ? statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(f.bad) })) : statusPill("ok", "circle-check", t("status.ok"))) + icon("chevron-right", 16) + "</button>").join("");
+    fileStatus(f.blocked, f.bad, f.warnings) + icon("chevron-right", 16) + "</button>").join("");
   return '<section class="home-files" aria-labelledby="home-files-title"><div class="files-head"><h2 id="home-files-title" tabindex="-1">' + html(t("home.files.title")) + "</h2>" +
     (chosen ? '<button type="button" class="filter-chip" data-equipment-clear aria-label="' + html(t("home.files.clear", { name: chosen.name })) + '">' + html(chosen.name) + icon("x", 16) + "</button>" : "") +
     '<button type="button" class="btn ghost" data-nav="imports">' + html(t("home.files.all")) + icon("chevron-right", 16) + '</button></div><div class="card file-list">' + rows + "</div></section>";
@@ -960,7 +1134,7 @@ document.addEventListener("toggle", event => { const el = event.target; if (el?.
 /** Steps 1—2—3—4 (12.8) without links; the period and every section stay reachable inside «Подробнее». */
 function workflowView(m = homeData()) {
   if (!homeActive()) return "";
-  const current = { empty: 0, gaps: 0, issues: 1 }[m.scene] ?? 2;
+  const current = { empty: 0, gaps: 0, issues: 1, blocked: 1, checking: 1, incomplete: 1, unaccepted: 1, damaged: 1 }[m.scene] ?? 2;
   const names = ["home.step.upload", "home.step.check", "home.step.calculate", "home.step.report"];
   const steps = names.map((key, i) => {
     const kind = i < current ? "done" : i === current ? "current" : "next";
@@ -1037,11 +1211,6 @@ document.addEventListener("click", event => {
     if (open) { $("#facility-picker").focus(); try { $("#facility-picker").showPicker?.(); } catch { /* the focused list is enough */ } }
   }
 });
-document.addEventListener("change", async event => {
-  if (event.target.id !== "workflow-period") return;
-  state.periodId = event.target.value; state.periodBeforeForecast = null;
-  try { await reload(); } catch (error) { notify(errorText(error, t("msg.localError")), true); }
-});
 
 // Unit and status codes of the canonical row are shown in the interface language.
 const previewCell = (index, value) => index === 6 ? unitLabel(value) : index === 7 ? t(STATUS_LABELS.find(([code]) => code === value)?.[1] ?? "") || value : value;
@@ -1103,13 +1272,15 @@ function intakeView() {
       '</ul><label><input type="checkbox" id="map-exclude-sheets"' + (excluded ? " checked" : "") + " /> " + html(t("intake.excludeSheets", { sheets: quoted(unreadable.map(s => s.name)) })) + "</label></div>" : "",
     choices.length ? '<h3 class="subhead">' + html(t("intake.sourceCode")) + '</h3><div class="mapping-grid">' + choices.map(c => {
       const chosen = Object.hasOwn(sourceMap, c.key) ? sourceMap[c.key] : null, mode = chosen === c.code ? "same" : chosen !== null || custom.has(c.key) ? "custom" : "";
+      const invalid = r.invalidSources?.has(c.key);
       return '<div class="input-field"><label>' + html(c.name) + '</label><select class="form-input" data-source-choice="' + html(c.key) + '">' + option("", "—", mode === "") +
         option("same", t("intake.sameSource", { code: c.code }), mode === "same") + option("custom", t("intake.otherSourceCode"), mode === "custom") + "</select>" +
-        (mode === "custom" ? '<input class="form-input" data-source-code="' + html(c.key) + '" maxlength="64" aria-label="' + html(t("intake.sourceCode")) + '" value="' + html(chosen ?? "") + '" />' : "") + "</div>";
+        (mode === "custom" ? '<input class="form-input" data-source-code="' + html(c.key) + '" maxlength="64" aria-label="' + html(t("intake.sourceCode")) +
+          '" value="' + html(invalid ? r.invalidSources.get(c.key) : chosen ?? "") + '"' + (invalid ? ' aria-invalid="true"' : "") + ' />' : "") + "</div>";
     }).join("") + "</div>" : "",
   ].join("");
   // Wizard (19.1): 1 Файл → 2 Лист и столбцы → 3 Часовой пояс (only when the file needs one) → 4 Проверка; the same fields and the same form.
-  const w = wizardState("intake", state.facilityId + "|" + r.filename);
+  const w = wizardState("intake", r.token);
   const kind = '<div class="choice-row" role="group" aria-label="' + html(t("upload.kind")) + '"><button type="button" class="choice" aria-pressed="true">' + icon("file-spreadsheet") + "<span>" + html(t("upload.kind.table")) + "</span></button>" +
     '<button type="button" class="choice" aria-pressed="false" data-nav="gateway">' + icon("hard-drive-download") + "<span>" + html(t("nav.gateway")) + "</span></button></div>";
   const file = '<div class="panel-head"><div><h2>' + html(r.filename) + '</h2></div><span class="quality valid">' + fmt(r.rows) + "</span></div>" + kind + '<p class="muted">' + html(t("upload.limitWizard")) + "</p>";
@@ -1139,13 +1310,44 @@ function intakeView() {
   ], { skip: showZone ? [] : [3], cancel: '<button class="btn secondary" type="button" id="intake-cancel">' + html(t("intake.cancel")) + "</button>",
     finish: '<button class="btn primary" type="submit">' + html(t("intake.load")) + "</button>" }) + "</form>";
 }
+// The main process owns the file, not the operator's latest selections. A
+// redraw (e.g. language change) must not turn an old preview into consent.
+function guardIntakeActions() {
+  const r = state.intake, form = $("#intake-form");
+  if (!r || !form) return;
+  form.inert = !!r.saving;
+  if (r.saving || r.previewPending) form.setAttribute("aria-busy", "true");
+  else form.removeAttribute("aria-busy");
+  if (r.previewPending) {
+    form.dataset.previewBusy = "true";
+    const next = form.querySelector(".wizard-actions .primary");
+    if (next) next.disabled = true;
+    if (r.pendingSheet != null) {
+      // Do not apply edits to the previous sheet while loading a different one.
+      form.querySelector("#map-sheet").value = String(r.pendingSheet);
+      for (const field of form.querySelectorAll("input, select:not(#map-sheet)")) field.disabled = true;
+    }
+  }
+  // An invalid replacement must never silently fall back to the last valid
+  // source code after the operator presses Next or switches languages.
+  if (r.invalidSources?.size && form.querySelector(".wizard-step:not([hidden]) [data-source-code]")) {
+    form.querySelector(".wizard-actions .primary").disabled = true;
+  }
+  const submit = form.querySelector('button[type="submit"]');
+  if (submit) submit.disabled = !!(r.previewPending || r.saving || r.invalidSources?.size || !r.preview || r.preview.error);
+}
 async function refreshIntakePreview() {
   const r = state.intake, version = ++intakePreviewVersion;
-  $("#intake-form")?.setAttribute("data-preview-busy", "true");
+  r.previewPending = true;
+  guardIntakeActions();
   let preview;
   try { preview = await api.previewMapping(r.token, r.mapping); }
   catch (error) { preview = { rows: [], error: errorText(error, t("intake.previewFailed")) }; }
-  if (state.intake === r && version === intakePreviewVersion) { r.preview = preview; render(); }
+  if (state.intake === r && version === intakePreviewVersion) {
+    r.previewPending = false;
+    r.preview = preview;
+    render();
+  }
 }
 
 /** Настройки (19.4): company and sites, thresholds, backup, appearance and the trial mode, each in its own card. */
@@ -1234,6 +1436,32 @@ function auditView() {
       empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>";
 }
 
+function coveragePanel() {
+  const result = state.coverage;
+  let report = "";
+  if (state.coverageRequest) report = '<div id="coverage-result" class="panel" role="status">' + html(t("accounting.loading")) + "</div>";
+  else if (result) {
+    const facts = new Map(result.input_manifest.facts.map(f => [f.id, f]));
+    const trace = ids => ids.slice(0, 100).map(id => {
+      const f = facts.get(id), file = state.imports.find(i => i.id === f?.import_id);
+      return file ? '<button type="button" class="link" data-open="' + html(file.id) + '">' + html(file.dataset.filename) +
+        " · " + html(t("issues.row", { n: fmt(fileRowOf(file.id, f.row_number)) })) + "</button>" : html(id);
+    }).join(", ");
+    report = '<section id="coverage-result" class="panel' + revealOnce("coverage", result.output_sha256) + '" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
+      html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
+      "</dt><dd>" + fmt(result.covered_ms / 3600000) + "</dd></div><div><dt>" + html(t("accounting.missing")) + "</dt><dd>" +
+      fmt(result.missing_ms / 3600000) + "</dd></div></dl><h3>" + html(t("accounting.gaps")) + "</h3><ul>" +
+      result.gaps.slice(0, 100).map(g => "<li>" + time(g.start_utc) + " → " + time(g.end_utc) + "</li>").join("") +
+      "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
+        "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
+      (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) || result.input_manifest.facts.length > 100 ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
+      '<details><summary>' + icon("chevron-down", 16) + html(t("accounting.trace")) + "</summary><ul>" +
+      result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
+        " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
+      techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
+  } else revealOnce("coverage", null);
+  return report;
+}
 function accountingView() {
   if (!state.facilityId) return empty(t("msg.addFacilityFirst"));
   const field = (key, control) => '<label class="input-field">' + html(t(key)) + control + "</label>";
@@ -1242,13 +1470,13 @@ function accountingView() {
     (item.id === selected ? " selected" : "") + ">" + html(label(item)) + "</option>").join("");
   const sourceOptions = options(state.sources, state.sourceId, s => s.code + " · " + s.name);
   const periodOptions = options(state.periods, state.periodId, p => p.name);
-  const controls = '<div class="panel"><div class="inline-form">' +
+  const controls = '<div class="panel" id="coverage-controls"><div class="inline-form">' +
     field("accounting.source", '<select class="form-input" id="accounting-source">' + sourceOptions + "</select>") +
     field("accounting.period", '<select class="form-input" id="accounting-period">' + periodOptions + "</select>") +
     field("accounting.indicator", '<select class="form-input" id="accounting-indicator">' + state.indicators.map(i => '<option' +
       (i === state.coverageIndicator ? " selected" : "") + ">" + html(i) + "</option>").join("") + "</select>") +
     '<button class="btn secondary" type="button" data-action="coverage"' +
-      (!state.sourceId || !state.periodId || state.coverageLoading ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
+      (!state.sourceId || !state.periodId || state.coverageRequest ? " disabled" : "") + ">" + html(t("accounting.check")) + "</button></div>" +
     note(t("accounting.noMass")) + "</div>";
   const sourceForm = '<div class="panel"><h2>' + html(t("accounting.newSource")) + '</h2><form id="source-form" class="inline-form">' +
     field("accounting.code", input("source-code", 'maxlength="64" pattern="[A-Za-z0-9_\\-]+"')) +
@@ -1271,29 +1499,7 @@ function accountingView() {
     field("accounting.end", input("measurement-end", 'maxlength="35" disabled placeholder="2026-10-01T01:00:00Z"')) +
     field("accounting.reason", input("measurement-reason", 'maxlength="1000"')) +
     '<button type="submit" class="btn secondary">' + html(t("accounting.bind")) + "</button></form></div>" : "";
-  const result = state.coverage;
-  let report = "";
-  if (state.coverageLoading) report = '<div class="panel" role="status">' + html(t("accounting.loading")) + "</div>";
-  else if (result) {
-    const facts = new Map(result.input_manifest.facts.map(f => [f.id, f]));
-    const trace = ids => ids.slice(0, 100).map(id => {
-      const f = facts.get(id), file = state.imports.find(i => i.id === f?.import_id);
-      return file ? '<button type="button" class="link" data-open="' + html(file.id) + '">' + html(file.dataset.filename) +
-        " · " + html(t("issues.row", { n: fmt(fileRowOf(file.id, f.row_number)) })) + "</button>" : html(id);
-    }).join(", ");
-    report = '<section class="panel' + revealOnce("coverage", result.output_sha256) + '" aria-live="polite"><h2>' + html(t("accounting." + result.status)) + '</h2><p class="muted">' +
-      html(t("accounting.asOf", { time: date(result.created_at) })) + '</p><dl class="facts"><div><dt>' + html(t("accounting.covered")) +
-      "</dt><dd>" + fmt(result.covered_ms / 3600000) + "</dd></div><div><dt>" + html(t("accounting.missing")) + "</dt><dd>" +
-      fmt(result.missing_ms / 3600000) + "</dd></div></dl><h3>" + html(t("accounting.gaps")) + "</h3><ul>" +
-      result.gaps.slice(0, 100).map(g => "<li>" + time(g.start_utc) + " → " + time(g.end_utc) + "</li>").join("") +
-      "</ul><h3>" + html(t("accounting.findings")) + "</h3>" + (result.findings.length ? "<ul>" + result.findings.slice(0, 100).map(f =>
-        "<li>" + html(t("accounting." + f.code)) + ": " + trace(f.fact_ids) + "</li>").join("") + "</ul>" : "<p>" + html(t("accounting.noFindings")) + "</p>") +
-      (result.gaps.length > 100 || result.findings.length > 100 || result.findings.some(f => f.fact_ids.length > 100) || result.input_manifest.facts.length > 100 ? '<p class="muted">' + html(t("accounting.limited")) + "</p>" : "") +
-      '<details><summary>' + icon("chevron-down", 16) + html(t("accounting.trace")) + "</summary><ul>" +
-      result.input_manifest.facts.slice(0, 100).map(f => "<li>" + trace([f.id]) + " · " + html(t("accounting." + f.fact_type)) +
-        " · " + time(f.start_original || f.observed_at_utc) + (f.end_original ? " → " + time(f.end_original) : "") + "</li>").join("") + "</ul></details>" +
-      techDetails([[t("ui.checkCode"), result.output_sha256]]) + "</section>";
-  } else revealOnce("coverage", null);
+  const report = coveragePanel();
   // «Настройка расчёта» (19.2, 27): 1 Площадка → 2 Оборудование → 3 Вещества и нормативы → 4 Период. The accounting forms and the
   // typed reference forms of «Расчёт» are placed by step; #core-kind picks the reference and with it the step.
   const core = coreParts(), w = wizardState("setup", state.facilityId);
@@ -1328,16 +1534,33 @@ function wizardMoved(name, w) {
 }
 
 
+// The rest of the setup wizard may contain a partially typed period, source
+// or interval. A read-only coverage check only owns its button and result.
+function refreshCoverage() {
+  const panel = $("#coverage-controls");
+  if (!panel) return;
+  panel.querySelector('[data-action="coverage"]').disabled = Boolean(state.coverageRequest ||
+    !state.sourceId || !state.periodId || $("#content").getAttribute("aria-busy") === "true");
+  $("#coverage-result")?.remove();
+  panel.insertAdjacentHTML("afterend", coveragePanel());
+}
+
 async function checkCoverage() {
-  if(state.scopeLoading)return;
-  if (state.coverageLoading || !state.sourceId || !state.periodId) return;
+  if (state.scopeLoading || state.coverageRequest || !state.sourceId || !state.periodId) return;
   const input = { source_id: state.sourceId, period_id: state.periodId, indicator: state.coverageIndicator };
-  state.coverageLoading = true; state.coverage = null; render();
+  // Two requests can have identical IDs but different bindings. A reload,
+  // navigation or selection change retires this particular request.
+  const current = () => state.coverageRequest === input && state.view === "accounting" &&
+    state.sourceId === input.source_id && state.periodId === input.period_id && state.coverageIndicator === input.indicator;
+  state.coverageRequest = input; state.coverage = null; refreshCoverage();
   try {
     const result = await api.getPeriodCoverage(input);
-    if (state.sourceId === input.source_id && state.periodId === input.period_id && state.coverageIndicator === input.indicator) state.coverage = result;
-  } catch (error) { notify(errorText(error, t("accounting.calculationFailed")), true); }
-  finally { state.coverageLoading = false; render(); }
+    if (current()) state.coverage = result;
+  } catch (error) {
+    if (current()) notify(errorText(error, t("accounting.calculationFailed")), true);
+  } finally {
+    if (state.coverageRequest === input) { state.coverageRequest = null; refreshCoverage(); }
+  }
 }
 
 // The check code is shown only as the result of a check, never as standing text.
@@ -1364,12 +1587,23 @@ function skippedPanel(r) {
 // Display state of this screen only. Corrections are kept here until «Сохранить» sends each of them through the
 // existing api.remediateRow (18.8); a recalculated unit is a suggestion of the interface, «Да» sends the number.
 const FIX_PAGE = 25;
-const fixState = {
-  id: null, seen: new Set(), pending: new Map(), manual: new Set(), typed: new Map(), draft: new Map(), errors: new Map(),
-  filter: { errors: false, date: null, sub: null, subName: "" }, from: "imports", dialog: false, saved: 0, last: null, zone: { choice: "", error: false, applied: false },
-};
-// The filter asked for by the link that opens a file (Главная: «Исправить», «ещё N», a day, a substance).
-let fixNext = null;
+// A file's filter, draft and return destination belong to one successful open.
+// A failed or superseded read must not change the current visit or the next one.
+function newFixState(id = null, next = {}) {
+  return {
+    id, seen: new Set(), pending: new Map(), manual: new Set(), typed: new Map(), draft: new Map(), errors: new Map(),
+    filter: { errors: Boolean(next.errors), date: next.date || null, calendar: next.calendar, sub: next.sub || null, subName: next.subName || "" },
+    from: next.from || "imports", history: false, dialog: false, last: null, zone: { choice: "", error: false, applied: false },
+  };
+}
+let fixState = newFixState();
+function beginFileVisit(detail, next) {
+  const structural = detail.issues.find(issue => issue.code === "column_count");
+  fixState = newFixState(detail.id, structural ? { from: next?.from } : next);
+  fixState.structural = structural;
+  fixHistoryReset(detail.id);
+  state.detail = detail; state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null;
+}
 const FIX_RATE = { "mg/s": 0.001, "g/s": 1, "kg/h": 1 / 3.6, "kg/s": 1000 };
 const FIX_MASS = { mg: 0.000001, g: 0.001, kg: 1, t: 1000 };
 const FIX_TOKENS = { "мг/с": "mg/s", "mg/s": "mg/s", "г/с": "g/s", "g/s": "g/s", "кг/ч": "kg/h", "kg/h": "kg/h", "кг/с": "kg/s", "kg/s": "kg/s",
@@ -1449,6 +1683,9 @@ function fixModel(r) {
   // Times are shown in the offset the file was read with (stored with the import); older imports without it fall back
   // to the site's own zone, then to the default reporting offset (profile), never to UTC.
   const zone = Number.isInteger(r.reporting_utc_offset_minutes) ? r.reporting_utc_offset_minutes : zoneSet ? site.reporting_utc_offset_minutes : state.reportingOffset ?? 300;
+  // Use the import's own ruleset (v3: relative_outlier only). Look for
+  // matching findings in the same row bucket as its other decisions.
+  const confirmable = new Set(r.confirmable_codes || ["relative_outlier"]);
   const remediated = new Set((r.remediations || []).map(e => e.row_number));
   const byRow = new Map();
   for (const issue of r.issues) { if (!byRow.has(issue.row)) byRow.set(issue.row, []); byRow.get(issue.row).push(issue); }
@@ -1464,26 +1701,39 @@ function fixModel(r) {
       kind = readUnitValue(rec.value, rec.unit) ? "unit" : "value";
       if (kind === "value" && !String(rec.value ?? "").trim()) code = "empty";
     } else if (noZone) { kind = "upload"; field = "observed_at_utc"; code = "excel_date_assumed_utc"; }
-    return { rec, issues, kind, field, code, noZone, error: Boolean(kind), remediated: remediated.has(rec.row), outlier: hasOutlier(r, rec.row) };
+    const rejectedTime = errors.some(issue => ["invalid_timestamp", "future_timestamp", "stale_timestamp"].includes(issue.code));
+    const outlier = issues.some(issue => confirmable.has(issue.code));
+    return { rec, issues, kind, field, code, noZone, rejectedTime, error: Boolean(kind), remediated: remediated.has(rec.row), outlier };
   });
   return { site, zoneSet, zone, rows, byRow: new Map(rows.map(row => [row.rec.row, row])) };
 }
 // Rows on screen with their open/fixed state for this visit of the file.
 function fixView(r) {
   const m = fixModel(r);
-  if (fixState.id !== r.id || fixNext) {
-    const next = fixNext || {};
-    Object.assign(fixState, { id: r.id, seen: new Set(), pending: new Map(), manual: new Set(), typed: new Map(), draft: new Map(), errors: new Map(), dialog: false, saved: 0, last: null,
-      zone: { choice: "", error: false, applied: false }, from: next.from || "imports",
-      filter: { errors: Boolean(next.errors), date: next.date || null, sub: next.sub || null, subName: next.subName || "" } });
-    fixNext = null;
-  }
   for (const row of m.rows) if (row.error) fixState.seen.add(row.rec.row);
   const f = fixState.filter;
   const open = row => row.error && !fixState.pending.has(row.rec.row);
-  const list = m.rows.filter(row => (!f.errors || fixState.seen.has(row.rec.row)) && (!f.date || fixDay(row.rec.observed_at_utc, m.zone) === f.date) && (!f.sub || row.rec.indicator === f.sub));
-  const left = m.rows.filter(open), fixable = left.filter(row => row.kind !== "upload");
-  return { ...m, list, open, left, fixable, everError: fixState.seen.size > 0 };
+  // An overview cell uses the site's current offset and selected period.
+  // Keep both while its chip is active. Removing the chip restores the
+  // import's frozen reporting offset and the full file.
+  if (f.date && f.calendar) m.zone = f.calendar.offset;
+  const inDay = row => {
+    if (!f.date) return true;
+    const iso = row.rec.observed_at_utc;
+    if (row.rejectedTime || fixDay(iso, m.zone) !== f.date) return false;
+    const at = Date.parse(iso);
+    return !f.calendar || (at >= f.calendar.start && at < f.calendar.end);
+  };
+  const list = m.rows.filter(row => (!f.errors || fixState.seen.has(row.rec.row)) && inDay(row) && (!f.sub || row.rec.indicator === f.sub));
+  const left = m.rows.filter(open);
+  // A valid source cell can still have an unconfirmed edit. It is neither
+  // an error in the file nor a decision ready to send to the ledger.
+  const needsReview = row => (open(row) && row.kind !== "upload") ||
+    fixState.draft.has(row.rec.row) || fixState.typed.has(row.rec.row);
+  const fixable = m.rows.filter(needsReview);
+  // A wrong-width row has a finding but no record. The replay contract
+  // forbids editing even a different value in that file.
+  return { ...m, list, open, left, needsReview, fixable, structural: fixState.structural, everError: fixState.seen.size > 0 };
 }
 
 /** «212 строк · загружен 10.10.2026 · Цементный завод, Актобе». */
@@ -1493,9 +1743,11 @@ function fixMeta(r) {
 }
 /** Header button (18.5): «Исправьте N строк» while rows are open, then «Сохранить»; after saving, «Перейти к расчёту». */
 function fixSaveButton(v) {
-  if (fixState.saved || (!fixState.pending.size && !v.left.length)) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
+  if (v.structural) return '<button type="button" class="btn primary" data-action="import">' +
+    icon("upload") + "<span>" + html(t("fix.reuploadButton")) + "</span></button>";
+  if (!fixState.pending.size && !v.left.length && !v.fixable.length) return '<button type="button" class="btn primary" id="fix-next" data-nav="core">' + icon("calculator") + "<span>" + html(t("fix.toCalc")) + "</span></button>";
   // Rows that need a corrected file still count: the button names them until nothing is open.
-  if (v.fixable.length || !fixState.pending.size) return '<button type="button" class="btn primary" id="fix-save" aria-disabled="true">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.left.length)) + "</span></button>";
+  if (v.fixable.length || !fixState.pending.size) return '<button type="button" class="btn primary" id="fix-save">' + icon("pencil") + "<span>" + html(tn("fix.saveCount", v.left.length || v.fixable.length)) + "</span></button>";
   return '<button type="button" class="btn primary" id="fix-save">' + icon("check") + "<span>" + html(t("fix.saveNow")) + "</span></button>";
 }
 function fixToolbar(v) {
@@ -1528,7 +1780,7 @@ const fixPlate = text => '<span class="fix-plate">' + icon("triangle-alert", 16)
 function fixCells(row, v) {
   const rec = row.rec, pending = fixState.pending.get(rec.row), open = v.open(row), fixed = pending || (row.remediated && !row.error);
   // An Excel date without a zone was taken as UTC: shown as written in the file, with the «no zone» plate.
-  const time = fixTime(rec.observed_at_utc, row.noZone ? 0 : v.zone);
+  const time = row.rejectedTime ? rec.observed_at_utc : fixTime(rec.observed_at_utc, row.noZone ? 0 : v.zone);
   const timeCell = row.noZone && open ? html(time) + '<span class="fix-plate fix-zone-plate">' + icon("triangle-alert", 16) + "<span>" + html(t("fix.noZone")) + "</span></span>" :
     open && row.field === "observed_at_utc" ? fixPlate(rec.observed_at_utc) : html(time);
   let value = html(fileNumber(rec.value));
@@ -1591,15 +1843,18 @@ function loadFixHistory(r, rows) {
 /** Mini chart (18.4): the readings before this one for the same equipment and substance, the usual range and the suspect point. */
 function fixMini(row, v, r, fileRow) {
   const rec = row.rec, column = rec.unit, at = Date.parse(rec.observed_at_utc);
+  if (row.rejectedTime || !Number.isFinite(at)) return "";
   const convert = (value, unit) => unit === column ? value : FIX_MASS[unit] !== undefined && FIX_MASS[column] !== undefined ? value * FIX_MASS[unit] / FIX_MASS[column] :
     FIX_RATE[unit] !== undefined && FIX_RATE[column] !== undefined ? value * FIX_RATE[unit] / FIX_RATE[column] : null;
   // This file first, then readings of the site's earlier files (readingHistory, up to 30 before this row's time).
-  const own = v.rows.filter(o => o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !v.open(o))
+  const own = v.rows.filter(o => !o.rejectedTime && o.rec.status !== "rejected" && o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !v.open(o))
     .map(o => { const pending = fixState.pending.get(o.rec.row), number = plainNumber(pending?.action === "replace" ? pending.value : o.rec.value);
       return { at: Date.parse(o.rec.observed_at_utc), row: o.rec.row, value: number === null ? null : convert(number, o.rec.unit), file: null }; });
   const earlier = fixHistoryFor(r, rec.row).filter(h => h.source_id === rec.source_id && h.indicator === rec.indicator)
     .map(h => { const number = plainNumber(h.value); return { at: Date.parse(h.observed_at_utc), row: null, value: number === null ? null : convert(number, h.unit), file: h.file }; });
-  const history = [...earlier, ...own].filter(p => Number.isFinite(p.value) && (!Number.isFinite(at) || p.at <= at) && (Number.isFinite(at) || p.row < rec.row))
+  // Overlapping exports: an eligible sample in this file supersedes an older file's copy.
+  const localTimes = new Set(own.filter(p => Number.isFinite(p.value)).map(p => p.at));
+  const history = [...earlier.filter(p => !localTimes.has(p.at)), ...own].filter(p => Number.isFinite(p.value) && Number.isFinite(p.at) && p.at < at)
     .sort((a, b) => a.at - b.at || (a.row ?? 0) - (b.row ?? 0)).slice(-29);
   if (history.length < 5) return "";
   const read = row.kind === "unit" ? readUnitValue(rec.value, column) : null, bad = read ? read.number : plainNumber(rec.value);
@@ -1649,21 +1904,26 @@ function fixDialog(v) {
     '<p class="field-error" id="fix-reason-error" hidden>' + icon("triangle-alert", 16) + "<span>" + html(t("fix.reasonEmpty")) + "</span></p></div>" +
     '<div class="dialog-actions"><button type="button" class="btn secondary" data-fix-dialog-close>' + html(t("fix.cancel")) + '</button><button type="submit" class="btn primary">' + html(t("fix.saveNow")) + "</button></div></form></div>";
 }
-function detailsView() {
+function detailsView(v) {
   const r = state.detail;
   if (!r) return empty(t("details.unavailable"), '<button type="button" class="btn secondary" data-nav="imports">' + html(t("details.back")) + "</button>");
   // Rows are shown with their number in the plant file (title rows and blank lines included).
   const fileRow = row => r.source_rows?.[row - 2] ?? row;
-  const v = fixView(r), list = v.list, maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1);
+  const list = v.list, maxPage = Math.max(0, Math.ceil(list.length / FIX_PAGE) - 1);
   if (state.recordPage > maxPage) state.recordPage = maxPage;
   const start = state.recordPage * FIX_PAGE, paged = list.slice(start, start + FIX_PAGE);
-  loadFixHistory(r, paged.filter(row => v.open(row) && (row.kind === "unit" || row.kind === "value")).map(row => row.rec.row));
+  if (!v.structural) loadFixHistory(r, paged.filter(row => v.open(row) && (row.kind === "unit" || row.kind === "value")).map(row => row.rec.row));
   const th = (key, cls, vars) => '<th scope="col" class="' + cls + '">' + html(t(key, vars)) + "</th>";
   const body = paged.map(row => {
-    const rec = row.rec, c = fixCells(row, v), panel = (v.open(row) && !(row.kind === "upload" && row.field === "observed_at_utc")) || (rec.row === state.fixRow && !row.error && !fixState.pending.has(rec.row));
+    const rec = row.rec, c = fixCells(row, v);
+    const panel = !v.structural && ((v.open(row) && !(row.kind === "upload" && row.field === "observed_at_utc")) ||
+      (rec.row === state.fixRow && !row.error && !fixState.pending.has(rec.row)));
     const cls = [panel ? "fix-row" : "", v.open(row) ? "open" : "", v.open(row) && !panel ? "warn-row" : "", c.fixed ? "fixed" : "", rec.row === state.flashRow ? "flash" : ""].filter(Boolean).join(" ");
-    const line = "<tr" + (cls ? ' class="' + cls + '"' : "") + ' data-fix-line="' + rec.row + '"><td class="c-row"><button type="button" class="row-link" data-fix="' + rec.row + '" aria-label="' + html(t("fix.title", { n: fmt(fileRow(rec.row)) })) + '">' +
-      fmt(fileRow(rec.row)) + '</button></td><td class="c-time">' + c.timeCell + '</td><td class="c-eq">' + (openField(row, v, "source_id") ? fixPlate(rec.source_id) : html(equipmentName(rec.source_id))) + '</td><td class="c-sub">' +
+    const label = fmt(fileRow(rec.row));
+    const control = v.structural ? html(label) : '<button type="button" class="row-link" data-fix="' + rec.row +
+      '" aria-label="' + html(t("fix.title", { n: label })) + '">' + html(label) + '</button>';
+    const line = "<tr" + (cls ? ' class="' + cls + '"' : "") + ' data-fix-line="' + rec.row + '"><td class="c-row">' +
+      control + '</td><td class="c-time">' + c.timeCell + '</td><td class="c-eq">' + (openField(row, v, "source_id") ? fixPlate(rec.source_id) : html(equipmentName(rec.source_id))) + '</td><td class="c-sub">' +
       (openField(row, v, "indicator") ? fixPlate(rec.indicator) : html(formula(rec.indicator))) + '</td><td class="c-val">' + c.value + '</td><td class="c-unit">' + c.unit + "</td></tr>";
     if (!panel) return line;
     const mini = row.kind === "unit" || row.kind === "value" ? fixMini(row, v, r, fileRow) : "";
@@ -1689,23 +1949,23 @@ function detailsView() {
       const sev = item.severity === "error" ? "error" : "warning";
       return '<div class="issue"><span class="issue-row ' + sev + '">' + icon(sev === "error" ? "triangle-alert" : "info", 16) + html(t("issues.row", { n: fmt(fileRow(item.row)) })) + "</span><span>" + html(issueText(item.code, item.message)) + issueEvidence(item) + "</span></div>";
     }).join("") + "</div>" + (r.issues.length > 150 ? '<p class="panel-note">' + html(t("issues.firstOf", { n: fmt(r.issues.length) })) + "</p>" : "") + "</div>" : "") + "</details>";
-  if (fileTab.id !== r.id) Object.assign(fileTab, { id: r.id, history: false });
   const tab = (key, label, selected) => '<button type="button" role="tab" class="tab" data-file-tab="' + key + '" aria-selected="' + String(selected) + '" tabindex="' + (selected ? "0" : "-1") + '">' + label + "</button>";
   const tabs = '<div class="tabs" role="tablist" aria-label="' + html(r.dataset.filename) + '">' +
-    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), !fileTab.history && fixState.filter.errors) +
-    tab("data", html(t("file.dataTab")), !fileTab.history && !fixState.filter.errors) + tab("history", html(t("file.historyTab")), fileTab.history) + "</div>";
+    tab("fix", html(t("file.fixTab")) + (v.left.length ? ' <span class="tab-count">' + html(fmt(v.left.length)) + "</span>" : ""), !fixState.history && fixState.filter.errors) +
+    tab("data", html(t("file.dataTab")), !fixState.history && !fixState.filter.errors) + tab("history", html(t("file.historyTab")), fixState.history) + "</div>";
   const history = state.audit.filter(e => e.import_id === r.id);
-  const content = fileTab.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
-    fixToolbar(v) + fixZoneCard(v, fileRow) + table;
-  return integrityBanner(r) + tabs + content + more + fixDialog(v);
+  const warning = v.structural ? '<div class="fix-zone" id="fix-structural" role="alert">' + icon("triangle-alert") +
+    '<p class="fix-zone-text">' + html(t("fix.structural", { n: fmt(fileRow(v.structural.row)) })) + "</p></div>" : "";
+  const content = fixState.history ? '<section class="panel">' + (history.length ? auditTable(history) : empty(t("empty.history.title"), "", { icon: "history", text: t("empty.history.text") })) + "</section>" :
+    (v.structural ? "" : fixToolbar(v) + fixZoneCard(v, fileRow)) + table;
+  return integrityBanner(r) + warning + tabs + content + more + fixDialog(v);
 }
 /** The tab of the open file (19.1): «Нужно исправить» and «Данные» are the rows filter of «Исправить», «История» the file's corrections. */
-const fileTab = { id: null, history: false };
 document.addEventListener("click", event => {
   const tab = event.target.closest("[data-file-tab]");
   if (!tab || state.view !== "details") return;
-  fileTab.history = tab.dataset.fileTab === "history";
-  if (!fileTab.history) fixState.filter.errors = tab.dataset.fileTab === "fix";
+  fixState.history = tab.dataset.fileTab === "history";
+  if (!fixState.history) fixState.filter.errors = tab.dataset.fileTab === "fix";
   state.recordPage = 0; render();
   $('[data-file-tab="' + tab.dataset.fileTab + '"]')?.focus();
 });
@@ -1760,12 +2020,14 @@ function stepFixRow(direction) {
 }
 /** After a row is fixed: the counter and the button are redrawn, focus goes to the next open row or to «Сохранить». */
 function fixDone(row) {
+  // The pending table now differs from the persisted file.
+  state.seal = null; clearNotice();
   fixState.errors.delete(row); fixState.manual.delete(row); fixState.typed.delete(row); fixState.draft.delete(row);
   if (state.fixRow === row) state.fixRow = null;
   render();
-  const v = fixView(state.detail), open = v.list.filter(v.open);
+  const v = fixView(state.detail);
   const position = v.list.findIndex(item => item.rec.row === row);
-  const next = open.find(item => v.list.indexOf(item) > position) || open[0];
+  const next = v.list.find((item, index) => index > position && v.open(item)) || v.list.find(v.open);
   if (next) { showFixRow(next.rec.row); fixAnnounce(t("fix.live.fixed", { rows: tn("home.rows", v.left.length) })); }
   else { $("#fix-save, #fix-next")?.focus(); fixAnnounce(v.left.length ? t("fix.live.fixed", { rows: tn("home.rows", v.left.length) }) : t("fix.live.ready")); }
 }
@@ -1794,6 +2056,7 @@ function fixCheck(row) {
   fixDone(row);
 }
 function closeFixDialog() {
+  if (savingDetail === state.detail) return;
   fixState.dialog = false; render();
   $("#fix-save")?.focus();
 }
@@ -1801,16 +2064,22 @@ document.addEventListener("click", event => {
   // A link that opens a file says which rows to show (18.1); the development demo file opens without IPC.
   const link = event.target.closest("[data-open]");
   if (link) {
-    fixNext = { from: state.view === "overview" ? "overview" : "imports", errors: link.dataset.fixFilter === "errors", date: link.dataset.fixDate || null, sub: link.dataset.fixSub || null, subName: link.dataset.fixSubName || "" };
+    const date = link.dataset.fixDate || null;
+    const home = date && state.view === "overview" && !window.izdarHomeDemo ? homeSummary() : null;
+    const calendar = home ? { offset: home.reporting_utc_offset_minutes, start: Date.parse(home.period.start_utc), end: Date.parse(home.period.end_utc) } : null;
+    if (!mayLeaveFile()) return;
+    clearNotice();
+    const next = { from: state.view === "overview" ? "overview" : "imports", errors: link.dataset.fixFilter === "errors", date, calendar, sub: link.dataset.fixSub || null, subName: link.dataset.fixSubName || "" };
     const demo = window.izdarHomeDemo;
     if (demo?.detail && link.dataset.open === demo.fileId) {
-      event.stopImmediatePropagation(); clearNotice(); navigationSequence++; detailRequest++;
-      state.detail = demo.detail(); state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null; render();
-    }
+      event.stopImmediatePropagation(); navigationSequence++; detailRequest++;
+      beginFileVisit(demo.detail(), next); render();
+    } else void openDetails(link.dataset.open, false, next);
     return;
   }
   if (state.view !== "details" || !state.detail) return;
   const target = event.target;
+  if (fileChangesBlocked(state.detail) && target.closest(changingControls)) return;
   const yes = target.closest("[data-fix-yes]");
   if (yes) {
     const row = Number(yes.dataset.fixYes), rec = fixRecord(row), read = rec && readUnitValue(fixState.typed.get(row) || rec.value, rec.unit);
@@ -1835,7 +2104,16 @@ document.addEventListener("click", event => {
   if (target.closest("#fix-save")) {
     const v = fixView(state.detail);
     // Nothing typed yet: the button leads to the next open row (a row needing a corrected file when only those are left).
-    if (v.fixable.length || !fixState.pending.size) { const first = v.fixable.length ? v.list.find(item => v.open(item) && item.kind !== "upload") || v.fixable[0] : v.list.find(item => v.open(item)) || v.left[0]; if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: true, date: null, sub: null }); showFixRow(first.rec.row, true); return; }
+    if (v.fixable.length || !fixState.pending.size) {
+      const first = v.fixable.length ? v.list.find(v.needsReview) || v.fixable[0] : v.list.find(v.open) || v.left[0];
+      if (!first) return;
+      if (!v.list.includes(first)) Object.assign(fixState.filter, { errors: first.error, date: null, sub: null });
+      if (!first.error) state.fixRow = first.rec.row;
+      fixState.history = false;
+      render();
+      showFixRow(first.rec.row, true);
+      return;
+    }
     fixState.dialog = true; render();
     $("#fix-reason")?.focus();
     return;
@@ -1859,7 +2137,14 @@ document.addEventListener("click", event => {
 });
 document.addEventListener("input", event => {
   const input = event.target.closest?.("[data-fix-input]");
-  if (input) fixState.draft.set(Number(input.dataset.fixInput), input.value);
+  if (!input) return;
+  const row = Number(input.dataset.fixInput);
+  const hadDraft = fixState.draft.has(row);
+  if (input.value === input.dataset.initial) fixState.draft.delete(row);
+  else fixState.draft.set(row, input.value);
+  // Do not rerender an active input (caret, selection, IME). Reconcile
+  // only on the first unsaved keystroke or return to the saved value.
+  if (hadDraft !== fixState.draft.has(row)) updateDraftActions();
 });
 document.addEventListener("change", event => {
   if (event.target.id === "fix-only-errors") { fixState.filter.errors = event.target.checked; state.recordPage = 0; render(); $("#fix-only-errors")?.focus(); }
@@ -1870,6 +2155,7 @@ document.addEventListener("keydown", event => {
     if (event.key === "Escape") { event.preventDefault(); closeFixDialog(); return; }
     if (event.key === "Tab") {
       const items = [...$("#fix-scrim").querySelectorAll("button, input:not([type=hidden])")].filter(el => !el.disabled);
+      if (!items.length) { event.preventDefault(); return; }
       const first = items[0], last = items[items.length - 1];
       if (!$("#fix-scrim").contains(document.activeElement)) { event.preventDefault(); first.focus(); }
       else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
@@ -1882,6 +2168,7 @@ document.addEventListener("keydown", event => {
   if (input && event.key === "Escape") {
     const row = Number(input.dataset.fixInput);
     input.value = input.dataset.initial || ""; fixState.draft.delete(row); fixState.errors.delete(row);
+    updateDraftActions();
     input.removeAttribute("aria-invalid"); input.removeAttribute("aria-describedby"); document.getElementById("fix-err-" + row)?.remove();
     return;
   }
@@ -1889,11 +2176,12 @@ document.addEventListener("keydown", event => {
   if (point && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); point.dispatchEvent(new MouseEvent("click", { bubbles: true })); }
 });
 /** «Предыдущее / Следующее» only while the open rows do not fit in the window (18.4). */
-function updateFixSteps() {
+function updateFixSteps(model) {
   const steps = document.querySelectorAll("[data-fix-step]");
   if (!steps.length) return;
   const lines = document.querySelectorAll("tr.open[data-fix-line]"), last = lines[lines.length - 1];
-  const v = state.detail ? fixView(state.detail) : null, total = v ? v.list.filter(v.open).length : 0;
+  const v = model || (state.detail ? fixView(state.detail) : null);
+  const total = v ? v.list.filter(v.open).length : 0;
   let overflow = total > lines.length;
   if (last && !overflow) {
     const end = document.querySelector('[data-fix-detail="' + last.dataset.fixLine + '"]') || last;
@@ -1904,13 +2192,8 @@ function updateFixSteps() {
   }
   for (const button of steps) button.hidden = !overflow;
 }
-window.addEventListener("resize", updateFixSteps);
+window.addEventListener("resize", () => updateFixSteps());
 
-// Confirmable codes come from the import's own ruleset (v3: relative_outlier only).
-function hasOutlier(report, row) {
-  const codes = report.confirmable_codes || ["relative_outlier"];
-  return report.issues.some(issue => issue.row === row && codes.includes(issue.code));
-}
 function issueEvidence(item) {
   const parts = [];
   if (item.related_file) parts.push(t("issues.relatedFile", { file: item.related_file }));
@@ -1948,47 +2231,149 @@ function clearFormError(form) {
   for (const field of form.querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
 }
 
-async function openDetails(id) {
+async function openDetails(id, afterImport = false, next = {}) {
   if (state.scopeLoading) return;
   const request = ++detailRequest, sequence = reloadSequence, navigation = navigationSequence, facility = state.facilityId;
   const current = () => request === detailRequest && sequence === reloadSequence && navigation === navigationSequence && facility === state.facilityId;
   try {
     const detail = await api.importDetails(id);
-    if (!current() || detail.facility_id !== facility) return;
-    state.detail = detail; fixHistoryReset(detail.id);
+    if (!current()) return;
+    if (detail?.id !== id || detail.facility_id !== facility) {
+      notify(t(afterImport ? "msg.importedNoDetails" : "msg.openFailed"), true);
+      return;
+    }
+    beginFileVisit(detail, next);
     // The full check ran with this read: the list shows the same verdict.
     const listed = state.imports.find(item => item.id === id);
     if (listed && detail.integrity) listed.integrity = detail.integrity;
-    state.view = "details"; state.recordPage = 0; state.fixRow = null; state.seal = null; render();
-  } catch (error) { if (current()) notify(errorText(error, t("msg.openFailed")), true); }
+    render();
+  } catch (error) {
+    if (current()) notify(afterImport ? t("msg.importedNoDetails") : errorText(error, t("msg.openFailed")), true);
+  }
 }
 
-const inFlight = new Set();
-async function run(action, successKey, form = null) {
+// Both intake paths have committed the file before reaching this point. A failed
+// follow-up read must never invite another upload or show the old summary as current.
+async function showSavedImport(id) {
+  const sequence = reloadSequence + 1, navigation = navigationSequence, facility = state.facilityId;
+  const current = () => sequence === reloadSequence && navigation === navigationSequence && facility === state.facilityId;
+  state.home = null;
+  if (state.view === "intake") { state.intake = null; state.view = "imports"; }
+  try {
+    await reload();
+  } catch {
+    if (current()) {
+      state.view = "overview";
+      render();
+      notify(t("msg.importedNoRefresh"), true);
+    }
+    return;
+  }
+  if (!current()) return;
+  notify(t("msg.imported"));
+  await openDetails(id, true);
+}
+
+// A source and a reporting period can be drafted independently in Setup.
+// Keep only the unsubmitted, site-local text, never a binding or its scope.
+function keepSetupSiblings(submitted) {
+  const facility = state.facilityId;
+  const fields = [...document.querySelectorAll("#source-form input, #period-form input")]
+    .filter(input => input.form?.id !== submitted && input.value !== input.defaultValue)
+    .map(input => [input.id, input.value]);
+  return () => {
+    if (state.view !== "accounting" || state.facilityId !== facility) return;
+    for (const [id, value] of fields) {
+      const input = document.getElementById(id);
+      if (input) input.value = value;
+    }
+  };
+}
+
+// A wizard step or language change replaces the DOM node before a write
+// can return. The guard follows the logical form, not that transient node.
+const inFlight = new Set(), heldControls = new WeakSet();
+function submissionKey(form) {
+  return JSON.stringify([state.orgId, state.facilityId, form.id]);
+}
+// Two different Setup writes would also race: the first refresh retires
+// the other receipt, leaving the previous source or period selected. Let
+// the user type in the other form, but wait for one confirmed scope at a time.
+const setupWrites = ["source-form", "period-form", "measurement-form"];
+const heldSetup = new WeakSet();
+function setupPending() {
+  return state.view === "accounting" && setupWrites.some(id => inFlight.has(submissionKey({ id })));
+}
+function guardSetupWrites() {
+  const wizard = $(".setup-wizard");
+  if (!wizard || $("#content").getAttribute("aria-busy") === "true") return;
+  const locked = setupPending();
+  for (const el of wizard.querySelectorAll("form button[type=submit], #accounting-source, #accounting-period")) {
+    if (locked && !el.disabled) { heldSetup.add(el); el.disabled = true; }
+    else if (!locked && heldSetup.delete(el)) el.disabled = false;
+  }
+}
+function markSubmitting(form) {
+  form.setAttribute("aria-busy", "true");
+  for (const control of form.querySelectorAll("button, input, select, textarea")) {
+    if (control.disabled) continue;
+    heldControls.add(control);
+    control.disabled = true;
+  }
+}
+function releaseSubmission(form) {
+  form.removeAttribute("aria-busy");
+  // Don't unlock controls owned by a concurrent reload or another action.
+  if ($("#content").getAttribute("aria-busy") === "true") return;
+  for (const control of form.querySelectorAll("button, input, select, textarea")) {
+    if (heldControls.delete(control)) control.disabled = false;
+  }
+  if (form.id === "measurement-form") syncMeasurementInterval();
+}
+async function run(action, successKey, form = null, select = null) {
   if(state.scopeLoading)return null;
-  const key = form || successKey;
-  if (inFlight.has(key)) return null;
+  const key = form ? submissionKey(form) : successKey;
+  if (inFlight.has(key) || (form && setupWrites.includes(form.id) && setupPending())) return null;
   inFlight.add(key);
   const sequence = reloadSequence, navigation = navigationSequence, org = state.orgId, facility = state.facilityId;
   const current = () => sequence === reloadSequence && navigation === navigationSequence && org === state.orgId && facility === state.facilityId;
-  const buttons = form ? [...form.querySelectorAll("button")] : [];
-  for (const b of buttons) b.disabled = true;
-  if (form) clearFormError(form);
+  if (form) { clearFormError(form); markSubmitting(form); guardSetupWrites(); }
   try {
     const result = await action();
     if (!current()) return null;
     if (result) {
-      await reload();
-      if (reloadSequence !== sequence + 1 || navigationSequence !== navigation || org && org !== state.orgId || facility && facility !== state.facilityId) return null;
+      // A successful write and a failed subsequent read are not a failed write.
+      // Load newly created scopes once, without ever relabelling the previous site's records.
+      const selection = select?.(result) ?? {};
+      const restoreSiblings = state.view === "accounting" ? keepSetupSiblings(form?.id) : null;
+      try {
+        await reload(selection);
+      } catch {
+        if (reloadSequence === sequence + 1 && navigationSequence === navigation) {
+          restoreSiblings?.();
+          notify(t("msg.savedRefreshFailed"), true);
+        }
+        return null;
+      }
+      const expectedOrg = selection.orgId ?? org, expectedSite = selection.facilityId ?? facility;
+      if (reloadSequence !== sequence + 1 || navigationSequence !== navigation ||
+          expectedOrg && expectedOrg !== state.orgId || expectedSite && expectedSite !== state.facilityId) return null;
+      restoreSiblings?.();
       if (successKey) notify(t(successKey));
     }
     return result;
   } catch (error) {
     if (navigationSequence !== navigation || org !== state.orgId || facility !== state.facilityId) return null;
     const message = errorText(error, t("msg.localError"));
-    if (form?.isConnected) formError(form, message); else notify(message, true);
+    const visible = form && document.getElementById(form.id);
+    if (visible) formError(visible, message); else notify(message, true);
     return null;
-  } finally { inFlight.delete(key); for (const b of buttons) b.disabled = false; }
+  } finally {
+    inFlight.delete(key);
+    const visible = form && document.getElementById(form.id);
+    if (visible && submissionKey(visible) === key) releaseSubmission(visible);
+    guardSetupWrites();
+  }
 }
 
 /**
@@ -2013,7 +2398,7 @@ async function withImportProgress(work) {
       if (step?.running) {
         if (!shown) { document.body.append(bar); shown = true; }
         text.textContent = (IMPORT_STAGES[step.stage] ? t(IMPORT_STAGES[step.stage]) : t("intake.progress.reading")) + (Number.isInteger(step.rows) ? " · " + t("intake.progress.rows", { n: fmt(step.rows) }) : "");
-        stop.hidden = step.stage === "verifying";
+        stop.hidden = step.stage === "saving" || step.stage === "verifying";
       }
       await new Promise(resolve => window.setTimeout(resolve, 250));
     }
@@ -2027,8 +2412,11 @@ let importing = false;
 /** «Загрузить таблицу» opens the file dialog; a dropped `file` goes through the same import without it. */
 async function importFile(dropped = null) {
   if (!state.facilityId) { notify(t("msg.addFacilityFirst"), true); return; }
-  if (importing) return;
+  if (importing || state.intake?.saving || !mayLeaveFile()) return;
   importing = true;
+  // A new draft entered while a native pick/drop is finishing would
+  // miss the question above. Keep the old rows inert until it resolves.
+  if (state.view === "details" && state.detail) guardFileActions();
   $("#import-button")?.classList.add("is-busy");
   clearNotice();
   const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
@@ -2037,34 +2425,206 @@ async function importFile(dropped = null) {
     const picked = await withImportProgress(() => dropped ? api.importDropped(facility, dropped) : api.pickImport(facility));
     if (!picked) return;
     if (!current()) { if (picked.review) await api.cancelImport(picked.review.token); return; }
-    if (picked.imported) {
-      await reload();
-      if (facility !== state.facilityId || navigation !== navigationSequence || reloadSequence !== sequence + 1) return;
-      notify(t("msg.imported")); await openDetails(picked.imported.id); return;
-    }
+    if (picked.imported) { await showSavedImport(picked.imported.id); return; }
     state.intake = picked.review; state.view = "intake"; state.detail = null; render();
     window.scrollTo({ top: 0 });
-  } catch (error) { if (current() && !showUploadLimit(error)) notify(errorText(error, t("msg.openFailed")), true); }
-  finally { importing = false; $("#import-button")?.classList.remove("is-busy"); }
+  } catch (error) { if (current() && !showUploadLimit(error, dropped?.name)) notify(errorText(error, t("msg.openFailed")), true); }
+  finally {
+    importing = false;
+    $("#import-button")?.classList.remove("is-busy");
+    if (state.view === "details" && state.detail) render();
+  }
+}
+
+// Keep the action bar, edit form and export buttons in sync even when
+// switching tabs or changing the language while the worker is busy.
+let checkingDetail = null, savingDetail = null;
+const fileChangesBlocked = detail => importing || checkingDetail === detail || savingDetail === detail || integrityBlocked(detail);
+const stagedCorrections = detail => fixState.id === detail?.id &&
+  (fixState.pending.size > 0 || fixState.draft.size > 0 || fixState.typed.size > 0);
+// Confirm only deliberate departures. A confirmed write is already in
+// the save queue; cancelling navigation must not cancel or repeat it.
+function mayLeaveFile() {
+  return state.view !== "details" || !state.detail || savingDetail === state.detail ||
+    !stagedCorrections(state.detail) || window.confirm(t("fix.discard"));
+}
+// Electron asks the main process to present the choice. A renderer
+// confirm() is suppressed during beforeunload and cannot decide a quit.
+window.addEventListener("beforeunload", event => {
+  if (state.view === "details" && stagedCorrections(state.detail)) event.preventDefault();
+});
+const changingControls = "#fix-save, #fix-next, [data-pek], #remediation-form [type=submit], [data-fix], " +
+  "[data-fix-yes], [data-fix-confirm], [data-fix-manual], [data-fix-done], [data-fix-input]";
+function updateDraftActions() {
+  $("#page-action").innerHTML = fixSaveButton(fixView(state.detail));
+  guardFileActions();
+}
+function guardFileActions() {
+  const editing = stagedCorrections(state.detail);
+  if (editing) {
+    state.seal = null;
+    $("#seal-slot")?.replaceChildren();
+  }
+  for (const control of document.querySelectorAll("#verify-button, [data-pek]")) {
+    control.disabled = editing;
+    if (editing) control.title = t("fix.saveBeforeVerify");
+    else control.removeAttribute("title");
+  }
+  // Reapply the integrity and in-flight guards even when Esc cleared the
+  // last draft. A blocked or busy file must never become exportable.
+  if (savingDetail === state.detail) {
+    for (const control of document.querySelectorAll("#verify-button, #fix-reason, [data-fix-dialog-close]")) control.disabled = true;
+  }
+  if (!fileChangesBlocked(state.detail)) return;
+  for (const control of document.querySelectorAll(changingControls)) control.disabled = true;
+  if (checkingDetail === state.detail && $("#verify-button")) {
+    $("#verify-button").disabled = true;
+    $("#verify-button").setAttribute("aria-busy", "true");
+  }
+}
+
+async function recheckFile(detail) {
+  const checked = await api.verifyImport(detail.id);
+  if (state.detail !== detail) return;
+  const checks = checked?.checks;
+  if (checked?.id !== detail.id || !checks) throw Error(t("msg.verifyFailed"));
+  const failed = Object.keys(checks).filter(name => checks[name] === false);
+  if (checked.status === "mismatch" || failed.length) return { status: "mismatch", level: "full", failed };
+
+  // A success applies to the reviewed version only. Read the current
+  // detail with its full verdict rather than certifying stale on-screen rows.
+  const required = ["inputs", "file_sha256", "canonical_source", "remediation_chain", "summary", "records", "issues", "totals", "timeline", "history"];
+  if (checked.status !== "verified" || !required.every(key => checks[key] === true)) throw Error(t("msg.verifyFailed"));
+  const current = await api.importDetails(detail.id);
+  if (current?.id !== detail.id || current.facility_id !== detail.facility_id) throw Error(t("msg.verifyFailed"));
+  if (current.integrity?.status === "mismatch") return current.integrity;
+  if (current.integrity?.status !== "verified" || current.integrity.level !== "full" || current.integrity.failed?.length)
+    throw Error(t("msg.verifyFailed"));
+  if (current.dataset.sha256 !== detail.dataset.sha256 || current.remediation_head !== detail.remediation_head ||
+      current.contract_sha256 !== detail.contract_sha256) return { status: "unavailable", changed: true };
+  // The source and head still match. A file restored from backup can have
+  // repaired derived rows: display those, not the old failed copy.
+  Object.assign(detail, current);
+  return current.integrity;
 }
 
 async function verifyIntegrity() {
-  const id = state.detail?.id;
+  const detail = state.detail;
+  if (!detail || state.scopeLoading || checkingDetail === detail || savingDetail === detail || stagedCorrections(detail)) return;
+  checkingDetail = detail;
+  state.seal = null;
+  $("#seal-slot")?.replaceChildren();
+  clearNotice();
+  guardFileActions();
+  let verdict, errorMessage;
   try {
-    const checked = await api.verifyImport(id);
-    if (state.detail?.id !== id) return;
-    const ok = checked.status === "verified";
-    state.seal = ok ? "verified" : "mismatch";
+    verdict = await recheckFile(detail);
+  } catch (error) {
+    // A failed retry cannot clear a mismatch or leave a stale green seal.
+    verdict = integrityBlocked(detail) ? detail.integrity : { status: "unavailable" };
+    errorMessage = errorText(error, t("msg.verifyFailed"));
+  } finally {
+    if (checkingDetail === detail) checkingDetail = null;
+  }
+  if (state.view !== "details" || state.detail !== detail || !verdict) return;
+  detail.integrity = verdict;
+  const listed = state.imports.find(item => item.id === detail.id);
+  if (listed) listed.integrity = verdict;
+  const kept = keepInputs(), focusCheck = document.activeElement === document.body;
+  render(); restoreInputs(kept);
+  if (focusCheck) $("#verify-button")?.focus({ preventScroll: true });
+  if (verdict.status !== "unavailable" && !errorMessage) {
+    state.seal = verdict.status;
     const slot = $("#seal-slot");
     if (slot) {
       // Insert unconfirmed, then confirm, so the groups light up left to right.
-      slot.innerHTML = seal(state.detail.dataset.sha256, false);
+      slot.innerHTML = seal(detail.dataset.sha256, false);
       void slot.offsetWidth;
       $("#seal").classList.add(state.seal); $("#seal-result").classList.add(state.seal);
     }
-    // The result is written next to the button; only a mismatch is also raised as an alert.
-    if (ok) clearNotice(); else notify(t("msg.mismatch"), true);
-  } catch (error) { if (state.detail?.id === id) notify(errorText(error, t("msg.verifyFailed")), true); }
+  }
+  if (errorMessage) notify(errorMessage, true);
+  else if (verdict.status === "mismatch") notify(t("msg.mismatch"), true);
+}
+
+// Each row is a separate audited transaction. A retry must start at the
+// last acknowledged head, not replay the whole batch or discard the reason.
+async function saveCorrections(items, reason, batch, form) {
+  const original = state.detail, request = detailRequest, sequence = reloadSequence;
+  const inScope = contextGuard(), current = () => inScope() && request === detailRequest && original.id === state.detail?.id;
+  const kept = keepInputs();
+  const submit = form.querySelector('button[type="submit"]');
+  savingDetail = original;
+  state.seal = null;
+  $("#seal-slot")?.replaceChildren();
+  guardFileActions();
+  if (submit) submit.textContent = t("fix.saving");
+
+  let latest = original, saved = 0, failure = null;
+  try {
+    for (const item of items) {
+      const value = item.action === "confirm" ? "" : item.value;
+      const result = original.demo ? window.izdarHomeDemo.remediate(latest, item.row, item.action, value, reason) :
+        await api.remediateRow(original.id, item.row, item.action, value, { reason, expectedHead: latest.remediation_head });
+      if (!current() || sequence !== reloadSequence) return;
+      if (!original.demo && (result?.id !== original.id || result.facility_id !== original.facility_id ||
+          result.dataset?.sha256 !== original.dataset.sha256 || result.integrity?.status !== "verified"))
+        throw Error("intake.saveUncertain");
+      latest = result;
+      saved++;
+      fixState.pending.delete(item.row);
+    }
+  } catch (error) {
+    failure = error;
+  } finally {
+    if (savingDetail === original) savingDetail = null;
+  }
+  if (!current() || sequence !== reloadSequence) return;
+
+  const code = failure && ipcMessage(failure);
+  const changed = code === "intake.reviewChanged", uncertain = code === "intake.saveUncertain";
+  const blocked = changed || uncertain;
+  state.detail = latest;
+  if (!failure || blocked) { state.fixRow = null; fixState.dialog = false; }
+  const row = !failure && items.length === 1 ? items[0].row : null;
+  if (row !== null) {
+    const index = fixView(latest).list.findIndex(item => item.rec.row === row);
+    if (index >= 0) state.recordPage = Math.floor(index / FIX_PAGE);
+  }
+
+  let refreshFailed = false;
+  if (!original.demo && (saved || blocked)) {
+    // Failure to refresh site-wide charts is not a failed correction.
+    state.home = null;
+    const listed = state.imports.find(item => item.id === original.id);
+    if (listed) listed.summary = latest.summary;
+    try { await reload(); }
+    catch { refreshFailed = true; }
+    if (!current() || reloadSequence !== sequence + 1) return;
+  }
+  if (blocked) {
+    latest.integrity = { status: "unavailable", changed, uncertain };
+    const listed = state.imports.find(item => item.id === original.id);
+    if (listed) listed.integrity = latest.integrity;
+  }
+  state.flashRow = row;
+  render();
+  state.flashRow = null;
+  if (failure) {
+    const failedRow = items[saved].row, fileRow = original.source_rows?.[failedRow - 2] ?? failedRow;
+    const text = errorText(failure, t("msg.fixFailed"));
+    const message = (batch ? t("fix.rowFailed", { n: fmt(fileRow), text }) : text) +
+      (saved ? " " + t("fix.partial", { n: fmt(saved) }) : "");
+    const target = $("#remediation-form");
+    if (target && !blocked) {
+      restoreInputs(kept);
+      formError(target, message);
+    } else notify(message, true);
+    return;
+  }
+  document.querySelector("tr.flash")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
+  $("#fix-next, #fix-save")?.focus({ preventScroll: true });
+  notify(t(refreshFailed ? "fix.savedRefreshFailed" : "fix.savedToast", { n: fmt(saved) }), refreshFailed);
 }
 
 // Browser "required" bubbles follow the OS language; the interface language is used instead.
@@ -2075,11 +2635,9 @@ document.addEventListener("click", async event => {
   if (event.target.closest("#notice-close")) { dismissNotice(); return; }
   if (event.target.closest(".skip-link")) { $("#page-title").focus(); return; }
   const lang = event.target.closest("[data-lang]");
-  if (lang) { const kept = keepInputs(); await savePreferences({ language: lang.dataset.lang }); restoreInputs(kept); return; }
+  if (lang) { await savePreferences({ language: lang.dataset.lang }); return; }
   const nav = event.target.closest("[data-nav]");
-  if (nav) { setPage(nav.dataset.nav); return; }
-  const open = event.target.closest("[data-open]");
-  if (open) { clearNotice(); await openDetails(open.dataset.open); return; }
+  if (nav) { if (mayLeaveFile()) setPage(nav.dataset.nav); return; }
   const paginate = event.target.closest("[data-record]");
   if (paginate) { state.recordPage += paginate.dataset.record === "next" ? 1 : -1; render(); return; }
   const removed = event.target.closest("[data-limit-remove]");
@@ -2092,7 +2650,13 @@ document.addEventListener("click", async event => {
   const fix = event.target.closest("[data-fix]");
   if (fix) {
     // The row number opens the correction of that row (a fixed row opens again); focus goes into its panel.
-    state.fixRow = Number(fix.dataset.fix); fixState.pending.delete(state.fixRow); render();
+    const row = Number(fix.dataset.fix), change = fixState.pending.get(row);
+    if (change?.action === "replace") {
+      // Reopen the proposed digits, including an accepted conversion, not the old source cell.
+      fixState.draft.set(row, change.value);
+      fixState.manual.add(row);
+    }
+    state.fixRow = row; fixState.pending.delete(row); render();
     $("#remediation-panel")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
     const control = document.querySelector('[data-fix-focus="' + state.fixRow + '"]');
     control?.focus({ preventScroll: true }); control?.select?.();
@@ -2100,8 +2664,21 @@ document.addEventListener("click", async event => {
   }
   if (event.target.closest("#intake-cancel")) { setPage("imports"); return; }
   const action = event.target.closest("[data-action]")?.dataset.action;
+  if (action === "retry-home" && !state.scopeLoading) {
+    clearNotice();
+    const sequence = reloadSequence + 1;
+    try { await reload(); }
+    catch (error) {
+      if (sequence === reloadSequence) { render(); notify(errorText(error, t("home.incomplete.title")), true); }
+    }
+    return;
+  }
   if (action === "coverage") { await checkCoverage(); return; }
-  if (action === "cancel-fix") { const row = state.fixRow; state.fixRow = null; fixState.draft.delete(row); fixState.errors.delete(row); render(); return; }
+  if (action === "cancel-fix") {
+    const row = state.fixRow; state.fixRow = null;
+    fixState.draft.delete(row); fixState.errors.delete(row); fixState.typed.delete(row); fixState.manual.delete(row);
+    render(); return;
+  }
   if (action === "import" || event.target.closest("#import-button")) { await importFile(); return; }
   if (event.target.closest("#backup-button")) {
     await run(() => api.backup(), "msg.backupSaved");
@@ -2112,8 +2689,27 @@ document.addEventListener("click", async event => {
     return;
   }
   const pek = event.target.closest("[data-pek]");
-  if (pek && state.detail) {
-    await run(() => api.exportPek(state.detail.id, pek.dataset.pek), "msg.pekSaved");
+  if (pek && state.detail && !fileChangesBlocked(state.detail) && !stagedCorrections(state.detail)) {
+    const detail = state.detail;
+    const request = { format: pek.dataset.pek, expectedHead: detail.remediation_head, sourceSha256: detail.dataset.sha256 };
+    await run(async () => {
+      try { return await api.exportPek(detail.id, request); }
+      catch (error) {
+        if (ipcMessage(error) === "intake.reviewChanged" && state.view === "details" && state.detail === detail) {
+          // Superseded between opening the file and asking for a PEK. A
+          // successful old seal must not survive a known revision change.
+          detail.integrity = { status: "unavailable", changed: true };
+          const listed = state.imports.find(item => item.id === detail.id);
+          if (listed) listed.integrity = detail.integrity;
+          state.seal = null;
+          state.homePending = false;
+          state.home = null;
+          const kept = keepInputs();
+          render(); restoreInputs(kept);
+        }
+        throw error;
+      }
+    }, "msg.pekSaved");
     return;
   }
   if (event.target.closest("#verify-button")) await verifyIntegrity();
@@ -2122,33 +2718,31 @@ document.addEventListener("submit", async event => {
   if (event.target.id === "intake-form") {
     event.preventDefault();
     const form = event.target, r = state.intake;
-    if (!r || form.dataset.pending) return;
-    const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence;
+    // Enter in a code field can submit the form before the review step.
+    if (!r || form !== $("#intake-form") || !form.querySelector('button[type="submit"]:enabled') ||
+        r.previewPending || r.saving || !r.preview || r.preview.error) return;
+    const sequence = reloadSequence;
     const sameContext = contextGuard();
     const current = () => sameContext() && sequence === reloadSequence;
     clearFormError(form);
     if (r.naiveTimes && r.mapping.utc_offset_minutes === null) { formError(form, t("intake.chooseZone"), $("#map-zone")); return; }
-    form.dataset.pending = "true";
-    for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = true;
+    r.saving = true;
+    guardIntakeActions();
     try {
       const imported = await withImportProgress(() => api.commitImport(r.token, r.mapping));
       if (!current()) return;
-      state.intake = null;
-      await reload();
-      if (facility !== state.facilityId || navigation !== navigationSequence || reloadSequence !== sequence + 1) return;
-      notify(t("msg.imported")); await openDetails(imported.id);
+      await showSavedImport(imported.id);
     } catch (error) { if (sameContext() && !showUploadLimit(error, r.filename)) { if (form.isConnected) formError(form, errorText(error, t("msg.openFailed"))); else notify(errorText(error, t("msg.openFailed")), true); } }
-    finally { delete form.dataset.pending; for (const button of form.querySelectorAll('button[type="submit"]')) button.disabled = false; }
+    finally { r.saving = false; if (state.intake === r) guardIntakeActions(); }
   } else if (event.target.id === "source-form") {
     event.preventDefault();
-    const result = await run(() => api.createEmissionSource({ facility_id: state.facilityId, code: $("#source-code").value,
-      name: $("#source-name").value }), "accounting.saved", event.target);
-    if (result) { state.sourceId = result.id; render(); }
+    await run(() => api.createEmissionSource({ facility_id: state.facilityId, code: $("#source-code").value,
+      name: $("#source-name").value }), "accounting.saved", event.target, result => ({ sourceId: result.id }));
   } else if (event.target.id === "period-form") {
     event.preventDefault();
-    const result = await run(() => api.createReportingPeriod({ facility_id: state.facilityId, name: $("#period-name").value,
-      start: $("#period-start").value, end: $("#period-end").value, time_zone: $("#period-zone").value }), "accounting.saved", event.target);
-    if (result) { state.periodId = result.id; render(); }
+    await run(() => api.createReportingPeriod({ facility_id: state.facilityId, name: $("#period-name").value,
+      start: $("#period-start").value, end: $("#period-end").value, time_zone: $("#period-zone").value }),
+      "accounting.saved", event.target, result => ({ periodId: result.id }));
   } else if (event.target.id === "measurement-form") {
     event.preventDefault();
     const fileRow = Number($("#measurement-row").value);
@@ -2168,10 +2762,7 @@ document.addEventListener("submit", async event => {
   } else if (event.target.id === "remediation-form") {
     event.preventDefault();
     const form = event.target;
-    if (form.dataset.pending || !state.detail) return;
-    const facility = state.facilityId, sequence = reloadSequence, navigation = navigationSequence, id = state.detail.id, request = detailRequest;
-    const sameContext = contextGuard();
-    const current = () => sameContext() && sequence === reloadSequence && request === detailRequest && id === state.detail?.id;
+    if (state.scopeLoading || !state.detail || fileChangesBlocked(state.detail)) return;
     clearFormError(form);
     // The row field sits in the table, outside the dialog form: its old error relation is cleared here.
     const valueField = $("#fix-value");
@@ -2185,45 +2776,7 @@ document.addEventListener("submit", async event => {
     if (!batch && action === "replace" && !$("#fix-value")?.value.trim()) { formError(form, t("msg.valueRequired"), $("#fix-value")); return; }
     if (!reason) { formError(form, t("msg.reasonRequired"), $("#fix-reason")); return; }
     const items = batch || [{ row: state.fixRow, action, value: action === "confirm" ? "" : $("#fix-value").value }];
-    const submit = form.querySelector('button[type="submit"]'), label = submit?.textContent;
-    form.dataset.pending = "true";
-    for (const button of form.querySelectorAll("button")) button.disabled = true;
-    if (submit) submit.textContent = t("fix.saving");
-    const fileRow = row => state.detail.source_rows?.[row - 2] ?? row;
-    let updated = null, failed = null;
-    try {
-      // The existing call for each corrected row in turn, with the same arguments as before (18.8).
-      for (const item of items) {
-        failed = item.row;
-        updated = state.detail.demo ? window.izdarHomeDemo.remediate(updated || state.detail, item.row, item.action, item.action === "confirm" ? "" : item.value, reason) :
-          await api.remediateRow(state.detail.id, item.row, item.action, item.action === "confirm" ? "" : item.value, reason);
-        if (!current()) return;
-        fixState.pending.delete(item.row);
-      }
-      const row = items.length === 1 ? items[0].row : null;
-      state.detail = updated; state.fixRow = null; state.flashRow = row; fixState.dialog = false; fixState.saved = items.length;
-      // Return to the corrected row: its page, scrolled into view and highlighted.
-      if (row !== null) { const index = fixView(updated).list.findIndex(item => item.rec.row === row); if (index >= 0) state.recordPage = Math.floor(index / FIX_PAGE); }
-      if (!updated.demo) {
-        await reload();
-        if (facility !== state.facilityId || navigation !== navigationSequence || request !== detailRequest || reloadSequence !== sequence + 1) return;
-      }
-      state.view = "details"; state.detail = updated; render();
-      document.querySelector("tr.flash")?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
-      $("#fix-next")?.focus({ preventScroll: true });
-      state.flashRow = null;
-      notify(t("fix.savedToast", { n: fmt(items.length) }));
-    } catch (error) {
-      if (sameContext() && request === detailRequest) {
-        // Rows saved before the failure stay saved; the rest stay corrected on the screen.
-        const saved = batch ? items.length - fixState.pending.size : 0;
-        if (updated && batch) { state.detail = updated; render(); }
-        const message = (batch ? t("fix.rowFailed", { n: fmt(fileRow(failed)), text: errorText(error, t("msg.fixFailed")) }) : errorText(error, t("msg.fixFailed"))) + (batch && saved > 0 ? " " + t("fix.partial", { n: fmt(saved) }) : "");
-        const target = $("#remediation-form");
-        if (target) formError(target, message); else notify(message, true);
-      }
-    }
-    finally { delete form.dataset.pending; for (const button of form.querySelectorAll("button")) button.disabled = false; if (submit) submit.textContent = label; }
+    await saveCorrections(items, reason, Boolean(batch), form);
   } else if (event.target.id === "limit-form") {
     event.preventDefault();
     if (!state.facilityId) return;
@@ -2238,25 +2791,30 @@ document.addEventListener("submit", async event => {
   } else if (event.target.id === "org-form") {
     event.preventDefault();
     const name = $("#org-name").value;
-    const added = await run(() => api.createOrganization(name), "msg.orgAdded", event.target);
-    if (added) { state.orgId = added.id; state.facilityId = ""; await reload(); }
+    await run(() => api.createOrganization(name), "msg.orgAdded", event.target,
+      added => ({ orgId: added.id, facilityId: "" }));
   } else if (event.target.id === "facility-form") {
     event.preventDefault();
-    const added = await run(() => api.createFacility(state.orgId, $("#facility-code").value, $("#facility-name").value), "msg.facilityAdded", event.target);
-    if (added) { state.facilityId = added.id; await reload(); }
+    await run(() => api.createFacility(state.orgId, $("#facility-code").value, $("#facility-name").value),
+      "msg.facilityAdded", event.target, added => ({ facilityId: added.id }));
   }
 });
 document.addEventListener("change", async event => {
   const r = state.intake, target = event.target;
   if (r && target.id === "map-sheet") {
     const version = ++intakePreviewVersion;
-    $("#intake-form")?.setAttribute("data-preview-busy", "true");
+    r.previewPending = true;
+    r.pendingSheet = Number(target.value);
+    guardIntakeActions();
     try {
-      const review = await api.reviewSheet(r.token, Number(target.value));
+      const review = await api.reviewSheet(r.token, r.pendingSheet);
       if (state.intake === r && version === intakePreviewVersion) { state.intake = review; render(); }
     } catch (error) {
-      $("#intake-form")?.removeAttribute("data-preview-busy");
-      if (state.intake === r && version === intakePreviewVersion) notify(errorText(error, t("msg.openFailed")), true);
+      if (state.intake !== r || version !== intakePreviewVersion) return;
+      // Restore the actual sheet and recheck any edits superseded by the failed request.
+      delete r.pendingSheet;
+      notify(errorText(error, t("msg.openFailed")), true);
+      await refreshIntakePreview();
     }
     return;
   }
@@ -2269,6 +2827,7 @@ document.addEventListener("change", async event => {
     const key = target.dataset.sourceChoice, map = r.mapping.source_map = { ...(r.mapping.source_map || {}) };
     const choice = sourceChoices(r).find(c => c.key === key);
     r.customSources ??= new Set();
+    r.invalidSources?.delete(key);
     if (target.value === "same" && choice) { map[key] = choice.code; r.customSources.delete(key); }
     else if (target.value === "custom") { delete map[key]; r.customSources.add(key); }
     else { delete map[key]; r.customSources.delete(key); }
@@ -2276,7 +2835,16 @@ document.addEventListener("change", async event => {
   }
   if (r && target.dataset.sourceCode !== undefined) {
     const key = target.dataset.sourceCode, code = target.value.trim();
-    if (!SOURCE_CODE.test(code)) { target.setAttribute("aria-invalid", "true"); notify(t("intake.sourceCodeRule"), true); return; }
+    if (!SOURCE_CODE.test(code)) {
+      r.invalidSources ??= new Map();
+      r.invalidSources.set(key, target.value);
+      target.setAttribute("aria-invalid", "true");
+      guardIntakeActions();
+      notify(t("intake.sourceCodeRule"), true);
+      return;
+    }
+    r.invalidSources?.delete(key);
+    target.removeAttribute("aria-invalid");
     r.mapping.source_map = { ...(r.mapping.source_map || {}), [key]: code };
     await refreshIntakePreview(); return;
   }
@@ -2302,14 +2870,20 @@ document.addEventListener("change", async event => {
   }
   if (r && target.id === "map-zone") { r.mapping.utc_offset_minutes = target.value === "" ? null : Number(target.value); await refreshIntakePreview(); return; }
 
-  if (["accounting-source", "accounting-period", "accounting-indicator"].includes(event.target.id)) {
-    const key = { "accounting-source": "sourceId", "accounting-period": "periodId", "accounting-indicator": "coverageIndicator" }[event.target.id];
-    state[key] = event.target.value; state.coverage = null;
-    if (key === "coverageIndicator") state.coverageChosen = true;
-    render(); return;
+  if (["accounting-source", "accounting-indicator"].includes(event.target.id)) {
+    const key = event.target.id === "accounting-source" ? "sourceId" : "coverageIndicator";
+    state[key] = event.target.value; state.coverage = null; state.coverageRequest = null;
+    if (key === "coverageIndicator") { state.coverageChosen = true; refreshCoverage(); }
+    else {
+      const restoreSetup = keepSetupSiblings();
+      state.coreResult = null;
+      render();
+      restoreSetup();
+    }
+    return;
   }
   if (event.target.id === "measurement-type") {
-    for (const id of ["measurement-start", "measurement-end"]) $("#" + id).disabled = event.target.value !== "interval_mass";
+    syncMeasurementInterval();
     return;
   }
   if (event.target.id !== "fix-action") return;
@@ -2319,10 +2893,12 @@ document.addEventListener("change", async event => {
   if (confirm) value.value = "";
 });
 $("#org-picker").addEventListener("change", async event => {
+  if (!mayLeaveFile()) { event.target.value = state.orgId; return; }
   state.orgId = event.target.value; state.facilityId = "";
   await changeSiteScope();
 });
 $("#facility-picker").addEventListener("change", async event => {
+  if (!mayLeaveFile()) { event.target.value = state.facilityId; return; }
   state.facilityId = event.target.value;
   await changeSiteScope();
 });
@@ -2355,12 +2931,35 @@ const coreField = (name,control) => '<label class="input-field">'+html(coreLabel
 const coreInput = (id,value="",optional=false,placeholder="") => '<input class="form-input" id="'+id+'" maxlength="1000" value="'+html(value)+'"'+(placeholder?' placeholder="'+html(placeholder)+'"':'')+(optional?'':' required')+'>';
 // Dates are typed with their offset; the example replaces a line of format notation under every field.
 const TIME_EXAMPLE = "2026-10-01T00:00+05:00";
-function coreSelect(id,items,selected="",blank=false,multiple=false) {
-  return '<select class="form-input" id="'+id+'"'+(multiple?' multiple':'')+'>'+(blank?'<option value="">—</option>':'')+items.map(x=>{
-    const [value,label]=Array.isArray(x)?x:[x,x];return '<option value="'+html(value)+'"'+(value===selected?' selected':'')+'>'+html(label)+'</option>';
-  }).join('')+'</select>';
+function coreSelect(id, items, selected = "", blank = false, multiple = false) {
+  // Existing limits and rates pin specific revisions. When an old pin is
+  // absent from today's choices, HTML otherwise picks the first (possibly
+  // unrelated) substance or permit. Require a deliberate replacement.
+  const pinned = ["core-f-catalog_revision_id", "core-f-permit_revision_id", "finance-catalog"].includes(id);
+  const missing = pinned && selected && !items.some(item => item[0] === selected);
+  const old = missing && state.coreRevisions.find(revision => revision.id === selected);
+  const prompt = missing
+    ? '<option value="" disabled selected>' + html((old ? revisionLabel(old) + " · " : "") + coreLabel("supersededRevision")) + '</option>'
+    : blank ? '<option value="">—</option>' : "";
+  const options = items.map(item => {
+    const [value, label] = Array.isArray(item) ? item : [item, item];
+    return '<option value="' + html(value) + '"' + (value === selected ? " selected" : "") + '>' + html(label) + '</option>';
+  });
+  return '<select class="form-input" id="' + id + '"' + (multiple ? " multiple" : "") +
+    (missing ? " required" : "") + ">" + prompt + options.join("") + "</select>";
 }
-function currentRevisions() { const replaced=new Set(state.coreRevisions.map(r=>r.supersedes_id)); return state.coreRevisions.filter(r=>!replaced.has(r.id)); }
+// A historical calculation can point to a superseded revision. The selector
+// for a new calculation must stay on the current version of that substance,
+// not whichever live catalog sorts first.
+function selectedCatalogId(revisions, requestedId) {
+  const previous = revisions.find(r => r.id === requestedId && r.kind === "catalog");
+  const current = currentRevisions(revisions).filter(r => r.kind === "catalog");
+  return (current.find(r => r.code === previous?.code) || current[0])?.id || "";
+}
+function currentRevisions(revisions = state.coreRevisions) {
+  const replaced = new Set(revisions.map(r => r.supersedes_id));
+  return revisions.filter(r => !replaced.has(r.id));
+}
 function coreRefs(type) {
   if(type==='sources')return state.sources.map(r=>[r.id,r.code+' · '+r.name]);
   if(type==='periods')return state.periods.map(r=>[r.id,r.name]);
@@ -2368,6 +2967,23 @@ function coreRefs(type) {
   return (type==='targets'?state.coreRevisions:currentRevisions()).filter(r=>type==='targets'?r.kind!=='review':r.kind===type).map(r=>[r.id,revisionLabel(r)]);
 }
 function coreScope() { return {source_id:state.sourceId,period_id:state.periodId,catalog_revision_id:state.coreCatalogId}; }
+// The source can also change in Setup or while following an evidence link.
+// A calculation remains in history, but cannot stand in for another selection.
+function selectedCoreRun({ history = false } = {}) {
+  const run = state.coreResult;
+  if (!run || run.facility_id !== state.facilityId || run.source_id !== state.sourceId ||
+      run.period_id !== state.periodId) return null;
+  if (run.catalog_revision_id === state.coreCatalogId) return run;
+  // A replay is still readable under the same substance, with its own
+  // version marked. Never use that older result as a current home summary.
+  const code = history && catalogCode(run.catalog_revision_id);
+  return code && code === catalogCode(state.coreCatalogId) ? run : null;
+}
+function selectStoredScope(snapshot) {
+  state.sourceId = snapshot.source_id;
+  state.coreCatalogId = selectedCatalogId(state.coreRevisions, snapshot.catalog_revision_id);
+  state.coreResult = null;
+}
 function coreParts() {
   const kind=state.coreKind,edit=state.coreRevisions.find(r=>r.id===state.coreEdit),p=edit?.payload||{};
   const fields=Object.entries(CORE_FORMS[kind]).map(([name,type])=>{
@@ -2379,7 +2995,7 @@ function coreParts() {
   }).join('');
   const kinds='<select class="form-input" id="core-kind">'+SETUP_KINDS.map((list,i)=>list.length?'<optgroup label="'+html(t('wizard.step',{n:i+1,total:4})+'. '+t(SETUP_TITLES[i]))+'">'+list.map(k=>'<option value="'+k+'"'+(k===kind?' selected':'')+'>'+html(coreLabel(k))+'</option>').join('')+'</optgroup>':'').join('')+'</select>';
   const configuration='<section class="panel" id="core-configuration"><h2>'+html(coreLabel('configuration'))+'</h2>'+coreField('kind',kinds)+
-    '<form id="core-revision-form" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
+    '<form id="core-revision-form" data-draft-key="'+html(kind+":"+state.coreEdit)+'" class="inline-form">'+coreField('code',coreInput('core-code',edit?.code||'', ['source','period','review'].includes(kind)))+fields+
     (kind==='catalog'?'':coreField('evidenceReference',coreInput('core-evidence-reference',p.evidence?.reference||''))+coreField('evidenceHash',coreInput('core-evidence-hash',p.evidence?.sha256||'')))+
     (edit?'<p>'+html(coreLabel('appendRevision')+' '+edit.code+' v'+edit.version)+'</p>':'')+'<button class="btn secondary" type="submit">'+html(coreLabel('save'))+'</button></form></section>';
   const context='<section class="panel"><div class="inline-form">'+coreField('source_id',coreSelect('core-source',coreRefs('sources'),state.sourceId))+
@@ -2398,11 +3014,13 @@ function coreParts() {
     '<button type="submit" class="btn secondary">'+html(coreLabel('save'))+'</button></form></section>':'';
   const revisions=state.coreRevisions.length?'<section class="panel"><details><summary>' + icon("chevron-down", 16)+html(coreLabel('revisions')+' · '+fmt(state.coreRevisions.length))+'</summary>'+(state.coreRevisions.length>100?'<p class="muted">'+html(coreLabel('limited'))+'</p>':'')+'<ul>'+state.coreRevisions.slice(-100).reverse().map(r=>
     '<li>'+html(revisionLabel(r))+' · '+html(date(r.created_at))+' <button type="button" class="link" data-core-edit="'+html(r.id)+'">'+html(coreLabel('revise'))+'</button></li>').join('')+'</ul></details></section>':'';
-  const run=state.coreResult, result=run?.result;
+  const run = selectedCoreRun({ history: true }), result = run?.result;
+  const version = run && run.catalog_revision_id !== state.coreCatalogId
+    ? " · v" + result.input_manifest.catalog.version : "";
   // The result names its source and substance; a missing total carries no unit.
   const limitName=id=>{const l=state.coreRevisions.find(r=>r.id===id);return l?l.code+' v'+l.version+' · '+formatDecimal(l.payload.value)+' '+unitLabel(l.payload.unit):id;};
   const none=key=>'<p class="muted">'+html(coreLabel(key))+'</p>';
-  const output=result?'<section class="panel'+revealOnce("core",run.output_sha256)+'" id="core-result" aria-live="polite"><div><h2>'+html(runLabel(run)+' — '+coreLabel(result.status))+'</h2><p class="muted">'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p></div>'+
+  const output=result?'<section class="panel'+revealOnce("core",run.output_sha256)+'" id="core-result" aria-live="polite"><div><h2>'+html(runLabel(run)+version+' — '+coreLabel(result.status))+'</h2><p class="muted">'+html(coreLabel('asOf')+' '+date(run.created_at))+'</p></div>'+
     '<dl class="facts"><div><dt>'+html(coreLabel('mass'))+'</dt><dd>'+(result.accounted_mass_kg?quantity(result.accounted_mass_kg,'kg'):html(coreLabel('unavailable')))+'</dd></div>'+
     '<div><dt>'+html(coreLabel('missing'))+'</dt><dd>'+fmt(result.coverage.missing_ms/3600000)+'</dd></div></dl><ul>'+result.findings.slice(0,100).map(f=>'<li>'+html(coreLabel(f.code))+'</li>').join('')+'</ul>'+
     '<h3>'+html(coreLabel('gaps'))+'</h3>'+(result.coverage.gaps.length?'<ul>'+result.coverage.gaps.slice(0,100).map(g=>'<li>'+time(g.start_utc)+' — '+time(g.end_utc)+'</li>').join('')+'</ul>':none('noGaps'))+
@@ -2424,11 +3042,13 @@ function coreLimitTable(result){
   const rows=result.limit_status.map(l=>{
     const limit=state.coreRevisions.find(r=>r.id===l.revision_id),p=limit?.payload;
     const name=limit?limit.code+' v'+limit.version:l.revision_id,allowed=p?formatDecimal(p.value)+' '+unitLabel(p.unit):'—';
-    const emitted=l.compared_value?ratio(l.compared_value):NaN,cap=p&&p.basis==='period_mass'&&MASS_TO_KG[p.unit]?Number(p.value)*MASS_TO_KG[p.unit]:NaN;
+    const emitted=l.compared_value?ratio(l.compared_value):NaN,cap=limitMassKg(p);
     let status=statusPill('neutral','info',coreLabel(l.status));
     if(Number.isFinite(emitted)&&cap>0){
-      const share=emitted/cap,percent=fmt(Math.round(share*100))+'%';
-      status=(share>1?statusPill('danger','triangle-alert',t('status.overLimit')):share>=NEAR_LIMIT?statusPill('warn','triangle-alert',t('status.nearLimit')):statusPill('ok','circle-check',t('status.ok')))+' <b class="pct">'+percent+'</b><small>'+html(coreLabel(l.status))+'</small>';
+      const { tone, percent } = limitUsage({ emitted, limit: cap, status: l.status });
+      const label = tone === "danger" ? "status.overLimit" : tone === "warn" ? "status.nearLimit" : "status.ok";
+      status = statusPill(tone, tone === "ok" ? "circle-check" : "triangle-alert", t(label)) +
+        ' <b class="pct">' + html(percent) + '%</b><small>' + html(coreLabel(l.status)) + '</small>';
     }
     return '<tr><td>'+html(substance)+'<small>'+html(name)+'</small></td><td class="num">'+(l.compared_value&&p?.basis==='period_mass'?quantity(l.compared_value,'kg'):'—')+'</td><td class="num">'+html(allowed)+'</td><td>'+status+'</td></tr>';
   }).join('');
@@ -2438,31 +3058,92 @@ function coreView() {
   if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
   return coreParts().view;
 }
-// `quiet`: opening a saved item from history writes nothing, so no "saved" notice.
-// `formId`: a failure is shown next to that form's button and the typed values are kept.
-async function coreAction(action, quiet = false, formId = null) {
-  const sameContext = contextGuard();
-  if(state.coreBusy || state.scopeLoading)return;
-  const facility=state.facilityId,source=state.sourceId,period=state.periodId,kept=keepInputs();let failure=null;state.coreBusy=true;
+// The IPC receipt and the following read are separate operations. A failed
+// refresh must not suggest repeating a committed write, restore the submitted
+// form, or let an older read overwrite a newer selection. History opens and
+// verification are read-only; canceling an export returns null.
+async function periodAction(kind, action, readOnly, formId, consume) {
+  const busy = kind + "Busy";
+  if (state[busy] || state.scopeLoading || state.gatewayBusy || setupPending()) return;
+  const sameContext = contextGuard(), kept = keepInputs();
+  const restoreSiblings = state.view === "accounting" ? keepSetupSiblings(formId) : null;
+  let sequence = reloadSequence, confirmed = false, failure = null, keepDraft = false;
+  const current = () => sameContext() && sequence === reloadSequence;
+  state[busy] = true;
   setContentBusy(true);
-  for(const el of $("#content").querySelectorAll("button,input,select"))el.disabled=true;
-  try {const result=await action();if(!sameContext())return;await reload();if(result?.result && sameContext() && facility===state.facilityId && source===state.sourceId && period===state.periodId)state.coreResult=result;if(result?.source_state && sameContext() && facility===state.facilityId && period===state.periodId)state.corePeriodState=result;if(sameContext()&&(!quiet||result?.source_state))notify(coreLabel(result?.source_state||'saved'));}
-  catch(error){failure=errorText(error,coreLabel('calculationFailed'));}
-  finally{state.coreBusy=false;render();if(failure&&sameContext())showFailure(failure,formId,kept);}
+  for (const el of $("#content").querySelectorAll("button,input,select")) el.disabled = true;
+  try {
+    const result = await action();
+    if (!current()) return;
+    // Saving a file exports an immutable version, not the operator's
+    // edits to the next one. All four file pickers return either null
+    // or a digest receipt. Neither changes the period's stored records.
+    keepDraft = result === null || (result?.success === true && typeof result.sha256 === "string");
+    if (result === null) return;
+    confirmed = !readOnly;
+    if (!keepDraft) {
+      sequence++;
+      await reload();
+    }
+    if (current()) await consume(result, current, keepDraft);
+  } catch (error) {
+    const key = kind === "forecast" || kind === "approval" ? "failed" : "calculationFailed";
+    failure = confirmed ? t("msg.savedRefreshFailed") : errorText(error, t(kind + "." + key));
+  } finally {
+    state[busy] = false;
+    render();
+    if (current()) {
+      if (keepDraft) restoreInputs(kept);
+      else restoreSiblings?.();
+    }
+    if (failure && current()) {
+      if (confirmed) notify(failure, true);
+      else showFailure(failure, formId, kept);
+    }
+  }
+}
+
+function coreAction(action, readOnly = false, formId = null) {
+  const source = state.sourceId;
+  return periodAction("core", action, readOnly, formId, result => {
+    if (result?.result && source === state.sourceId) state.coreResult = result;
+    if (result?.source_state) state.corePeriodState = result;
+    if (!readOnly || result?.source_state) notify(coreLabel(result?.source_state || "saved"));
+  });
 }
 document.addEventListener('change',async event=>{
   const id=event.target.id;
-  if(id==='core-kind'){state.coreKind=event.target.value;state.coreEdit='';render();}
+  if(id==='core-kind'){
+    const kept = keepInputs();
+    state.coreKind = event.target.value;
+    state.coreEdit = "";
+    render(); restoreInputs(kept);
+  }
   if(id==='core-fact-type'&&event.target.value==='interval_concentration')$('#core-flow')?.setAttribute('open','');
-  if(['core-source','core-period','core-catalog'].includes(id)){
-    state[{'core-source':'sourceId','core-period':'periodId','core-catalog':'coreCatalogId'}[id]]=event.target.value;state.coreResult=null;await reload();
+  if(['core-source','core-catalog'].includes(id)){
+    state[id==='core-source'?'sourceId':'coreCatalogId']=event.target.value;state.coreResult=null;await reload();
   }
 });
 document.addEventListener('click',async event=>{
-  const edit=event.target.closest('[data-core-edit]');if(edit){const r=state.coreRevisions.find(x=>x.id===edit.dataset.coreEdit);state.coreKind=r.kind;state.coreEdit=r.id;render();document.getElementById('core-revision-form').scrollIntoView();}
+  const edit = event.target.closest("[data-core-edit]");
+  if (edit) {
+    const current = state.coreRevisions.find(r => r.id === edit.dataset.coreEdit);
+    if (!current) return;
+    const kept = keepInputs();
+    state.coreKind = current.kind;
+    state.coreEdit = current.id;
+    render(); restoreInputs(kept);
+    document.getElementById("core-revision-form").scrollIntoView();
+  }
   const run=event.target.closest('[data-core-run]');
-  if(run){const saved=state.coreRuns.find(r=>r.id===run.dataset.coreRun);if(saved){state.sourceId=saved.source_id;state.coreCatalogId=saved.catalog_revision_id;}await coreAction(()=>api.getCoreRun(run.dataset.coreRun),true);document.getElementById('core-result')?.scrollIntoView({block:'start'});}
-  if(event.target.closest('#core-verify-closure'))await coreAction(async()=>{return api.verifyCoreClosure(state.periodId);});
+  if (run) {
+    const saved = state.coreRuns.find(r => r.id === run.dataset.coreRun);
+    if (!saved) return;
+    selectStoredScope(saved);
+    await coreAction(() => api.getCoreRun(saved.id), true);
+    document.getElementById("core-result")?.scrollIntoView({ block: "start" });
+  }
+  if(event.target.closest('#core-verify-closure'))await coreAction(() => api.verifyCoreClosure(state.periodId), true);
   if(event.target.closest('#core-calculate'))await coreAction(()=>api.calculateCore(coreScope()));
 });
 document.addEventListener('submit',async event=>{
@@ -2852,48 +3533,21 @@ function financeView() {
     history
   );
 }
-async function financeAction(action, quiet = false, formId = null) {
-  const sameContext = contextGuard();
-  if (state.financeBusy || state.scopeLoading) return;
-  const site = state.facilityId,
-    period = state.periodId,
-    previous = state.financeDraft,
-    kept = keepInputs();
-  let failure = null;
-  state.financeBusy = true;
-  render();
-  try {
-    const result = await action();
-    if (result === null || !sameContext()) return;
-    await reload();
-    const restored = result?.manifest?.result
-      ? result
-      : previous
-        ? await api.getFinanceScenario(previous.manifest.id)
-        : null;
-    if (sameContext() && site === state.facilityId && period === state.periodId) {
-      state.financeDraft = restored;
-      state.financeEdit = "";
-    }
-    if (sameContext() && !quiet) notify(financeLabel("saved"));
-  } catch (error) {
-    failure = errorText(error, financeLabel("calculationFailed"));
-  } finally {
-    state.financeBusy = false;
-    render();
-    if (failure && sameContext()) showFailure(failure, formId, kept);
-  }
+function financeAction(action, readOnly = false, formId = null) {
+  const previous = state.financeDraft;
+  return periodAction("finance", action, readOnly, formId, async (result, current, exported) => {
+    const draft = result?.manifest?.result ? result : previous ? await api.getFinanceScenario(previous.manifest.id) : null;
+    if (!current()) return;
+    state.financeDraft = draft;
+    if (!exported) state.financeEdit = "";
+    if (!readOnly) notify(financeLabel("saved"));
+  });
 }
 document.addEventListener("change", async (event) => {
   if (event.target.id === "finance-basis") {
     const mrp = $("#finance-mrp");
     mrp.disabled = event.target.value !== "MRP_per_t";
     mrp.required = !mrp.disabled;
-  }
-  if (event.target.id === "finance-period") {
-    state.periodId = event.target.value;
-    state.financeDraft = null;
-    await reload();
   }
 });
 document.addEventListener("click", async (event) => {
@@ -2923,8 +3577,7 @@ document.addEventListener("click", async (event) => {
     const i = state.financeDraft.manifest.result.input_manifest.items.find(
       (i) => i.run.id === trace.dataset.financeRun,
     );
-    state.sourceId = i.run.source_id;
-    state.coreCatalogId = i.run.catalog_revision_id;
+    selectStoredScope(i.run);
     state.view = "core";
     await coreAction(() => api.getCoreRun(i.run.id), true);
   }
@@ -2985,6 +3638,14 @@ function reportIssueField(field,definition,result){
  const run=result.input_manifest.runs.find(item=>item.id===field)||state.coreRuns.find(item=>item.id===field);
  return run?runLabel(run):field;
 }
+function reportSourceLabel(draft) {
+  // If the run was already stale at save time, do not say that the
+  // operator's data changed after this version was saved.
+  if (draft.manifest.result.validation_issues.some(issue => issue.code === "stale_accounting_run")) {
+    return reportLabel("stale_accounting_run");
+  }
+  return reportLabel(draft.source_state || "unchanged");
+}
 function reportsView(){
  if(!state.facilityId)return empty(t('msg.addFacilityFirst'));
  const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),draft=state.reportDraft,m=draft?.manifest,r=m?.result;
@@ -3001,9 +3662,10 @@ function reportsView(){
  const chooseLatest=latest&&(!m||m.version<latest.version)?'<section class="panel"><p>'+html(reportLabel('chooseLatest'))+'</p><button type="button" class="link" data-report-open="'+html(latest.id)+'">v'+latest.version+'</button></section>':'';
  const canDraft=!chooseLatest&&Boolean(state.periodId);
  const details='<div class="inline-form">'+Object.keys(definition.manual_fields).map(field=>reportField(field,coreInput('report-manual-'+field,entries.find(e=>e.field===field)?.value||'',true))).join('')+'</div>'+
-  // Where the typed company details come from: optional, so kept folded.
-  '<details class="more"><summary>' + icon("chevron-down", 16)+html(reportLabel('manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason',entries[0]?.reason||'',true))+
-  reportField('evidenceReference',coreInput('report-manual-reference',entries[0]?.evidence.reference||'',true))+reportField('evidenceHash',coreInput('report-manual-hash',entries[0]?.evidence.sha256||'',true))+'</div></details>';
+  // Different fields can have different origins. Never prefill a
+  // successor's evidence from the first entry of the previous version.
+  '<details class="more"><summary>' + icon("chevron-down", 16)+html(reportLabel(entries.length?'revisionSource':'manualSource'))+'</summary><div class="inline-form">'+reportField('manualReason',coreInput('report-manual-reason','',true))+
+  reportField('evidenceReference',coreInput('report-manual-reference','',true))+reportField('evidenceHash',coreInput('report-manual-hash','',true))+'</div></details>';
  const include='<div class="inline-form">'+reportField('runs',runSelect)+reportField('reason',coreInput('report-reason'))+'</div>';
  const w=wizardState('report',[state.facilityId,state.reportType,state.periodId,m?.id||''].join('|'));
  const steps=[{title:t('wizard.report.form'),body:typeStep},{title:t('wizard.report.period'),body:periodStep},
@@ -3011,7 +3673,7 @@ function reportsView(){
  const finish=canDraft?'<button class="btn primary" type="submit">'+html(t('wizard.report.create'))+'</button>':'';
  const inputForm=(canDraft?'<form id="report-draft-form" class="panel report-wizard">':'<section class="panel report-wizard">')+'<h2>'+html(reportLabel(m?'appendRevision':'newDraft'))+'</h2>'+
   wizard('report',w,steps,{finish})+(canDraft?'</form>':'</section>');
- const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportLabel(draft.source_state||'unchanged'))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+statusPill(i.severity==='blocking'?'warn':'neutral',i.severity==='blocking'?'triangle-alert':'info',reportLabel(i.severity))+' '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>' + icon("chevron-down", 16)+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
+ const preview=r?'<section class="panel" id="report-preview" aria-live="polite"><h2>'+html(reportLabel(m.approval_state))+' · v'+html(m.version)+'</h2><p>'+html(reportSourceLabel(draft))+'</p><div class="table-wrap"><table><thead><tr><th>'+html(reportLabel('source'))+'</th><th>'+html(reportLabel('pollutant'))+'</th><th>'+html(unitLabel('kg'))+'</th><th>'+html(unitLabel('t'))+'</th><th>'+html(reportLabel('trace'))+'</th></tr></thead><tbody>'+r.lines.map(l=>'<tr><td>'+html(l.source_code)+'</td><td>'+html(l.pollutant_code)+'</td><td>'+quantity(l.value_kg)+'</td><td>'+quantity(l.value_t)+'</td><td><button type="button" class="link" data-report-run="'+html(l.run_id)+'">'+html(reportLabel('openCalculation'))+'</button></td></tr>').join('')+'</tbody></table></div><h3>'+html(reportLabel('totals'))+'</h3><ul>'+r.totals.map(total=>'<li>'+html(total.pollutant_code+': ')+quantity(total.value_kg,'kg')+'</li>').join('')+'</ul><ul>'+r.unavailable_fields.map(f=>'<li>'+html(reportFieldLabel(f.field_id)+': '+reportLabel(f.reason))+'</li>').join('')+'</ul><h3>'+html(reportLabel('validation'))+'</h3><ul>'+r.validation_issues.slice(0,100).map(i=>'<li>'+statusPill(i.severity==='blocking'?'warn':'neutral',i.severity==='blocking'?'triangle-alert':'info',reportLabel(i.severity))+' '+html(reportLabel(i.code)+(i.field?' · '+reportIssueField(i.field,definition,r):''))+'</li>').join('')+'</ul>'+(r.validation_issues.length>100?'<p class="muted">'+html(reportLabel('limited'))+'</p>':'')+'<details><summary>' + icon("chevron-down", 16)+html(reportLabel('sourceEvidence'))+'</summary><p>'+html(r.input_manifest.source_register.document)+'</p><ul>'+'<li>'+html(reportLabel('sourceBlocked_'+m.report_type))+'</li>'+'</ul><ul>'+r.input_manifest.source_register.official_urls.map(url=>'<li class="mono">'+html(url)+'</li>').join('')+'</ul></details>'+
   techDetails([[t('ui.checkCode'),draft.output_sha256],[t('ui.author'),m.actor+' · '+date(m.created_at)]])+downloadButtons('data-report-export')+(['DRAFT','READY_FOR_SPECIALIST_REVIEW'].includes(m.approval_state)&&(!latest||m.version===latest.version)?'<form id="report-review-form" class="inline-form"><h3 class="subhead">'+html(reportLabel('reviewSnapshot')+' v'+m.version)+'</h3>'+reportField('reason',coreInput('report-review-reason'))+reportField('evidenceReference',coreInput('report-review-reference'))+reportField('evidenceHash',coreInput('report-review-hash'))+'<button type="submit" class="btn secondary"'+(!r.technical_ready_for_specialist_review||draft.source_state&&draft.source_state!=='unchanged'?' disabled':'')+'>'+html(reportLabel(m.approval_state==='DRAFT'?'requestReview':'internalReview'))+'</button></form>':'')+'</section>':'';
  // Drafts of the chosen form and period, newest first: each with its status steps «Черновик → На проверке у коллеги → Согласовано в компании».
  const period=state.periods.find(p=>p.id===state.periodId)?.name||'';
@@ -3028,44 +3690,73 @@ function reportsView(){
 const REPORT_STAGE={DRAFT:0,READY_FOR_SPECIALIST_REVIEW:1,REVIEWED_INTERNALLY:2};
 const reportStatus=stage=>stage===2?statusPill('ok','badge-check',t('status.approved')):stage===1?statusPill('neutral','clock',t('status.review')):statusPill('neutral','file-pen',t('status.draft'));
 const reportStages=stage=>'<ol class="stages" aria-label="'+html(t('report.stages'))+'">'+['status.draft','status.review','status.approved'].map((key,i)=>'<li class="'+(i<stage?'done':i===stage?'current':'next')+'"'+(i===stage?' aria-current="step"':'')+'><span class="stage-dot" aria-hidden="true">'+(i<stage?icon('check',16):'')+'</span>'+html(t(key))+'</li>').join('')+'</ol>';
-async function reportAction(action, quiet = false, formId = null){
-  const sameContext = contextGuard();
- if(state.reportBusy || state.scopeLoading)return;
- const site=state.facilityId,period=state.periodId,type=state.reportType,previous=state.reportDraft,kept=keepInputs();let failure=null;state.reportBusy=true;setContentBusy(true);
- for(const el of $('#content').querySelectorAll('button,input,select'))el.disabled=true;
- try{
-  const result=await action();if(result===null||!sameContext())return;await reload();
-  if(sameContext()&&site===state.facilityId&&period===state.periodId&&type===state.reportType)state.reportDraft=result?.manifest?result:previous?{...previous,source_state:result?.source_state||previous.source_state}:null;
-  const stale=['changed_since_snapshot','requires_scope_review'].includes(result?.source_state);
-  if(sameContext()&&(stale||!quiet))notify(reportLabel(stale?result.source_state:'saved'));
- }catch(error){failure=errorText(error,reportLabel('calculationFailed'));}
- finally{state.reportBusy=false;render();if(failure&&sameContext())showFailure(failure,formId,kept);}
+function reportAction(action, readOnly = false, formId = null) {
+  const type = state.reportType, previous = state.reportDraft;
+  return periodAction("report", action, readOnly, formId, result => {
+    if (type !== state.reportType) return;
+    state.reportDraft = result?.manifest ? result
+      : previous ? { ...previous, source_state: result?.source_state || previous.source_state } : null;
+    const stale = ["changed_since_snapshot", "requires_scope_review"].includes(result?.source_state);
+    if (stale && state.reportDraft) {
+      const prefix = !readOnly && result?.manifest ? reportLabel("saved") + ". " : "";
+      notify(prefix + reportSourceLabel(state.reportDraft));
+    } else if (!readOnly) notify(reportLabel("saved"));
+  });
+}
+// A correction to one detail must not reattribute the other fields.
+// An evidence-only revision can still explicitly replace the shared
+// basis of all entries when their values and membership are unchanged.
+function manualReportEntries(definition, old) {
+  const read = field => $("#report-manual-" + field).value;
+  const values = Object.keys(definition.manual_fields).map(field => {
+    const value = read(field);
+    const prior = old.find(entry => entry.field === field && entry.value === value.trim());
+    return { field, value, prior };
+  }).filter(row => row.value.trim());
+  const reason = read("reason"), reference = read("reference"), sha256 = read("hash");
+  const provided = [reason, reference, sha256].some(value => value.trim());
+  const changed = values.some(row => !row.prior);
+  const replaceAll = !changed && provided && values.length > 0 && values.length === old.length;
+  if (changed || provided) {
+    const noTarget = !changed && !replaceAll;
+    let invalid;
+    if (noTarget || !reason.trim()) invalid = "reason";
+    else if (!reference.trim()) invalid = "reference";
+    else if (!/^[a-f0-9]{64}$/.test(sha256)) invalid = "hash";
+    if (invalid) {
+      // The submit button is on step 4, but the evidence is on step 3.
+      wizards.get("report").step = 3;
+      renderKeepingInputs();
+      formError($("#report-draft-form"), reportLabel(noTarget ? "noEvidenceTarget" : "evidenceRequired"),
+        $("#report-manual-" + invalid));
+      return null;
+    }
+  }
+  return values.map(({ field, value, prior }) => prior && !replaceAll
+    ? { field, value, reason: prior.reason, evidence: prior.evidence }
+    : { field, value, reason, evidence: { reference, sha256 } });
 }
 function reportInputFromSaved(m){return {facility_id:m.facility_id,period_id:m.period_id,report_type:m.report_type,run_ids:m.result.input_manifest.runs.map(r=>r.id),
  manual_entries:m.result.input_manifest.manual_entries.map(({field,value,reason,evidence})=>({field,value,reason,evidence})),supersedes_id:m.id};}
 document.addEventListener('change',async event=>{
  if(event.target.id==='report-type'){state.reportType=event.target.value;state.reportDraft=null;render();}
- if(event.target.id==='report-period'){state.periodId=event.target.value;state.reportDraft=null;await reload();}
 });
 document.addEventListener('click',async event=>{
  const open=event.target.closest('[data-report-open]');if(open)await reportAction(()=>api.getReportRevision(open.dataset.reportOpen),true);
  const exportButton=event.target.closest('[data-report-export]');if(exportButton&&state.reportDraft)await reportAction(()=>api.exportReportRevision(state.reportDraft.manifest.id,exportButton.dataset.reportExport));
  const trace=event.target.closest('[data-report-run]');
  if(trace&&state.reportDraft){
-  const run=state.reportDraft.manifest.result.input_manifest.runs.find(r=>r.id===trace.dataset.reportRun);state.sourceId=run.source_id;state.periodId=run.period_id;state.coreCatalogId=run.catalog_revision_id;state.view='core';
+  const run=state.reportDraft.manifest.result.input_manifest.runs.find(r=>r.id===trace.dataset.reportRun);
+  selectStoredScope(run);
+  state.periodId=run.period_id;state.view='core';
   await coreAction(()=>api.getCoreRun(run.id),true);
  }
 });
 document.addEventListener('submit',async event=>{
  if(event.target.id==='report-draft-form'){
   event.preventDefault();const definition=state.reportDefinitions.find(d=>d.report_type===state.reportType),old=state.reportDraft?.manifest.result.input_manifest.manual_entries||[];
-  // Unchanged values keep their own evidence, unless new evidence was typed: then it applies to every value.
-  const typed={reason:$('#report-manual-reason').value,evidence:{reference:$('#report-manual-reference').value,sha256:$('#report-manual-hash').value}},first=old[0];
-  const evidenceEdited=!first||typed.reason!==first.reason||typed.evidence.reference!==first.evidence.reference||typed.evidence.sha256!==first.evidence.sha256;
-  const entries=Object.keys(definition.manual_fields).filter(field=>$('#report-manual-'+field).value.trim()).map(field=>{
-   const value=$('#report-manual-'+field).value,prior=old.find(e=>e.field===field&&e.value===value);
-   return prior&&!evidenceEdited?{field,value,reason:prior.reason,evidence:prior.evidence}:{field,value,...typed};
-  });
+  const entries=manualReportEntries(definition,old);
+  if (!entries) return;
   const input={facility_id:state.facilityId,period_id:state.periodId,report_type:state.reportType,run_ids:[...$('#report-runs').selectedOptions].map(o=>o.value),manual_entries:entries,
    supersedes_id:state.reportDraft?.manifest.id||null,approval_state:'DRAFT',reason:$('#report-reason').value};
   await reportAction(()=>api.createReportRevision(input),false,'report-draft-form');
@@ -3104,35 +3795,25 @@ function approvalsView() {
     '<div class="actions"><button type="button" class="btn secondary" id="approval-export">' + html(approvalLabel('export')) + '</button></div></section>';
   return context + preview + create + history;
 }
-async function approvalAction(action, quiet = false, formId = null) {
-  const sameContext = contextGuard();
-  if (state.approvalBusy || state.scopeLoading) return;
-  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.approvalDraft, kept = keepInputs();
-  let failure = null;
-  state.approvalBusy = true; render();
-  try {
-    const result = await action();
-    if (result === null || !sameContext()) return;
-    await reload();
-    const sequence = reloadSequence;
+function approvalAction(action, readOnly = false, formId = null) {
+  const previous = state.approvalDraft;
+  return periodAction("approval", action, readOnly, formId, async (result, current) => {
     const draft = result?.root ? result : previous ? await api.getApprovalPacket(previous.root.id) : null;
-    if (sameContext() && sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
-      state.approvalDraft = draft;
-      if (!quiet) notify(approvalLabel('saved'));
-    }
-  } catch (error) { failure = errorText(error, approvalLabel('failed')); }
-  finally { state.approvalBusy = false; render(); if (failure && sameContext()) showFailure(failure, formId, kept); }
+    if (!current()) return;
+    state.approvalDraft = draft;
+    if (!readOnly) notify(approvalLabel("saved"));
+  });
 }
-document.addEventListener('change', async event => {
-  if (event.target.id === 'approval-period') { state.periodId = event.target.value; await reload(); }
-});
 document.addEventListener('click', async event => {
   if (event.target.closest('#approval-probe')) {
     if (state.approvalBusy || state.scopeLoading) return;
-    state.approvalBusy = true; render();
+    const current = contextGuard();
+    state.approvalBusy = true;
+    state.ncalayerStatus = null;
+    renderKeepingInputs();
     try { state.ncalayerStatus = await api.probeNCALayer(); }
-    catch (error) { notify(errorText(error, approvalLabel('failed')), true); }
-    finally { state.approvalBusy = false; render(); }
+    catch (error) { if (current()) notify(errorText(error, approvalLabel('failed')), true); }
+    finally { state.approvalBusy = false; renderKeepingInputs(); }
   }
   const open = event.target.closest('[data-approval-open]');
   if (open) await approvalAction(() => api.getApprovalPacket(open.dataset.approvalOpen), true);
@@ -3182,25 +3863,17 @@ function forecastView() {
     downloadButtons('data-forecast-export', '<button type="button" class="link" id="forecast-trace">' + html(forecastLabel('trace')) + '</button>') + '</section>';
   return context + preview + form + history;
 }
-async function forecastAction(action, quiet = false, formId = null) {
-  const sameContext = contextGuard();
-  if (state.forecastBusy || state.gatewayBusy || state.scopeLoading) return;
-  const organization = state.orgId, facility = state.facilityId, period = state.periodId, previous = state.forecastDraft, kept = keepInputs();
-  let failure = null;
-  state.forecastBusy = true; render();
-  try {
-    const result = await action(); if (result === null || !sameContext()) return;
-    await reload(); const sequence = reloadSequence;
+function forecastAction(action, readOnly = false, formId = null) {
+  const previous = state.forecastDraft;
+  return periodAction("forecast", action, readOnly, formId, async (result, current, exported) => {
     const draft = result?.manifest ? result : previous ? await api.getForecastRun(previous.manifest.id) : null;
-    if (sameContext() && sequence === reloadSequence && !state.scopeLoading && organization === state.orgId && facility === state.facilityId && period === state.periodId) {
-      state.forecastDraft = draft; if (draft) state.forecastCoreId = draft.manifest.core_run_id;
-      if (!quiet) notify(forecastLabel('saved'));
-    }
-  } catch (error) { failure = errorText(error, forecastLabel('failed')); }
-  finally { state.forecastBusy = false; render(); if (failure && sameContext()) showFailure(failure, formId, kept); }
+    if (!current()) return;
+    state.forecastDraft = draft;
+    if (draft && !exported) state.forecastCoreId = draft.manifest.core_run_id;
+    if (!readOnly) notify(forecastLabel("saved"));
+  });
 }
 document.addEventListener('change', async event => {
-  if (event.target.id === 'forecast-period') { state.periodId = event.target.value; state.periodBeforeForecast = null; await reload(); }
   if (event.target.id === 'forecast-run') { state.forecastCoreId = event.target.value; render(); }
 });
 document.addEventListener('submit', async event => {
@@ -3213,7 +3886,9 @@ document.addEventListener('click', async event => {
   const open = event.target.closest('[data-forecast-open]'); if (open) await forecastAction(() => api.getForecastRun(open.dataset.forecastOpen), true);
   const exportButton = event.target.closest('[data-forecast-export]'); if (exportButton && state.forecastDraft) await forecastAction(() => api.exportForecastRun(state.forecastDraft.manifest.id, exportButton.dataset.forecastExport));
   if (event.target.closest('#forecast-trace') && state.forecastDraft) {
-    const m = state.forecastDraft.manifest; state.sourceId = m.source_id; state.coreCatalogId = m.catalog_revision_id; state.view = 'core';
+    const m = state.forecastDraft.manifest;
+    selectStoredScope(m);
+    state.view = 'core';
     await coreAction(() => api.getCoreRun(m.core_run_id), true);
   }
 });

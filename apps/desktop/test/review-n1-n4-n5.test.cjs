@@ -228,6 +228,22 @@ test("N5: totals changed on their own are a mismatch in the cold list", async t 
   assert.deepEqual(item.integrity.failed, ["totals"]);
 }));
 
+test("N5: a duplicate total cannot take the place of another substance", async t => withStore(t, async (store, site, { reopen }) => {
+  const bytes = Buffer.from(HEAD + line("a", "5") + "\n" + line("b", "6", 1).replace("CO2", "SO2") + "\n");
+  const report = await store.importCsv(site.id, "two-substances.csv", bytes);
+  assert.equal(report.totals.length, 2);
+  const cold = await reopen(), read = cold._fingerprint.bind(cold);
+  // Simulate a damaged aggregate at the read boundary, leaving the actual file intact.
+  cold._fingerprint = id => {
+    const fp = read(id);
+    fp.original.totals_json = JSON.stringify([report.totals[0], report.totals[0]]);
+    return fp;
+  };
+  const [item] = cold.imports(site.id);
+  assert.equal(item.integrity.status, "mismatch");
+  assert.deepEqual(item.integrity.failed, ["totals"]);
+}));
+
 test("N5: intact imports with corrections, warnings and errors pass the quick derived check", async t => withStore(t, async (store, site, { reopen }) => {
   const bytes = Buffer.from(HEAD + line("a", "5") + "\n" + line("b", "abc", 1) + "\n" + line("c", '"1,000"', 2) + "\n" + line("d", "н/обн", 3) + "\n" +
     [ "e", "PLANTA", "EDGE", "2026-10-02T04:00:00Z", "SO2", "2", "t", "rejected"].join(",") + "\n");

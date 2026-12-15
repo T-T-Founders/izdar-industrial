@@ -4,9 +4,11 @@
 // Состояние живёт в памяти вкладки и сбрасывается при перезагрузке.
 
 import contract from "../../../data/data-contract.json";
+import { INTEGRITY_CHECKS } from "./integrity-checks";
+import { sha256Hex } from "./sha256";
 import { telemetryInput } from "./telemetry";
 import { confirmableCodes } from "./confirmable";
-import { ApiError } from "./errors";
+import { ApiError, STALE_CORRECTION } from "./errors";
 import type { AuditChainFailureReason, AuditEvent, AuditIntegrity, AuditPage, DataSource, ExcludedImport, ImportIntegrity, Facility, ImportListItem, ImportReport, ImportSnapshot, LoginResponse, Page, Role, User } from "./types";
 import { validateCsvBytes as validateV1 } from "./validate-csv-v1";
 import { CONVERSION_XLSX } from "./xlsx";
@@ -65,10 +67,10 @@ const seeds: Seed[] = [
   { facility: mockFacilities[0], filename: "site-a_2026-09_w4.csv", createdAt: "2026-09-29T06:03:00Z", csv: buildCsv("KZ-DEMO-A", 7, 22, 1, ["rejected", "outlier"]) }
 ];
 
-let reports: ImportReport[] | null = null;
+let reports: Promise<ImportReport[]> | undefined;
 const auditLog: AuditEvent[] = [];
-// Newest sealed event of the (single, synthetic) tenant's audit chain; mirrors audit_chain_heads.
-const auditHead = { sequence: 0, hash: "0".repeat(64) };
+// An assigned sequence stays anchored even if a test removes the newest event.
+let auditSequence = 0;
 const AUDIT_GENESIS = "0".repeat(64);
 const sessions = new Map<string, User>();
 let counter = 0x100;
@@ -76,11 +78,9 @@ let counter = 0x100;
 function recordAudit(actor: string | null, action: string, subjectType: string | null, subjectId: string | null, metadata: Record<string, unknown> = {}) {
   // Hashes are sealed lazily (crypto.subtle is async); sequence is assigned here, in append order.
   auditLog.unshift({ id: uuid(++counter), actor_user_id: actor, action, subject_type: subjectType, subject_id: subjectId, metadata, happened_at: new Date().toISOString(),
-    sequence: ++auditHead.sequence, previous_hash: "", event_hash: "" });
+    sequence: ++auditSequence, previous_hash: "", event_hash: "" });
 }
 
-const sha256Hex = async (text: string) =>
-  Array.from(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))).map(b => b.toString(16).padStart(2, "0")).join("");
 function sortedJson(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(sortedJson).join(",") + "]";
   if (value && typeof value === "object") return "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + sortedJson((value as Record<string, unknown>)[k])).join(",") + "}";
@@ -92,28 +92,41 @@ const auditEventHash = (e: AuditEvent) => sha256Hex(sortedJson({
   action: e.action, subject_type: e.subject_type, subject_id: e.subject_id, metadata: e.metadata, happened_at: e.happened_at.replace("Z", "000Z"),
 }));
 let sealing: Promise<void> = Promise.resolve();
-function sealAudit(): Promise<void> {
-  sealing = sealing.then(async () => {
+function sealAudit() {
+  const snapshot = sealing.then(async () => {
+    // New events may arrive while Web Crypto is hashing. They belong to the
+    // next read, not to the page or sequence being checked here.
+    const sequence = auditSequence;
+    const items = auditLog.slice();
     let previous = AUDIT_GENESIS;
-    for (const e of [...auditLog].reverse()) {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const e = items[i];
       if (e.event_hash) { previous = e.event_hash; continue; }
       e.previous_hash = previous;
       e.event_hash = await auditEventHash(e);
       previous = e.event_hash;
     }
-    auditHead.hash = previous;
+    return { items, sequence, hash: previous };
   });
-  return sealing;
+  // Propagate a failure to this caller, but let the next read retry sealing.
+  sealing = snapshot.then(() => undefined, () => undefined);
+  return snapshot;
 }
 
-async function ensureReports(): Promise<ImportReport[]> {
-  if (reports) return reports;
+function ensureReports(): Promise<ImportReport[]> {
+  // Seed once per tab. Concurrent callers must commit to the same array.
+  return reports ??= seedReports().catch(error => {
+    reports = undefined;
+    throw error;
+  });
+}
+
+async function seedReports(): Promise<ImportReport[]> {
   const built: ImportReport[] = [];
   for (const [i, seed] of seeds.entries()) {
     const body = await validateCsvBytes(new TextEncoder().encode(seed.csv), seed.filename, undefined, seed.createdAt);
     built.push({ id: uuid(0x10 + i), tenant_id: TENANT_ID, facility_id: seed.facility.id, created_at: seed.createdAt, ...body, validation_ruleset: RULESET, ...storedState(), contract_snapshot: structuredClone(contract), dataset: { ...body.dataset, mode: "stored" } });
   }
-  reports = built;
   return built;
 }
 
@@ -132,14 +145,16 @@ function userFor(token: string): User {
 
 // Same eleven checks as GET /imports/{id}/integrity. The sandbox keeps no source bytes to re-hash, so a
 // pristine import carries a synthetic "verified" verdict (method says so) and only a tampered one is a real mismatch.
-const INTEGRITY_CHECKS = ["original_sha256", "facility_binding", "audit_binding", "history_binding", "remediation_chain", "canonical_source", "summary", "totals", "timeline", "measurements", "findings"] as const;
 const integrityState = (failed: readonly string[] = []): ImportIntegrity => ({
   status: failed.length ? "mismatch" : "verified",
   checks: Object.fromEntries(INTEGRITY_CHECKS.map(key => [key, !failed.includes(key)])),
   method: failed.length ? "sha256-and-revalidation-v1" : "mock-synthetic-v1",
 });
 /** Response-only fields of a new report; an unverified import allows no confirmation. */
-const storedState = () => ({ confirmable_codes: [...contract.screening.confirmable], integrity: integrityState() });
+const storedState = () => ({
+  confirmable_codes: [...contract.screening.confirmable], integrity: integrityState(),
+  remediation_head: "0".repeat(64), supports_remediation_precondition: true,
+});
 const isMismatch = (report: ImportReport) => report.integrity?.status === "mismatch";
 const failedChecks = (report: ImportReport) => Object.entries(report.integrity?.checks ?? {}).filter(([, ok]) => !ok).map(([key]) => key).sort();
 
@@ -171,6 +186,14 @@ function toSnapshot(report: ImportReport): ImportSnapshot {
   };
 }
 
+
+async function unavailableEvidence(token: string, id: string): Promise<never> {
+  userFor(token);
+  const report = (await ensureReports()).find(r => r.id === id);
+  if (!report) throw new ApiError(404, "Import not found");
+  if (isMismatch(report)) throw new ApiError(409, "Import integrity check failed; evidence export blocked");
+  throw new ApiError(503, "Evidence Pack доступен только с настоящим FastAPI");
+}
 
 // Синтетические пользователи без TOTP: login всегда отдаёт сессию, не MFA-challenge.
 type MockDataSource = Omit<DataSource, "login"> & { login(email: string, password: string): Promise<LoginResponse> };
@@ -217,46 +240,53 @@ export const mockApi: MockDataSource = {
     const foreign = body.records.find(r => r.facility_id !== facility.code);
     if (foreign) throw new ApiError(422, `CSV facility_id "${foreign.facility_id}" (row ${foreign.row}) does not match facility ${facility.code}`);
     const all = await ensureReports();
+    await sleep(LATENCY_MS);
+    // No await between the final authorization / duplicate checks and the append.
+    userFor(token);
     const blocked = historyBlock(all, facilityId, body.records);
     if (blocked) throw new ApiError(409, blocked);
     if (all.some(r => r.facility_id === facilityId && r.dataset.sha256 === body.dataset.sha256)) throw new ApiError(409, "Duplicate import for this facility");
     // The API's storage bounds (persist_import), as the accepted input profile states them.
     const stored = storageProblem(body.records, file.name);
     if (stored) throw new ApiError(422, stored.message);
-    await sleep(LATENCY_MS);
     const report: ImportReport = { id: uuid(++counter), tenant_id: TENANT_ID, facility_id: facilityId, created_at: createdAt, ...body, validation_ruleset: RULESET, ...storedState(), contract_snapshot: structuredClone(contract), dataset: { ...body.dataset, mode: "stored", source_format: isXlsx ? "xlsx" : "csv", conversion_version: isXlsx ? CONVERSION_XLSX : null } };
     all.push(report);
-    recordAudit(user.id, "import.created", "import", report.id, { filename: file.name, rows: report.summary.rows });
-    return report;
+    recordAudit(user.id, "import.created", "import_batch", report.id, {
+      filename: file.name, rows: report.summary.rows, sha256: report.dataset.sha256, facility_id: facility.id,
+    });
+    return structuredClone(report);
   },
   async createTelemetry(token, input) {
     const user = userFor(token);
     if (user.role === "auditor") throw new ApiError(403, "Auditor role cannot import");
     const facility = mockFacilities.find(f => f.id === input.facility_id);
     if (!facility) throw new ApiError(404, "Facility not found");
+    const { source_system, external_batch_id } = input;
     let prepared;
     try { prepared = telemetryInput(input, facility.code); }
     catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Invalid telemetry"); }
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", prepared.source as BufferSource);
-    const sha = Array.from(new Uint8Array(digest)).map(n => n.toString(16).padStart(2,"0")).join("");
-    const all = await ensureReports();
-    const existing = input.external_batch_id ? all.find(r => r.facility_id === facility.id && r.dataset.source_system === input.source_system && r.dataset.external_batch_id === input.external_batch_id) : undefined;
-    if (existing) {
-      if (existing.dataset.sha256 !== sha) throw new ApiError(409, "external_batch_id was already used for a different package");
-      return existing;
-    }
-    if (all.some(r => r.facility_id === facility.id && r.dataset.sha256 === sha)) throw new ApiError(409, "Duplicate telemetry package");
-    const telemetryBlock = historyBlock(all, facility.id, input.observations.map(o => ({ source_id: o.source_id, indicator: o.indicator.toUpperCase() })));
-    if (telemetryBlock) throw new ApiError(409, telemetryBlock);
+    const sha = await sha256Hex(prepared.source);
     let body;
     const createdAt = new Date().toISOString();
     try { body = await validateCsvBytes(prepared.canonical, "canonical.csv", undefined, createdAt); }
     catch (error) { throw new ApiError(422, error instanceof Error ? error.message : "Invalid telemetry"); }
+    const all = await ensureReports();
+    userFor(token);
+    const existing = external_batch_id && all.find(r => r.facility_id === facility.id
+      && r.dataset.source_system === source_system && r.dataset.external_batch_id === external_batch_id);
+    if (existing) {
+      if (existing.dataset.sha256 !== sha) throw new ApiError(409, "external_batch_id was already used for a different package");
+      if (isMismatch(existing)) throw new ApiError(409, "Stored telemetry integrity mismatch");
+      return structuredClone(existing);
+    }
+    if (all.some(r => r.facility_id === facility.id && r.dataset.sha256 === sha)) throw new ApiError(409, "Duplicate telemetry package");
+    const telemetryBlock = historyBlock(all, facility.id, body.records);
+    if (telemetryBlock) throw new ApiError(409, telemetryBlock);
     const report: ImportReport = { id: uuid(++counter), tenant_id: TENANT_ID, facility_id: facility.id, created_at: createdAt, ...body,
-      validation_ruleset: RULESET, ...storedState(), contract_snapshot: structuredClone(contract), dataset: { ...body.dataset, filename: "telemetry.json", sha256: sha, canonical_sha256: body.dataset.sha256, mode: "stored", source_format: "telemetry", conversion_version: "telemetry-v1", source_system: input.source_system, external_batch_id: input.external_batch_id } };
+      validation_ruleset: RULESET, ...storedState(), contract_snapshot: structuredClone(contract), dataset: { ...body.dataset, filename: "telemetry.json", sha256: sha, canonical_sha256: body.dataset.sha256, mode: "stored", source_format: "telemetry", conversion_version: "telemetry-v2", source_system, external_batch_id } };
     all.push(report);
-    recordAudit(user.id, "import.created", "import_batch", report.id, { source_format: "telemetry", source_system: input.source_system, external_batch_id: input.external_batch_id, sha256: sha });
-    return report;
+    recordAudit(user.id, "import.created", "import_batch", report.id, { source_format: "telemetry", source_system, external_batch_id, facility_id: facility.id, sha256: sha });
+    return structuredClone(report);
   },
   async exportPek(token, id) {
     userFor(token);
@@ -277,7 +307,7 @@ export const mockApi: MockDataSource = {
     userFor(token);
     const report = (await ensureReports()).find(r => r.id === id);
     if (!report) throw new ApiError(404, "Import not found");
-    return report;
+    return structuredClone(report);
   },
   async remediateImport(token, id, request) {
     const user = userFor(token);
@@ -291,7 +321,16 @@ export const mockApi: MockDataSource = {
     if (typed) throw new ApiError(422, typed.message);
     // Then the API's order: empty value, integrity, row, confirmable / unchanged, lossy / range literal, malformed rows.
     if (request.action === "replace" && !(request.new_value || "").trim()) throw new ApiError(422, "A reason and new numeric value are required");
-    if (isMismatch(report)) throw new ApiError(409, "Import integrity mismatch; remediation blocked");
+    // Even a legacy caller without an explicit precondition must not overwrite
+    // a correction committed while this decision was being hashed and replayed.
+    const expected = request.expected_remediation_head ?? report.remediation_head;
+    const checkHead = () => {
+      userFor(token);
+      if (isMismatch(report)) throw new ApiError(409, "Import integrity mismatch; remediation blocked");
+      if (expected !== undefined && !/^[a-f0-9]{64}$/.test(expected)) throw new ApiError(422, "Invalid remediation head");
+      if (expected !== report.remediation_head) throw new ApiError(409, STALE_CORRECTION);
+    };
+    checkHead();
     const row = report.records.find(r => r.row === request.row_number);
     if (!row) throw new ApiError(404, "Observation row not found");
     const old = row.value;
@@ -317,13 +356,8 @@ export const mockApi: MockDataSource = {
       previous_hash: report.remediation_head || "0".repeat(64),
       source_sha256: report.dataset.sha256, hash_version: "sorted-json-v1" as const, hash: ""
     };
-    const hex = async (value: string) => {
-      const bytes = new TextEncoder().encode(value);
-      const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
-      return Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
-    };
     const { hash: _hash, ...payload } = evt;
-    evt.hash = await hex(JSON.stringify(Object.fromEntries(Object.keys(payload).sort().map(k => [k, payload[k as keyof typeof payload]]))));
+    evt.hash = await sha256Hex(JSON.stringify(Object.fromEntries(Object.keys(payload).sort().map(k => [k, payload[k as keyof typeof payload]]))));
     // Both actions re-run the v5 engine over the report's canonical rows; operator confirmations are
     // an engine input (like Desktop/API replay), so a confirmed finding is never emitted again.
     const confirmations = new Set<number>();
@@ -351,6 +385,7 @@ export const mockApi: MockDataSource = {
     if (request.action === "replace" && remaining.length) {
       throw new ApiError(422, "Replacement must be a valid quantified number; the row would still have errors: " + [...new Set(remaining.map(e => e.code))].sort().join(", "));
     }
+    checkHead(); // Other calls can finish while validation and hashing await.
     report.records = effective.records; report.issues = effective.issues;
     report.summary = effective.summary; report.totals = effective.totals; report.timeline = effective.timeline;
     report.remediations = [...remediations, evt];
@@ -363,7 +398,7 @@ export const mockApi: MockDataSource = {
       new_value: next, reason: evt.reason, kind: evt.kind, timestamp: evt.timestamp,
       remediation_hash: evt.hash
     });
-    return { ...report, remediation_result: { row_number: row.row, row_quality: updated.quality, remaining_errors: remaining } };
+    return { ...structuredClone(report), remediation_result: { row_number: row.row, row_quality: updated.quality, remaining_errors: remaining } };
   },
   async getIntegrity(token, id) {
     userFor(token);
@@ -372,13 +407,8 @@ export const mockApi: MockDataSource = {
     if (isMismatch(report)) return { import_id: id, ...report.integrity!, disclaimer: "Synthetic sandbox state; not a real consistency check." };
     throw new ApiError(503, "Проверка целостности доступна только с настоящим FastAPI");
   },
-  async getEvidence(token, id) {
-    userFor(token);
-    const report = (await ensureReports()).find(r => r.id === id);
-    if (!report) throw new ApiError(404, "Import not found");
-    if (isMismatch(report)) throw new ApiError(409, "Import integrity check failed; evidence export blocked");
-    throw new ApiError(503, "Evidence Pack доступен только с настоящим FastAPI");
-  },
+  getEvidence: unavailableEvidence,
+  exportEvidence: unavailableEvidence,
   async facilityAnalytics(token, facilityId, limit) {
     await sleep(LATENCY_MS);
     userFor(token);
@@ -420,18 +450,19 @@ export const mockApi: MockDataSource = {
     await sleep(LATENCY_MS);
     const user = userFor(token);
     if (user.role === "engineer") throw new ApiError(403, "Audit log requires admin or auditor role");
-    await sealAudit();
-    return { items: auditLog.slice(offset, offset + limit), limit, offset };
+    const { items } = await sealAudit();
+    userFor(token);
+    return { items: structuredClone(items.slice(offset, offset + limit)), limit, offset };
   },
   async auditIntegrity(token): Promise<AuditIntegrity> {
     await sleep(120);
     const user = userFor(token);
     if (user.role === "engineer") throw new ApiError(403, "Audit log requires admin or auditor role");
-    await sealAudit();
+    const snapshot = await sealAudit();
     let expected = 1, previous = AUDIT_GENESIS, checked = 0;
     let failure: AuditIntegrity["failure"] = null;
     const fail = (reason: AuditChainFailureReason, e?: AuditEvent, sequence: number | null = e?.sequence ?? null) => { failure ??= { reason, sequence, event_id: e?.id ?? null }; };
-    for (const e of [...auditLog].reverse()) {
+    for (const e of snapshot.items.reverse()) {
       checked++;
       if (e.sequence !== expected) fail("sequence_gap", e);
       else if (e.previous_hash !== previous) fail("previous_hash_mismatch", e);
@@ -439,8 +470,9 @@ export const mockApi: MockDataSource = {
       if (failure) break;
       previous = e.event_hash; expected++;
     }
+    userFor(token);
     const last = expected - 1;
-    if (!failure && (auditHead.sequence !== last || auditHead.hash !== previous)) fail("head_mismatch", undefined, last);
+    if (!failure && (snapshot.sequence !== last || snapshot.hash !== previous)) fail("head_mismatch", undefined, last);
     return { tenant_id: TENANT_ID, status: failure ? "mismatch" : "verified", events: checked, head_sequence: last, head_hash: previous, failure,
       method: "audit-chain-v1", disclaimer: "Synthetic sandbox chain; a consistency check of the in-memory log only, not a signature or attestation." };
   }

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from .database import engine
 from .models import Facility, Tenant, User
-from .security import hash_password
+from .security import account_email, hash_password
 
 
 def main() -> None:
@@ -18,11 +18,13 @@ def main() -> None:
         "IZDAR_BOOTSTRAP_TENANT_SLUG",
         "IZDAR_BOOTSTRAP_TENANT_NAME",
         "IZDAR_BOOTSTRAP_ADMIN_EMAIL",
-        "IZDAR_BOOTSTRAP_ADMIN_PASSWORD",
         "IZDAR_BOOTSTRAP_FACILITY_CODE",
     )
     values = {key: os.getenv(key, "").strip() for key in required}
-    if any(not value for value in values.values()):
+    # Whitespace is part of a password. Trimming a generated password here
+    # would make the same value fail at the very first sign-in.
+    password = os.getenv("IZDAR_BOOTSTRAP_ADMIN_PASSWORD", "")
+    if not password.strip() or any(not value for value in values.values()):
         raise SystemExit("Missing explicit IZDAR_BOOTSTRAP_* environment variables")
     slug = values["IZDAR_BOOTSTRAP_TENANT_SLUG"].lower()
     facility_code = values["IZDAR_BOOTSTRAP_FACILITY_CODE"]
@@ -30,12 +32,15 @@ def main() -> None:
         raise SystemExit("Invalid tenant slug")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", facility_code):
         raise SystemExit("Invalid facility code")
-    email = values["IZDAR_BOOTSTRAP_ADMIN_EMAIL"].lower()
-    if "@" not in email or len(email) > 254:
+    email = account_email(values["IZDAR_BOOTSTRAP_ADMIN_EMAIL"])
+    if email is None:
         raise SystemExit("Invalid email")
     if len(values["IZDAR_BOOTSTRAP_TENANT_NAME"]) > 200:
         raise SystemExit("Tenant name exceeds 200 characters")
-    pw_hash = hash_password(values["IZDAR_BOOTSTRAP_ADMIN_PASSWORD"])
+    try:
+        pw_hash = hash_password(password)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from None
     with Session(engine()) as db:
         if db.scalar(select(Tenant).where(Tenant.slug == slug)):
             raise SystemExit("Tenant already exists; refusing to overwrite")

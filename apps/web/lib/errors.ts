@@ -30,6 +30,28 @@ export class ApiError extends Error {
   }
 }
 
+// Filenames, facility codes, row numbers and even a single literal (1e-5000)
+// can contain "5000". Only actual limit refusals should suggest splitting.
+export function uploadLimit(error: unknown): "rows" | "size" | null {
+  if (!(error instanceof ApiError) || error.kind !== "validation") return null;
+  if (error.status === 413) return "size";
+  switch (error.message) {
+    case "Максимум 5000 строк на один импорт": return "rows";
+    case "Размер файла превышает 2 МиБ":
+    case "Не удалось прочитать XLSX: Canonical XLSX table exceeds 2 MiB": return "size";
+    default: return null;
+  }
+}
+
+export const FILE_HASH_UNAVAILABLE = "Could not fingerprint the selected file";
+export const STALE_OUTPUT = "The reviewed snapshot changed; reload the import before verification or export";
+export const isStaleOutput = (e: unknown) =>
+  e instanceof ApiError && e.status === 409 && e.message === STALE_OUTPUT;
+
+export const STALE_CORRECTION = "Correction history changed; reload the import before saving";
+export const isStaleCorrection = (e: unknown) =>
+  e instanceof ApiError && e.status === 409 && e.message === STALE_CORRECTION;
+
 export function kindOf(status: number): ApiErrorKind {
   if (status === 0) return "network";
   if (status === 401) return "unauthorized";
@@ -43,8 +65,24 @@ export function kindOf(status: number): ApiErrorKind {
   return "unknown";
 }
 
-/** The Russian value-literal refusals of value-literals.ts (whole file or correction) in the UI language, else null. */
-function valueLiteralError(message: string, t: Translate): string | null {
+// The API uses the same English refusal for uploads and remediations.
+// Keep its source row labels, literal text and omitted count in all locales.
+const API_LITERAL_ERRORS = [
+  [/^A value cannot be represented as a number \(it would become 0 or infinity\): (row \d+: .+?)(?: \(\+(\d+) more\))?\. Correct the value or send it as text for review\.$/,
+    "err.valueLossy", "err.correctionLossy"],
+  [/^A value is too close to a range bound: its exact decimal and its rounded number are checked differently: (row \d+: .+?)(?: \(\+(\d+) more\))?\. Correct the value and upload the file again\.$/,
+    "err.valueRange", "err.correctionRange"],
+] as const;
+
+function valueLiteralError(message: string, t: Translate, upload: boolean): string | null {
+  for (const [pattern, fileKey, correctionKey] of API_LITERAL_ERRORS) {
+    const match = pattern.exec(message);
+    if (!match) continue;
+    const rows = match[1].replace(/row (\d+):/g, (_, n) => t("err.valueRow", { n }) + ":") +
+      (match[2] ? " (" + t("err.valueMore", { n: match[2] }) + ")" : "");
+    return upload ? t(fileKey, { rows }) : t(correctionKey, { value: rows });
+  }
+  // The local validator uses Russian refusals and distinct correction messages.
   const correction = [[LOSSY_CORRECTION, "err.correctionLossy"], [RANGE_CORRECTION, "err.correctionRange"]] as const;
   for (const [prefix, key] of correction) if (message.startsWith(prefix)) return t(key, { value: message.slice(prefix.length) });
   const file = [[LOSSY_FILE, "err.valueLossy"], [RANGE_FILE, "err.valueRange"]] as const;
@@ -80,6 +118,9 @@ export function profileError(message: string, t: Translate = ruTranslate): strin
 /** Short user-facing message by error kind; Russian unless a translator is passed. */
 export function describeError(e: unknown, context: "login" | "mfa" | "import" | "load" = "load", t: Translate = ruTranslate): string {
   if (e instanceof ApiError) {
+    if (context === "import" && (e.kind === "network" || e.kind === "timeout" || e.status === 502)) {
+      return t("upload.unconfirmed");
+    }
     switch (e.kind) {
       case "network": return t("err.network");
       case "unauthorized": return t(context === "login" ? "err.loginFailed" : context === "mfa" ? "err.mfaFailed" : "err.sessionExpired");
@@ -87,6 +128,9 @@ export function describeError(e: unknown, context: "login" | "mfa" | "import" | 
       case "not_found": return t("err.notFound");
       // 409 is also the answer of every action blocked by a failed integrity check.
       case "conflict": {
+        if (isStaleCorrection(e)) return t("err.staleCorrection");
+        if (isStaleOutput(e)) return t("err.staleOutput");
+        if (e.message.startsWith("Import history does not match the new snapshot.")) return t("err.historyTime");
         // Import refused because the facility history it is screened against is damaged: keep the ids and files.
         const history = /fail their integrity check - ([\s\S]+?)\. Resolve them/.exec(e.message);
         if (history) return t("err.historyDamaged", { detail: history[1] });
@@ -95,7 +139,8 @@ export function describeError(e: unknown, context: "login" | "mfa" | "import" | 
       // Login/MFA 422 is a malformed field (e.g. control characters in the email), not a wrong password.
       case "validation": {
         if (context === "login" || context === "mfa") return t("err.inputInvalid");
-        const literal = valueLiteralError(e.message, t);
+        if (context === "import" && e.message === FILE_HASH_UNAVAILABLE) return t("upload.fingerprint");
+        const literal = valueLiteralError(e.message, t, context === "import");
         if (literal) return literal;
         const profiled = profileError(e.message, t);
         if (profiled) return profiled;
@@ -104,7 +149,7 @@ export function describeError(e: unknown, context: "login" | "mfa" | "import" | 
       }
       case "timeout": return t("err.timeout");
       case "throttled": return e.retryAfterSeconds ? t("err.throttledIn", { s: e.retryAfterSeconds }) : t("err.throttled");
-      case "unavailable": return t("err.unavailable");
+      case "unavailable": return e.retryAfterSeconds ? t("err.unavailableIn", { s: e.retryAfterSeconds }) : t("err.unavailable");
       default: return e.message || t("err.generic");
     }
   }

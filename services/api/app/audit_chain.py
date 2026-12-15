@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+from bisect import insort
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 
@@ -233,6 +235,21 @@ def verify_chain(session: Session, tenant_id: str) -> dict[str, Any]:
 
 
 SAMPLE = 20
+# A single frozen screening snapshot can itself refer to hundreds of imports.
+# Limit the number decoded into Python at a time, not just the returned sample.
+BINDING_PAGE = 32
+
+
+@dataclass
+class _BindingProblems:
+    count: int = 0
+    ids: list[str] = field(default_factory=list)
+
+    def add(self, identifier: str) -> None:
+        self.count += 1
+        insort(self.ids, identifier)
+        if len(self.ids) > SAMPLE:
+            self.ids.pop()
 
 
 def verify_import_binding(session: Session, tenant_id: str) -> dict[str, Any]:
@@ -247,59 +264,71 @@ def verify_import_binding(session: Session, tenant_id: str) -> dict[str, Any]:
     """
     from .import_binding import SNAPSHOT_COLUMNS, snapshot_bound  # import_binding imports us
 
-    imports = {
-        batch.id: batch
-        for batch in session.scalars(
-            select(ImportBatch)
-            .options(load_only(*SNAPSHOT_COLUMNS, raiseload=True))
-            .where(ImportBatch.tenant_id == tenant_id)
-        )
-    }
-    seen: dict[str, int] = {}
-    mismatched: list[str] = []
-    orphan_events: list[str] = []
-    after = 0
-    while True:
-        rows = session.execute(
-            select(AuditEvent.sequence, AuditEvent.subject_id, AuditEvent.metadata_json)
-            .where(
-                AuditEvent.tenant_id == tenant_id,
-                AuditEvent.action == "import.created",
-                AuditEvent.sequence > after,
-            )
-            .order_by(AuditEvent.sequence)
-            .limit(PAGE)
-        ).all()
-        if not rows:
-            break
-        for row in rows:
-            after = row.sequence
-            seen[row.subject_id] = seen.get(row.subject_id, 0) + 1
-            if row.subject_id not in imports:
-                orphan_events.append(row.subject_id)
+    without_event = _BindingProblems()
+    orphan_events = _BindingProblems()
+    mismatched = _BindingProblems()
+    duplicated = _BindingProblems()
+    link = sa.and_(
+        AuditEvent.tenant_id == ImportBatch.tenant_id,
+        AuditEvent.subject_id == ImportBatch.id,
+        AuditEvent.action == "import.created",
+    )
+    # Tenant equality belongs in the join itself. A different tenant's event
+    # can neither satisfy this import nor mark it as a duplicate.
+    query = (
+        select(ImportBatch, AuditEvent.id, AuditEvent.subject_type, AuditEvent.metadata_json)
+        .options(load_only(*SNAPSHOT_COLUMNS, raiseload=True))
+        .outerjoin(AuditEvent, link)
+        .where(ImportBatch.tenant_id == tenant_id)
+        .order_by(ImportBatch.id)
+        .execution_options(yield_per=BINDING_PAGE)
+    )
+    imports = 0
+    previous = None
+    occurrences = 0
+    with session.execute(query) as rows:
+        for batch, event_id, subject_type, data in rows:
+            if batch.id != previous:
+                imports += 1
+                previous = batch.id
+                occurrences = 0
+            if event_id is None:
+                without_event.add(batch.id)
                 continue
-            batch = imports[row.subject_id]
-            metadata = row.metadata_json if isinstance(row.metadata_json, dict) else {}
+            occurrences += 1
+            if occurrences == 2:  # count affected imports, not excess events
+                duplicated.add(batch.id)
+            metadata = data if isinstance(data, dict) else {}
             if (
-                metadata.get("sha256") != batch.sha256
+                subject_type != "import_batch"
+                or metadata.get("sha256") != batch.sha256
                 or metadata.get("facility_id") != batch.facility_id
                 or not snapshot_bound(batch, metadata)
             ):
-                mismatched.append(row.subject_id)
-    without_event = sorted(i for i in imports if i not in seen)
-    duplicated = sorted(i for i, n in seen.items() if n > 1 and i in imports)
-    ok = not (without_event or orphan_events or mismatched or duplicated)
+                mismatched.add(batch.id)
+
+    # The other direction needs only IDs. The endpoint keeps this and the
+    # forward read in one snapshot with the hash-chain verification.
+    orphans = (
+        select(AuditEvent.subject_id)
+        .outerjoin(ImportBatch, link)
+        .where(
+            AuditEvent.tenant_id == tenant_id,
+            AuditEvent.action == "import.created",
+            ImportBatch.id.is_(None),
+        )
+        .execution_options(yield_per=PAGE)
+    )
+    with session.scalars(orphans) as identifiers:
+        for identifier in identifiers:
+            orphan_events.add(identifier)
+
+    ok = not any(item.count for item in (without_event, orphan_events, mismatched, duplicated))
     return {
         "status": "verified" if ok else "mismatch",
-        "imports": len(imports),
-        "imports_without_event": {"count": len(without_event), "ids": without_event[:SAMPLE]},
-        "events_without_import": {
-            "count": len(orphan_events),
-            "ids": sorted(orphan_events)[:SAMPLE],
-        },
-        "events_not_matching_import": {
-            "count": len(mismatched),
-            "ids": sorted(mismatched)[:SAMPLE],
-        },
-        "duplicated_events": {"count": len(duplicated), "ids": duplicated[:SAMPLE]},
+        "imports": imports,
+        "imports_without_event": asdict(without_event),
+        "events_without_import": asdict(orphan_events),
+        "events_not_matching_import": asdict(mismatched),
+        "duplicated_events": asdict(duplicated),
     }

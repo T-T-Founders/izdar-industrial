@@ -33,6 +33,35 @@ function dbDigest(s) {
   return h.digest("hex");
 }
 
+test("the window shares one cold read per file, yielding with no open transaction", async t => {
+  const writer = await open(t), f = await site(writer);
+  const a = await writer.importCsv(f.id, "first.csv", csv("HS", [["K1", "2026-10-01T05:00:00Z", "bad"]]));
+  await writer.importCsv(f.id, "second.csv", csv("HS", [["K1", "2026-10-02T05:00:00Z", "2"]]));
+  const before = dbDigest(writer);
+  const reader = await LocalStore.open(path.dirname(writer.path));
+  try {
+    const read = reader._fingerprint.bind(reader), reads = [];
+    reader._fingerprint = id => { reads.push(id); return read(id); };
+    const warm = reader.home.warmWorkspace(f.id);
+    assert.equal(reader.home.warmWorkspace(f.id), warm, "parallel IPC reads share the pending work");
+    assert.equal(reads.length, 1, "second file waits for the next event loop turn");
+    assert.equal(reader.db.native.isTransaction, false);
+    await warm;
+    assert.equal(dbDigest(reader), before);
+    assert.equal(reads.length, 2);
+    assert.equal(reader.home.heads.size, 2);
+    assert.equal(reader.imports(f.id).length, 2);
+    assert.deepEqual(reader.auditTrail(f.id), []);
+    assert.deepEqual(reader.home.homeSummary(f.id, null, NOW), writer.home.homeSummary(f.id, null, NOW));
+    assert.equal(reads.length, 2);
+    await writer.remediateRow(a.id, 2, "replace", "1", "Synthetic correction");
+    await reader.home.warmWorkspace(f.id);
+    assert.deepEqual(reads.slice(2), [a.id], "a changed file is read again");
+    assert.equal(reader.auditTrail(f.id)[0].file_row, 2);
+    assert.equal(reader.home.homeSummary(f.id, null, NOW).accepted_rows, 2);
+  } finally { await reader.close(); }
+});
+
 test("days, equipment and rows to fix come from the stored rows in the site's reporting day", async t => {
   const s = await open(t), f = await site(s);
   const first = await s.importCsv(f.id, "first.csv", csv("HS", [
@@ -193,6 +222,35 @@ test("mini chart history: up to 30 accepted readings before the row, same equipm
   assert.deepEqual(s.home.readingHistory(s.imports(f.id).at(-1).id, [2]), { 2: [] }, "the first file has no earlier files");
 });
 
+test("mini chart bounds are per cutoff: only skip a file when even the earliest window is full", async t => {
+  const s = await open(t), f = await site(s, "HW");
+  const row = hour => ["K1", new Date(Date.parse("2026-09-01T00:00:00Z") + hour * 3600000).toISOString(), String(hour)];
+  const first = await s.importCsv(f.id, "first.csv", csv("HW", [row(0)]));
+  await pause();
+  // Reverse order, other source, and one repeated timestamp in a newer file.
+  await s.importCsv(f.id, "main.csv", csv("HW", Array.from({ length: 65 }, (_, i) => row(65 - i))));
+  await pause();
+  await s.importCsv(f.id, "newer.csv", csv("HW", [["K2", row(64)[1], "74"], row(25)]));
+  await pause();
+  const last = await s.importCsv(f.id, "now.csv", csv("HW", [row(66), row(31), row(35), row(30), ["K2", row(65)[1], "75"]]));
+  const history = s.readingHistory(last.id, [2, 3, 4, 6]);
+  for (const [r, end] of [[2, 66], [3, 31], [4, 35]])
+    assert.deepEqual(history[r].map(h => Number(h.value)), Array.from({ length: 30 }, (_, i) => end - 30 + i));
+  assert.equal(history[3][24].file, "newer.csv", "at the same instant keep the most recent file");
+  assert.deepEqual(history[6].map(h => h.value), ["74"]);
+  // With only heads left in cache, do not read the rows of files older than the retained samples.
+  s.home.compacts.clear();
+  let reads = 0;
+  const compact = s.home._compact.bind(s.home);
+  s.home._compact = (id, ...args) => { if (id === first.id) reads++; return compact(id, ...args); };
+  const warm = s.readingHistory(last.id, [4, 2, 3]);
+  for (const r of [2, 3, 4]) assert.deepEqual(warm[r], history[r]);
+  assert.equal(reads, 0);
+  const earlier = s.readingHistory(last.id, [2, 3, 4, 5]);
+  assert.equal(earlier[5][0].file, "first.csv");
+  assert.equal(reads, 1, "the extra earlier cutoff still needs the oldest sample");
+});
+
 test("malformed requests are refused with operator messages", async t => {
   const s = await open(t), f = await site(s, "HX"), g = await site(s, "HY");
   const imported = await s.importCsv(f.id, "a.csv", csv("HX", [["K1", "2026-10-01T05:00:00Z", "1"]]));
@@ -216,4 +274,98 @@ test("rows to fix are the rows «Исправить» lists: a row cut from the 
   const h = s.home.homeSummary(f.id, null, NOW);
   assert.equal(h.issues.rows, imported.summary.invalid_rows);
   assert.deepEqual(h.issues.lines.map(l => [l.row, l.code]), [[4, "negative_value"]]);
+});
+
+test("the automatic period follows the clock inside one site day", async t => {
+  const s = await open(t), f = await site(s, "HH");
+  const hour = await s.accounting.createReportingPeriod({ facility_id: f.id, name: "One hour",
+    start: "2026-10-05T09:00:00Z", end: "2026-10-05T10:00:00Z", time_zone: "UTC" });
+  await s.importCsv(f.id, "hour.csv", csv("HH", [
+    ["K1", "2026-10-05T08:59:59Z", "1"],
+    ["K1", "2026-10-05T09:00:00Z", "2"],
+    ["K1", "2026-10-05T10:00:00Z", "3"],
+  ]));
+  const at = (time, id = null) => s.home.homeSummary(f.id, id, Date.parse("2026-10-05T" + time + "Z"));
+  const before = dbDigest(s);
+  for (const [time, active] of [["08:59:59", false], ["09:00:00", true], ["09:59:59", true], ["10:00:00", false], ["09:30:00", true]]) {
+    const h = at(time);
+    assert.equal(h.period.id, active ? hour.id : null, time);
+    assert.equal(h.calendar.days[4].n, active ? 1 : 3, time);
+    assert.equal(at(time, hour.id).calendar.days[4].n, 1);
+  }
+  assert.equal(dbDigest(s), before);
+});
+
+test("a rejected timestamp never becomes a calendar date in the workstation time zone", async t => {
+  const s = await open(t), f = await site(s, "HZ");
+  const uploaded = await s.importCsv(f.id, "dates.csv", csv("HZ", [
+    ["K1", "2026-10-01T21:00:00Z", "1"],
+    ["K1", "2026-10-03T20:45:00", "2"],
+    ["K1", "2026-10-03T20:45:00+03:00", "3"],
+    ["K1", "2026-09-31T00:30:00Z", "4"],
+  ]));
+  const h = s.home.homeSummary(f.id, null, NOW);
+  assert.deepEqual(h.range, { from: "2026-10-02", to: "2026-10-02" });
+  assert.equal(h.issues.rows, 3);
+  assert.deepEqual(h.calendar.days.filter(d => d.state === "warn"), []);
+  assert.deepEqual(h.equipment, [{ id: "K1", name: "K1", total: 4, bad: 3 }]);
+  assert.deepEqual(s.home.readingHistory(uploaded.id, [3, 4, 5]), {});
+});
+
+test("a full verdict changes the cached overview without writing measurements, and survives unrelated edits", async t => {
+  const s = await open(t), f = await site(s, "HSTATUS");
+  const a = await s.importCsv(f.id, "ready.csv", csv(f.code, [["K1", "2026-10-01T05:00:00Z", "1"]]));
+  const read = () => s.home.homeSummary(f.id, null, NOW);
+  const history = s._historyReproducible;
+  const stored = dbDigest(s);
+  assert.equal(read().excluded_imports, 0);
+  // A failed replay check is read-only. total_changes/data_version stay put.
+  s._historyReproducible = () => false;
+  assert.equal(s.verifyImport(a.id).status, "mismatch");
+  assert.equal(dbDigest(s), stored);
+  assert.equal(read().excluded_imports, 1);
+  assert.deepEqual(read().equipment, []);
+  await s.addOrganization("Synthetic unrelated edit");
+  assert.equal(s.imports(f.id)[0].integrity.status, "mismatch");
+  assert.equal(read().excluded_imports, 1);
+  s._historyReproducible = history;
+  assert.equal(s.verifyImport(a.id).status, "verified");
+  assert.equal(read().excluded_imports, 0);
+  assert.deepEqual(read().equipment.map(e => e.id), ["K1"]);
+});
+
+test("adopting a full verdict hides failed equipment and correction suggestions until verified again", async t => {
+  const s = await open(t), f = await site(s, "HW");
+  const a = await s.importCsv(f.id, "row.csv", csv(f.code, [["K1", "2026-10-01T05:00:00Z", "abc"]]));
+  const read = () => s.home.homeSummary(f.id, null, NOW);
+  assert.equal(read().issues.fileId, a.id);
+  s.verdictLog = new Set();
+  s.verifyImport(a.id);
+  const [original] = s.exportVerdicts();
+  assert.equal(original.value.status, "verified");
+  s.adoptVerdicts([{ ...original, value: { status: "mismatch", level: "full", failed: ["history"] } }]);
+  const failed = read();
+  assert.equal(failed.excluded_imports, 1);
+  assert.equal(failed.calendar, null);
+  assert.equal(failed.issues, null);
+  assert.deepEqual(failed.files, [{ id: a.id, sources: [] }]);
+  s.adoptVerdicts([original]);
+  assert.equal(read().excluded_imports, 0);
+  assert.equal(read().issues.fileId, a.id);
+});
+
+test("period acceptance is distinct from presence on the calendar", async t => {
+  const s = await open(t), f = await site(s);
+  await s.importCsv(f.id, "past.csv", csv("HS", [["K1", "2026-09-30T05:00:00Z", "3"]]));
+  const rows = [1, 2, 3, 4].map(d => `Q${d},HS,K1,2026-10-0${d}T06:00:00Z,CO2,${d},kg,rejected\n`);
+  const excluded = await s.importCsv(f.id, "excluded.csv", Buffer.from(HEADER + rows.join("")));
+  assert.equal(excluded.summary.accepted_rows, 0);
+  assert.equal(excluded.summary.errors, 0);
+  const before = dbDigest(s);
+  const summary = s.home.homeSummary(f.id, null, NOW);
+  assert.equal(summary.calendar.days.some(day => day.state === "gap"), false);
+  assert.equal(summary.accepted_rows, 0);
+  assert.equal(dbDigest(s), before);
+  await s.importCsv(f.id, "usable.csv", csv("HS", [["K1", "2026-10-04T07:00:00Z", "8"]]));
+  assert.equal(s.home.homeSummary(f.id, null, NOW).accepted_rows, 1);
 });

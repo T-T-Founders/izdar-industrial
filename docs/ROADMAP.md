@@ -1,8 +1,7 @@
 # IZDAR Industrial — roadmap and acceptance
 
-**Current product:** Desktop 1.0.0 engineering preview  
-**Website:** https://izdar.org  
-**Updated:** 2026-10-16
+**Current product:** [Desktop](../apps/desktop/package.json), engineering preview.
+[1.1.0 source notes](releases/1.1.0.md) · [Website](https://izdar.org)
 
 This is the **current** roadmap. Historical plans and exact CI/merge
 evidence remain preserved in [IZDAR_1_0_PROGRESS.md](IZDAR_1_0_PROGRESS.md).
@@ -22,7 +21,8 @@ evidence remain preserved in [IZDAR_1_0_PROGRESS.md](IZDAR_1_0_PROGRESS.md).
 
 **The stages' code has been integrated.** Technical completion must not be
 presented as a signed, certified, legally accepted or production-ready product.
-The GitHub release `v1.0.0-preview.1` is an **unsigned** engineering preview.
+Source versions are not release announcements. Check [published releases](https://github.com/T-T-Founders/izdar-industrial/releases)
+and the [preview verification guide](DESKTOP_RELEASES.md) before installation.
 
 ## Near-term priorities
 
@@ -43,8 +43,8 @@ The GitHub release `v1.0.0-preview.1` is an **unsigned** engineering preview.
 Desktop remains the primary, offline-first Windows workstation with
 macOS support. Web 0.5.0-alpha and API 0.4.1-alpha are **separate**, not
 synchronized editions. The API supports optional authenticator-app TOTP
-MFA; the Web login challenge UI remains unimplemented. Desktop does not
-implement employee login/MFA.
+MFA. Web accepts an authenticator or recovery code for enrolled accounts;
+enrollment is API-only. Desktop does not implement employee login/MFA.
 
 No ERP scope, equipment writes, automatic government filing, universal
 tax/legal correctness, certified alarm detection or real NCALayer signing

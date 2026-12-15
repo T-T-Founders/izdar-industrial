@@ -45,6 +45,10 @@ if (!process.versions.electron) {
         { name: "Ноябрь", xml: '<worksheet xmlns="' + NS + '"><sheetData><row r="1"><c r="A1"><v>999</v></c></row><row r="1"></row></sheetData></worksheet>' }]),
       "conflict.csv": journal("C", [["Эль-1", "02.10.2026 08:00", "CO2", "10", "кг"]]),
       "collision.csv": journal("K", [["Ель-3", "03.10.2026 08:00", "CO2", "10", "кг"], ["Эль-3", "03.10.2026 09:00", "CO2", "10", "кг"]]),
+      "tabs.xlsx": book(["A", "B"].map(name => ({ name, rows: [
+        ["Источник", "Дата и время", "Вещество", "Значение", "Ед. изм."],
+        [name + "-01", "2026-10-01T08:00:00Z", "SO2", 7, "кг"],
+      ] }))),
     };
     for (const [name, bytes] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), bytes);
     const { CASES, PRELUDE } = require("./intake-v4-ui-cases.cjs").renderer(site.id);

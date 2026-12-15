@@ -90,8 +90,8 @@ class AccountingStore {
       if (this.store.core.getCorePeriodState(period.id).status !== "open") domain.fail("periodClosed");
       const imported = this.store.getImport(value.import_id);
       if (imported.facility_id !== source.facility_id) domain.fail("facilityMismatch");
-      // Only one bounded source replay per explicit mapping action. Coverage of
-      // multiple imports is replayed in a worker, never on the main UI thread.
+      // The explicit binding is checked inside its write transaction. The Desktop
+      // runs it in the import worker; coverage uses its own bounded read worker.
       if (this.store.verifyImport(imported.id).status !== "verified") domain.fail("integrityMismatch");
       const row = imported.records.find(r => r.row === value.row_number);
       if (!row || row.quality === "error" || row.status === "rejected" || !Number.isFinite(row.value_kg)) domain.fail("invalidObservation");
@@ -165,7 +165,7 @@ class AccountingStore {
   async getPeriodCoverage(input) {
     const value = domain.coverageInput(input);
     const { source, period } = this.context(value);
-    const result = await require("./accounting-worker.cjs").runCoverage(this.store.path, value);
+    const result = await require("./accounting-worker.cjs").runCoverage(this.store.path, value, this.store._workerHistoryKeys());
     const outputSha256 = domain.recordHash(result);
     const entry = { ...stamp(), facility_id: source.facility_id, source_id: source.id, period_id: period.id,
       indicator: value.indicator, policy_version: domain.POLICY, result_json: JSON.stringify(result), output_sha256: outputSha256 };

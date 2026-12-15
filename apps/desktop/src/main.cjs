@@ -4,6 +4,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session } = require("electron");
 const { LocalStore } = require("./storage.cjs");
+const { saveReviewedRow } = require("./reviewed-correction.cjs");
 const { userFacing, validateConfig, guardIpc, isAllowedRendererRequest, rendererWebPreferences, packagedMenuTemplate, resolveRendererPaths } = require("./security.cjs");
 const rendererPaths = resolveRendererPaths(path.join(__dirname, ".."));
 const { LIMIT_BYTES, FIELDS, INDICATORS } = require("./validation.cjs");
@@ -13,6 +14,14 @@ let mainWindow = null;
 let localStore = null;
 // Imports, corrections, previews and full verification (import-worker.cjs); created with the store.
 let importWorker = null;
+let preferenceWrites = Promise.resolve();
+let closing = false;
+let windowLanguage = "ru";
+const DISCARD_PROMPT = {
+  ru: { message: "Закрыть файл без сохранения исправлений?", buttons: ["Продолжить редактирование", "Не сохранять"] },
+  kk: { message: "Түзетулерді сақтамай файлды жабасыз ба?", buttons: ["Өңдеуді жалғастыру", "Сақтамау"] },
+  en: { message: "Close the file without saving corrections?", buttons: ["Keep editing", "Discard changes"] },
+};
 // `--demo` opens a separate synthetic demo database; plant data is never touched.
 const DEMO = process.argv.includes("--demo");
 const { isMicrosoftStore, storeProfile } = require("./distribution.cjs");
@@ -55,6 +64,7 @@ const exportName = (...parts) => parts.filter(Boolean).join(" ").replace(/[\u000
 
 function sandboxedHandler(handler) {
   return guardIpc(async (...args) => {
+    if (closing) throw new Error("Приложение завершает работу");
     try { return await handler(...args); }
     catch (error) {
       const message = String(error?.message || error);
@@ -93,9 +103,13 @@ function runtimeConfig() {
 function bindDesktopApi() {
   const { ImportWorker } = require("./import-worker.cjs");
   importWorker = new ImportWorker(localStore, { username: DEMO ? require("node:os").userInfo().username : null });
+  localStore.historyWorker = importWorker;
   // The import in progress, as the renderer polls it (the preload never subscribes to pushed messages).
   let progress = { running: false, stage: null, rows: null };
   const tracked = async (operation, args) => {
+    // Progress and Stop refer to one operation, including while it waits
+    // for an earlier SQLite write. Never silently enqueue a second commit.
+    if (progress.running) throw new Error("intake.busy");
     progress = { running: true, stage: "reading", rows: null };
     try { return await importWorker.run(operation, args, step => { progress = { running: true, stage: step.stage, rows: step.rows }; }); }
     finally { progress = { running: false, stage: null, rows: null }; }
@@ -184,8 +198,8 @@ function bindDesktopApi() {
     await require("./storage.cjs").atomicWrite(selected,bytes);
     return {success:true,sha256:require("node:crypto").createHash("sha256").update(bytes).digest("hex"),source_state:revision.source_state,rule_state:revision.rule_state};
   });
-  require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guardedVariadic, localStore.accounting);
-  require("./core-ipc.cjs").bindCoreIpc(ipcMain, guardedVariadic, localStore.core);
+  require("./accounting-ipc.cjs").bindAccountingIpc(ipcMain, guardedVariadic, localStore.accounting, importWorker);
+  require("./core-ipc.cjs").bindCoreIpc(ipcMain, guardedVariadic, localStore.core, importWorker);
   require("./report-ipc.cjs").bindReportIpc(ipcMain, guardedVariadic, localStore.reports, async (revision, format, bytes) => {
     const m=revision.manifest;
     const choice=await dialog.showSaveDialog(mainWindow,{
@@ -204,10 +218,10 @@ function bindDesktopApi() {
   })));
   ipcMain.handle("izdar:getPreferences", guarded(() => readPreferences(app.getPath("userData"), app.getLocale())));
   // Writes are serialized: quick language/theme clicks are saved in the order made.
-  let preferenceWrites = Promise.resolve();
   ipcMain.handle("izdar:setPreferences", guarded(preferences => {
     const write = preferenceWrites.then(async () => {
       const saved = await writePreferences(app.getPath("userData"), preferences, app.getLocale());
+      windowLanguage = saved.language;
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(windowTitle(saved.language));
       return saved;
     });
@@ -222,13 +236,22 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:facilityLimits", guarded(id => localStore.facilityLimits(id)));
   ipcMain.handle("izdar:setFacilityLimits", guarded((id, limits) => localStore.setFacilityLimits(id, limits)));
   ipcMain.handle("izdar:setReportingOffset", guarded((id, minutes) => localStore.setReportingOffset(id, minutes)));
-  ipcMain.handle("izdar:imports", guarded(facilityId => localStore.imports(facilityId || null)));
+  const workspaceRead = async (facilityId, read) => {
+    try { await localStore.home.warmWorkspace(facilityId); }
+    catch { /* A cache miss is not a result. The normal read below decides. */ }
+    return read();
+  };
+  ipcMain.handle("izdar:imports", guarded(facilityId =>
+    workspaceRead(facilityId, () => localStore.imports(facilityId || null))));
   ipcMain.handle("izdar:importDetails", guarded(id => importWorker.run("getImport", [id])));
   ipcMain.handle("izdar:verifyImport", guarded(id => importWorker.run("verifyImport", [id])));
-  ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, reason) => importWorker.run("remediateRow", [id, row, action, value, reason])));
-  ipcMain.handle("izdar:auditTrail", guarded(facilityId => localStore.auditTrail(facilityId || null)));
+  ipcMain.handle("izdar:remediateRow", guarded((id, row, action, value, review) =>
+    saveReviewedRow(importWorker, id, row, action, value, review)));
+  ipcMain.handle("izdar:auditTrail", guarded(facilityId =>
+    workspaceRead(facilityId, () => localStore.auditTrail(facilityId || null))));
   ipcMain.handle("izdar:importIndex", guarded(facilityId => localStore.importIndex(facilityId)));
-  ipcMain.handle("izdar:homeSummary", guarded((facilityId, periodId) => localStore.homeSummary(facilityId, periodId)));
+  ipcMain.handle("izdar:homeSummary", guarded((facilityId, periodId) =>
+    workspaceRead(facilityId, () => localStore.workspaceSummary(facilityId, periodId))));
   ipcMain.handle("izdar:readingHistory", guarded((importId, rows) => localStore.readingHistory(importId, rows)));
   // Intake keeps the chosen file in the main process; the renderer only sees a preview and a token.
   const pending = new Map();
@@ -238,25 +261,30 @@ function bindDesktopApi() {
     localStore._facilityForIntake(facilityId);
     // One file dialog at a time; a cancelled dialog keeps the file already under review.
     if (picking) return null;
+    if (progress.running) throw new Error("intake.busy");
     picking = true;
-    let selected;
     try {
-      selected = await dialog.showOpenDialog(mainWindow, {
+      const selected = await dialog.showOpenDialog(mainWindow, {
         title: "Загрузить CSV или XLSX в локальную базу IZDAR",
         ...(DEMO ? { defaultPath: demoFolder() } : {}),
         properties: ["openFile"],
         filters: [{ name: "Таблица CSV / XLSX", extensions: ["csv", "xlsx", "txt"] }],
       });
+      if (selected.canceled || !selected.filePaths[0]) return null;
+      return await intakeFile(facilityId, selected.filePaths[0]);
     } finally { picking = false; }
-    if (selected.canceled || !selected.filePaths[0]) return null;
-    return intakeFile(facilityId, selected.filePaths[0]);
   }));
   // The file dialog and a dropped file share one import path: read, review when the layout needs it, import.
   async function intakeFile(facilityId, file) {
-    pending.clear();
+    // A rejected replacement leaves the current mapping on screen. Keep its
+    // original token and expiry until the new review or import succeeds.
     const entry = { facilityId, filename: path.basename(file), bytes: await require("./intake-boundary.cjs").readLocalTable(file), expires: Date.now() + 300000 };
     const review = await reviewOf(randomUUID(), entry);
-    if (!review.needsReview) return { imported: await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping]) };
+    if (!review.needsReview) {
+      const imported = await tracked("importMapped", [facilityId, entry.filename, entry.bytes, review.mapping]);
+      pending.clear();
+      return { imported };
+    }
     pending.clear(); pending.set(review.token, entry);
     return { review };
   }
@@ -265,13 +293,17 @@ function bindDesktopApi() {
   ipcMain.handle("izdar:importDropped", guarded(async (facilityId, dropped) => {
     localStore._facilityForIntake(facilityId);
     if (picking) return null;
-    const file = await require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate));
-    return intakeFile(facilityId, file);
+    if (progress.running) throw new Error("intake.busy");
+    picking = true;
+    try {
+      const file = await require("./dropped-file.cjs").droppedTablePath(dropped, candidate => localStore.isDatabasePath(candidate) || localStore.isInsideDataFolder(candidate));
+      return await intakeFile(facilityId, file);
+    } finally { picking = false; }
   }));
   const pendingEntry = token => {
     if (typeof token !== "string" || !/^[0-9a-f-]{36}$/.test(token)) throw new Error("intake.invalidMapping");
     const entry = pending.get(token);
-    if (!entry || entry.expires < Date.now()) { pending.delete(token); throw new Error("Выберите файл заново"); }
+    if (!entry || entry.expires <= Date.now()) { pending.delete(token); throw new Error("Выберите файл заново"); }
     return entry;
   };
   ipcMain.handle("izdar:reviewSheet", guarded((token, sheet) => {
@@ -283,26 +315,38 @@ function bindDesktopApi() {
     return importWorker.run("previewMapping", [entry.facilityId, entry.filename, entry.bytes, mapping]);
   }));
   ipcMain.handle("izdar:commitImport", guarded(async (token, mapping) => {
+    if (picking) throw new Error("intake.busy");
     const entry = pendingEntry(token);
     const imported = await tracked("importMapped", [entry.facilityId, entry.filename, entry.bytes, mapping]);
     pending.delete(token);
     return imported;
   }));
   ipcMain.handle("izdar:cancelImport", guarded(token => { pending.delete(token); return true; }));
-  ipcMain.handle("izdar:exportPek", guarded(async (id,format) => {
-    if(!["xlsx","csv"].includes(format))throw new Error("Неверный формат экспорта");
-    const artifact=localStore.exportPek(id,format);
-    const source=localStore.getImport(id),site=localStore.facilities().find(f=>f.id===source.facility_id);
-    const choice=await dialog.showSaveDialog(mainWindow,{
-      title:"Сводная ведомость качества данных ПЭК (без ЭЦП)",
-      defaultPath:path.join(app.getPath("documents"),exportName("Ведомость ПЭК",site?.code,path.parse(source.dataset.filename).name)+"."+format),
-      filters:[{name:"Ведомость ПЭК",extensions:[format]}],
-      properties:["showOverwriteConfirmation","createDirectory"],
+  ipcMain.handle("izdar:exportPek", guarded(async (id, request) => {
+    // Keep the two-argument IPC contract: a legacy format string or a
+    // format bound to the source and ledger revision currently on screen.
+    let format = request, review = null;
+    if (typeof request !== "string") {
+      const digest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+      if (!request || typeof request !== "object" || Array.isArray(request) || Object.keys(request).length !== 3 ||
+          !["format", "expectedHead", "sourceSha256"].every(key => Object.hasOwn(request, key)) ||
+          !digest(request.expectedHead) || !digest(request.sourceSha256)) throw Error("ipc.invalidRequest");
+      format = request.format;
+      review = { expectedHead: request.expectedHead, sourceSha256: request.sourceSha256 };
+    }
+    if (!["xlsx", "csv"].includes(format)) throw new Error("Неверный формат экспорта");
+    const { bytes, siteCode, filename } = await importWorker.run("preparePek", [id, format, review]);
+    const choice = await dialog.showSaveDialog(mainWindow, {
+      title: "Сводная ведомость качества данных ПЭК (без ЭЦП)",
+      defaultPath: path.join(app.getPath("documents"), exportName("Ведомость ПЭК", siteCode, path.parse(filename).name) + "." + format),
+      filters: [{ name: "Ведомость ПЭК", extensions: [format] }],
+      properties: ["showOverwriteConfirmation", "createDirectory"],
     });
-    if(choice.canceled||!choice.filePath)return null;
+    if (choice.canceled || !choice.filePath) return null;
     // No path or write primitive is exposed to the renderer.
-    await require("./storage.cjs").atomicWrite(assertNotProtected(choice.filePath,"Нельзя перезаписать рабочую базу"),artifact);
-    return {success:true};
+    const target = assertNotProtected(choice.filePath, "Нельзя перезаписать рабочую базу");
+    await require("./storage.cjs").atomicWrite(target, Buffer.from(bytes));
+    return { success: true };
   }));
   ipcMain.handle("izdar:backup", guarded(async () => {
     const choice = await dialog.showSaveDialog(mainWindow, {
@@ -333,6 +377,7 @@ function bindDesktopApi() {
 async function createWindow(config) {
   // One light theme: native dialogs and the first paint are light whatever the system or an old saved preference says.
   const preferences = await readPreferences(app.getPath("userData"), app.getLocale());
+  windowLanguage = preferences.language;
   nativeTheme.themeSource = "light";
   const win = new BrowserWindow({
     title: windowTitle(preferences.language),
@@ -364,6 +409,14 @@ async function createWindow(config) {
   win.webContents.on("will-frame-navigate", event => event.preventDefault());
   win.webContents.on("will-navigate", event => event.preventDefault());
   win.webContents.on("will-redirect", event => event.preventDefault());
+  win.webContents.on("will-prevent-unload", event => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: "warning", title: windowTitle(windowLanguage), ...DISCARD_PROMPT[windowLanguage],
+      defaultId: 0, cancelId: 0, noLink: true,
+    });
+    // Electron's preventDefault here overrules the renderer's veto.
+    if (choice === 1) event.preventDefault();
+  });
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
   await win.loadFile(rendererPaths.entrypoint);
@@ -407,12 +460,25 @@ if (!app.requestSingleInstanceLock()) {
     dialog.showErrorBox("Ошибка запуска IZDAR", String(error?.message || error));
     app.quit();
   });
-  // Flush queued writes and checkpoint the WAL before the process ends; the guard lets the second quit through.
-  let closing = false;
-  app.on("before-quit", event => {
-    if (closing || !localStore) return;
-    closing = true; event.preventDefault();
-    Promise.resolve(importWorker?.close()).catch(() => {}).then(() => localStore.close()).catch(error => console.error("IZDAR close failed:", String(error?.message || error))).finally(() => app.quit());
+  // Worker writes also hold a slot in the main store queue. Terminating
+  // the worker first would discard a confirmed import waiting for that slot.
+  let closed = false;
+  async function closeDesktop() {
+    await Promise.all([localStore.flush(), preferenceWrites]);
+    try { await importWorker?.close(); }
+    finally { await localStore.close(); }
+  }
+  // before-quit runs *before* a window can cancel closing. Starting
+  // shutdown there would leave the editor open with a closed database.
+  // will-quit still lets us drain accepted writes before process exit.
+  app.on("will-quit", event => {
+    if (closed || !localStore) return;
+    event.preventDefault();
+    if (closing) return; // Repeated quits must not skip the flush.
+    closing = true;
+    closeDesktop()
+      .catch(error => console.error("IZDAR close failed:", String(error?.message || error)))
+      .finally(() => { closed = true; app.quit(); });
   });
   app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 }

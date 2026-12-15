@@ -1,5 +1,7 @@
 // «Исправить» (SCREENS.md 18): what each row of a file needs, unit recognition and the mini chart. Display only:
 // a recalculated unit is a suggestion; «Да» sends the ready number through the existing remediation request (18.8).
+import { rejectedTime, utcInstant } from "../../lib/observation-time";
+import { integrityFailed } from "../../lib/verdict";
 import type { Issue, ImportReport, MeasurementRecord } from "@/lib/types";
 
 export const FIX_PAGE = 25;
@@ -19,11 +21,11 @@ export const HISTORY_FILES = 6;
  * check), one per equipment, substance and instant (the newest file's), in time order. The chart takes the 29 before a row.
  */
 export function earlierReadings(current: Pick<ImportReport, "id" | "created_at">, reports: ImportReport[]): EarlierReading[] {
-  const earlier = reports.filter(r => r.id !== current.id && r.created_at < current.created_at && r.integrity?.status !== "mismatch")
+  const earlier = reports.filter(r => r.id !== current.id && r.created_at < current.created_at && !integrityFailed(r.integrity))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   const seen = new Set<string>(), out: (EarlierReading & { at: number })[] = [];
   for (const r of earlier) for (const x of r.records) {
-    const at = Date.parse(x.observed_at_utc), key = x.source_id + "\u0000" + x.indicator + "\u0000" + at;
+    const at = utcInstant(x.observed_at_utc), key = x.source_id + "\u0000" + x.indicator + "\u0000" + at;
     if (x.quality === "error" || x.status === "rejected" || !Number.isFinite(at) || seen.has(key)) continue;
     seen.add(key);
     out.push({ file: r.dataset.filename, source_id: x.source_id, indicator: x.indicator, observed_at_utc: x.observed_at_utc, value: x.value, unit: x.unit, at });
@@ -31,11 +33,33 @@ export function earlierReadings(current: Pick<ImportReport, "id" | "created_at">
   return out.sort((a, b) => a.at - b.at).map(({ at: _at, ...reading }) => reading);
 }
 export type FixReport = ImportReport & { history?: EarlierReading[]; demo?: boolean };
+/** Wrong-width rows have no record, but replay forbids editing any row in that file. */
+export function firstStructuralRow(report: Pick<ImportReport, "issues">): number | null {
+  return report.issues.find(issue => issue.code === "column_count")?.row ?? null;
+}
+
 export interface Pending { action: "replace" | "confirm"; value: string }
 export type Kind = "unit" | "value" | "upload";
-export interface FixRow { rec: MeasurementRecord; kind: Kind | null; field: string | null; code: string | null; noZone: boolean; error: boolean; remediated: boolean; outlier: boolean }
+export interface FixRow { rec: MeasurementRecord; rejectedTime?: boolean; kind: Kind | null; field: string | null; code: string | null; noZone: boolean; error: boolean; remediated: boolean; outlier: boolean }
 /** `text`: the recalculated value as a plain decimal ("." separator), both what the question shows and what «Да» saves; `result` its number. */
 export interface Read { number: number; from: string; partial: boolean; result: number; text: string }
+
+/** UI-only draft state. A valid source cell can still have an unsaved
+ * edit. Do not count it as a source error, silently omit it from the batch,
+ * or lose the conversion prompt when it switches out of manual input. */
+export function correctionState(
+  pending: ReadonlyMap<number, Pending>, drafts: ReadonlyMap<number, string>,
+  typed: ReadonlyMap<number, string>, manual: ReadonlySet<number>,
+) {
+  const open = (row: FixRow) => row.error && !pending.has(row.rec.row);
+  const needsReview = (row: FixRow) => (open(row) && row.kind !== "upload") ||
+    drafts.has(row.rec.row) || typed.has(row.rec.row);
+  const showPanel = (row: FixRow) => row.error
+    ? open(row) && !(row.kind === "upload" && row.field === "observed_at_utc")
+    : !pending.has(row.rec.row) && (manual.has(row.rec.row) || typed.has(row.rec.row));
+  const unsaved = pending.size > 0 || drafts.size > 0 || typed.size > 0;
+  return { open, needsReview, showPanel, unsaved };
+}
 
 export const plainNumber = (text: string | null | undefined): number | null =>
   /^\s*[+-]?\d+(?:[.,]\d+)?\s*$/.test(String(text ?? "")) ? Number(String(text).trim().replace(",", ".")) : null;
@@ -96,12 +120,12 @@ export const zoneLabel = (minutes: number) => "UTC" + (minutes < 0 ? "−" : "+"
 export const formula = (text: string) => text.replace(/\d/g, d => "₀₁₂₃₄₅₆₇₈₉"[Number(d)]);
 /** Date and time on the plant clock: «01.10.2026 12:00». */
 export function plantTime(iso: string, zone: number): string {
-  const ms = Date.parse(iso);
+  const ms = utcInstant(iso);
   if (!Number.isFinite(ms)) return iso;
   const d = new Date(ms + zone * 60000), two = (n: number) => String(n).padStart(2, "0");
   return `${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
 }
-export const plantDay = (iso: string, zone: number) => { const ms = Date.parse(iso); return Number.isFinite(ms) ? new Date(ms + zone * 60000).toISOString().slice(0, 10) : ""; };
+export const plantDay = (iso: string, zone: number) => { const ms = utcInstant(iso); return Number.isFinite(ms) ? new Date(ms + zone * 60000).toISOString().slice(0, 10) : ""; };
 
 /** What each row needs: an error is fixed here (a value or a unit) or only by uploading a corrected file. */
 export function fixRows(report: FixReport, zoneSet: boolean, confirmable: readonly string[]): FixRow[] {
@@ -120,7 +144,7 @@ export function fixRows(report: FixReport, zoneSet: boolean, confirmable: readon
       kind = readUnitValue(rec.value, rec.unit) ? "unit" : "value";
       if (kind === "value" && !String(rec.value ?? "").trim()) code = "empty";
     } else if (noZone) { kind = "upload"; field = "observed_at_utc"; code = "excel_date_assumed_utc"; }
-    return { rec, kind, field, code, noZone, error: Boolean(kind), remediated: remediated.has(rec.row) || Boolean(rec.remediated), outlier: issues.some(i => confirmable.includes(i.code)) };
+    return { rec, rejectedTime: issues.some(rejectedTime), kind, field, code, noZone, error: Boolean(kind), remediated: remediated.has(rec.row) || Boolean(rec.remediated), outlier: issues.some(i => confirmable.includes(i.code)) };
   });
 }
 
@@ -128,18 +152,21 @@ export interface MiniPoint { x: number; y: number; value: number; at: number; ro
 export interface Mini { points: MiniPoint[]; bad: number | null; badX: number; badY: number; above: boolean; rangeY: number; rangeH: number; zeroY: number | null; from: number; to: number; read: Read | null }
 /** Mini chart geometry (18.4): up to 29 earlier readings of the same equipment and substance, then the suspect row. */
 export function miniChart(row: FixRow, rows: FixRow[], open: (row: FixRow) => boolean, pending: Map<number, Pending>, history: EarlierReading[]): Mini | null {
-  const rec = row.rec, column = rec.unit, at = Date.parse(rec.observed_at_utc);
+  const rec = row.rec, column = rec.unit, at = utcInstant(rec.observed_at_utc);
+  if (row.rejectedTime || !Number.isFinite(at)) return null;
   const convert = (value: number, unit: string) => unit === column ? value : MASS[unit] !== undefined && MASS[column] !== undefined ? value * MASS[unit] / MASS[column] :
     RATE[unit] !== undefined && RATE[column] !== undefined ? value * RATE[unit] / RATE[column] : null;
-  const own = rows.filter(o => o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !open(o)).map(o => {
+  const own = rows.filter(o => !o.rejectedTime && o.rec.status !== "rejected" && o.rec.row !== rec.row && o.rec.source_id === rec.source_id && o.rec.indicator === rec.indicator && !open(o)).map(o => {
     const change = pending.get(o.rec.row), number = plainNumber(change?.action === "replace" ? change.value : o.rec.value);
-    return { at: Date.parse(o.rec.observed_at_utc), row: o.rec.row as number | null, value: number === null ? null : convert(number, o.rec.unit), file: null as string | null };
+    return { at: utcInstant(o.rec.observed_at_utc), row: o.rec.row as number | null, value: number === null ? null : convert(number, o.rec.unit), file: null as string | null };
   });
   const earlier = history.filter(h => h.source_id === rec.source_id && h.indicator === rec.indicator).map(h => {
     const number = plainNumber(h.value);
-    return { at: Date.parse(h.observed_at_utc), row: null, value: number === null ? null : convert(number, h.unit), file: h.file };
+    return { at: utcInstant(h.observed_at_utc), row: null, value: number === null ? null : convert(number, h.unit), file: h.file };
   });
-  const list = [...earlier, ...own].filter(p => p.value !== null && Number.isFinite(p.value) && (!Number.isFinite(at) || p.at <= at) && (Number.isFinite(at) || (p.row ?? 0) < rec.row))
+  // Overlapping exports: an eligible sample in this file supersedes an older file's copy.
+  const localTimes = new Set(own.filter(p => Number.isFinite(p.value)).map(p => p.at));
+  const list = [...earlier.filter(p => !localTimes.has(p.at)), ...own].filter(p => p.value !== null && Number.isFinite(p.value) && Number.isFinite(p.at) && p.at < at)
     .sort((a, b) => a.at - b.at || (a.row ?? 0) - (b.row ?? 0)).slice(-29) as { at: number; row: number | null; value: number; file: string | null }[];
   if (list.length < 5) return null;
   const read = row.kind === "unit" ? readUnitValue(rec.value, column) : null, bad = read ? read.number : plainNumber(rec.value);
@@ -156,7 +183,7 @@ export function miniChart(row: FixRow, rows: FixRow[], open: (row: FixRow) => bo
 }
 
 /** Rows whose reporting day (the site reporting offset, not UTC) is `date` (YYYY-MM-DD), as the home calendar counts days. */
-export const reportingDayRows = (rows: FixRow[], date: string, offsetMinutes: number): FixRow[] => rows.filter(row => plantDay(row.rec.observed_at_utc, offsetMinutes) === date);
+export const reportingDayRows = (rows: FixRow[], date: string, offsetMinutes: number): FixRow[] => rows.filter(row => !row.rejectedTime && plantDay(row.rec.observed_at_utc, offsetMinutes) === date);
 
 export interface BatchResult { saved: number[]; failedRow: number | null; error: unknown }
 /** Saves corrections one by one and stops at the first failure: what saved, which row failed and why. Later rows are not attempted. */
@@ -175,5 +202,6 @@ export function settlePending(pending: Map<number, Pending>, saved: readonly num
 }
 /** The report to show while a reload is in flight: the previous one of the same file, so the screen (its unsaved state and error) is not unmounted. */
 export function retainWhileReloading<T extends { id: string }>(current: T | null, previous: T | null, id: string): T | null {
-  return current ?? (previous && previous.id === id ? previous : null);
+  if (current?.id === id) return current;
+  return previous?.id === id ? previous : null;
 }

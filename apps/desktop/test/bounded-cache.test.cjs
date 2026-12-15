@@ -158,3 +158,60 @@ test("a site history larger than the replay budget replays only what does not fi
   });
   assert.ok(counts.at(-1) < 3 * 8, counts.join(","));
 });
+
+test("under memory pressure a verified import is not fully replayed on every pass over the site", async t => {
+  const { store, site } = await openStore(t);
+  const first = await store.importCsv(site.id, "first.csv", day(1));
+  store.verifyImport(first.id);
+  store._localCache.budget = 2 * 24;
+  const verify = store._verifyLocal.bind(store);
+  let runs = 0;
+  store._verifyLocal = (...args) => { runs++; return verify(...args); };
+  for (let d = 2; d <= 9; d++) {
+    const report = await store.importCsv(site.id, "day" + d + ".csv", day(d));
+    assert.equal(store.verifyImport(report.id).status, "verified");
+    assert.ok(store._localCache.weight <= 2 * 24);
+  }
+  assert.ok(runs <= 10, "eight new files should not require " + runs + " full replays");
+  const cold = store._localCache.cold;
+  const [id] = cold.keys();
+  assert.ok(id && !store._localCache.has(id));
+  assert.ok(cold.weight > 0 && cold.weight <= cold.budget);
+  assert.equal(store.verifyImport(id).status, "verified");
+
+  // A legitimate correction through another connection changes the fingerprint.
+  const other = await LocalStore.open(path.dirname(store.path));
+  try {
+    await other.remediateRow(id, 2, "replace", "7.25", "Synthetic recheck");
+  } finally {
+    await other.close();
+  }
+  const before = runs;
+  assert.equal(store.verifyImport(id).status, "verified");
+  assert.equal(store.getImport(id).records[0].value_kg, 7.25);
+  assert.ok(runs > before, "a new ledger head requires a fresh replay");
+  assert.equal(cold.has(id), false);
+  store._localCache.clear();
+  assert.equal(cold.size, 0);
+});
+
+test("the optional cold tier is bounded, lossless and disposable", () => {
+  const { ReplayCache } = require("../src/replay-cache.cjs");
+  const cache = new ReplayCache(2, 1, () => 1);
+  const entry = key => ({ key, value: { key, inputsOk: true, checks: { inputs: true },
+    rows: [["S", "CO2", "2025-01-01T00:00:00Z", -0]], shape: [["S", "CO2", undefined]] } });
+  cache.set("a", entry("sha-a")).set("b", entry("sha-b"));
+  assert.deepEqual(cache.readCold("a", "sha-a"), entry("sha-a").value);
+  cache.cold.get("a").bytes.fill(0);
+  assert.equal(cache.readCold("a", "sha-a"), null);
+  assert.equal(cache.cold.size, 0);
+  cache.set("c", entry("sha-c")).set("d", entry("sha-d")).set("e", entry("sha-e"));
+  assert.equal(cache.cold.size, 2);
+  assert.equal(cache.readCold("b", "sha-b"), null);
+  assert.equal(cache.readCold("c", "changed"), null);
+  cache.cold.budget = 1;
+  cache.cold.clear();
+  cache.set("f", entry("sha-f"));
+  assert.equal(cache.cold.weight, 0, "an individual entry cannot exceed the byte budget");
+  assert.ok(cache.has("f"));
+});

@@ -22,8 +22,38 @@ async function imported(t) {
   const org = await store.addOrganization("Synthetic remediation"), site = await store.addFacility(org.id, "PLANTA", "Synthetic");
   const report = await store.importCsv(site.id, "broken.csv", Buffer.from(HEADER + STEADY + BROKEN));
   assert.deepEqual(report.issues.filter(i => i.row === 7).map(i => i.code), ["invalid_number"]);
-  return { store, report };
+  return { store, report, directory };
 }
+
+test("a correction is conditional on the reviewed ledger head, including the first correction", async t => {
+  const { store, report, directory } = await imported(t);
+  const peer = await LocalStore.open(directory);
+  try {
+    const reviewed = peer.getImport(report.id);
+    const fixed = await store.remediateRow(report.id, 7, "replace", "1.25", "First review", reviewed.remediation_head);
+    assert.equal(fixed.remediations[0].previous_hash, reviewed.remediation_head);
+    for (const stale of [reviewed.remediation_head, null, "", 0, {}]) {
+      await assert.rejects(peer.remediateRow(report.id, 7, "replace", "1.26", "Outdated review", stale),
+        /intake\.reviewChanged/);
+    }
+    assert.deepEqual(peer.remediationHistory(report.id), fixed.remediations);
+    const second = await peer.remediateRow(report.id, 7, "replace", "1.27", "Reviewed again", fixed.remediation_head);
+    assert.equal(second.remediations[1].previous_hash, fixed.remediation_head);
+    assert.equal(store.getImport(report.id).records.at(-1).value, "1.27");
+    assert.equal(store.verifyImport(report.id).status, "verified");
+  } finally { await peer.close(); }
+});
+
+test("two queued writes from one review cannot both win", async t => {
+  const { store, report } = await imported(t);
+  const { remediation_head: head } = store.getImport(report.id);
+  const outcomes = await Promise.allSettled(["1.25", "1.26"].map(value =>
+    store.remediateRow(report.id, 7, "replace", value, "Concurrent reviews", head)));
+  assert.deepEqual(outcomes.map(x => x.status), ["fulfilled", "rejected"]);
+  assert.match(outcomes[1].reason.message, /intake\.reviewChanged/);
+  assert.equal(store.remediationHistory(report.id).length, 1);
+  assert.equal(store.verifyImport(report.id).status, "verified");
+});
 const unchanged = (store, report) => {
   const now = store.getImport(report.id);
   assert.deepEqual(now.remediations, []);
@@ -77,4 +107,59 @@ test("the new correction refusals are translated into Kazakh and English", () =>
       assert.doesNotMatch(text, /\$\d/, language + ": " + text);
     }
   }
+});
+
+test("a lost worker reply acknowledges an exact verified receipt, never another edit or a second write", async t => {
+  const { saveReviewedRow } = require("../src/reviewed-correction.cjs");
+  const { store, report } = await imported(t);
+  const head = store.getImport(report.id).remediation_head;
+  const args = [report.id, 7, "replace", " 1.25 ", { reason: " Synthetic test ", expectedHead: head }];
+  const calls = [];
+  let alter = () => {};
+  const worker = {
+    async run(op, params) {
+      calls.push(op);
+      if (op === "remediateRow") {
+        if (calls.length === 1) await store.remediateRow(...params);
+        throw Error("Synthetic lost response");
+      }
+      assert.equal(op, "getImport");
+      const file = store.getImport(report.id);
+      alter(file, file.remediations[0]);
+      return file;
+    },
+  };
+  const saved = await saveReviewedRow(worker, ...args);
+  assert.deepEqual(calls, ["remediateRow", "getImport"]);
+  assert.equal(saved.remediations.length, 1);
+  for (alter of [
+    (_, event) => { event.actor += "-other"; },
+    (_, event) => { event.new_value = "9"; },
+    (_, event) => { event.reason = "Unrelated"; },
+    (_, event) => { event.previous_hash = "x"; },
+    (_, event) => { event.row_number = 2; },
+    (_, event) => { event.kind = "confirm"; },
+    file => { file.remediation_head = "newer"; },
+  ]) await assert.rejects(saveReviewedRow(worker, ...args), /intake\.reviewChanged/);
+  for (alter of [
+    file => { file.id = "another"; },
+    file => { file.integrity.status = "mismatch"; },
+    () => { throw Error("Synthetic unavailable read-back"); },
+  ]) await assert.rejects(saveReviewedRow(worker, ...args), /intake\.saveUncertain/);
+  assert.equal(store.remediationHistory(report.id).length, 1);
+  assert.equal(store.verifyImport(report.id).status, "verified");
+});
+
+test("the five-argument IPC keeps legacy reasons and rejects incomplete reviews before writing", async () => {
+  const { saveReviewedRow } = require("../src/reviewed-correction.cjs");
+  const calls = [];
+  const worker = { run: (...args) => calls.push(args) };
+  const args = ["synthetic", 2, "replace", "7.5"];
+  for (const review of [null, [], {}, { reason: "x" }, { expectedHead: "0".repeat(64) },
+    { reason: "x", expectedHead: null }, { reason: "x", expectedHead: "x" },
+    { reason: "x", expectedHead: "0".repeat(64), unknown: true }]) {
+    await assert.rejects(saveReviewedRow(worker, ...args, review), /ipc\.invalidRequest/);
+  }
+  await saveReviewedRow(worker, ...args, "Legacy");
+  assert.deepEqual(calls, [["remediateRow", [...args, "Legacy"]]]);
 });

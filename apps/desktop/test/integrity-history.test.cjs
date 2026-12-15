@@ -28,6 +28,45 @@ const scaleStoredRecords = (store, id, factor) => raw(store, db => {
   db.run("UPDATE imports SET records_json=? WHERE id=?", [JSON.stringify(records), id]);
 });
 
+test("a failed replay and an unreadable result cannot verify each other", async t => withStore(t, async (store, site) => {
+  const first = await store.importCsv(site.id, "day1.csv", day(1));
+  // Simulate a damaged result AND a replay engine that fails to return its result.
+  raw(store, db => db.run("UPDATE imports SET timeline_json=? WHERE id=?", ["[", first.id]));
+  store._replayRow = () => { throw Error("synthetic replay failure"); };
+  const verdict = store.verifyImport(first.id);
+  assert.equal(verdict.status, "mismatch");
+  for (const field of ["summary", "records", "issues", "totals", "timeline"]) assert.equal(verdict.checks[field], false, field);
+  assert.equal(store.imports(site.id)[0].integrity.status, "mismatch");
+}));
+
+test("cold replay reads the fingerprint once, without building a second detail card", async t => withStore(t, async (store, site) => {
+  const first = await store.importCsv(site.id, "day1.csv", day(1));
+  store._localCache.clear(); store._fingerprintCache.clear(); store._integrityCache.clear();
+  let reads = 0, cards = 0;
+  const fingerprint = store._fingerprint.bind(store), detail = store._importDetail.bind(store);
+  store._fingerprint = (...args) => { reads++; return fingerprint(...args); };
+  store._importDetail = (...args) => { cards++; return detail(...args); };
+  assert.equal(store.verifyImport(first.id).status, "verified");
+  assert.equal(reads, 1);
+  assert.equal(cards, 0);
+  const reopened = store.getImport(first.id);
+  assert.equal(cards, 1);
+  assert.deepEqual(reopened.records, first.records);
+}));
+
+test("replay accepts differently formatted JSON, never a truncated column", async t => withStore(t, async (store, site) => {
+  const first = await store.importCsv(site.id, "day1.csv", day(1));
+  const pretty = JSON.stringify(first.records, null, 2);
+  raw(store, db => db.run("UPDATE imports SET records_json=? WHERE id=?", [pretty, first.id]));
+  assert.equal(store.verifyImport(first.id).status, "verified");
+  assert.deepEqual(store.getImport(first.id).records, first.records);
+  raw(store, db => db.run("UPDATE imports SET records_json=? WHERE id=?", [pretty.slice(0, -1), first.id]));
+  const broken = store.verifyImport(first.id);
+  assert.equal(broken.status, "mismatch");
+  assert.equal(broken.checks.records, false);
+  assert.throws(() => store.getImport(first.id), /повреждены/);
+}));
+
 test("stored results multiplied by 1000 do not hide a 1000x file: history is rebuilt from the inputs", async t => withStore(t, async (store, site) => {
   const first = await store.importCsv(site.id, "day1.csv", day(1));
   scaleStoredRecords(store, first.id, 1000);
@@ -249,4 +288,22 @@ test("an unrelated write keeps a full verdict without a replay; a change it read
   // A raw edit of the history snapshot is caught at once.
   raw(store, db => db.run("UPDATE imports SET screening_options_json=? WHERE id=?", ["{}", second.id]));
   assert.equal(store.getImport(second.id).integrity.status, "mismatch");
+}));
+
+test("a long history checks each named dependency once per screening transaction", async t => withStore(t, async (store, site) => {
+  const count = 18;
+  for (let i = 1; i <= count; i++) await store.importCsv(site.id, "day-" + i + ".csv", day(i));
+  const all = store.db.all.bind(store.db);
+  const queries = [];
+  store.db.all = (statement, params) => {
+    if (statement === "SELECT 1 AS x FROM imports WHERE id=?") queries.push(params[0]);
+    return all(statement, params);
+  };
+  const latest = await store.importCsv(site.id, "new.csv", day(count + 1));
+  // The write checks the history and the return value verifies the new import.
+  // The 18 earlier files share dependencies; reading every name from every
+  // snapshot separately would already take 153 lookups in just the first pass.
+  t.diagnostic(queries.length + " dependency lookups for " + count + " prior imports");
+  assert.ok(queries.length <= count * 2, queries.length + " dependency lookups for " + count + " prior imports");
+  assert.equal(store.verifyImport(latest.id).status, "verified");
 }));

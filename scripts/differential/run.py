@@ -82,14 +82,15 @@ def cpu(children: bool) -> float:
 # ---- engines ---------------------------------------------------------------------------------
 def node_command(script: str) -> list[str]:
     if script.endswith(".ts"):
-        return ["node", str(ROOT / "apps/web/node_modules/tsx/dist/cli.mjs"), str(HERE / script)]
+        return ["node", "--import", "tsx", str(HERE / script)]
     return ["node", str(HERE / script)]
 
 
 def start_node(script: str, cases_path: Path, out_path: Path, env: dict) -> subprocess.Popen:
     return subprocess.Popen(
         [*node_command(script), str(cases_path), str(out_path)],
-        cwd=ROOT,
+        # Resolve the tsx loader from its own package without starting a CLI IPC server.
+        cwd=ROOT / "apps/web" if script.endswith(".ts") else ROOT,
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

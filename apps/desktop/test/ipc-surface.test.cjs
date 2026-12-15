@@ -73,7 +73,7 @@ async function boot() {
     static getAllWindows() { return windows; }
   }
   const nativeTheme = { themeSource: "system", shouldUseDarkColors: false };
-  // app.on handlers are kept so that cleanup can run the real shutdown (before-quit closes the import worker, then the store).
+  // app.on handlers are kept so that cleanup can run the real shutdown (will-quit closes the import worker, then the store).
   const appEvents = new Map(), quitting = { done: null };
   const electron = {
     app: {
@@ -105,14 +105,24 @@ async function boot() {
     delete require.cache[mainPath];
     require(mainPath);
     for (let i = 0; i < 400 && !(windows[0] && windows[0].url); i++) await new Promise(r => setTimeout(r, 25));
-  } finally { Module._load = realLoad; }
+  } finally { Module._load = realLoad; LocalStore.open = realOpen; }
   assert.ok(windows[0]?.url, "main.cjs did not create the window");
   const win = windows[0];
   const event = () => ({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
   const invoke = (channel, ...args) => handlers.get("izdar:" + channel)(event(), ...args);
   // The application's own shutdown, as Electron would run it on quit; resolves when it calls app.quit() again.
-  const quit = () => new Promise(resolve => { quitting.done = resolve; appEvents.get("before-quit")?.({ preventDefault() {} }) ?? resolve(); });
-  return { dirs, handlers, otherRegistrations, dialog, win, store, event, invoke, electron, quit };
+  const requestQuit = (windowsClosed = true) => {
+    let prevented = false;
+    const event = { preventDefault() { prevented = true; } };
+    appEvents.get("before-quit")?.(event);
+    if (!prevented && windowsClosed) appEvents.get("will-quit")?.(event);
+    return prevented;
+  };
+  const quit = () => new Promise(resolve => {
+    quitting.done = resolve;
+    if (!requestQuit()) resolve();
+  });
+  return { dirs, handlers, otherRegistrations, dialog, win, store, event, invoke, electron, quit, requestQuit };
 }
 
 /** Preload exposed to a stub contextBridge: returns { api, frozen, channelOf(name) }. */
@@ -360,6 +370,34 @@ function saveCalls(f) {
   };
 }
 
+test("reviewed PEK exports bind both source and revision before opening a native picker", async () => {
+  const { importId } = await ensureFixtures(), file = H.store.getImport(importId);
+  const request = { format: "csv", expectedHead: file.remediation_head, sourceSha256: file.dataset.sha256 };
+  H.dialog.save.length = 0;
+  const before = state(H), target = path.join(H.dirs.outside, "reviewed-pek.csv");
+  H.dialog.nextSave = () => ({ canceled: false, filePath: target });
+  try {
+    for (const changed of [{ expectedHead: "1".repeat(64) }, { sourceSha256: "b".repeat(64) }]) {
+      await assert.rejects(H.invoke("exportPek", importId, { ...request, ...changed }), /intake\.reviewChanged/);
+    }
+    for (const invalid of [{ format: "csv" }, { ...request, expectedHead: null }, { ...request, format: ["csv"] },
+        { ...request, sourceSha256: "e".repeat(63) }, { ...request, expectedHead: [request.expectedHead] },
+        { ...request, path: target }]) {
+      await assert.rejects(H.invoke("exportPek", importId, invalid));
+    }
+    assert.equal(H.dialog.save.length, 0);
+    assert.equal(fs.existsSync(target), false);
+    assert.deepEqual(state(H), before);
+    await H.invoke("exportPek", importId, request);
+    assert.equal(H.dialog.save.length, 1);
+    assert.deepEqual(fs.readFileSync(target), H.store.exportPek(importId, "csv"));
+    assert.equal(state(H).db, before.db);
+  } finally {
+    H.dialog.nextSave = () => ({ canceled: true });
+    fs.rmSync(target, { force: true });
+  }
+});
+
 test("save channels write only to the path returned by the native save dialog", async () => {
   const f = await ensureFixtures(), calls = saveCalls(f);
   assert.deepEqual(Object.keys(calls).sort(), Object.keys(CHANNELS).filter(k => CHANNELS[k][0] === "F").sort());
@@ -600,4 +638,189 @@ test("rules: a replayed and exported run is written only where the save dialog s
     assert.equal(await H.invoke("rulesExportRun", r.run.id, "en"), null);
     for (const lang of ["de", "", "RU", null, 5]) await assert.rejects(H.invoke("rulesExportRun", r.run.id, lang), /invalidRequest|Неверный запрос/);
   } finally { H.dialog.nextSave = () => ({ canceled: true }); fs.rmSync(target, { force: true }); }
+});
+
+// Exercise the real pick/drop, main-process queue and worker together without
+// relying on timers or racing a progress event against a small import.
+async function reviewFixture(code, instance = H) {
+  const org = await instance.invoke("createOrganization", "Synthetic IPC " + code);
+  const facility = await instance.invoke("createFacility", org.id, code, "Synthetic " + code);
+  const file = path.join(instance.dirs.outside, code + ".csv");
+  fs.writeFileSync(file, "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n" +
+    'A1,' + code + ',SRC,2026-10-01T03:00:00Z,CO2,"1,234",kg,raw\n' +
+    'A2,' + code + ',SRC,2026-10-01T04:00:00Z,CO2,0.5,kg,raw\n');
+  return { facility, file };
+}
+
+test("an intake drop and dialog cannot issue concurrent reviews", async () => {
+  const { facility, file } = await reviewFixture("IPC_DROP");
+  const previous = H.dialog.nextOpen;
+  H.dialog.nextOpen = () => ({ canceled: false, filePaths: [file] });
+  try {
+    const [drop, dialog] = await Promise.all([H.invoke("importDropped", facility.id, file), H.invoke("pickImport", facility.id)]);
+    assert.ok(drop.review?.token);
+    assert.equal(dialog === null, true);
+    await H.invoke("cancelImport", drop.review.token);
+  } finally { H.dialog.nextOpen = previous; }
+});
+
+test("an intake token expires exactly five minutes after reading the file", async t => {
+  const { facility, file } = await reviewFixture("IPC_TTL");
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const { review } = await H.invoke("importDropped", facility.id, file);
+  now += 300000;
+  await assert.rejects(H.invoke("previewMapping", review.token, review.mapping), /Выберите файл заново/);
+});
+
+test("queued Stop and a duplicate commit cannot accidentally save an import", async () => {
+  const { facility, file } = await reviewFixture("IPC_STOP");
+  const { review } = await H.invoke("importDropped", facility.id, file);
+  const mapping = { ...review.mapping, ambiguous_numbers: "decimal", utc_offset_minutes: 300 };
+  const gate = Promise.withResolvers();
+  const prior = H.store._exclusive(() => gate.promise);
+  const commit = () => H.invoke("commitImport", review.token, mapping);
+  const both = Promise.allSettled([commit(), commit()]);
+  const progress = await H.invoke("importProgress"), stopped = await H.invoke("stopImport");
+  gate.resolve();
+  await prior;
+  const [first, second] = await both;
+  assert.equal(progress.running, true);
+  assert.equal(stopped, true);
+  assert.equal(first.status, "rejected");
+  assert.match(first.reason.message, /intake\.cancelled/);
+  assert.equal(second.status, "rejected");
+  assert.match(second.reason.message, /intake\.busy/);
+  assert.equal((await H.invoke("importProgress")).running, false);
+  assert.deepEqual(H.store.imports(facility.id), []);
+  const retried = await commit();
+  assert.equal(retried.integrity.status, "verified");
+  await assert.rejects(commit(), /Выберите файл заново/);
+});
+
+test("row bindings replay off the main thread and preserve one supersession chain", async t => {
+  const { setup } = require("./helpers/core-fixture.cjs");
+  const x = await setup(H.store, "IPC_BIND", "interval-mass-v1");
+  const report = await x.imported([{ value: "3.25" }]);
+  const { source_id, period_id } = x.scope;
+  const row = { import_id: report.id, row_number: 2 };
+  const link = { facility_id: x.facility.id, ...row };
+  const interval = {
+    ...row, fact_type: "interval_mass", start: x.period.start_original, end: x.period.end_original,
+    reason: "Synthetic hourly binding",
+  };
+  const measurement = { source_id, period_id, ...interval };
+  const fact = { ...x.scope, ...interval, method_revision_id: x.method.id, uncertainty: "Synthetic only" };
+  const mainReads = t.mock.method(H.store, "getImport");
+  const mainReplays = t.mock.method(H.store, "verifyImport");
+  assert.equal(await H.invoke("getCoreBinding", link), null);
+  const first = await H.invoke("createCoreFact", fact);
+  const [original, replacement] = await Promise.all([
+    H.invoke("createPeriodMeasurement", measurement),
+    H.invoke("createCoreFact", { ...fact, supersedes_id: first.id }),
+  ]);
+  assert.equal(replacement.supersedes_id, first.id);
+  assert.equal((await H.invoke("getCoreBinding", link)).id, replacement.id);
+  await assert.rejects(H.invoke("createCoreFact", { ...fact, supersedes_id: first.id }), /revisionRequired/);
+  await assert.rejects(H.invoke("createPeriodMeasurement", measurement), /revisionRequired/);
+  assert.deepEqual(await H.invoke("listCoreFacts", x.scope), [replacement]);
+  const scope = { source_id, period_id, indicator: "SO2" };
+  assert.deepEqual(await H.invoke("listPeriodMeasurements", scope), [original]);
+  assert.equal(mainReads.mock.callCount(), 0);
+  assert.equal(mainReplays.mock.callCount(), 0);
+});
+
+test("an unsaved file vetoes close by default; cancelling quit leaves the store usable", async t => {
+  const instance = await boot();
+  t.after(async () => {
+    await instance.quit();
+    for (const dir of Object.values(instance.dirs)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  });
+  const { win, electron, invoke } = instance;
+  const onVeto = win.webContents.listeners.get("will-prevent-unload");
+  for (const [language, label] of [["kk", "Сақтамау"], ["en", "Discard changes"], ["ru", "Не сохранять"]]) {
+    await invoke("setPreferences", { language, theme: "light" });
+    assert.equal(instance.requestQuit(false), false);
+    for (const choice of [0, -1, 1]) {
+      let discard = false;
+      electron.dialog.showMessageBoxSync = (owner, options) => {
+        assert.equal(owner, win);
+        assert.equal(options.defaultId, 0);
+        assert.equal(options.cancelId, 0);
+        assert.equal(options.buttons[1], label);
+        return choice;
+      };
+      onVeto({ preventDefault() { discard = true; } });
+      assert.equal(discard, choice === 1);
+    }
+    assert.equal((await invoke("getPreferences")).language, language);
+  }
+});
+
+test("normal quit drains a confirmed import before terminating its worker", async t => {
+  const instance = await boot();
+  t.after(async () => {
+    await instance.quit();
+    for (const dir of Object.values(instance.dirs)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  });
+  const { facility, file } = await reviewFixture("IPC_QUIT", instance);
+  const { review } = await instance.invoke("importDropped", facility.id, file);
+  const mapping = { ...review.mapping, ambiguous_numbers: "decimal", utc_offset_minutes: 300 };
+  const gate = Promise.withResolvers();
+  const prior = instance.store._exclusive(() => gate.promise);
+  const committed = instance.invoke("commitImport", review.token, mapping);
+  const closing = instance.quit();
+  const repeated = instance.requestQuit();
+  gate.resolve();
+  const [result] = await Promise.allSettled([committed, closing, prior]);
+  assert.equal(result.status, "fulfilled");
+  assert.equal(repeated, true, "a second quit cannot interrupt the flush");
+  const reopened = await LocalStore.open(instance.dirs.userData);
+  try {
+    assert.deepEqual(reopened.imports(facility.id).map(item => item.id), [result.value.id]);
+    assert.equal(reopened.verifyImport(result.value.id).status, "verified");
+  } finally { await reopened.close(); }
+});
+
+test("a refused replacement does not discard or extend the mapping still shown on screen", async t => {
+  const { facility, file } = await reviewFixture("IPC_RETRY");
+  const rejected = path.join(H.dirs.outside, "too-many.csv");
+  const header = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n";
+  fs.writeFileSync(rejected, header + "R,IPC_RETRY,S,2026-10-01T03:00:00Z,CO2,1,kg,raw\n".repeat(5100));
+  const drop = name => H.invoke("importDropped", facility.id, name);
+  const choose = async () => {
+    const { review } = await drop(file);
+    return [review.token, { ...review.mapping, ambiguous_numbers: "decimal", utc_offset_minutes: 300 }];
+  };
+
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const first = await choose();
+  now += 1000;
+  await assert.rejects(drop(rejected), /5000/);
+  assert.deepEqual(H.store.imports(facility.id), []);
+  const saved = await H.invoke("commitImport", ...first);
+  assert.equal(saved.dataset.sha256, sha(fs.readFileSync(file)));
+  assert.equal(saved.integrity.status, "verified");
+  await assert.rejects(H.invoke("commitImport", ...first), /Выберите файл заново/);
+
+  const expired = await choose();
+  now += 299999;
+  await assert.rejects(drop(rejected), /5000/);
+  now += 1;
+  await assert.rejects(H.invoke("previewMapping", ...expired), /Выберите файл заново/);
+});
+
+test("both a new review and a completed direct import supersede the previous review", async () => {
+  const { facility, file } = await reviewFixture("IPC_REPLACE");
+  const drop = () => H.invoke("importDropped", facility.id, file);
+  const { review: first } = await drop();
+  const { review: second } = await drop();
+  await assert.rejects(H.invoke("previewMapping", first.token, first.mapping), /Выберите файл заново/);
+
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace('"1,234"', "1.25"));
+  const result = await drop();
+  assert.equal(result.imported.integrity.status, "verified");
+  await assert.rejects(H.invoke("previewMapping", second.token, second.mapping), /Выберите файл заново/);
+  assert.deepEqual(H.store.imports(facility.id).map(entry => entry.id), [result.imported.id]);
 });

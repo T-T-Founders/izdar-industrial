@@ -8,10 +8,11 @@ threshold. Only compare imported datasets using consistent upstream scope.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session, load_only
+from sqlalchemy import func, select, true
+from sqlalchemy.orm import Session, aliased, load_only
 
 from .models import ImportBatch
 
@@ -20,6 +21,13 @@ DISCLAIMER = (
     "period. Changes in kg may reflect source coverage, interval, or measurement "
     "count. No approved environmental calculation or legal comparison is performed."
 )
+
+
+def history_time(moment: datetime) -> str:
+    """Wire timestamp only: SQLite reads UTC back as naive; PostgreSQL may return an offset."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc).isoformat()
 
 
 def _total_by_indicator(batch: ImportBatch) -> dict[str, float]:
@@ -37,7 +45,7 @@ def snapshot(batch: ImportBatch) -> dict[str, Any]:
     summary = batch.summary
     return {
         "import_id": batch.id,
-        "created_at": batch.created_at.isoformat(),
+        "created_at": history_time(batch.created_at),
         "source": {
             "filename": batch.filename,
             "sha256": batch.sha256,
@@ -60,6 +68,70 @@ def snapshot(batch: ImportBatch) -> dict[str, Any]:
     }
 
 
+def import_page(
+    db: Session,
+    tenant_id: str,
+    facility_id: str | None,
+    limit: int,
+    offset: int = 0,
+    *,
+    analytics: bool = False,
+) -> tuple[int, list[ImportBatch]]:
+    """Return a lightweight page and its filtered count from one statement.
+
+    Under READ COMMITTED a concurrent upload can otherwise land between count
+    and page. The left join keeps the count even past the last row, unlike a
+    window count. Only the selected columns enter the bounded page; never load
+    original bytes or a screening manifest to draw the file list.
+    """
+    scope = [ImportBatch.tenant_id == tenant_id]
+    if facility_id is not None:
+        scope.append(ImportBatch.facility_id == facility_id)
+    fields = (
+        ImportBatch.id,
+        ImportBatch.tenant_id,
+        ImportBatch.facility_id,
+        ImportBatch.created_at,
+        ImportBatch.filename,
+        ImportBatch.sha256,
+        ImportBatch.summary,
+    )
+    extra = (
+        (ImportBatch.totals,)
+        if analytics
+        else (
+            ImportBatch.canonical_sha256,
+            ImportBatch.source_format,
+            ImportBatch.conversion_version,
+            ImportBatch.source_system,
+            ImportBatch.external_batch_id,
+        )
+    )
+    count = select(func.count(ImportBatch.id).label("total")).where(*scope).subquery()
+    query = (
+        select(*fields, *extra)
+        .where(*scope)
+        .order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    # Analytics verifies each snapshot in subsequent statements. Keep the
+    # projected summary and totals in the same state as the verified rows.
+    if analytics:
+        query = query.with_for_update(read=True)
+    page = query.subquery()
+    item = aliased(ImportBatch, page)
+    rows = db.execute(
+        select(count.c.total, item)
+        .select_from(count.outerjoin(page, true()))
+        .options(
+            load_only(*(getattr(item, column.key) for column in (*fields, *extra)), raiseload=True)
+        )
+        .order_by(item.created_at.desc(), item.id.desc())
+    ).all()
+    return rows[0][0], [batch for _, batch in rows if batch is not None]
+
+
 def facility_history(
     db: Session,
     tenant_id: str,
@@ -78,31 +150,7 @@ def facility_history(
     holds a verdict, but the cache key must cover every stored value (rows included) or a
     tampered row would reuse a stale "verified", so the rows themselves are always read.
     """
-    scoped = (
-        ImportBatch.tenant_id == tenant_id,
-        ImportBatch.facility_id == facility_id,
-    )
-    count = db.scalar(select(func.count(ImportBatch.id)).where(*scoped)) or 0
-    # Newest N imports are selected; sorted into chart-friendly ascending order.
-    imports = db.scalars(
-        select(ImportBatch)
-        .options(
-            load_only(
-                ImportBatch.id,
-                ImportBatch.tenant_id,
-                ImportBatch.facility_id,
-                ImportBatch.created_at,
-                ImportBatch.filename,
-                ImportBatch.sha256,
-                ImportBatch.summary,
-                ImportBatch.totals,
-                raiseload=True,
-            )
-        )
-        .where(*scoped)
-        .order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
-        .limit(limit)
-    ).all()
+    count, imports = import_page(db, tenant_id, facility_id, limit, analytics=True)
     ordered = list(reversed(imports))
     snapshots = []
     excluded = []
@@ -114,7 +162,7 @@ def facility_history(
             excluded.append(
                 {
                     "import_id": item.id,
-                    "created_at": item.created_at.isoformat(),
+                    "created_at": history_time(item.created_at),
                     "filename": item.filename,
                     "integrity_status": verdict["status"],
                     "failed_checks": sorted(k for k, ok in verdict["checks"].items() if not ok),

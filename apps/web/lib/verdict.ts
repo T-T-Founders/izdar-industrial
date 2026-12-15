@@ -16,11 +16,17 @@ export interface Gate {
   checks: Record<string, boolean>;
 }
 
-export function integrityGate(stored: ImportIntegrity | undefined, verdict: Verdict): Gate {
+/** Legacy responses may omit the verdict. An explicit failed check is never green. */
+export function integrityFailed(stored: ImportIntegrity | undefined): boolean {
+  return stored !== undefined && (stored?.status !== "verified" ||
+    Object.values(stored.checks ?? {}).some(ok => ok !== true));
+}
+
+export function integrityGate(stored: ImportIntegrity | undefined, verdict: Verdict, stale = false): Gate {
   const storedChecks = stored?.checks ?? {};
-  if (verdict.state === "checking" || verdict.state === "failed") return { blocked: true, reason: "unknown", checks: storedChecks };
-  const storedBad = stored !== undefined && stored.status !== "verified";
-  const manualBad = verdict.state === "done" && verdict.report.status !== "verified";
+  if (stale || verdict.state === "checking" || verdict.state === "failed") return { blocked: true, reason: "unknown", checks: storedChecks };
+  const storedBad = integrityFailed(stored);
+  const manualBad = verdict.state === "done" && integrityFailed(verdict.report);
   if (storedBad || manualBad) return { blocked: true, reason: "mismatch", checks: manualBad && verdict.state === "done" ? verdict.report.checks : storedChecks };
   return { blocked: false, reason: null, checks: verdict.state === "done" ? verdict.report.checks : storedChecks };
 }

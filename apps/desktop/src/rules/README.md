@@ -144,7 +144,9 @@ one `wear_life_not_checked` notice with severity `warning` while quantities are 
 the file does not have; `lookup_pick` does not judge a picked row whose `then` cell is unreadable. A block may set a finding's severity.
 `RulesStore.carryDataset(id, packHash)` (IPC `rulesCarryDataset`, UI «Перенести реестры») copies a stored register to a pack with an identical
 dataset definition: same bytes and mapping, every correction replayed in a new hash chain with its reason plus `[pack version, author, time]`;
-refused for the same pack, a repeat returns the existing copy, old runs keep their own records and replay.
+refused for the same pack. A repeat reuses only a copy with matching file, format, sheet, column mapping and ordered corrections
+(including reasons and provenance). The latest upload/check follows local insertion order even when two timestamps coincide or
+the workstation clock moves back. Old runs keep their own records and replay.
 
 Since 1.3.0 a table is built per engine version: `RulesStore._table(..., engineVersion)` uses `tableOptions(run.engine_version)`, so a stored
 1.0.0–1.2.0 run rebuilds and replays exactly as it was evaluated.
@@ -162,7 +164,10 @@ Packs carry their own `version`; changing a pack changes `packHash`.
 Schema 18 (`src/rules-schema-v18.cjs`), store `src/rules-store.cjs` (`LocalStore.rules`), IPC `src/rules-ipc.cjs` (`izdar:rules*`), worker operations `rules.*` in `import-worker.cjs`.
 Tables `rule_packs`, `rule_datasets` (original bytes, never changed), `rule_runs` (immutable), `rule_corrections` (append-only, hash-chained per dataset) are guarded by triggers.
 A run records, per dataset, the number of corrections it used and the chain head; `replayRun(id)` re-evaluates from stored pack + bytes + those corrections and
-reports `verified` or what no longer holds (`findings_tampered`, `dataset_tampered`, `corrections_tampered`, `pack_tampered`, `result_mismatch`, `engine_version_unsupported`).
+reports `verified` or what no longer holds (`findings_tampered`, `dataset_tampered`, `corrections_tampered`, `pack_tampered`, `result_mismatch`, `engine_version_unsupported`,
+`run_unreadable`, `dataset_missing`). `getDatasetRows(datasetId, { runId })` reads the recorded ledger prefix, whereas
+`getDatasetRows(datasetId, null)` reads the latest cells. A correction citing a run must address an actual input of that
+verified run, not just a register with the same filename or facility.
 
 ## Second pack: ESF reconciliation (platform phase 4)
 

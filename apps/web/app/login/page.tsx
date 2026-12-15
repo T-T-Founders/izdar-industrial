@@ -45,7 +45,10 @@ export default function LoginPage() {
     setError(null);
     setErrorContext("login");
     try {
-      if (await login(email.trim(), password, tenantSlug) === "mfa") { setCode(""); setCodeTouched(false); }
+      if (await login(email.trim(), password, tenantSlug) === "mfa") {
+        setPassword(""); setShowPassword(false); setTouched(false);
+        setCode(""); setCodeTouched(false);
+      }
     }
     catch (err) { setError(err); }
     finally { setBusy(false); }
@@ -63,6 +66,8 @@ export default function LoginPage() {
     finally { setBusy(false); }
   }
 
+  // Keep the forms distinct. Otherwise React can reuse the clicked Back
+  // button as the password submit button before the click's default action.
   function back() {
     cancelMfa();
     setCode("");
@@ -72,18 +77,18 @@ export default function LoginPage() {
   if (mfaPending) {
     return (
       <div className="login-page">
-        <form className="login-form" onSubmit={submitCode} noValidate>
+        <form key="challenge" className="login-form" onSubmit={submitCode} noValidate>
           <Wordmark />
           <h1>{t("login.mfaTitle")}</h1>
           <p className="muted">{t("login.mfaHint")}</p>
           {error !== null && <div role="alert" className="banner error"><Icon name="triangle-alert" /><span>{describeError(error, "mfa", t)}</span></div>}
           <label className="field">
             <span>{t("login.mfaCode")}</span>
-            <input type="text" name="code" className="code-input" inputMode="numeric" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} maxLength={64} autoFocus value={code} onChange={e => setCode(e.target.value)} aria-invalid={codeTouched && !codeValid} aria-describedby={codeTouched && !codeValid ? "code-error" : undefined} disabled={busy} />
+            <input type="text" name="code" className="code-input" inputMode="text" autoComplete="one-time-code" autoCapitalize="off" spellCheck={false} maxLength={64} autoFocus value={code} onChange={e => setCode(e.target.value)} aria-invalid={codeTouched && !codeValid} aria-describedby={codeTouched && !codeValid ? "code-error" : undefined} disabled={busy} />
             {codeTouched && !codeValid && <div className="field-error" id="code-error"><Icon name="triangle-alert" size={16} /><span>{t("login.mfaRequired")}</span></div>}
           </label>
           <button type="submit" className="btn primary block" disabled={busy}>{busy ? t("login.submitting") : t("login.mfaSubmit")}</button>
-          <button type="button" className="btn block" onClick={back} disabled={busy}>{t("login.mfaBack")}</button>
+          <button type="button" className="btn block" onClick={event => { event.preventDefault(); back(); }} disabled={busy}>{t("login.mfaBack")}</button>
           <LanguageLinks />
         </form>
       </div>
@@ -92,7 +97,7 @@ export default function LoginPage() {
 
   return (
     <div className="login-page">
-      <form className="login-form" onSubmit={submit} noValidate>
+      <form key="credentials" className="login-form" onSubmit={submit} noValidate>
         <Wordmark />
         <h1>{t("login.title")}</h1>
         {error !== null && <div role="alert" className="banner error"><Icon name="triangle-alert" /><span>{describeError(error, errorContext, t)}{showTenantHint && <> {t("login.tenantHint")}</>}</span></div>}

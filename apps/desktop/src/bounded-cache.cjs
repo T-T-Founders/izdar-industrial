@@ -29,10 +29,12 @@ class BoundedCache extends Map {
     this.weight += weight;
     for (const oldest of super.keys()) {
       if (this.size <= 1 || (this.size <= this.limit && this.weight <= this.budget)) break;
-      this.delete(oldest);
+      this.evict(oldest);
     }
     return this;
   }
+  // Distinguish capacity pressure from explicit delete, replacement and clear.
+  evict(key) { this.delete(key); }
   delete(key) {
     if (!super.has(key)) return false;
     this.weight -= this.weights.get(key);

@@ -3,6 +3,7 @@
 Synthetic data only. Tampering is done straight in the database, as a privileged writer would.
 """
 
+import hashlib
 import json
 
 import pytest
@@ -358,3 +359,115 @@ def test_damaged_screening_snapshot_never_causes_a_500(workspace):
             # A missing or unusable snapshot cannot reproduce the import: mismatch, no codes.
             assert detail.json()["integrity"]["status"] == "mismatch", damaged
             assert detail.json()["confirmable_codes"] == []
+
+
+def test_conditional_corrections_require_the_snapshot_reviewed_by_the_operator(workspace):
+    client, _, site, _ = workspace
+    header = auth(client, "admin-a@test.invalid")
+    report = post_rows(client, header, site, ["1.25", "2.75"])
+    path = f"/api/v1/imports/{report['id']}"
+    original = client.get(path, headers=header).json()
+    assert original["supports_remediation_precondition"] is True
+    assert original["remediation_head"] == "0" * 64
+
+    def propose(head, value):
+        return client.post(
+            path + "/remediations",
+            headers=header,
+            json={
+                "row_number": 2,
+                "action": "replace",
+                "new_value": value,
+                "reason": "reviewed synthetic data",
+                "expected_remediation_head": head,
+            },
+        )
+
+    for invalid in ("", "0" * 63, "Z" * 64, "0" * 65, 123):
+        assert propose(invalid, "2.5").status_code == 422
+    first = propose(original["remediation_head"], "2.5")
+    assert first.status_code == 200 and first.json()["supports_remediation_precondition"] is True
+    stale = propose(original["remediation_head"], "4.5")
+    assert stale.status_code == 409
+    assert stale.json()["detail"] == "Correction history changed; reload the import before saving"
+    fresh = client.get(path, headers=header).json()
+    assert fresh["remediations"] == first.json()["remediations"]
+    assert fresh["remediation_head"] == first.json()["remediation_head"]
+    second = propose(fresh["remediation_head"], "4.5")
+    assert second.status_code == 200
+    result = second.json()
+    assert result["dataset"]["sha256"] == original["dataset"]["sha256"]
+    assert result["integrity"]["status"] == "verified"
+    assert [(r["old_value"], r["new_value"]) for r in result["remediations"]] == [
+        ("1.25", "2.5"),
+        ("2.5", "4.5"),
+    ]
+    # Unconditional legacy clients still append rather than changing semantics.
+    legacy = replace(client, header, report["id"], 3, "2")
+    assert len(legacy["remediations"]) == 3
+    assert propose(result["remediation_head"], "5").status_code == 409
+    assert len(client.get(path, headers=header).json()["remediations"]) == 3
+
+
+@pytest.mark.parametrize("endpoint", ["integrity", "evidence", "export"])
+def test_only_the_reviewed_revision_can_be_checked_or_exported(workspace, endpoint):
+    from acceptance_helpers import database_state
+
+    client, factory, site, _ = workspace
+    header = auth(client, "admin-a@test.invalid")
+    other = auth(client, "admin-b@test.invalid")
+    original = post_rows(client, header, site, ["1.25", "2.75"])
+    identifier = original["id"]
+    path = f"/api/v1/imports/{identifier}/{endpoint}"
+    latest = replace(client, header, identifier, 2, "2.50")
+    assert latest["remediation_head"] != original["remediation_head"]
+
+    def read(head, actor=header):
+        return client.get(
+            path,
+            headers={**actor, "Origin": "http://127.0.0.1:3000"},
+            params={"expected_remediation_head": head},
+        )
+
+    before = database_state(factory)
+    stale = read(original["remediation_head"])
+    assert stale.status_code == 409
+    assert not any(key.startswith("x-izdar-") for key in stale.headers)
+    assert "reviewed snapshot" in stale.json()["detail"]
+    # Ownership is checked before comparing heads; the stale response never
+    # records a successful export or changes the ledger.
+    assert read(original["remediation_head"], other).status_code == 404
+    for invalid in ("", "a" * 63, "G" * 64):
+        assert read(invalid).status_code == 422
+    assert database_state(factory) == before
+
+    current = read(latest["remediation_head"])
+    assert current.status_code == 200
+    if endpoint == "integrity":
+        assert current.json()["status"] == "verified"
+        assert current.json()["remediation_head"] == latest["remediation_head"]
+    elif endpoint == "evidence":
+        assert current.json()["manifest"]["remediation"]["head"] == latest["remediation_head"]
+    else:
+        assert current.content.startswith(b"PK")
+        csv = client.get(
+            path,
+            headers={**header, "Origin": "http://127.0.0.1:3000"},
+            params={"expected_remediation_head": latest["remediation_head"], "format": "csv"},
+        )
+        assert csv.status_code == 200 and csv.content.startswith(b"\xef\xbb\xbf")
+        for result in (current, csv):
+            receipt = {
+                "x-izdar-import-id": identifier,
+                "x-izdar-remediation-head": latest["remediation_head"],
+                "x-izdar-artifact-sha256": hashlib.sha256(result.content).hexdigest(),
+            }
+            exposed = result.headers["access-control-expose-headers"].split(",")
+            assert set(receipt) <= {item.strip().lower() for item in exposed}
+            assert {name: result.headers[name] for name in receipt} == receipt
+    # Unconditional requests from older clients keep their original contract.
+    legacy = client.get(path, headers=header)
+    assert legacy.status_code == 200
+    assert not any(key.startswith("x-izdar-") for key in legacy.headers)
+    if endpoint == "integrity":
+        assert "remediation_head" not in legacy.json()

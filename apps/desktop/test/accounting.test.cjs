@@ -29,6 +29,143 @@ async function setup(t) {
   return { dir, store, org, facility, source, reporting, importRows, bind, request };
 }
 
+function inspectReplay(store, id, keys) {
+  const { DiskDatabase } = require("../src/sqlite.cjs");
+  const db = new DiskDatabase(store.path, { readOnly: true });
+  try {
+    db.run("PRAGMA query_only=ON; BEGIN");
+    const reader = new LocalStore(db, store.directory, keys);
+    let rebuilt = 0;
+    const replayed = [];
+    const replay = reader._replayRow.bind(reader), history = reader._historyReproducible.bind(reader);
+    reader._replayRow = (input, ...args) => { replayed.push(input.id); return replay(input, ...args); };
+    reader._historyReproducible = (...args) => { rebuilt++; return history(...args); };
+    return { verdict: reader.verifyImport(id), rebuilt, replayed };
+  } finally { db.close(); }
+}
+
+test("Desktop only prechecks a large unverified history named by active facts", async t => {
+  const { ImportWorker } = require("../src/import-worker.cjs");
+  const { bindAccountingIpc } = require("../src/accounting-ipc.cjs");
+  const { store, importRows, bind, request } = await setup(t);
+  const prior = await importRows("history.csv", ["prior,PLANTA,S1," + time(1) + ",CO2,2,kg,raw"]);
+  const current = await importRows("active.csv", ["now,PLANTA,S1," + time(2) + ",CO2,4,kg,raw"]);
+  await bind(current);
+  const expected = store.accounting.coverageSnapshot(request);
+  const worker = new ImportWorker(store);
+  t.after(() => worker.close());
+  const handlers = new Map();
+  bindAccountingIpc({ handle: (name, method) => handlers.set(name, method) }, fn => fn, store.accounting, worker);
+  const calculate = handlers.get("izdar:getPeriodCoverage");
+  const run = t.mock.method(worker, "run");
+
+  // Only the scheduling estimate is enlarged, never the evidence, hints
+  // or result. The actual import and coverage workers open this database.
+  store._integrityCache.delete(current.id);
+  const active = () => [{ import_id: current.id }, { import_id: current.id }];
+  assert.deepEqual(store._coldCalculationInputs(active), []);
+  store._fingerprintCache.get(prior.id).rowCount = 250_000;
+  assert.deepEqual(store._coldCalculationInputs(active), [current.id]);
+  assert.deepEqual(store._coldCalculationInputs(() => [{ import_id: prior.id }]), []);
+  const result = await calculate(request);
+  assert.equal(result.output_sha256, recordHash(expected));
+  assert.equal(result.covered_ms, 2 * 3600000);
+  assert.deepEqual(run.mock.calls.map(c => c.arguments), [["verifyImport", [current.id]]]);
+  assert.ok(store._workerHistoryKeys().has(current.id));
+  assert.deepEqual(store._coldCalculationInputs(active), []);
+  assert.equal((await calculate(request)).output_sha256, result.output_sha256);
+  assert.equal(run.mock.calls.length, 1, "a repeated calculation should consume the verified key");
+
+  // The earlier file's revision (not the selected binding) changed. Its
+  // contribution remains pinned; preparing the changed key is still needed.
+  const old = store._workerHistoryKeys().get(current.id);
+  await store.remediateRow(prior.id, 2, "replace", "3", "Synthetic updated result");
+  store.imports(current.facility_id);
+  store._fingerprintCache.get(prior.id).rowCount = 250_000;
+  assert.deepEqual(store._coldCalculationInputs(active), [current.id]);
+  assert.equal((await calculate(request)).output_sha256, result.output_sha256);
+  assert.notEqual(store._workerHistoryKeys().get(current.id), old);
+  assert.equal(run.mock.calls.length, 2);
+  assert.deepEqual(store._coldCalculationInputs(active), []);
+});
+
+test("a calculation worker can reuse a full screening replay, but not a verdict about another snapshot", async t => {
+  const { store, importRows, bind, request } = await setup(t);
+  const prior = await importRows("prior.csv", ["prior,PLANTA,S1," + time(1) + ",CO2,2,kg,raw"]);
+  const current = await importRows("current.csv", ["now,PLANTA,S1," + time(2) + ",CO2,4,kg,raw"]);
+  await bind(current);
+  const expected = store.verifyImport(current.id);
+  const hints = structuredClone(store._workerHistoryKeys());
+  assert.equal(expected.status, "verified");
+  assert.match(hints.get(current.id), /^[a-f0-9]{64}$/u);
+  const inspect = keys => inspectReplay(store, current.id, keys);
+  const fresh = inspect(null);
+  assert.deepEqual(fresh.verdict, expected);
+  assert.equal(fresh.rebuilt, 1);
+  assert.ok(fresh.replayed.includes(prior.id));
+  assert.deepEqual(inspect(hints), { verdict: expected, rebuilt: 0, replayed: [current.id] });
+  assert.equal(inspect(new Map([[current.id, "a".repeat(64)]])).rebuilt, 1);
+  assert.equal(inspect({ [current.id]: hints.get(current.id) }).rebuilt, 1);
+  await assert.rejects(store.accounting.getPeriodCoverage({ ...request, historyKeys: hints }), /invalidRequest/);
+
+  // Real worker, identical coverage, then a change to a historical source
+  // between handoff and execution. A mismatched hint must fail closed.
+  const ok = await store.accounting.getPeriodCoverage(request);
+  assert.equal(ok.covered_ms, 2 * 3600000);
+  rawRun(store, "UPDATE imports SET original_csv=? WHERE id=?", [Buffer.from("damaged"), prior.id]);
+  const changed = inspect(hints);
+  assert.equal(changed.rebuilt, 1);
+  assert.equal(changed.verdict.status, "mismatch");
+  assert.equal(changed.verdict.checks.history, false);
+  const blocked = await store.accounting.getPeriodCoverage(request);
+  assert.equal(blocked.covered_ms, 0);
+  assert.ok(blocked.findings.some(f => f.code === "integrity_mismatch"));
+  assert.equal(store.verifyImport(current.id).status, "mismatch");
+  assert.equal(store._workerHistoryKeys().has(current.id), false);
+});
+
+test("a corrected predecessor is replayed at the pinned head, and a newly relevant predecessor invalidates history", async t => {
+  const { store, importRows } = await setup(t);
+  const prior = await importRows("first.csv", ["first,PLANTA,S1," + time(1) + ",CO2,2,kg,raw"]);
+  const current = await importRows("middle.csv", ["second,PLANTA,S1," + time(2) + ",CO2,4,kg,raw"]);
+  const expected = store.verifyImport(current.id), keys = store._workerHistoryKeys();
+  const later = await importRows("last.csv", ["last,PLANTA,S1," + time(3) + ",CO2,6,kg,raw"]);
+  assert.equal(expected.status, "verified");
+  assert.equal(inspectReplay(store, current.id, keys).rebuilt, 0); // later is not a predecessor
+  await store.remediateRow(prior.id, 2, "replace", "3", "Synthetic laboratory recheck");
+  const revised = inspectReplay(store, current.id, keys);
+  assert.equal(revised.rebuilt, 1);
+  assert.ok(revised.replayed.includes(prior.id));
+  assert.deepEqual(revised.verdict, expected);
+  assert.deepEqual(store.verifyImport(current.id), expected);
+  const refreshed = store._workerHistoryKeys();
+  assert.notEqual(refreshed.get(current.id), keys.get(current.id));
+  assert.equal(inspectReplay(store, current.id, refreshed).rebuilt, 0);
+
+  // Only the set of predecessors changed; all named rows still match.
+  rawRun(store, "UPDATE imports SET created_at=? WHERE id=?", ["2000-01-01T00:00:00.000Z", later.id]);
+  const reordered = inspectReplay(store, current.id, refreshed);
+  assert.equal(reordered.rebuilt, 1);
+  assert.equal(reordered.verdict.status, "mismatch");
+  assert.equal(reordered.verdict.checks.history, false);
+  assert.deepEqual(reordered.verdict, inspectReplay(store, current.id, null).verdict);
+});
+
+test("the selected import is always replayed even after a matching screening check", async t => {
+  const { store, importRows } = await setup(t);
+  await importRows("prior.csv", ["prior,PLANTA,S1," + time(1) + ",CO2,2,kg,raw"]);
+  const current = await importRows("current.csv", ["now,PLANTA,S1," + time(2) + ",CO2,4,kg,raw"]);
+  assert.equal(store.verifyImport(current.id).status, "verified");
+  const keys = store._workerHistoryKeys();
+  assert.ok(keys.has(current.id));
+  rawRun(store, "UPDATE imports SET original_csv=? WHERE id=?", [Buffer.from("damaged"), current.id]);
+  const damaged = inspectReplay(store, current.id, keys);
+  assert.equal(damaged.rebuilt, 1);
+  assert.equal(damaged.verdict.status, "mismatch");
+  assert.equal(damaged.verdict.checks.file_sha256, false);
+  assert.deepEqual(damaged.verdict, inspectReplay(store, current.id, null).verdict);
+});
+
 test("coverage uses half-open intervals, exact gaps and no fabricated mass", () => {
   const facts = [makeFact("a", 0, 1), makeFact("b", 2, 4)];
   const result = calculateCoverage(period, facts, {});

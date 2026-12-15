@@ -25,18 +25,31 @@ const IMPORTS = Number(arg("imports", 40)), ROWS = Number(arg("rows", 5000)), JS
 const SOURCES = ["S1", "S2", "S3", "S4"];
 const SITE = "BENCH-01";
 const HOUR = 3600000;
+const START = Date.UTC(2020, 0, 1), END = Date.UTC(2026, 0, 1);
+
+// The standard 40 × 5000 fixture still uses hourly readings, byte for byte.
+// On longer runs keep every interval distinct and in the past: continuing
+// hourly through import 250 would be benchmarking rejected rows from 2055.
+function intervalFor(imports, rows) {
+  if (!Number.isSafeInteger(imports) || imports < 1) throw new Error("--imports must be a positive integer");
+  if (!Number.isInteger(rows) || rows < 1 || rows > 5000) throw new Error("--rows must be an integer from 1 to 5000");
+  const slots = imports * Math.ceil(rows / SOURCES.length);
+  const interval = Math.min(HOUR, Math.floor((END - START) / slots / 1000) * 1000);
+  if (!interval) throw new Error("Too many readings for distinct one-second intervals");
+  return interval;
+}
 // Deterministic values around 100 kg: no outliers, no flat runs, no scale jumps.
 function rng(seed) {
   let s = seed >>> 0;
   return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-function csv(index) {
-  const random = rng(1000 + index), perSource = Math.ceil(ROWS / SOURCES.length);
+function csv(index, rows, interval) {
+  const random = rng(1000 + index), perSource = Math.ceil(rows / SOURCES.length);
   // Oldest import first, all of them years in the past.
-  const start = Date.UTC(2020, 0, 1) + index * perSource * HOUR;
+  const start = START + index * perSource * interval;
   const lines = ["observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status"];
-  for (let n = 0; n < ROWS; n++) {
-    const source = SOURCES[n % SOURCES.length], at = new Date(start + Math.floor(n / SOURCES.length) * HOUR).toISOString().replace(".000Z", "Z");
+  for (let n = 0; n < rows; n++) {
+    const source = SOURCES[n % SOURCES.length], at = new Date(start + Math.floor(n / SOURCES.length) * interval).toISOString().replace(".000Z", "Z");
     lines.push(["b" + index + "-" + n, SITE, source, at, "CO2", (95 + random() * 10).toFixed(3), "kg", "raw"].join(","));
   }
   return Buffer.from(lines.join("\n") + "\n", "utf8");
@@ -45,6 +58,7 @@ const size = file => { try { return fs.statSync(file).size; } catch { return 0; 
 const mb = bytes => (bytes / 1048576).toFixed(1);
 
 async function main() {
+  const interval = intervalFor(IMPORTS, ROWS);
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "izdar-bench-"));
   const store = await LocalStore.open(folder);
   const worker = WORKER ? new (require("../src/import-worker.cjs").ImportWorker)(store) : null;
@@ -54,7 +68,7 @@ async function main() {
     const rows = [];
     console.log("  #  import_ms  max_lag_ms  verify_ms  home_ms  db_mb  rss_mb  status");
     for (let i = 0; i < IMPORTS; i++) {
-      const bytes = csv(i);
+      const bytes = csv(i, ROWS, interval);
       let lag = 0, last = performance.now();
       const timer = setInterval(() => { const t = performance.now(); lag = Math.max(lag, t - last - 10); last = t; }, 10);
       const t0 = performance.now();
@@ -80,11 +94,12 @@ async function main() {
         String(row.home_ms).padStart(8), String(row.db_mb).padStart(6), String(row.rss_mb).padStart(7), " " + row.status].join(""));
       if (verified.status !== "verified" || row.accepted !== ROWS) throw new Error("benchmark import " + row.n + " not verified or rows refused");
     }
-    if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ imports: IMPORTS, rows: ROWS, node: process.version, results: rows }, null, 2));
+    if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify({ imports: IMPORTS, rows: ROWS, interval_ms: interval, node: process.version, results: rows }, null, 2));
   } finally {
     await worker?.close();
     await store.close();
     fs.rmSync(folder, { recursive: true, force: true });
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { csv, intervalFor };
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });

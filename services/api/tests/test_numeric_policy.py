@@ -12,6 +12,8 @@ each import's frozen replay inputs (snapshot_sha256). Synthetic data only.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
@@ -92,6 +94,35 @@ def test_a_zero_mantissa_with_a_huge_exponent_is_not_refused_as_lossy(workspace)
     body = csv_body("PLANTA", [("a", "S1", "2026-09-01T00:00:00Z", "0e1000000000000000000")])
     response = post_csv(client, header, site, "zero.csv", body)
     assert response.status_code == 201, response.text
+    assert imports(factory) == 1
+
+
+def test_telemetry_number_cannot_round_through_the_maximum_or_claim_a_retry(workspace):
+    client, factory, site, _ = workspace
+    headers = {**login(client, ENGINEER), "Content-Type": "application/json"}
+    body = telemetry(
+        site, [("t", "S1", "2026-09-01T00:00:00Z", "number")], external_batch_id="meter-1"
+    )
+
+    def send(literal):
+        # A Python float would round the test literal before it reached the JSON reader.
+        raw = json.dumps(body).replace('"number"', literal)
+        return client.post("/api/v1/imports/telemetry", headers=headers, content=raw)
+
+    original = send("1000000000000.0")
+    assert original.status_code == 201, original.text
+    first = original.json()
+    assert first["summary"]["accepted_rows"] == 1
+    retry = send("1e12")
+    assert retry.status_code == 200 and retry.json()["id"] == first["id"]
+
+    # Both forms used to become the accepted value before the canonical hash.
+    rounded_retry = send(NEAR_MAX)
+    body["external_batch_id"] = "meter-2"
+    rounded_new = send(NEAR_MAX)
+    assert (rounded_retry.status_code, rounded_new.status_code) == (422, 422)
+    for response in (rounded_retry, rounded_new):
+        assert "range bound" in response.json()["detail"]
     assert imports(factory) == 1
 
 

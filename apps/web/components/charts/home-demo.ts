@@ -2,7 +2,7 @@
 // Loaded only when NODE_ENV !== "production" and the address has ?demo=1 (window.IZDAR_DEMO also works);
 // the production build drops the import. Parameters: ?scene=ok|issues|gaps|over&issues=0|2|10&limits=0&days=12|5|2.
 import type { Lang } from "@/lib/i18n";
-import { dayRange, type HomeFile, type HomeModel } from "./home-model";
+import { dayRange, monthName, type HomeFile, type HomeModel } from "./home-model";
 
 const YEAR = 2026, MONTH = 9, DAYS = 31, LAST_DATA_DAY = 18, TODAY = 19;
 const EQUIPMENT: [string, string, number][] = [["k1", "Котёл №1", 107], ["k2", "Котёл №2", 105], ["dryer", "Сушилка №1", 96], ["mill", "Цементная мельница", 340]];
@@ -40,7 +40,7 @@ export function demoModel(lang: Lang): HomeModel {
     { id: null, name: "замеры_сентябрь.xlsx", date: date(1), rows: 1418, bad: 0, equipment: ["k1", "k2", "dryer", "mill"] },
   ];
   const name = (id: string) => SUBSTANCES[id][lang];
-  const month = new Intl.DateTimeFormat(lang === "kk" ? "kk-KZ" : lang === "en" ? "en-GB" : "ru-RU", { month: "long", timeZone: "UTC" }).format(date(1));
+  const month = monthName(lang, YEAR, MONTH);
   const Month = month.charAt(0).toUpperCase() + month.slice(1);
   return {
     name: "Айгуль Сериковна", scene: scene === "issues" && !issues ? "ok" : scene,

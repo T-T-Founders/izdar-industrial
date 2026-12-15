@@ -337,6 +337,12 @@ test("a full verdict found by a replay stays in the list after an unrelated writ
     try {
       const listed = () => store.imports().find(i => i.id === ctx.ids.P1).integrity;
       assert.equal(listed().status, "unchecked", "the quick checks cannot see it");
+      // Reading P2 reconstructs P1 as a dependency, without first opening P1
+      // or recording a full verdict for it. Surface even that local failure.
+      store.getImport(ctx.ids.P2);
+      const fromHistory = listed();
+      assert.equal(fromHistory.status, "mismatch");
+      assert.ok(fromHistory.failed.includes("records"));
       assert.equal(store.getImport(ctx.ids.P1).integrity.status, "mismatch");
       // Another site's setting changes the database: the list must still show what the replay found.
       await store.setReportingOffset(ctx.sites.M.id, 360);

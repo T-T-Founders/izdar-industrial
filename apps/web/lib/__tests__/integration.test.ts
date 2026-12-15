@@ -1,3 +1,4 @@
+import { comparison, evidenceReceipt, history, integrity, reportReceipt } from "./api-fixtures";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -41,6 +42,12 @@ test("live client uses additive backend paths and bearer auth", async () => {
   globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const destination = new URL(String(input));
     observed.push({ path: destination.pathname + destination.search, authorization: new Headers(init?.headers).get("Authorization") });
+    if (destination.pathname.endsWith("/analytics")) return Response.json(history());
+    if (destination.pathname.endsWith("/compare")) return Response.json(comparison());
+    if (destination.pathname.endsWith("/evidence")) return Response.json(evidenceReceipt("import-a"));
+    if (destination.pathname.endsWith("/integrity")) {
+      return Response.json({ ...integrity, import_id: "import-a", disclaimer: "Synthetic" });
+    }
     return new Response(JSON.stringify({ items: [], total: 0, limit: 20, offset: 0 }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   try {
@@ -72,14 +79,14 @@ test("live remediation uses the authenticated POST endpoint and mandatory reason
     method = init?.method || "GET";
     authorization = new Headers(init?.headers).get("Authorization");
     payload = JSON.parse(String(init?.body));
-    return new Response(JSON.stringify({ id:"example", summary:{accepted_rows:1} }),{status:200,
+    return new Response(JSON.stringify(reportReceipt("sample")),{status:200,
       headers:{"Content-Type":"application/json"}});
   };
   try {
     const result = await liveApi.remediateImport("sensitive-session","sample",{
       row_number:2,action:"replace",new_value:"0.05",reason:"Laboratory log corrected"
     });
-    assert.equal(result.id,"example");
+    assert.equal(result.id,"sample");
   } finally { globalThis.fetch=original; }
   assert.ok(destination.endsWith("/api/v1/imports/sample/remediations"));
   assert.equal(method,"POST");
@@ -95,7 +102,7 @@ test("live remediation POST carries actor bearer and mandatory reason", async ()
   globalThis.fetch = async (input, init) => {
     requests.push({ url: String(input),headers:new Headers(init?.headers),
       body: JSON.parse(String(init?.body)),method:init?.method||"GET" });
-    return new Response(JSON.stringify({ remediations: [], summary: {accepted_rows:1} }),{status:200,
+    return new Response(JSON.stringify(reportReceipt("import-1")),{status:200,
       headers:{"Content-Type":"application/json"}});
   };
   try {await liveApi.remediateImport("operator-token","import-1",{

@@ -48,20 +48,24 @@ if (!process.versions.electron) {
   (async () => {
     const store = await LocalStore.open(profile),
       fixtures = [];
-    for (const [type, period, year] of [
+    for (const [type, period, year, stale = false] of [
       ["pek", "quarter", 2026],
       ["fno870", "quarter", 2026],
       ["air2tp", "year", 2025],
+      ["pek", "quarter", 2026, true],
     ]) {
       const x =
         await require("../test/helpers/report-fixture.cjs").reportFixture(
           store,
-          type,
+          stale ? "STALE" : type,
           period,
           year,
         );
+      if (stale) {
+        await store.remediateRow(x.importedReport.id, 2, "replace", "7", "Synthetic correction after calculation");
+      }
       fixtures.push({
-        type,
+        type, stale,
         organization: store.facilities().find((f) => f.id === x.facility.id)
           .organization_id,
         facility: x.facility.id,
@@ -70,10 +74,11 @@ if (!process.versions.electron) {
       });
     }
     await store.close();
-    dialog.showSaveDialog = async (_win, options) => ({
-      canceled: false,
-      filePath: path.join(folder, path.basename(options.defaultPath)),
-    });
+    let cancelOnce = true;
+    dialog.showSaveDialog = async (_win, options) => {
+      if (cancelOnce) { cancelOnce = false; return { canceled: true }; }
+      return { canceled: false, filePath: path.join(folder, path.basename(options.defaultPath)) };
+    };
     app.once("browser-window-created", (_event, win) =>
       win.webContents.once("did-finish-load", async () => {
         try {
@@ -91,6 +96,16 @@ if (!process.versions.electron) {
       document.querySelector('[data-nav="reports"]').click();change('report-period',fixture.period);await wait(()=>document.getElementById('report-period').value===fixture.period && document.getElementById('report-runs').querySelector('option[value="'+fixture.run+'"]'));
       change('report-type',fixture.type);field('report-runs',fixture.run);field('report-reason','Synthetic initial missing metadata');submit('report-draft-form');
       await wait(()=>document.getElementById('report-preview') && document.getElementById('content').getAttribute('aria-busy')==='false');
+      if (fixture.stale) {
+       const status=()=>document.querySelector('#report-preview > p').textContent;
+       const first=status();
+       assert(first.includes('пересчитайте выбросы'),'Saved stale run shown as unchanged');
+       assert(document.querySelector('#report-review-form button').disabled,'Stale draft can request review');
+       document.querySelector('[data-report-open]').click();
+       await wait(()=>document.getElementById('content').getAttribute('aria-busy')==='false' && document.getElementById('report-preview'));
+       assert(status()===first,'Reopening the draft changed the status without a write');
+       continue;
+      }
       assert(document.getElementById('report-preview').textContent.includes('Не заполнено'),'Missing metadata not shown');
       assert(document.querySelector('#report-review-form button').disabled,'Incomplete draft can request review');
       const definitions=await window.izdar.listReportDefinitions(),definition=definitions.find(d=>d.report_type===fixture.type);
@@ -109,11 +124,40 @@ if (!process.versions.electron) {
        document.querySelector('[data-lang="'+lang+'"]').click();await wait(async()=>document.documentElement.lang===lang && (await window.izdar.getPreferences()).language===lang);
        assert(!document.getElementById('content').textContent.includes('report.'),'Untranslated report key');
       }
-      for(const format of ['xlsx','json']){
+      // File output is v4. These unsubmitted edits belong only to v5.
+      field('report-manual-legal_name','Synthetic edit for next revision');
+      field('report-reason','Retain this explanation');
+      const choices=outputs.length===0?['json','xlsx','json']:['xlsx','json'];
+      for(const format of choices){
        document.querySelector('[data-report-export="'+format+'"]').click();await wait(()=>document.getElementById('content').getAttribute('aria-busy')==='false' && document.getElementById('report-preview'));
+       assert(document.getElementById('report-manual-legal_name').value==='Synthetic edit for next revision','Export discarded edits');
+       assert(document.getElementById('report-reason').value==='Retain this explanation','Export discarded revision reason');
+       assert((await window.izdar.listReportRevisions(fixture.period)).length===4,'Export created another version');
       }
       const rows=await window.izdar.listReportRevisions(fixture.period),latest=rows.find(r=>r.report_type===fixture.type&&r.version===4);
       const revision=await window.izdar.getReportRevision(latest.id);assert(revision.manifest.result.regulator_aligned===false,'Official alignment enabled');outputs.push({type:fixture.type,sha256:revision.output_sha256});
+      // A change to one field needs a basis of its own. No partial
+      // version is written, and the typed changes survive the warning.
+      submit('report-draft-form');
+      await wait(()=>document.querySelector('#report-draft-form-error'));
+      assert(document.activeElement.id==='report-manual-reason','Focus missed the missing evidence');
+      assert(document.getElementById('report-reason').value==='Retain this explanation','Lost the comment on return to step 3');
+      assert((await window.izdar.listReportRevisions(fixture.period)).length===4,'Missing evidence created a new revision');
+      field('report-manual-reason','Updated name only');
+      field('report-manual-reference','Synthetic company register');
+      field('report-manual-hash','b'.repeat(64));
+      document.querySelector('[data-wizard-go="report:4"]').click();
+      document.querySelector('#report-draft-form button[type="submit"]').click();
+      await wait(()=>document.querySelector('#report-preview h2')?.textContent.includes('v5'));
+      const next=(await window.izdar.listReportRevisions(fixture.period)).find(r=>r.version===5);
+      const edited=await window.izdar.getReportRevision(next.id);
+      const entries=edited.manifest.result.input_manifest.manual_entries;
+      for(const prior of revision.manifest.result.input_manifest.manual_entries){
+       const after=entries.find(e=>e.field===prior.field);
+       if(prior.field==='legal_name'){
+        assert(after.value==='Synthetic edit for next revision' && after.evidence.sha256==='b'.repeat(64),'Changed value has the wrong evidence');
+       }else assert(JSON.stringify(after)===JSON.stringify(prior),'Correction reattributed '+prior.field);
+      }
      }
      return outputs;
     })()`);

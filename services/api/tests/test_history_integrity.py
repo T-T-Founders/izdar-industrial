@@ -5,8 +5,11 @@ of silently skewing baselines; the snapshot stored with an import names the veri
 (id + source digest) it used, and the import's integrity check confirms they are still there.
 """
 
-from sqlalchemy import select, update
+from datetime import datetime, timedelta
 
+from sqlalchemy import select, text, update
+
+from acceptance_helpers import database_state, telemetry
 from app.models import AuditEvent, ImportBatch, Measurement
 from guards import lift_guards
 from test_persistence import auth
@@ -92,6 +95,64 @@ def test_damaged_history_also_stops_telemetry_batches(workspace):
     }
     response = client.post("/api/v1/imports/telemetry", headers=admin, json=payload)
     assert response.status_code == 409 and first["id"] in response.json()["detail"]
+
+
+def test_telemetry_retry_verifies_the_stored_snapshot_not_a_new_history(workspace):
+    client, factory, site, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    url = "/api/v1/imports/telemetry"
+    rows = [("t1", "S1", "2026-09-05T00:00:00Z", "5.1")]
+    body = telemetry(site, rows, external_batch_id="accepted")
+    accepted = client.post(url, headers=admin, json=body)
+    assert accepted.status_code == 201, accepted.text
+
+    # A later contributor prevents NEW screening, not a lost-ack read of this earlier batch.
+    later = post_csv(client, admin, site, "later.csv", steady("b", range(3), day=2))
+    assert later.status_code == 201, later.text
+    corrupt_value(factory, later.json()["id"])
+    before = database_state(factory)
+    replay = client.post(url, headers=admin, json=body)
+    assert replay.status_code == 200, replay.text
+    current = client.get(f"/api/v1/imports/{accepted.json()['id']}", headers=admin)
+    assert current.status_code == 200 and replay.json() == current.json()
+    assert replay.json()["integrity"]["status"] == "verified"
+    changed = telemetry(
+        site, rows + [("t2", "S1", "2026-09-05T00:05:00Z", "6")], external_batch_id="accepted"
+    )
+    conflict = client.post(url, headers=admin, json=changed)
+    assert conflict.status_code == 409 and "different package" in conflict.json()["detail"]
+    fresh = client.post(url, headers=admin, json={**body, "external_batch_id": "new"})
+    assert fresh.status_code == 409 and later.json()["id"] in fresh.json()["detail"]
+    assert database_state(factory) == before
+
+    # Never turn idempotency into a way to return a damaged original.
+    corrupt_value(factory, accepted.json()["id"])
+    before = database_state(factory)
+    blocked = client.post(url, headers=admin, json=body)
+    assert blocked.status_code == 409 and "Stored telemetry integrity" in blocked.json()["detail"]
+    assert database_state(factory) == before
+
+
+def test_import_and_audit_timestamps_remain_explicit_utc_after_reload(workspace):
+    client, factory, site, admin, first = two_imports(workspace)
+    with factory() as db:
+        if db.get_bind().dialect.name == "postgresql":
+            # The isolated test connection may represent stored instants with an offset.
+            db.execute(text("SET TIME ZONE 'Asia/Aqtobe'"))
+            db.commit()
+    detail = client.get(f"/api/v1/imports/{first['id']}", headers=admin).json()
+    listing = client.get("/api/v1/imports", headers=admin).json()
+    url = f"/api/v1/facilities/{site}/analytics"
+    history = client.get(url, headers=admin).json()
+    audit = client.get("/api/v1/audit", headers=admin).json()
+    event = next(item for item in audit["items"] if item["subject_id"] == first["id"])
+    corrupt_value(factory, first["id"])
+    excluded = client.get(url, headers=admin).json()["excluded_imports"][0]
+    # A timestamp with no offset is read as browser-local time by JavaScript.
+    assert datetime.fromisoformat(first["created_at"]).utcoffset() == timedelta(0)
+    for record in (detail, listing["items"][0], history["snapshots"][0], excluded):
+        assert record["created_at"] == first["created_at"]
+    assert datetime.fromisoformat(event["happened_at"]).utcoffset() == timedelta(0)
 
 
 def test_damage_outside_the_sources_in_play_does_not_block(workspace):
@@ -180,3 +241,18 @@ def test_verdict_is_tenant_scoped_and_leaves_the_callers_instances_alone(workspa
         assert state.persistent and not state.detached
         assert "original_bytes" in state.unloaded
         assert light.totals == first["totals"]
+
+
+def test_lightweight_import_lists_do_not_select_source_or_replay_blobs(workspace):
+    from sqlalchemy import inspect
+
+    from app.history import import_page
+
+    _, factory, site, _, first = two_imports(workspace)
+    for analytics in [False, True]:
+        with factory() as db:
+            total, page = import_page(db, first["tenant_id"], site, 1, analytics=analytics)
+            assert total == len(page) == 1
+            state = inspect(page[0])
+            assert {"original_bytes", "canonical_csv", "screening_options"} <= state.unloaded
+            assert ("totals" not in state.unloaded) == analytics

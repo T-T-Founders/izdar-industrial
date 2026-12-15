@@ -15,10 +15,10 @@ function loadI18n() {
 }
 const KEYS = ["ambiguousNumber", "ambiguousChoice", "ambiguousDecimal", "ambiguousThousands", "note.ambiguous_numbers", "note.unreadable_sheets", "excludeSheets",
   "unreadableSheets", "missingSheet", "note.source_collision", "note.source_identity", "sourceCode", "sameSource", "otherSourceCode", "sourceCodeRule", "sourceConflict",
-  "sourceNamesChanged", "skippedRowsChanged", "fileChanged"].map(key => "intake." + key);
+  "sourceNamesChanged", "skippedRowsChanged", "fileChanged", "clockBehind"].map(key => "intake." + key);
 // Every domain code intake-v4 and the storage layer can raise for a review the operator can resolve.
 const SKIPPED_KEYS = ["details.skipped", "details.skippedReason", "details.skippedCells", "details.skippedMore", "skip.totals", "skip.header", "skip.text"];
-const CODES = ["intake.ambiguousNumber:12", "intake.unreadableSheets", "intake.missingSheet", "intake.sourceConflict", "intake.sourceNamesChanged", "intake.skippedRowsChanged", "intake.fileChanged"];
+const CODES = ["intake.ambiguousNumber:12", "intake.unreadableSheets", "intake.missingSheet", "intake.sourceConflict", "intake.sourceNamesChanged", "intake.skippedRowsChanged", "intake.fileChanged", "intake.clockBehind"];
 
 test("every intake-v4 review text exists in ru, kk and en with its placeholders", () => {
   const i18n = loadI18n();
@@ -52,8 +52,8 @@ test("intake-v4 error codes pass the user-facing filter and have texts", () => {
   assert.notEqual(i18n.serverText(sentence), sentence);
 });
 
-test("the renderer steps for the three decisions are defined for the smoke and the harness", () => {
+test("the renderer steps for decisions and sheet selection are defined for the smoke and the harness", () => {
   const { CASES, PRELUDE } = require("../scripts/intake-v4-ui-cases.cjs").renderer("site-id");
-  assert.deepEqual(Object.keys(CASES), ["ambiguous.csv", "broken.xlsx", "conflict.csv", "collision.csv"]);
+  assert.deepEqual(Object.keys(CASES), ["ambiguous.csv", "broken.xlsx", "conflict.csv", "collision.csv", "tabs.xlsx"]);
   for (const body of Object.values(CASES)) assert.doesNotThrow(() => new Function("return (async()=>{" + PRELUDE + body + "})")); // parses
 });
