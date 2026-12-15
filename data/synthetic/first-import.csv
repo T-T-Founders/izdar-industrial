@@ -1,0 +1,4 @@
+observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status
+A1,KZ-DEMO-A,STACK-1,2025-10-01T03:00:00Z,CO2,1.25,kg,raw
+A2,KZ-DEMO-A,STACK-1,2025-10-01T04:00:00Z,CO2,2750,g,raw
+A3,KZ-DEMO-A,STACK-2,2025-10-01T04:00:00Z,SO2,250,g,raw

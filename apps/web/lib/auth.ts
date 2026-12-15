@@ -6,12 +6,21 @@ import type { LoginResponse, LoginResult, MfaChallenge } from "./types";
 
 export type LoginStep = { kind: "session"; session: LoginResponse } | { kind: "mfa"; challenge: MfaChallenge };
 
-const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 
 export function classifyLogin(response: LoginResult | null | undefined): LoginStep {
   const r = response as Partial<LoginResponse & MfaChallenge> | null | undefined;
-  if (r && r.mfa_required === true && nonEmpty(r.mfa_token) && nonEmpty(r.expires_at)) return { kind: "mfa", challenge: r as MfaChallenge };
-  if (r && nonEmpty(r.access_token) && nonEmpty(r.expires_at) && r.user) return { kind: "session", session: r as LoginResponse };
+  // An invalid expiration would otherwise install a session with no expiry
+  // timer. A challenge must never also carry a usable session.
+  if (!r || !nonEmpty(r.expires_at) || !Number.isFinite(Date.parse(r.expires_at))) throw new ApiError(502, "");
+  if (r.mfa_required === true && nonEmpty(r.mfa_token) && r.access_token === undefined && r.user === undefined) {
+    return { kind: "mfa", challenge: r as MfaChallenge };
+  }
+  if (r.mfa_required === undefined && r.mfa_token === undefined && r.token_type === "bearer" && nonEmpty(r.access_token)
+    && r.user && nonEmpty(r.user.id) && nonEmpty(r.user.tenant_id) && nonEmpty(r.user.email)
+    && ["admin", "engineer", "auditor"].includes(r.user.role)) {
+    return { kind: "session", session: r as LoginResponse };
+  }
   throw new ApiError(502, "");
 }
 

@@ -65,6 +65,11 @@ test("a table is picked, reviewed with a one-use token, committed with a mapping
   const fixed = await s.invoke("rulesAddCorrections", { datasetId: stored.id, runId: run.id, corrections: [{ row: 3, column: "license", newRaw: "B2", reason: "supplied" }] });
   assert.equal(fixed.version, 1);
   assert.equal((await s.invoke("rulesGetDataset", stored.id)).corrections.length, 1);
+  const reviewed = await s.invoke("rulesGetDatasetRows", stored.id, { runId: run.id });
+  assert.deepEqual([reviewed.version, reviewed.rows.find(row => row.row === 3).cells.license], [0, ""]);
+  for (const request of [{ runId: 3 }, { runId: null }, { runId: run.id, extra: 1 }]) {
+    await assert.rejects(s.invoke("rulesGetDatasetRows", stored.id, request), /rules\.invalidRequest/);
+  }
   const out = await s.invoke("rulesExportRun", run.id, "en");
   assert.equal(out.success, true);
   assert.equal(readWorkbook(new Uint8Array(s.saved[0].bytes)).length, 3);
@@ -202,4 +207,19 @@ test("rulesGetDatasetRows returns the current cells (original plus corrections) 
   for (const bad of [[], [0], [1.5], ["3"], [-1], Array(1001).fill(2), "3", {}, undefined]) await assert.rejects(s.invoke("rulesGetDatasetRows", stored.id, bad), /rules\.invalidRequest/, JSON.stringify(bad));
   await assert.rejects(s.invoke("rulesGetDatasetRows", "x", null), /rules\.invalidRequest/);
   await assert.rejects(s.invoke("rulesGetDatasetRows", "00000000-0000-4000-8000-000000000000", null), /rules\.datasetNotFound/);
+});
+
+test("a drop owns the rule table picker until its path and preview settle", async t => {
+  const gate = Promise.withResolvers(), entered = Promise.withResolvers();
+  const s = await setup(t, { droppedPath: () => { entered.resolve(); return gate.promise; } });
+  const { hash } = await s.invoke("rulesInstallPack", pack());
+  const target = [s.site.id, hash, "employees"];
+  const first = s.invoke("rulesDropDataset", ...target, "/synthetic/employees.csv");
+  await entered.promise;
+  const parallel = await s.invoke("rulesPickDataset", ...target);
+  gate.resolve("/synthetic/employees.csv");
+  const review = await first;
+  assert.equal(parallel, null, "a parallel pick must not hand out an immediately stale review");
+  await s.invoke("rulesCommitDataset", review.token, null);
+  assert.equal((await s.invoke("rulesListDatasets", s.site.id)).length, 1);
 });

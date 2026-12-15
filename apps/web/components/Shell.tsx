@@ -18,7 +18,11 @@ const NAV: { href: string; label: Key; icon: IconName; roles?: string[] }[] = [
   { href: "/audit", label: "nav.audit", icon: "history", roles: ["admin", "auditor"] }
 ];
 
-export function Shell({ title, subtitle, actions, children }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function Shell({ title, subtitle, actions, children, fileFacilityId }: {
+  title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode;
+  /** A saved file is bound to its own facility, even if opened via All sites. */
+  fileFacilityId?: string;
+}) {
   const { user, facilities, facility, facilitiesState, selectFacility, logout, loadFacilities } = useSession();
   const { t } = useI18n();
   const router = useRouter();
@@ -66,7 +70,9 @@ export function Shell({ title, subtitle, actions, children }: { title: string; s
           {facilitiesState === "error" && <button className="btn small block" onClick={() => void loadFacilities()}>{t("common.retry")}</button>}
           {facilitiesState === "ready" && facilities.length === 0 && <div className="note">{t("nav.noFacilities")}</div>}
           {facilitiesState === "ready" && facilities.length > 0 && (
-            <select id="facility-select" className="facility-select" value={facility?.id || ""} onChange={e => selectFacility(e.target.value)}>
+            <select id="facility-select" className="facility-select" disabled={!!fileFacilityId}
+              value={fileFacilityId ?? facility?.id ?? ""} onChange={e => selectFacility(e.target.value)}>
+              {fileFacilityId && !facilities.some(f => f.id === fileFacilityId) && <option value={fileFacilityId}>{fileFacilityId.slice(0, 8)}</option>}
               {facilities.map(f => <option key={f.id} value={f.id}>{f.code} · {f.name}</option>)}
             </select>
           )}

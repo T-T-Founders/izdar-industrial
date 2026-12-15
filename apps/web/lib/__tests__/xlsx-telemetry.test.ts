@@ -1,3 +1,4 @@
+import { reportReceipt } from "./api-fixtures";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -50,7 +51,7 @@ test("live telemetry and PEK export use protected routes and preserve binary byt
   const original=globalThis.fetch,calls:{url:string;init?:RequestInit}[]=[];
   globalThis.fetch=async(input,init)=>{
     calls.push({url:String(input),init});
-    return calls.length===1?new Response('{}',{status:201,headers:{"Content-Type":"application/json"}}):new Response(new Uint8Array([80,75,3,4]),{status:200});
+    return calls.length===1?new Response(JSON.stringify(reportReceipt("sample")),{status:201,headers:{"Content-Type":"application/json"}}):new Response(new Uint8Array([80,75,3,4]),{status:200});
   };
   try{
     await liveApi.createTelemetry("token",{facility_id:"site",source_system:"1C",observations:[]});

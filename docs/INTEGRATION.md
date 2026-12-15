@@ -1,28 +1,89 @@
 # Integration and QA — current preview
 
-Desktop is offline; Web uses real FastAPI by default and explicit synthetic mock mode for demonstrations. Web 0.5.0-alpha with API 0.4.1-alpha and Desktop 0.7.0 are separate products without database synchronization.
+[Desktop 1.1.0](../apps/desktop/package.json) is an offline application.
+[Web 0.5.0-alpha](../apps/web/package.json) connects to [FastAPI 0.4.1-alpha](../services/api/app/main.py)
+by default. Its mock mode is an explicit, synthetic demonstration. Desktop
+and the server do not synchronize databases.
 
 ## Contract summary
 
-All endpoints except login, health and optional local synthetic validator require a bearer session token.
+Use a bearer **session** token for workspace requests. Health, sign-in and
+MFA verification do not use a session token. The optional synthetic
+`POST /api/v1/validate` endpoint is disabled by default and saves no import.
 
-- POST /api/v1/auth/login: opaque token, expiry and user.
+- `POST /api/v1/auth/login`: send `email` and `password`. Include the organization
+  slug in `tenant` when an email belongs to multiple active accounts.
+  A successful response contains either an opaque session token, expiry and
+  user, or `mfa_required: true` with a five-minute challenge.
+- `POST /api/v1/auth/mfa/verify`: send `mfa_token` and `code` (authenticator
+  or recovery code) to obtain a session. See [API MFA](API_MFA.md).
 - GET /api/v1/facilities: tenant-restricted facilities.
-- POST /api/v1/imports: CSV file plus facility_id DB UUID; CSV facility_id column must match the selected facility CODE.
+- `POST /api/v1/imports`: multipart `file` (CSV or XLSX) plus `facility_id`
+  (database UUID). The file’s `facility_id` column must match the selected
+  facility **code**, not the UUID.
 - GET /api/v1/imports?limit=20&offset=0&facility_id=UUID: optional facility ID; server restricts before pagination and returns filtered total; foreign sites return 404.
 - GET /api/v1/imports/{id}: row-level report, issues and measurement details.
+- CSV, XLSX and telemetry: if a contributing import is newer than the proposed snapshot (for example, after correcting a server clock), the API returns `409` before saving the new batch. Check the server time and that facility’s history, then retry the original input. It neither adjusts stored timestamps nor consumes the external batch ID. An exact retry of a previously accepted telemetry ID still returns its existing report.
 - GET /api/v1/imports/{id}/integrity: SHA-256 plus source revalidation checks.
 - GET /api/v1/imports/{id}/evidence: deterministic unsigned manifest, 409 when integrity fails.
 - GET /api/v1/facilities/{id}/analytics?limit=24: bounded per-import quality snapshots.
 - GET /api/v1/imports/{id}/compare?against=OTHER_ID: same-facility file-snapshot comparison, NOT certified reporting-period emissions.
 - GET /api/v1/audit: tenant-restricted activity for admin/auditor.
+- GET /api/v1/audit/integrity: the chain head, event replay and import bindings
+  share one read snapshot. Uploads committed during a check appear on the next
+  check. A sound chain (`chain_status`) does not by itself prove a match with
+  stored imports: inspect `status` and `import_binding` as well. An import event
+  must name an `import_batch`, not merely carry its identifier and hashes.
+
+Use HTTPS or localhost for live Web uploads. The browser uses Web Crypto to
+hash the selected bytes before sending them. A success receipt must match
+the facility, source SHA-256 and record count. If confirmation fails after
+submission, check the import history before trying again: the file may
+already have been stored. A matching receipt is not a signature.
+
+Import details, history, comparisons and audit pages use explicit UTC timestamps
+(`created_at` and `happened_at`). These are instants, not reporting dates. The
+saved screening offset defines the reporting day. This display convention
+does not rewrite any evidence manifest or ledger event.
+
+Verification and exports can be bound to the revision on screen. Send the
+detail response's `remediation_head` as the optional `expected_remediation_head`
+query parameter on `GET /api/v1/imports/{id}/integrity`, `/evidence` or `/export`
+(in addition to `format` for PEK). Use the full 64-character lowercase hex
+value, including the initial all-zero head. A changed revision returns 409
+before any file or export event is produced: reread the detail and review
+the correction before retrying. A malformed head returns 422. Omitting it
+retains the legacy behaviour (check/export the current saved revision).
+
+For details advertising `supports_remediation_precondition: true`, keep the
+reviewed ID and head through delivery, not only until the request is sent:
+
+| Conditional response | Compare before presenting it |
+| --- | --- |
+| Integrity JSON | `import_id` and `remediation_head` |
+| Evidence v2 JSON | `manifest.import_id`, `manifest.source.sha256` and `manifest.remediation.head` |
+| PEK CSV or XLSX | `X-IZDAR-Import-Id`, `X-IZDAR-Remediation-Head` and `X-IZDAR-Artifact-SHA256` (lowercase hex SHA-256 of the downloaded bytes) |
+
+Forward these PEK headers through proxies. The API exposes them to configured
+Web origins. The browser uses Web Crypto on HTTPS or localhost. A missing
+receipt, a wrong file or incomplete bytes must not produce a download. If a
+valid receipt names a different revision, review the current import before
+retrying. The server may already have recorded an export even if delivery
+failed; an audit event is not a delivery confirmation. None of these
+transport checks is a signature or a substitute for independent replay.
 
 ## Suggested manual QA in live mode
 
-1. Start PostgreSQL, apply migrations, configure IZDAR_LOGIN_HMAC_SECRET, bootstrap admin and facility, start FastAPI.
+1. Follow [API development](DEVELOPMENT.md#api-development) on an isolated
+   PostgreSQL database. Apply migrations to `head`, set separate
+   `IZDAR_LOGIN_HMAC_SECRET` and `IZDAR_MFA_ENCRYPTION_KEY` values, bootstrap
+   once and start FastAPI.
 2. Start the frontend with live mode (the default). Incorrect credentials return 401, repeated attempts eventually produce 429. Log in with the bootstrap credentials.
 3. Check that the user sees only their tenant's facilities, with a correct selected facility.
-4. Import a synthetic CSV with facility_id column matching the selected facility code. Inspect row findings and highlighted records.
+4. For the guide’s `KZ-DEMO-A` facility, upload [first-import.csv](../data/synthetic/first-import.csv).
+   Expect three accepted rows, **4 kg CO₂** and **0.25 kg SO₂** in separate
+   totals. Check the [expected source digest](../README.md). Uploading
+   the same bytes again must not create a second import.
 5. Open the report, verify stored-file integrity, export unsigned Evidence JSON after checks pass. Mock mode must clearly state that cryptographic verification is unavailable.
 6. Upload a different file for the same facility, inspect the history and analytics comparison, and verify that file-snapshot differences are not labeled as legally verified emissions trends.
 7. Check that facility history pagination/counts are server-scoped. Auditor cannot import. Foreign tenant cannot access facilities, reports, comparisons or evidence.
@@ -36,9 +97,15 @@ This repo is an engineering prototype, not approved for confidential customer da
 
 - `POST /api/v1/imports` accepts multipart CSV **or XLSX**. Web/desktop file pickers allow both. The existing eight-field schema, row-quality report and role/tenant checks remain in place; the report's source hash is the uploaded workbook hash.
 - `POST /api/v1/imports/telemetry` accepts bounded JSON from an explicitly configured upstream sender. It imports observations; it sends no commands or writes back to АСМ/1С. Authenticate with the existing bearer session and an admin/engineer role. `facility_id` must be owned by the user's tenant; foreign/unknown facilities return 404, auditors receive 403.
-- Idempotency key scope is `(tenant_id, facility_id, source_system, external_batch_id)`. First acceptance returns **201**. Repeating identical canonical JSON returns **200**, the same import ID and its **current remediated report**, with no second import/audit creation. Reusing the key with another package returns **409**. Without a key, an exact duplicate returns 409. Facility row locking and a database unique constraint protect concurrent PostgreSQL ingestion. This feature does not create per-user site grants inside a tenant; that remains a separate authorization feature.
+- Send readings as **strings** when their exact decimal spelling matters. For a JSON number the API checks the token before binary floating-point conversion and idempotency lookup. An unrepresentable number or one that would round across a contract bound returns **422**. For example, `1000000000000.0000000000000000001` must not count as `1000000000000.0`, even on a retry. Accepted numeric tokens still use the existing canonical representation.
+- Idempotency key scope is `(tenant_id, facility_id, source_system, external_batch_id)`. First acceptance returns **201**. Repeating identical canonical JSON returns **200**, the same import ID and its **current remediated report**, with no second import/audit creation. A retry verifies the stored batch against its own snapshot (409 on damage); it does not re-screen against later imports. Damaged contributors still block new submissions. Reusing the key with another package returns **409**. Without a key, an exact duplicate returns 409. Facility row locking and a database unique constraint protect concurrent PostgreSQL ingestion. This feature does not create per-user site grants inside a tenant; that remains a separate authorization feature.
 - `GET /api/v1/imports/{id}/export?format=xlsx|csv` returns a binary attachment to an authenticated user, including auditors. Export verifies integrity afresh and records `pek.exported`. Cross-tenant IDs return 404; inconsistency returns 409. Web downloads use bearer-authenticated fetch, not a public link. Desktop saves through a trusted, guarded IPC method and OS save dialog; no arbitrary path/write primitive reaches the renderer.
-- Apply Alembic through `20261014_0006` before launching the API. Desktop creates a separate pre-upgrade snapshot and upgrades existing files to schema v5, preserving original bytes, legacy rulesets and ledger triggers. Native disk SQLite replaces whole-file sql.js load/export; manual/updater backups include committed WAL data. Desktop remains offline and is not synchronized with the API.
+- API startup requires the current Alembic `head` (`20261018_0012` in this
+  checkout). Revision `20261014_0006` alone lacks later schema changes.
+  Desktop is independent: it takes a pre-upgrade snapshot and migrates local
+  files to [SQLite schema 18](../apps/desktop/src/storage.cjs), preserving
+  original bytes and legacy rulesets. Backups include committed WAL data.
+- PEK workbooks are display copies. Embedded CR, LF and CRLF in observation text and correction reasons remain distinct. XML-incompatible U+FFFE/U+FFFF appear as U+FFFD and prohibited C0 controls are omitted. Consult the stored record and original digest for unchanged evidence, not the rendered cell.
 - `DataSource.createTelemetry` and `DataSource.exportPek` are available to web clients. Mock telemetry supports synthetic ingestion/idempotency/corrections; mock **verified export remains unavailable (503)** because the mock cannot verify immutable source history.
 
 Synthetic telemetry example (replace the outer UUID with a locally bootstrapped synthetic facility):

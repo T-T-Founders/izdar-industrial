@@ -306,3 +306,25 @@ test("SQLite independently rejects a forecast bound to the wrong source", async 
     /invalid forecast core binding/,
   );
 });
+
+test("the newest calculation and forecast follow commits after a workstation clock rollback", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-03T17:00:00Z") });
+  const store = await open(t), x = await forecastFixture(store);
+  const first = await store.forecasts.createForecastRun(x.forecastInput);
+
+  t.mock.timers.setTime(Date.parse("2026-11-01T17:00:00Z"));
+  const run = await store.core.calculateCore(x.scope);
+  const second = await store.forecasts.createForecastRun({
+    ...x.forecastInput, core_run_id: run.id, reason: "Updated synthetic scenario",
+  });
+  assert.ok(first.manifest.created_at > second.manifest.created_at);
+  assert.ok(x.run.created_at > run.created_at);
+  assert.deepEqual({
+    calculation: store.core.listCoreRuns(x.period.id)[0].id,
+    forecast: store.forecasts.listForecastRuns(x.period.id)[0].id,
+  }, { calculation: run.id, forecast: second.manifest.id });
+  for (const saved of [first, second]) {
+    const replay = await store.forecasts.getForecastRun(saved.manifest.id);
+    assert.equal(replay.output_sha256, saved.output_sha256);
+  }
+});

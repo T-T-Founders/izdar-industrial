@@ -4,20 +4,48 @@
 
 ## Authentication
 
-POST /api/v1/auth/login Content-Type: application/json
+For local migrations and the one-time CLI bootstrap, use
+[Development](DEVELOPMENT.md#api-development). There is no public signup.
 
-    {"email":"user@example.invalid","password":"...your-local-password..."}
+`POST /api/v1/auth/login` with `Content-Type: application/json`:
 
-Success:
+```json
+{"tenant":"qa-synthetic","email":"admin@example.test","password":"<private password>"}
+```
 
-    {
-      "access_token": "<opaque token>",
-      "token_type": "bearer",
-      "expires_at": "2026-10-14T12:00:00+00:00",
-      "user": {"id":"uuid","tenant_id":"uuid","email":"user@example.invalid","role":"engineer"}
-    }
+`tenant` is the organization slug. It can be omitted when the email resolves
+unambiguously; supply it when the same address belongs to several organizations.
+An account without MFA receives a session:
 
-Authentication failures return 401; **after five failed password attempts for the same normalized email within 15 minutes**, the endpoint returns HTTP 429 with a Retry-After header until the window expires. Known and unknown accounts receive the same response, though this is **not** IP/distributed abuse protection. Missing `IZDAR_LOGIN_HMAC_SECRET` (minimum 32 characters) returns HTTP 503 for login and must be configured locally before launching the frontend. Successful login resets that identifier's counter. Sessions expire after 2 hours. No self-registration endpoint. GET /api/v1/auth/me returns the user object. POST /api/v1/auth/logout invalidates the current session (use `?all_sessions=true` explicitly for all devices). Avoid browser persistence of bearer tokens.
+```json
+{
+  "access_token": "<opaque token>",
+  "token_type": "bearer",
+  "expires_at": "2026-10-14T12:00:00+00:00",
+  "user": {
+    "id": "<uuid>", "tenant_id": "<uuid>", "email": "admin@example.test",
+    "role": "admin", "totp_enabled": false
+  }
+}
+```
+
+For an enrolled account the password step returns **only** `mfa_required: true`,
+`mfa_token` and `expires_at`. The challenge lasts five minutes; it is not
+a bearer token. Post `{"mfa_token":"<challenge>","code":"<TOTP or recovery code>"}`
+to `/api/v1/auth/mfa/verify` to obtain the session.
+
+Wrong credentials return 401; throttling can return 429 with `Retry-After`.
+Respect the wait period rather than retrying automatically. Login requires
+`IZDAR_LOGIN_HMAC_SECRET` and MFA requires an independent
+`IZDAR_MFA_ENCRYPTION_KEY`. Missing configuration can return 503.
+[API MFA](API_MFA.md) documents account and IP budgets, trusted proxies,
+enrollment, revocation and recovery.
+
+Use `Authorization: Bearer <access_token>` on protected routes. Sessions
+expire after two hours. `GET /api/v1/auth/me` returns the current user.
+`POST /api/v1/auth/logout` revokes the current session; explicitly use
+`?all_sessions=true` to revoke all sessions. Do not persist bearer tokens
+in browser storage.
 
 ## Facilities
 
@@ -54,6 +82,8 @@ Success: HTTP 201 and:
 
 Invalid *data rows* are preserved as quality="error" and do not contribute to totals. Invalid complete file/schema returns 422. Re-upload of an exact same file to the same facility returns 409.
 
+Import and audit list pagination accepts a limit of 1–100 and a non-negative signed 64-bit offset. Values outside these bounds return 422.
+
 GET /api/v1/imports?limit=20&offset=0 returns {items:[...],total,limit,offset}, items contain id, tenant_id, facility_id, created_at, dataset and summary only. GET /api/v1/imports/{id} returns the full report, with tenant-scoped 404 for foreign identifiers.
 
 ## Stored import integrity (new additive endpoints in v0.3.1)
@@ -72,7 +102,7 @@ This design does **not** prove a privileged DB administrator could not modify so
 
 ## Audit
 
-GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit,offset}. Each event contains id, actor_user_id, action, subject_type, subject_id, metadata and happened_at. Logins and import creation are recorded. Audit has no cryptographic immutability guarantee.
+GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit,offset}. Each event contains id, actor_user_id, action, subject_type, subject_id, metadata and happened_at. Logins and import creation are recorded. Check `GET /api/v1/audit/integrity` for the tenant hash chain. This is tamper evidence, not notarization or protection against a privileged database owner.
 
 ## Recommended frontend architecture
 
@@ -84,7 +114,7 @@ GET /api/v1/audit?limit=30&offset=0 for admin/auditor returns {items:[...],limit
 
 ## Deployment security caveats
 
-Current code lacks IP/distributed brute-force defenses, CSRF-resistant browser session strategy, external secrets management, backup/retention governance, proven per-site RBAC within a tenant and independent security review. This preview is unsuitable for public or customer deployment.
+Application throttling is not a network perimeter. External secret custody, backup and retention governance, per-site authorization requirements and independent security review remain deployment gates. This preview is unsuitable for public or customer deployment.
 
 
 ## Additive remediation contract (stages 5–6)
@@ -95,7 +125,26 @@ Current code lacks IP/distributed brute-force defenses, CSRF-resistant browser s
 {"row_number": 2, "action": "replace", "new_value": "0.05", "reason": "Сверено с журналом ПЭК"}
 ```
 
-`action="confirm"` is allowed only for a current `relative_outlier` warning; it keeps the original value and requires the same nonempty `reason`. Only the `value` field is mutable; all other columns, timestamps, source IDs, CSV bytes and file digest remain untouched. No correction may be saved without a reason (HTTP 422), without the correct role (403), across tenants (404), or when replay/integrity checks fail (409). A correction produces a refreshed import detail response, with `remediations` and `remediation_head` added without removing legacy response fields.
+Before a multi-user edit, read `GET /api/v1/imports/{import_id}`. When it returns
+`supports_remediation_precondition: true`, include the report's `remediation_head`
+as `expected_remediation_head` in the POST body. It is a lowercase 64-character
+hex digest (64 zeros before the first edit). The server checks it under the
+write lock. If a decision intervened, even on another row, the POST returns
+409 `Correction history changed; reload the import before saving` without
+appending an event. Reload and review the new state; do **not** blindly retry
+against a newer digest. For sequential edits use the hash of your own accepted
+decision as the next precondition. If the response was lost, inspect the ledger
+before deciding whether to retry. This is optimistic concurrency control, not
+an idempotency key. Omitting the optional field preserves legacy behaviour;
+older servers do not advertise it and reject unknown fields.
+
+`action="confirm"` keeps the current value and requires a nonempty `reason`.
+Only the findings listed in this report's `confirmable_codes` can be confirmed;
+other problems on the same row may remain. Only `value` is editable. HTTP 422
+rejects invalid input, 403 rejects callers without write access, 404 hides
+cross-tenant imports and 409 also blocks a failed integrity check. The
+response includes the refreshed report, append-only `remediations`,
+`remediation_head` and the affected row's `remediation_result`.
 
 Each event stores `sequence`, `import_id`, `row_number`, `field`, `old_value`, `new_value`, `reason`, `actor`, `timestamp`, `kind`, `source_sha256`, `previous_hash` and `hash`. The original import hash and historic validator ruleset are replay anchors. The `import.row_remediated` action in the tenant-scoped audit log records a human-readable decision. The `row_remediations` table has a DB-level append-only trigger in PostgreSQL; do not grant application roles schema/trigger administration privileges. Evidence pack export still requires a verified integrity result and is unsigned.
 
@@ -104,7 +153,7 @@ Alembic revision `20261014_0004` adds nullable chain-head metadata and the event
 
 ## Additive remediation API — staged v0.4 alpha
 
-`POST /api/v1/imports/{import_id}/remediations` accepts JSON with `row_number` (original CSV record row), `action` (`replace` or `confirm`), `new_value` (required for a replace), and an obligatory non-whitespace `reason` (maximum 1000 characters). `replace` accepts a finite quantified nonnegative value; `confirm` acknowledges a previously reported statistical `relative_outlier` without changing the value. Any request targeting an unknown import in another tenant returns 404. Only authenticated admin and engineer roles may POST; auditors can use existing GET reports and audit. Invalid input returns 422, corrupted history or source blocks corrections with 409. The endpoint returns a refreshed `ImportReport` with additive `remediations` and `remediation_head` fields. Existing API response attributes and `GET /api/v1/imports` remain compatible.
+`POST /api/v1/imports/{import_id}/remediations` accepts JSON with `row_number` (original CSV record row), `action` (`replace` or `confirm`), `new_value` (required for a replace), and an obligatory non-whitespace `reason` (maximum 1000 characters). `replace` accepts a finite quantified nonnegative value; `confirm` acknowledges a finding listed in `confirmable_codes` without changing the value. Any request targeting an unknown import in another tenant returns 404. Only authenticated admin and engineer roles may POST; auditors can use existing GET reports and audit. Invalid input returns 422, corrupted history or source blocks corrections with 409. The endpoint returns a refreshed `ImportReport` with additive `remediations` and `remediation_head` fields. Existing API response attributes and `GET /api/v1/imports` remain compatible.
 
 The source `ImportBatch.original_bytes` and `sha256` stay unchanged. Each successful mutation creates a `RowRemediation` append-only event (migration `20261014_0004_row_remediations`) and corresponding tenant-scoped `AuditEvent(action="import.row_remediated")`. A hash chain covers all event fields, the SHA-256 of the input bytes, the previous event hash, and the final anchor on `ImportBatch`. The mutable derived measurement fields, stored summary, totals, timeline and findings are recalculated by deterministic replay, using the snapshot of the original validation ruleset and facility profile. The `/integrity` endpoint verifies source bytes, event-chain integrity, derived measurements and aggregate consistency; it blocks Evidence Pack export on a mismatch.
 

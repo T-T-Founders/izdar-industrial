@@ -37,6 +37,17 @@ Also part of the profile: the CSV name `.csv` without a stem is refused everywhe
 
 **Corrections.** A remediation's new value is replayed through the frozen engine like a file cell, so the value-cell rules apply to it as typed, before it is trimmed, with the same message and the corrected row's number on every product (`input_profile.correction_value_problem`, `input-profile.cjs` `correctionValueProblem`; API `POST /imports/{id}/remediations`, Desktop `remediateRow`, Web mock), in the API's order and before any other correction rule: the 128-character `value` bound for any action (the API request model refuses a longer text before its handler runs; Desktop stored longer literals), then for a replacement `whitespace_character` (`12\u0085` was 12 kg on the API and refused on Desktop; `﻿12` the reverse; checked before the empty-value rule, which trims) and `non_ascii_digits` (`١٢`, `１２` were 12 kg on the API). The empty value, the row, the confirmable finding or unchanged value, the value-literal guard (lossy, range) and the malformed-row refusal follow in that order; a replacement that leaves any error on the row (not only a value code: `scale_suspect`, a duplicate, a timestamp) is refused on every product. `data/contracts/input-profile-cases.json` (`corrections`) pins the rule itself. `data/contracts/stage-meaning-cases.json` pins these refusals and, for one row per value literal, unit and time, the meaning the import, the correction, its replay and the PEK export must share on API, Desktop (with the plant-file preview and mapped import, whose converter normalizations are listed there) and Web.
 
+**Review and retry.** Desktop still accepts the original reason string as
+the fifth `remediateRow` argument. The built-in editor supplies
+`{ reason, expectedHead }` instead. SQLite compares the reviewed head
+inside the write transaction. For a batch, each accepted row advances the
+head, and a failed row does not roll back earlier corrections. A worker
+reply lost after a commit triggers one verified read-back, not another
+write. Only the matching next ledger event from the same operator counts
+as a receipt. If the outcome remains uncertain, reopen the file and check
+History before resubmitting. [The Web/API precondition](V03_BACKEND.md)
+uses `expected_remediation_head`; Desktop and Web do not synchronize.
+
 The differential test `scripts/differential` (all three import paths, generated inputs) must show the same meaning on every engine; `intentional-differences.json` lists the one remaining difference (the Desktop XLSX cell-type pre-check names a different reason for a workbook every engine refuses).
 
 ## Logical columns
@@ -277,6 +288,33 @@ in `services/api/app/integrity.py` for reference only. Evidence, PEK export, rem
 and comparison are refused while the import fails its integrity check, including the
 `facility_binding` check (tenant, facility, facility code in the rows and the import's
 stored facility must agree).
+
+### Check an evidence download offline
+
+Open the saved import in Web, expand **More**, verify the file, then download
+the evidence JSON. Keep that file unchanged. For example, after uploading
+[the sample CSV](../data/synthetic/first-import.csv), save the download as
+`evidence.json` in the repository root and run with Python 3.11 or later:
+
+```sh
+python scripts/check-evidence.py evidence.json --source data/synthetic/first-import.csv
+```
+
+The [reader](../scripts/check-evidence.py) uses only the standard library. It
+checks the SHA-256 of the `manifest` object, not a hash of the wrapper file.
+The API canonicalizes with `json.dumps(sort_keys=True, separators=(",", ":"),
+ensure_ascii=False)` and UTF-8. Re-encoding numbers (for example `4.0` as `4`)
+can change the digest. If a previous Web download fails, keep the old file,
+download again and compare **the same import state** against its audit record.
+Do not edit the old file or replace its expected digest.
+
+Omit `--source` to check the manifest alone. With `--source` the reader also
+compares the original byte count and SHA-256; use the exact file uploaded, not
+a later export. Add `--expected-sha256 HEX` to compare against a separately
+trusted `manifest_sha256` (for example from the corresponding `evidence.exported`
+audit event). Exit code 0 means the requested comparisons matched. A party
+able to replace both the manifest and its digest can change both consistently.
+This check is not a replay, a signature, or an assessment of measurement quality.
 
 ## Desktop gateway evidence boundary
 

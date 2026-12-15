@@ -84,3 +84,19 @@ test("organization texts exist in every locale and stay generic", () => {
   // A shared-email 401 is indistinguishable from a wrong password, so the UI shows the same text.
   assert.equal(describeError(new ApiError(401, "Invalid credentials"), "login"), ru["err.loginFailed"]);
 });
+
+test("an incomplete or contradictory login response never establishes a session", () => {
+  const malformed = [
+    { ...session, expires_at: "not-a-time" },
+    { ...session, access_token: "   " },
+    { ...session, token_type: "other" },
+    { ...session, user: {} },
+    { ...session, user: { ...user, tenant_id: "" } },
+    { ...session, ...challenge },
+    { ...session, mfa_required: true },
+    { ...challenge, expires_at: "not-a-time" },
+  ];
+  for (const response of malformed) {
+    assert.throws(() => classifyLogin(response as LoginResult), (e: unknown) => e instanceof ApiError && e.status === 502);
+  }
+});

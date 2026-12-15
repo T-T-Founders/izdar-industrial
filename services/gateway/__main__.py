@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import errno
 import os
 import sqlite3
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 from .acquisition import capture
@@ -16,13 +16,16 @@ from .gateway_v1 import (
     GatewayError,
     canonical,
     csv_export,
+    identifier,
     integer,
     load_json,
     now,
     profile,
     synthetic_time,
 )
+from .publication import publish_bytes, publish_no_replace
 from .spool import Spool
+from .spool_schema_v1 import APPLICATION_ID, SCHEMA_VERSION
 
 
 BACKOFF_CAP_MS = 60000
@@ -42,6 +45,11 @@ def backoff_ms(interval_ms: int, unreachable_ticks: int) -> int:
 SQLITE_HEADER = b"SQLite format 3\x00"
 
 
+def has_companions(path: Path) -> bool:
+    base = str(path.resolve())
+    return any(os.path.lexists(base + suffix) for suffix in ("-wal", "-shm", "-journal"))
+
+
 def check_existing_spool(path: Path, command: str, reinitialize_empty: bool = False):
     """Refuse an existing spool file that is not a complete SQLite database.
 
@@ -55,8 +63,18 @@ def check_existing_spool(path: Path, command: str, reinitialize_empty: bool = Fa
     with path.open("rb") as stream:
         header = stream.read(100)
     if len(header) == 100 and header.startswith(SQLITE_HEADER):
+        # Spool initializes even a nonempty, valid but unclaimed SQLite database.
+        # Read the effective header (including WAL transactions) before opening for write.
+        uri = path.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as preview:
+            version = preview.execute("PRAGMA user_version").fetchone()[0]
+            application = preview.execute("PRAGMA application_id").fetchone()[0]
+            if (version, application) != (SCHEMA_VERSION, APPLICATION_ID):
+                raise GatewayError("not_a_supported_gateway_database")
         return
     if not header:
+        if has_companions(path):
+            raise GatewayError("spool_recovery_required")
         if command == "collect" and reinitialize_empty:
             return
         raise GatewayError("empty_spool_requires_reinitialize_flag")
@@ -74,82 +92,24 @@ def export_destination(path: Path, spool: Path):
     return path
 
 
-# errno values of a filesystem or token that cannot create hard links (FAT32/exFAT, some
-# sandboxes and network shares); anything else - EEXIST above all - is a real failure.
-NO_HARD_LINKS = {errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS, errno.EMLINK}
-
-
-def _exclusive_copy(source: Path, target: Path):
-    """Create `target` (never replacing anything), copy `source` into it and fsync it.
-
-    Fallback for filesystems without hard links. Not atomic: a crash mid-copy can leave a
-    partial target, but any error during the copy removes the target we created.
-    """
-    descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0))
-    try:
-        with os.fdopen(descriptor, "wb") as out, source.open("rb") as stream:
-            for chunk in iter(lambda: stream.read(1 << 20), b""):
-                out.write(chunk)
-            out.flush()
-            os.fsync(out.fileno())
-    except BaseException:
-        target.unlink(missing_ok=True)
-        raise
-
-
-def _sync_directory(directory: Path):
-    """Persist the new directory entry (POSIX); Windows has no directory handle to flush."""
-    if os.name != "posix":
-        return
-    descriptor = os.open(directory, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def publish_no_replace(temp_path: Path, path: Path):
-    """Move the finished, fsynced `temp_path` to `path` atomically; never replace `path`.
-
-    Windows: os.rename (MoveFileEx without REPLACE_EXISTING) is atomic on one volume and fails
-    with FileExistsError when the target exists, on NTFS and FAT32/exFAT alike, and needs no
-    hard-link right (restricted tokens answer WinError 5 to os.link). POSIX: rename would
-    replace, so os.link publishes exclusively; where hard links are unsupported the content is
-    copied into an O_EXCL-created target instead. Afterwards the directory entry is fsynced.
-    """
-    if os.name == "nt":
-        os.rename(temp_path, path)
-    else:
-        try:
-            os.link(temp_path, path)
-        except OSError as exc:
-            if exc.errno not in NO_HARD_LINKS:
-                raise
-            _exclusive_copy(temp_path, path)
-    _sync_directory(path.parent)
-
-
 def atomic_new_file(path: Path, content: bytes, spool: Path):
-    path = export_destination(path, spool)
-    # Exclusive publication never replaces an existing file, including an alias of the live
-    # database (see publish_no_replace).
-    temp_path = None
+    publish_bytes(export_destination(path, spool), content)
+
+
+def _open_verified(path: Path, capacity: int | None = None) -> Spool:
+    # Opening a spool already replays every stored result. The frozen v1
+    # reader can raise AttributeError on non-object JSON, or RecursionError
+    # on a damaged nested document. Keep these inside the CLI error protocol.
     try:
-        with tempfile.NamedTemporaryFile(
-            dir=path.parent, prefix=".izdar-gateway-", delete=False
-        ) as stream:
-            temp_path = Path(stream.name)
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        publish_no_replace(temp_path, path)
-    finally:
-        if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+        return Spool(path, capacity)
+    except (AttributeError, RecursionError) as exc:
+        raise GatewayError("evidence_integrity_mismatch") from exc
 
 
 def backup_file(spool: Spool, path: Path):
     path = export_destination(path, spool.path)
+    if has_companions(path):
+        raise GatewayError("backup_destination_in_use")
     temp_path = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -162,7 +122,7 @@ def backup_file(spool: Spool, path: Path):
         finally:
             target.close()
         # Validate the actual WAL-inclusive snapshot before publishing it.
-        check = Spool(temp_path)
+        check = _open_verified(temp_path)
         try:
             check.verify()
         finally:
@@ -170,6 +130,8 @@ def backup_file(spool: Spool, path: Path):
         # Windows FlushFileBuffers requires a write-capable handle.
         with temp_path.open("r+b") as stream:
             os.fsync(stream.fileno())
+        if has_companions(path):
+            raise GatewayError("backup_destination_in_use")
         publish_no_replace(temp_path, path)
     finally:
         if temp_path is not None:
@@ -222,6 +184,7 @@ def cli(argv=None):
         if args.command == "collect":
             with args.config.open("rb") as stream:
                 config = profile(load_json(stream.read(2 * 1024 * 1024 + 1)))
+            identifier(args.run)  # Refuse a bad name before creating a durable journal.
             integer(args.count, 1, 1000)
             integer(args.interval_ms, 100, 60000)
             simulated = config["mode"] == "simulator"
@@ -233,7 +196,9 @@ def cli(argv=None):
             check_existing_spool(
                 args.spool, args.command, getattr(args, "reinitialize_empty_spool", False)
             )
-        spool = Spool(args.spool, args.max_ticks)
+        elif has_companions(args.spool):
+            raise GatewayError("spool_recovery_required")
+        spool = _open_verified(args.spool, args.max_ticks)
         if args.command == "collect":
             spool.create_run(args.run, config)
             unreachable_ticks = 0

@@ -64,8 +64,10 @@ test("relative, network, device and malformed paths are never followed", async t
   for (const candidate of [undefined, null, 1, {}, [], "", "a\u0000.csv", file + "\n", "x".repeat(PATH_LIMIT + 1) + ".csv"])
     await assert.rejects(droppedTablePath(candidate), /не найден/, String(candidate).slice(0, 20));
   // A path that resolves to a network location is refused as well.
-  const unc = { realpath: async () => "\\\\server\\share\\a.csv", stat: async () => ({ isFile: () => true, size: 1 }) };
+  let stats = 0;
+  const unc = { realpath: async () => "\\\\server\\share\\a.csv", stat: async () => { stats++; return { isFile: () => true, size: 1 }; } };
   await assert.rejects(droppedTablePath("C:\\Users\\a.csv", undefined, { platform: "win32", files: unc }), /диска этого компьютера/);
+  assert.equal(stats, 0, "a resolved network location must not be queried for metadata");
 });
 
 test("files inside the application data are refused", async t => {

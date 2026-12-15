@@ -1,12 +1,25 @@
 import type { Quality } from "./types";
 
 let locale = "ru-RU";
-/** Set by I18nProvider. kk-KZ falls back to ru-RU where ICU lacks it (same conventions in Kazakhstan). */
+/** Numeric dates, decimal commas and space grouping follow the Desktop
+ * convention for Kazakhstan even when a browser has incomplete kk data.
+ * Month names and translated labels are handled separately. */
 export function setFormatLocale(next: string) {
-  locale = Intl.NumberFormat.supportedLocalesOf([next]).length ? next : "ru-RU";
+  locale = next !== "kk-KZ" && Intl.NumberFormat.supportedLocalesOf([next]).length ? next : "ru-RU";
 }
 
 export const number = (n: number, decimals = 0) => new Intl.NumberFormat(locale, { maximumFractionDigits: decimals }).format(n);
+
+/** Stored totals and deltas carry grams. Converted rows can be smaller
+ * still. A missing aggregate is not a measurement of zero. */
+export function kilograms(value: number | null | undefined): string {
+  if (value == null) return "—";
+  if (value === 0) return number(0);
+  if (Math.abs(value) < 1e-9) {
+    return new Intl.NumberFormat(locale, { notation: "scientific", maximumSignificantDigits: 6 }).format(value);
+  }
+  return number(value, 9);
+}
 
 export function dateTime(iso: string): string {
   const d = new Date(iso);

@@ -1,7 +1,7 @@
 "use strict";
 // Fixed methods only. Validation lives in the domain boundary as well, so direct
 // callers and IPC have the same bounds; the shared sender guard runs first.
-function bindAccountingIpc(ipcMain, guarded, accounting) {
+function bindAccountingIpc(ipcMain, guarded, accounting, importWorker = null) {
   const one = handler => guarded((...args) => {
     if (args.length !== 1) throw new Error("accounting.invalidRequest");
     return handler(args[0]);
@@ -11,7 +11,11 @@ function bindAccountingIpc(ipcMain, guarded, accounting) {
   ipcMain.handle("izdar:listReportingPeriods", one(facilityId => accounting.listReportingPeriods(facilityId)));
   ipcMain.handle("izdar:createReportingPeriod", one(input => accounting.createReportingPeriod(input)));
   ipcMain.handle("izdar:listPeriodMeasurements", one(input => accounting.listPeriodMeasurements(input)));
-  ipcMain.handle("izdar:createPeriodMeasurement", one(input => accounting.createPeriodMeasurement(input)));
-  ipcMain.handle("izdar:getPeriodCoverage", one(input => accounting.getPeriodCoverage(input)));
+  ipcMain.handle("izdar:createPeriodMeasurement", one(input => importWorker
+    ? importWorker.run("accounting.createPeriodMeasurement", [input])
+    : accounting.createPeriodMeasurement(input)));
+  ipcMain.handle("izdar:getPeriodCoverage", one(input => importWorker
+    ? importWorker.calculate("accounting", () => accounting.listPeriodMeasurements(input), () => accounting.getPeriodCoverage(input))
+    : accounting.getPeriodCoverage(input)));
 }
 module.exports = { bindAccountingIpc };

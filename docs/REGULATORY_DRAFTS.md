@@ -40,8 +40,14 @@ remain unverified even when a string passes syntax checks.
 
 Manual entries contain field/value/reason/evidence reference/SHA and OS actor/time.
 Unknown fields, actor overrides and malformed/control/ill-formed Unicode fail.
-Unchanged manual fields retain original attribution in a successor; changed
-values require fresh evidence. Syntax checks for 12-digit BIN/IIN and 9-digit KATO
+When adding or correcting details, enter the source, document reference
+and file SHA-256 on step 3. This basis applies only to the new or changed
+values. Unchanged fields retain their own evidence, author and date. The
+form does not borrow a document from the first field of an older revision.
+For an evidence-only revision, entering a new basis without changing any
+field or removing any entry deliberately updates **all** manual entries.
+Leave the three evidence inputs blank to preserve existing attribution.
+Syntax checks for 12-digit BIN/IIN and 9-digit KATO
 do not validate identity, ownership or classifier existence. No sensitive real
 customer values are included in fixtures.
 

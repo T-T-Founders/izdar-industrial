@@ -3,13 +3,13 @@ const { Worker, isMainThread, parentPort, workerData } = require("node:worker_th
 const path = require("node:path");
 let active = 0;
 
-function runCore(filename, input, operation = "calculate") {
+function runCore(filename, input, operation = "calculate", historyKeys = null) {
   if (active >= 2) return Promise.reject(new Error("core.busy"));
   active++;
   return new Promise((resolve, reject) => {
     let worker;
     try {
-      worker = new Worker(__filename, { workerData: { filename, input, operation },
+      worker = new Worker(__filename, { workerData: { filename, historyKeys, input, operation },
         resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16 } });
     } catch { active--; reject(new Error("core.calculationFailed")); return; }
     let reply = null, timedOut = false;
@@ -36,7 +36,7 @@ if (!isMainThread) {
     const { LocalStore } = require("./storage.cjs");
     db = new DiskDatabase(workerData.filename, { readOnly: true });
     db.run("PRAGMA query_only=ON; BEGIN");
-    const store = new LocalStore(db, path.dirname(workerData.filename));
+    const store = new LocalStore(db, path.dirname(workerData.filename), workerData.historyKeys);
     // All replays in this worker use the same read transaction. Cache repeated
     // source verification across report lines, without crossing snapshot bounds.
     const verified=new Map(),verify=store.verifyImport.bind(store);

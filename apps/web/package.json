@@ -9,7 +9,7 @@
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
     "lint": "node scripts/check-locale-free.cjs",
-    "test": "tsx --test --test-concurrency=4 lib/__tests__/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=4 lib/__tests__/*.test.ts",
     "predev": "node scripts/sync-demo-data.cjs",
     "prebuild": "node scripts/sync-demo-data.cjs",
     "pretest": "node scripts/sync-demo-data.cjs --check"

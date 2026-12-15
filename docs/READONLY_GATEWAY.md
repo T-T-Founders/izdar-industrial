@@ -27,6 +27,11 @@ py -3.11 -m services.gateway --spool $gatewaySpool export --run synthetic-001 --
 py -3.11 -m services.gateway --spool $gatewaySpool backup --output (Join-Path $gatewayDir 'gateway-backup.sqlite')
 ```
 
+For `--run` use 1–64 ASCII letters, digits, underscores or hyphens.
+An invalid run ID on `collect` is rejected before creating a journal. When
+opening a damaged copy, `evidence_integrity_mismatch` is a failed check, not a
+request to reinitialize the spool. Preserve the copy and verify a known backup.
+
 `collect` adds the requested number of new ticks; invoking it again resumes the
 sequence, not the wall clock. The simulator's seed, UTC epoch, interval and fault
 schedule are in the immutable profile. `offline_every` / `missing_every` inject
@@ -34,7 +39,11 @@ visible nulls; known zero remains zero. Synthetic evidence is always labelled, a
 synthetic CSV requires an explicit acknowledgement. Never mix it into plant data.
 
 The build command `py -3.11 services/gateway/build.py --output gateway.pyz` creates
-a reproducible standalone runtime. Use `py -3.11 gateway.pyz --spool ...` with the
+a reproducible standalone runtime at a **new** path. It checks all three frozen
+modules against the bundled manifest, then prints the SHA-256 of the entire
+archive. On Windows, compare it to `(Get-FileHash .\gateway.pyz -Algorithm SHA256).Hash`
+(case-insensitive). This detects accidental changes, not publisher identity.
+Use `py -3.11 gateway.pyz --spool ...` with the
 same arguments; configuration remains an explicit external JSON file. QA Actions
 test the actual archive on Windows and Linux. It is not a signed/public release.
 
@@ -127,7 +136,12 @@ inside its 100-byte header) instead of starting a new journal in it. A zero-byte
 interrupted spool creation leaves, but it is also what a spool truncated by damage looks like, so
 the CLI refuses it with `empty_spool_requires_reinitialize_flag`; only `collect
 --reinitialize-empty-spool` starts a new journal in it, after the operator has confirmed that no
-evidence was lost. The flag never applies to a non-empty damaged file.
+evidence was lost. The flag never applies to a non-empty damaged file or an unrelated
+SQLite database, even an empty schema. A missing or zero-byte main file with a
+`-wal`, `-shm` or `-journal` companion blocks collection (`spool_recovery_required`).
+Preserve the entire set for recovery. Do not delete companions to bypass the check.
+Choose a fresh backup name and directory without those companions
+(`backup_destination_in_use`); keep the destination private while publishing.
 
 JSON exports are paged (`--limit` 1–250, `--after` sequence) and include the explicit
 `next_after`; they do not cap a run at 100 observations. Pin subsequent pages and
@@ -151,7 +165,8 @@ future decoding/export/schema/journal changes need new versions. The spool file 
 created owner-only (0600; SQLite gives `-wal`/`-shm` the same mode) on POSIX, and a
 cached verification is invalidated by any write or schema change, including one
 made through the same connection.
-The shared 44-file replay archive is unchanged and still independently verified.
+The shared replay archive is verified independently by
+[the archive checker](../scripts/check-archive-imports.py).
 
 ## CSV compatibility and honest quantities
 

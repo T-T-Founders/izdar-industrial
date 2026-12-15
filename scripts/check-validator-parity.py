@@ -261,14 +261,16 @@ def run_node(package, *flags, env=None):
     result = subprocess.run(
         [
             "node",
-            str(ROOT / "apps/web/node_modules/tsx/dist/cli.mjs"),
+            "--import",
+            "tsx",
             str(ROOT / "scripts/check-validator-parity.ts"),
             *flags,
         ],
         input=json.dumps(package, ensure_ascii=False),
         text=True,
         encoding="utf-8",
-        cwd=ROOT,
+        # Resolve the public loader in the package that owns it; the CLI opens an IPC socket.
+        cwd=ROOT / "apps/web",
         capture_output=True,
         env=env,
     )

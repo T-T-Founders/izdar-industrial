@@ -261,8 +261,13 @@ def write_workbook(sheets: list[tuple[str, list[list]]]) -> bytes:
                     else:
                         text = "" if value is None else str(value)
                         text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", text)
+                        # Match Desktop for source text XML 1.0 cannot encode.
+                        # A raw CR (including the CR in CRLF) would become LF
+                        # before parsing. Escape it after literal ampersands.
+                        text = re.sub(r"[\ud800-\udfff\ufffe\uffff]", "\ufffd", text)
+                        text = escape(text, {"\r": "&#13;"})
                         cells.append(
-                            f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{escape(text)}</t></is></c>'
+                            f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
                         )
                 body.append(f'<row r="{r}">' + "".join(cells) + "</row>")
             put(

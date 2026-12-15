@@ -100,6 +100,20 @@ test("PEK CSV writes numbers with a decimal comma for the ';' separator and leav
     assert.equal(plainDecimal(value),text);assert.equal(Number(text),value);
   }
 });
+test("PEK keeps CR, LF, CRLF and literal XML-like labels distinct in standards-based readers", async t => {
+  const labels = ["Q\r2", "Q\n2", "Q\r\n2", "Q&#13;2"];
+  const rows = labels.map((source, i) => `O${i},PLANTA,"${source}",2026-10-01T0${i}:00:00Z,SO2,1,kg,raw`);
+  const { store, imported } = await pekStore(t, rows);
+  assert.deepEqual(store.getImport(imported.id).records.map(r => r.source_id), labels);
+  const bytes = store.exportPek(imported.id, "xlsx");
+  // XML 1.0 normalizes raw carriage returns before parsing any text.
+  // Numeric references survive that normalization; plain LF remains LF.
+  for (const entry of zipEntries(bytes)) assert.ok(!checkedPart(entry, entry.data).includes("\r"));
+  const book = new Map(readWorkbook(bytes));
+  assert.deepEqual(book.get("Записи наблюдений").slice(3).map(row => row[3]), labels);
+  assert.equal(store.verifyImport(imported.id).status, "verified");
+});
+
 test("PEK XLSX refuses cells over the Excel limit and writes raw XML-invalid text as U+FFFD",async t=>{
   const {exportPek,MAX_CELL}=require("../src/pek-export.cjs"),{CONTRACT}=require("../src/validation.cjs");
   const {store,imported}=await pekStore(t,["O1,PLANTA,S1,2026-10-01T00:00:00Z,SO2,1.5,kg,raw","O2,PLANTA,S1,2026-10-01T01:00:00Z,SO2,2,kg,raw"]);
@@ -168,4 +182,38 @@ test("PEK CSV prefixes formula-like text with an apostrophe and keeps negative n
   assert.equal(lines.some(line=>/^PLANTA;[=+@\t-]/.test(line)),false);
   // Numbers are not text: the minus of a numeric cell stays.
   assert.ok(lines.every(line=>!line||line.includes(";-5;-5;-5;")));
+});
+
+test("PEK counts repeated decisions once per event without rescanning the history for each row", () => {
+  const {exportPek, exportSheets} = require("../src/pek-export.cjs");
+  const contract = {units_kg: {kg: 1}};
+  let reads = 0;
+  const detail = {
+    id: "synthetic", dataset: {sha256: "0".repeat(64)},
+    source_rows: [4, 6, 8, 10, 12],
+    records: [1, 2, 4, 8, 16].map((kg, i) => ({
+      row: i+2, facility_id: "PLANTA", source_id: i === 2 ? "sensorB" : "sensor",
+      indicator: "SO2", unit: "kg", value_kg: kg,
+      quality: i === 4 ? "error" : "valid", status: i === 3 ? "rejected" : "raw",
+    })),
+    issues: [{row: 3, code: "limit_exceeded"}, {row: 4, code: "approaching_limit"}],
+    remediations: [2, 2, 4, 5, 6].map(row => ({
+      get row_number() { reads++; return row; },
+      get reason() { throw new Error("CSV does not export audit fields"); },
+    })),
+  };
+  const rows = Buffer.from(exportPek(detail, contract, "csv")).toString("utf8").trimEnd().split("\n");
+  assert.equal(reads, detail.remediations.length);
+  assert.deepEqual(rows.slice(3), [
+    "PLANTA;sensor;SO2;kg;2;3;1,5;2;2;limit_exceeded",
+    "PLANTA;sensorB;SO2;kg;1;4;4;4;1;approaching_limit",
+  ]);
+  for (const event of detail.remediations) Object.defineProperty(event, "reason", {value: "QA"});
+  reads = 0;
+  const [[,summary], [,observations], [,audit]] = exportSheets(detail, contract);
+  assert.equal(reads, detail.remediations.length*2); // index, then chronological audit
+  assert.deepEqual(summary.slice(3).map(r => r[8]), [2, 1]);
+  assert.deepEqual(observations.slice(3).map(r => [r[0], Boolean(r[11])]),
+    [[4,true], [6,false], [8,true], [10,true], [12,true]]);
+  assert.deepEqual(audit.slice(9).map(r => r[0]), [4, 4, 8, 10, 12]);
 });

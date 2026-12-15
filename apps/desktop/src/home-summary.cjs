@@ -54,6 +54,72 @@ const isoDay = ms => new Date(ms).toISOString().slice(0, 10);
 const text = value => typeof value === "string" ? value : value === null || value === undefined ? "" : String(value);
 const ratio = value => { try { return Number(BigInt(value.numerator)) / Number(BigInt(value.denominator)); } catch { return NaN; } };
 
+/**
+ * One timeline per equipment and substance, split at the requested instants.
+ * A sample belongs to the first cutoff strictly after it. At most the latest
+ * 30 of each such interval can survive in any answer. Holding *all* readings
+ * until the end would dwarf the compact cache for long-running sites.
+ */
+function chartWindows(wanted) {
+  const sources = new Map();
+  for (const rec of wanted) {
+    if (!sources.has(rec.source)) sources.set(rec.source, new Map());
+    const indicators = sources.get(rec.source);
+    if (!indicators.has(rec.indicator)) indicators.set(rec.indicator, []);
+    indicators.get(rec.indicator).push({ row: rec.row, before: rec.at, samples: [] });
+  }
+  for (const indicators of sources.values())
+    for (const windows of indicators.values()) windows.sort((a, b) => a.before - b.before);
+
+  function needsRows(head) {
+    if (!head.readable) return false;
+    for (const source of head.sources) {
+      if (!sources.has(source)) continue;
+      for (const windows of sources.get(source).values()) {
+        // Once the first cutoff is full, every later one has at least
+        // these samples or newer ones. Ties belong to the newer file.
+        const first = windows[0].samples;
+        if (head.first < windows.at(-1).before &&
+            (first.length < HISTORY_READINGS || head.last > first[0].at)) return true;
+      }
+    }
+    return false;
+  }
+
+  function add(rec, file) {
+    if (!rec.accepted || !Number.isFinite(rec.at)) return;
+    const windows = sources.get(rec.source)?.get(rec.indicator);
+    if (!windows) return;
+    let lo = 0, hi = windows.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (rec.at < windows[mid].before) hi = mid; else lo = mid + 1;
+    }
+    if (lo === windows.length) return;
+    const samples = windows[lo].samples;
+    if (samples.length === HISTORY_READINGS && rec.at <= samples[0].at) return;
+    let i = samples.length;
+    while (i && samples[i - 1].at > rec.at) i--;
+    if (i && samples[i - 1].at === rec.at) return; // files are visited newest first
+    samples.splice(i, 0, { at: rec.at, rec, file });
+    if (samples.length > HISTORY_READINGS) samples.shift();
+  }
+
+  function result() {
+    const out = {};
+    for (const indicators of sources.values()) for (const windows of indicators.values()) {
+      let recent = [];
+      for (const { row, samples } of windows) {
+        recent = recent.concat(samples).slice(-HISTORY_READINGS);
+        out[row] = recent.map(({ file, rec }) => ({ file, source_id: rec.source, indicator: rec.indicator,
+          unit: rec.unit, value: rec.value, observed_at_utc: new Date(rec.at).toISOString() }));
+      }
+    }
+    return out;
+  }
+  return { needsRows, add, result };
+}
+
 class HomeSummary {
   constructor(store) {
     this.store = store;
@@ -85,13 +151,20 @@ class HomeSummary {
     if (key && hit?.key === key) { remember(this.compacts, id, hit, COMPACT_LIMIT); return hit.value; }
     const row = one(this.db, "SELECT records_json, issues_json, source_rows_json FROM imports WHERE id=?", [id]);
     const records = parsed(row?.records_json), issues = parsed(row?.issues_json), sourceRows = parsed(row?.source_rows_json);
+    return this._compactRows(id, key, records, issues, sourceRows, keepRows);
+  }
+  _compactRows(id, key, records, issues, sourceRows, keepRows) {
     // first/last: the earliest and latest readable time of its rows (none: Infinity/-Infinity).
     const value = { readable: Array.isArray(records) && Array.isArray(issues), rows: [], byRow: new Map(), sources: [], problems: [], problemRows: 0, first: Infinity, last: -Infinity };
     if (value.readable) {
       const sources = new Set();
+      // Rows keep the raw input on validation failure. Date.parse would
+      // otherwise guess the workstation's zone or roll a 30 February forward.
+      const rejectedTimes = new Set(issues.filter(i => i?.severity === "error" &&
+        ["invalid_timestamp", "future_timestamp", "stale_timestamp"].includes(i.code)).map(i => i.row));
       for (const r of records) {
         if (!r || typeof r !== "object" || !Number.isInteger(r.row)) continue;
-        const at = Date.parse(r.observed_at_utc);
+        const at = rejectedTimes.has(r.row) ? NaN : Date.parse(r.observed_at_utc);
         const item = { row: r.row, at: Number.isFinite(at) ? at : NaN, source: text(r.source_id), indicator: text(r.indicator), value: text(r.value), unit: text(r.unit),
           error: r.quality === "error", accepted: r.quality !== "error" && r.status !== "rejected" };
         value.rows.push(item); value.byRow.set(item.row, item); sources.add(item.source);
@@ -156,15 +229,15 @@ class HomeSummary {
    * has some. The period is returned with them, so the screen names it. Results whose data changed since (stale) are not
    * passed on as current: they are only counted, and the period that holds them is still the one named.
    */
-  _storedLimits(facility, period, explicit, now) {
-    const own = this._limits(period);
+  _storedLimits(facility, period, explicit, now, selected = null) {
+    const own = this._limits(period, selected);
     if (own.rows.length || own.stale || explicit) return { ...own, period: own.rows.length || own.stale ? period : null };
     const iso = new Date(now).toISOString();
     const finished = all(this.db, "SELECT id, name, start_utc, end_utc FROM reporting_periods WHERE facility_id=? AND end_utc<=? ORDER BY end_utc DESC, id LIMIT ?", [facility.id, iso, FINISHED_PERIODS]);
     let damaged = own.damaged;
     for (const candidate of finished) {
       if (candidate.id === period.id) continue;
-      const found = this._limits(candidate);
+      const found = this._limits(candidate, selected);
       damaged += found.damaged;
       if (found.rows.length || found.stale) return { rows: found.rows, damaged, stale: found.stale, period: candidate };
     }
@@ -175,9 +248,11 @@ class HomeSummary {
     try { return this.store.core.isCurrentRun({ ...run, result }); } catch { return false; }
   }
   /** Limit comparisons of calculations already stored for one period (the latest run per source and substance). */
-  _limits(period) {
+  _limits(period, selected) {
     if (!period.id) return { rows: [], damaged: 0, stale: 0 };
-    const runs = all(this.db, "SELECT id, source_id, period_id, catalog_revision_id, input_sha256, output_sha256, result_json FROM core_runs WHERE period_id=? ORDER BY created_at DESC, id", [period.id]);
+    // Match Core's append order, including equal timestamps and offline
+    // clock corrections. Never fall back to an older run if the latest fails.
+    const runs = all(this.db, "SELECT id, source_id, period_id, catalog_revision_id, input_sha256, output_sha256, result_json FROM core_runs WHERE period_id=? ORDER BY rowid DESC", [period.id]);
     const seen = new Set(), rows = [];
     let damaged = 0, stale = 0;
     for (const run of runs) {
@@ -200,11 +275,23 @@ class HomeSummary {
           emitted_kg: emitted, limit_kg: limitKg, status: text(status.status) });
       }
       // A result calculated before the data changed (new file, correction, new revision) is not shown as current.
-      if (found.length && !this._current(run, result)) { stale++; continue; }
+      if (found.length) {
+        if (selected) selected.push(run.id);
+        else if (!this._current(run, result)) { stale++; continue; }
+      }
       rows.push(...found);
     }
     rows.sort((x, y) => x.name.localeCompare(y.name, "ru") || x.source.localeCompare(y.source, "ru") || (x.id < y.id ? -1 : 1));
     return { rows, damaged, stale };
+  }
+  // The scheduling pass uses exactly the periods and runs that could
+  // contribute a comparison. Discard its rows: it cannot decide freshness.
+  limitInputs(facilityId, periodId, now = Date.now()) {
+    const facility = this._facility(facilityId);
+    const period = this._period(facility, periodId, now, offsetOf(facility));
+    const runs = [];
+    this._storedLimits(facility, period, periodId !== null, now, runs);
+    return require("./period-history.cjs").activeFiles(this.db, { runs });
   }
   /** Names and order of equipment from Settings (emission sources); other codes follow by code. */
   _equipmentNames(facilityId) {
@@ -214,11 +301,50 @@ class HomeSummary {
     return new Map(rows.map((r, i) => [r.code, { name: r.name, order: i }]));
   }
 
+  // The window reads Files, Audit and Home together. A cold site can
+  // have years of data. Warm just the digest-keyed, bounded caches in
+  // short slices; never keep a transaction across a turn of the event
+  // loop. No result is assembled here: each real read still takes its own
+  // current snapshot, including any changes committed between slices.
+  warmWorkspace(facilityId) {
+    if (!facilityId) return;
+    this.warming ??= new Map();
+    const pending = this.warming.get(facilityId);
+    if (pending) return pending;
+    const run = this._warmWorkspace(facilityId).finally(() => this.warming.delete(facilityId));
+    this.warming.set(facilityId, run);
+    return run;
+  }
+  async _warmWorkspace(facilityId) {
+    const epoch = this.store._epoch();
+    if (this.warmed?.facilityId === facilityId && this.warmed.epoch === epoch) return;
+    const files = all(this.db, "SELECT id FROM imports WHERE facility_id=? ORDER BY created_at, id", [facilityId]);
+    if (files.length < 2) return;
+    const facility = this._facility(facilityId);
+    const period = this._period(facility, null, Date.now(), offsetOf(facility));
+    const start = Date.parse(period.start_utc), end = Date.parse(period.end_utc);
+    const inPeriod = head => head.readable && head.last >= start && head.first < end;
+    for (const { id } of files) {
+      if (!this.db.native.isOpen) return;
+      const cold = this.store._readSnapshot(() => this.store._warmWorkspaceImport(id, (key, records, issues, sourceRows) =>
+        this._compactRows(id, key, records, issues, sourceRows, inPeriod)));
+      if (cold) await new Promise(resolve => setImmediate(resolve));
+    }
+    this.warmed = { facilityId, epoch };
+  }
+
   homeSummary(facilityId, periodId, now = Date.now()) {
     const facility = this._facility(facilityId), offset = offsetOf(facility);
     if (periodId !== null && typeof periodId !== "string") throw new Error("Период не найден");
     const epoch = this.store._epoch(), today = siteDay(now, offset);
-    const cacheKey = JSON.stringify([epoch, facility.id, periodId, offset, today]);
+    // Starting or finishing even a one-hour period changes the implicit
+    // period and possibly its last finished limits, with no database write.
+    // The count is constant between boundaries and works when time goes back.
+    const iso = new Date(now).toISOString();
+    const transitions = periodId === null ? one(this.db,
+      "SELECT COUNT(*) + COUNT(CASE WHEN end_utc<=? THEN 1 END) AS n " +
+      "FROM reporting_periods WHERE facility_id=? AND start_utc<=?", [iso, facility.id, iso]).n : null;
+    const cacheKey = JSON.stringify([epoch, facility.id, periodId, offset, today, transitions]);
     const cached = this.answers.get(cacheKey);
     if (cached) return structuredClone(cached);
     const period = this._period(facility, periodId, now, offset);
@@ -228,7 +354,7 @@ class HomeSummary {
     const nameOf = code => names.get(code)?.name || code;
     // Per site day of the period: rows, rows with errors, equipment seen, the newest file holding the day.
     const days = new Map(), equipment = new Map(), periodSources = new Set();
-    let excluded = 0, unreadable = 0, first = null, last = null;
+    let excluded = 0, unreadable = 0, accepted = 0, first = null, last = null;
     const files = [];
     // Newest first: a day links to the newest file that holds it.
     for (const item of [...imports].reverse()) {
@@ -236,7 +362,7 @@ class HomeSummary {
       // is in it): its rows are not read.
       const counted = head => head.readable && item.integrity !== "mismatch" && head.last >= start && head.first < end;
       const compact = this._head(item.id, epoch, counted);
-      files.push({ id: item.id, sources: compact.sources });
+      files.push({ id: item.id, sources: item.integrity === "mismatch" ? [] : compact.sources });
       if (!compact.readable) { unreadable++; continue; }
       if (item.integrity === "mismatch") { excluded++; continue; }
       if (!counted(compact)) continue;
@@ -249,6 +375,8 @@ class HomeSummary {
         e.total++; if (r.error) e.bad++;
         equipment.set(r.source, e);
         if (!timed) continue;
+        // A rejected reading can document receipt without entering any totals.
+        if (r.accepted) accepted++;
         periodSources.add(r.source);
         const day = siteDay(r.at, offset);
         first = first === null ? day : Math.min(first, day); last = last === null ? day : Math.max(last, day);
@@ -289,6 +417,7 @@ class HomeSummary {
     // The «now» card: the newest file with rows to fix.
     let issues = null;
     for (const item of [...imports].reverse()) {
+      if (item.integrity === "mismatch") continue;
       const head = this._head(item.id, epoch);
       if (!head.readable || !head.problemRows) continue;
       issues = { fileId: item.id, file: item.filename, rows: head.problemRows, lines: head.problems };
@@ -300,7 +429,7 @@ class HomeSummary {
       facility_id: facility.id, reporting_utc_offset_minutes: offset, today: isoDay(today),
       period: { id: period.id, name: period.name, start_utc: period.start_utc, end_utc: period.end_utc },
       range: first === null ? null : { from: isoDay(first), to: isoDay(last) },
-      calendar, equipment: sortedEquipment, issues, limits: limits.rows, files,
+      calendar, accepted_rows: accepted, equipment: sortedEquipment, issues, limits: limits.rows, files,
       limits_period: limits.period ? { id: limits.period.id, name: limits.period.name, start_utc: limits.period.start_utc, end_utc: limits.period.end_utc } : null,
       excluded_imports: excluded, unreadable_imports: unreadable, damaged_runs: limits.damaged,
       limits_stale: limits.stale > 0, stale_runs: limits.stale,
@@ -320,32 +449,18 @@ class HomeSummary {
     const target = one(this.db, "SELECT id, facility_id FROM imports WHERE id=?", [importId]);
     if (!target) throw new Error("Импорт не найден");
     const epoch = this.store._epoch(), imports = this._imports(target.facility_id, epoch);
-    const own = imports.find(i => i.id === importId), compact = this._compact(importId, epoch);
+    const own = imports.find(i => i.id === importId);
+    if (!own || own.integrity === "mismatch") return {};
+    const compact = this._compact(importId, epoch);
     const earlier = imports.filter(i => i.order < own.order && i.integrity !== "mismatch").reverse();
-    const out = {};
     const wanted = [...new Set(rows)].map(row => compact.byRow.get(row)).filter(r => r && Number.isFinite(r.at));
-    const pair = r => r.source + "\0" + r.indicator, keys = new Set(wanted.map(pair));
-    // One pass over the earlier files: per equipment and substance, one reading per instant (the newest file's), in time order.
-    const series = new Map([...keys].map(key => [key, new Map()]));
-    const wantedSources = new Set(wanted.map(r => r.source)), latest = Math.max(...wanted.map(r => r.at));
+    if (!wanted.length) return {};
+    const history = chartWindows(wanted);
     for (const item of earlier) {
-      // A file without the equipment, or whose rows are all at or after the last asked time, gives no reading shown.
-      const shown = head => head.readable && head.sources.some(source => wantedSources.has(source)) && head.first < latest;
-      const prior = this._head(item.id, epoch, shown);
-      if (!shown(prior)) continue;
-      for (const r of prior.rows) {
-        const readings = r.accepted && Number.isFinite(r.at) ? series.get(pair(r)) : null;
-        if (readings && !readings.has(r.at)) readings.set(r.at, { file: item.filename, source_id: r.source, indicator: r.indicator, unit: r.unit, value: r.value, observed_at_utc: new Date(r.at).toISOString() });
-      }
+      const prior = this._head(item.id, epoch, history.needsRows);
+      if (prior.rows) for (const rec of prior.rows) history.add(rec, item.filename);
     }
-    const sorted = new Map([...series].map(([key, readings]) => [key, [...readings].sort((x, y) => x[0] - y[0])]));
-    for (const rec of wanted) {
-      const list = sorted.get(pair(rec));
-      let low = 0, high = list.length;
-      while (low < high) { const mid = (low + high) >> 1; if (list[mid][0] < rec.at) low = mid + 1; else high = mid; }
-      out[rec.row] = list.slice(Math.max(0, low - HISTORY_READINGS), low).map(([, reading]) => ({ ...reading }));
-    }
-    return out;
+    return history.result();
   }
 }
 

@@ -9,6 +9,7 @@ import * as v5 from "./validate-csv-v5";
 import { canonicalRefusal, uploadRefusal } from "./input-profile";
 import { valueLiteralRefusal } from "./value-literals";
 import { xlsxResult } from "./xlsx";
+import { sha256Hex } from "./sha256";
 
 export * from "./validate-csv-v5";
 export { CONVERSION_XLSX } from "./xlsx";
@@ -29,11 +30,6 @@ export function addExcelDateWarnings<T extends Pick<Report, "issues" | "records"
   }
   report.summary.warnings = report.issues.filter(i => i.severity === "warning").length;
   return report;
-}
-
-async function sha256Hex(data: Uint8Array): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", data as BufferSource);
-  return Array.from(new Uint8Array(digest)).map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
 /**

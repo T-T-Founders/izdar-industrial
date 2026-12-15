@@ -248,11 +248,10 @@ class FinanceStore {
   createFinanceScenario(input) {
     const value = d.scenario(input);
     const commit = async () => {
-      await this.store._dailyBackup();
+      await this.store._backupBeforeWrite();
       this.db.run("BEGIN IMMEDIATE");
       try {
-        const built = await require("./core-worker.cjs").runCore(
-          this.store.path,
+        const built = await this.store._runCore(
           { input: value, attribution: stamp() },
           "financeDraft",
         );
@@ -290,9 +289,7 @@ class FinanceStore {
         throw error;
       }
     };
-    const pending = this.store.tail.then(commit);
-    this.store.tail = pending.catch(() => {});
-    return pending;
+    return this.store._queueCoreWrite({ runs: value.bindings.map(binding => binding.run_id) }, commit);
   }
   readScenario(id) {
     const revision = this.readChain(SCENARIOS, id),
@@ -360,10 +357,10 @@ class FinanceStore {
     };
   }
   getFinanceScenario(id) {
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       core.id(id),
       "financeReplay",
+      { finance: id },
     );
   }
   exportSnapshot(input) {
@@ -385,10 +382,10 @@ class FinanceStore {
   buildFinanceExport(id, format) {
     core.id(id);
     if (!["xlsx", "json"].includes(format)) d.fail();
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       { id, format },
       "financeExport",
+      { finance: id },
     );
   }
 }

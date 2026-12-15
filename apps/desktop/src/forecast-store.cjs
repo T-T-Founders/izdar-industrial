@@ -37,9 +37,12 @@ class ForecastStore {
   listForecastRuns(periodId) {
     d.id(periodId);
     this.store.accounting.period(periodId);
+    // Open the most recently inserted scenario even if the offline clock was
+    // corrected or two writes share a timestamp. Keep attribution unchanged.
     return all(
       this.db,
-      "SELECT id,facility_id,source_id,catalog_revision_id,core_run_id,as_of,engine_version,actor,created_at,output_sha256 FROM forecast_runs WHERE period_id=? ORDER BY created_at DESC,id LIMIT 100",
+      "SELECT id,facility_id,source_id,catalog_revision_id,core_run_id,as_of,engine_version,actor,created_at,output_sha256 " +
+        "FROM forecast_runs WHERE period_id=? ORDER BY rowid DESC LIMIT 100",
       [periodId],
     );
   }
@@ -84,7 +87,7 @@ class ForecastStore {
   async createForecastRun(value) {
     const v = input(value);
     const commit = async () => {
-      await this.store._dailyBackup();
+      await this.store._backupBeforeWrite();
       this.db.run("BEGIN IMMEDIATE");
       try {
         const attribution = {
@@ -92,8 +95,7 @@ class ForecastStore {
           actor: os.userInfo().username,
           created_at: new Date().toISOString(),
         };
-        const built = await require("./core-worker.cjs").runCore(
-          this.store.path,
+        const built = await this.store._runCore(
           { input: v, attribution },
           "forecastDraft",
         );
@@ -123,9 +125,7 @@ class ForecastStore {
         throw error;
       }
     };
-    const pending = this.store.tail.then(commit);
-    this.store.tail = pending.catch(() => {});
-    return pending;
+    return this.store._queueCoreWrite({ runs: [v.core_run_id] }, commit);
   }
   readForecast(id) {
     const row = one(this.db, "SELECT * FROM forecast_runs WHERE id=?", [
@@ -188,19 +188,19 @@ class ForecastStore {
     };
   }
   getForecastRun(id) {
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       d.id(id),
       "forecastReplay",
+      { forecast: id },
     );
   }
   buildForecastExport(id, format) {
     d.id(id);
     if (!["json", "xlsx"].includes(format)) fail("invalidRequest");
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       { id, format },
       "forecastExport",
+      { forecast: id },
     );
   }
 }

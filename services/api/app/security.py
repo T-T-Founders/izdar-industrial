@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +23,19 @@ TOKEN_TTL = timedelta(hours=2)
 
 # Reduces obvious timing differences for unknown users; not a substitute for login rate limits.
 DUMMY_HASH = PASSWORDS.hash("izdar-invalid-password-sentinel")
+
+
+def account_email(value: str) -> str | None:
+    """Use the same address rules for bootstrap and later account creation.
+
+    Check the length after lowercasing: the stored value may be longer than the
+    input. Sign-in still accepts previously provisioned account names.
+    """
+    email = value.strip().lower()
+    atom = r"[^@\s\x00-\x1f\x7f]+"
+    if len(email) > 254 or not re.fullmatch(rf"{atom}@{atom}\.{atom}", email):
+        return None
+    return email
 
 
 def hash_password(password: str) -> str:

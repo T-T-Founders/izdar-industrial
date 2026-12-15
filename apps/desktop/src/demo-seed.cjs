@@ -201,42 +201,89 @@ async function seedDemo(store, progress = () => {}) {
 const DEMO_PROFILE = "IZDAR Industrial Demo";
 const DATABASE = "izdar-data.sqlite";
 const SEED_MARKER = "demo-seed-complete";
+const SIDECARS = ["-wal", "-shm", "-journal"];
 function demoPaths(directory) {
   const folder = path.resolve(directory);
   if (path.basename(folder) !== DEMO_PROFILE) throw new Error("Демо-база открывается только из папки «" + DEMO_PROFILE + "»");
-  return { folder, database: path.join(folder, DATABASE), marker: path.join(folder, SEED_MARKER) };
+  const database = path.join(folder, DATABASE), marker = path.join(folder, SEED_MARKER);
+  // A similarly named shortcut to the working profile is not an isolated demo.
+  for (const entry of [folder, path.join(folder, "Демо-файлы")]) {
+    const stat = fs.lstatSync(entry, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) throw Error("Демо-база требует отдельной папки без ссылок");
+  }
+  for (const entry of [database, marker, ...SIDECARS.map(suffix => database + suffix)]) {
+    const stat = fs.lstatSync(entry, { throwIfNoEntry: false });
+    if (stat && (!stat.isFile() || stat.nlink !== 1)) throw Error("Демо-база требует отдельных файлов без ссылок");
+  }
+  return { folder, database, marker };
 }
-/** True when the next demo start has to create the database (first start or an interrupted seed). */
+/** The splash is needed for a fresh seed or recovery of an interrupted start. */
 function demoSeedPending(directory) {
   const { database, marker } = demoPaths(directory);
   return !fs.existsSync(database) || !fs.existsSync(marker);
 }
-/**
- * Opens the demo database and finishes its seed. The marker file is written only after
- * the whole seed: a database without it (a first start that was closed or killed while
- * seeding) is discarded and seeded again. Only the demo database files are removed.
- */
-async function openDemoProfile(directory, LocalStore, progress = () => {}) {
-  const { folder, database, marker } = demoPaths(directory);
-  if (!fs.existsSync(database)) await fsp.rm(marker, { force: true });
-  else if (!fs.existsSync(marker)) {
-    // Only an interrupted demo seed is discarded: a database with any other company is never removed.
-    const existing = await LocalStore.open(folder);
-    const demoOnly = existing.organizations().every(o => o.name === DEMO_ORGANIZATION);
-    await existing.close();
-    if (!demoOnly) throw new Error("В папке демо-базы найдены не демо-данные: перенесите их и удалите папку «" + DEMO_PROFILE + "» вручную");
-    for (const suffix of ["", "-wal", "-shm", "-journal"]) await fsp.rm(database + suffix, { force: true });
-  }
-  const pending = !fs.existsSync(marker);
-  const store = await LocalStore.open(folder);
-  if (pending) {
-    try {
-      await seedDemo(store, progress);
-      await store.flush();
-      await require("./storage.cjs").atomicWrite(marker, Buffer.from(JSON.stringify({ seeded_at: new Date().toISOString() }) + "\n"));
-    } catch (error) { await store.close().catch(() => {}); throw error; }
-  }
-  return store;
+const writeMarker = (marker, field = "seeded_at") => require("./storage.cjs").atomicWrite(marker,
+  Buffer.from(JSON.stringify({ [field]: new Date().toISOString() }) + "\n"));
+
+const notDemo = () => Error("В папке демо-базы найдены не демо-данные. Сохраните папку и проверьте, какую базу открываете.");
+function checkDemoOrigin(database, marked) {
+  // LocalStore.open may migrate an older database. Do not run migrations or rotate
+  // backups of an unrelated workspace merely because it was copied here.
+  const { DiskDatabase } = require("./sqlite.cjs");
+  const probe = new DiskDatabase(database, { readOnly: true });
+  try {
+    const [row] = probe.all("SELECT EXISTS(SELECT 1 FROM organizations WHERE name = ?) AS demo, " +
+      "EXISTS(SELECT 1 FROM organizations) AS populated", [DEMO_ORGANIZATION]);
+    if (!row.demo && (marked || row.populated)) throw notDemo();
+  } finally { probe.close(); }
 }
 
+function hasCompletedSeed(store, organization) {
+  // The October forecast is the last committed write of seedDemo. Its presence
+  // distinguishes a lost marker from an interrupted first start.
+  const site = store.facilities(organization.id).find(item => item.code === "DEMO-01");
+  return Boolean(site && store.accounting.listReportingPeriods(site.id)
+    .some(period => store.forecasts.listForecastRuns(period.id).length));
+}
+async function openDemoProfile(directory, LocalStore, progress = () => {}) {
+  const { folder, database, marker } = demoPaths(directory);
+  if (fs.existsSync(database)) {
+    const marked = fs.existsSync(marker);
+    checkDemoOrigin(database, marked);
+    const existing = await LocalStore.open(folder);
+    try {
+      const companies = existing.organizations();
+      const demo = companies.find(item => item.name === DEMO_ORGANIZATION);
+      if (demo && (marked || hasCompletedSeed(existing, demo))) {
+        if (!marked) await writeMarker(marker, "recovered_at");
+        return existing;
+      }
+      if (marked || companies.some(item => item.name !== DEMO_ORGANIZATION)) throw notDemo();
+    } catch (error) {
+      await existing.close();
+      throw error;
+    }
+    await existing.close();
+    // A partial first start may still contain work. Keep it outside automatic
+    // rotation, and never move the database away from an active WAL or journal.
+    demoPaths(folder);
+    if (SIDECARS.some(suffix => fs.existsSync(database + suffix))) {
+      throw Error("Демо-база ещё открыта или ожидает восстановления. Закройте другие окна и сохраните папку целиком.");
+    }
+    const recovery = await fsp.mkdtemp(path.join(folder, "demo-recovery-"));
+    await fsp.rename(database, path.join(recovery, DATABASE));
+  } else {
+    await fsp.rm(marker, { force: true });
+  }
+  const store = await LocalStore.open(folder);
+  try {
+    await seedDemo(store, progress);
+    await store.flush();
+    await writeMarker(marker);
+    return store;
+  } catch (error) {
+    await store.close();
+    throw error;
+  }
+}
 module.exports = { seedDemo, demoFiles, openDemoProfile, demoSeedPending, DEMO_PROFILE, SEED_MARKER };

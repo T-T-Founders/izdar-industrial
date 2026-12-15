@@ -34,11 +34,11 @@ if (!process.versions.electron) {
     const files = Object.fromEntries(Object.keys(gen.FILES).map(name => [name, path.join(registers, name + (["briefings", "ppe_norms"].includes(name) ? ".xlsx" : ".csv"))]));
     app.once("browser-window-created", (_event, win) => { win.webContents.on("console-message", (...args) => { const e = args[0]; const level = e?.level ?? args[1], message = e?.message ?? args[2]; if (level === "error" || level >= 3) console.error("[renderer]", message); }); win.webContents.once("did-finish-load", async () => {
       try {
-        await win.webContents.executeJavaScript("(" + page.toString() + ")(" + JSON.stringify({ site: site.id, files, expected: plan.expected, runDate: RUN_DATE }) + ")");
+        const totals = await win.webContents.executeJavaScript("(" + page.toString() + ")(" + JSON.stringify({ site: site.id, files, expected: plan.expected, runDate: RUN_DATE }) + ")");
         // The page cannot see the file system: the main process checks the saved report and the stored ledger.
         const { readWorkbook } = require("../src/openxml-v4.cjs"), sheets = readWorkbook(new Uint8Array(fs.readFileSync(exported)));
         if (sheets.length !== 3) throw new Error("Report workbook has " + sheets.length + " sheets");
-        console.log("Real HSE UI: module switch, 6 registers (CSV/XLSX), mapping, run (" + plan.expected.R4 + " PPE, 143 findings), correction with reason, re-run, replay, XLSX export, ecology intact - passed");
+        console.log("Real HSE UI: module switch, 6 registers (CSV/XLSX), mapping, run (" + totals.ppe + " PPE, " + totals.findings + " findings), correction with reason, re-run, replay, XLSX export, ecology intact - passed");
         fs.rmSync(outside, { recursive: true, force: true });
         clearTimeout(timer); app.exit(0);
       } catch (error) { fail(error); }
@@ -166,6 +166,7 @@ if (!process.versions.electron) {
     $("#hse-fix-form").requestSubmit();
     await wait(() => $(".hse-stale") && !$("#hse-fix-form"), "stale banner after correction");
     ok($$(".hse-finding.fixed").length === 1, "The corrected finding is marked");
+    ok(!text("#content").includes("Исправлов Тест Тестович"), "The previous check keeps its original employee names");
     const employees = (await api.rulesListDatasets(c.site)).find(d => d.dataset_id === "employees");
     const ledger = await api.rulesGetDataset(employees.id);
     ok(ledger.corrections.length === 1 && ledger.corrections[0].reason === "Фамилия была пропущена в журнале" && ledger.corrections[0].new_raw === "Исправлов Тест Тестович", "Correction ledger");
@@ -209,6 +210,16 @@ if (!process.versions.electron) {
     click('[data-lang="ru"]');
     await wait(() => document.documentElement.lang === "ru", "ru again");
 
+    // Rechecking an old run must show the just-committed check, not retain the stale selection.
+    await nav("hseHome");
+    click('[data-hse-open-run="' + runs2[1].id + '"]');
+    await wait(() => text("#hse-count-errors") === "74" && $(".hse-stale"), "original check reopened");
+    ok(!text("#content").includes("Исправлов Тест Тестович"), "Historical names are pinned");
+    click("[data-hse-run]");
+    await wait(() => text("#hse-count-errors") === "73" && !$(".hse-stale"), "new check from history");
+    const rechecked = await api.rulesListRuns(c.site);
+    ok(rechecked.length === 3 && window.HSE.state.run.id === rechecked[0].id, "The new check is selected");
+
     // ---- back to ecology: nothing changed there ----------------------------------------------------------------------------------------
     click('[data-module="ecology"]');
     await wait(() => $("#nav-hse").hidden && !$("#nav-ecology").hidden && $('#nav-ecology [data-nav="overview"].active'), "ecology nav");
@@ -222,5 +233,6 @@ if (!process.versions.electron) {
     await wait(() => $("#hse-home") || $(".hse-registers") || $("#hse-count-errors") || $("#hse-report"), "back to HSE");
     click('[data-module="ecology"]');
     await wait(() => $("#now-title"), "ecology again");
+    return { findings: runs[0].summary.total, ppe: runs[0].summary.byRule.R4 };
   }
 }

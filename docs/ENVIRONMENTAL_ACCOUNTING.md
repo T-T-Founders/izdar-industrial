@@ -97,9 +97,41 @@ with a notice; the complete result is stored locally.
 Calculation runs in a read-only SQLite worker transaction (one WAL snapshot),
 maximum two concurrent workers, 128 MiB old/16 MiB young JS heap and 15 seconds.
 Busy/timeout/failure records no successful result. Normal reads remain available.
-Results are snapshots; later corrections never rewrite them. One-source replay
-when explicitly creating a binding remains synchronous, bounded by existing
-2 MiB/5,000-row intake. More extensive performance/cancellation work remains.
+Results are snapshots; later corrections never rewrite them. The intake limit
+of 2 MiB / 5,000 rows is **per file**; replaying its screening history can
+involve many earlier files. Desktop routes period and Core row bindings through
+the import worker, not the main window thread. A binding still verifies its
+source **inside** the serialized write transaction, including when a previous
+read was successful. No new IPC methods or saved verification flags are needed.
+
+For user-initiated coverage or Core calculations, Desktop can first run
+the existing read-only file check in the import worker. This also applies to
+reports, scenario calculations, approval packets and period closures that
+check the freshness of a selected run. A saved document identifies the
+selected streams; active bindings identify their files. A write keeps its
+position in the queue, but takes no SQLite write lock until this preliminary
+check completes. The normal worker still verifies the document, validates
+the current bindings and reads a consistent snapshot. The scheduling
+hint is at least 250,000 predecessor rows for a referenced file, estimated
+from the in-memory file list. The hint cannot admit a file or make a result
+current. On opening a workspace, Home can request the same check for
+previously calculated period limits. This is not a scan of every historical
+calculation. Other sections can open before the result arrives; Home stays
+on the check step and shows no provisional comparison. A late reply cannot
+replace a newer workspace or redraw an unrelated form. Concurrent requests
+can share one in-flight check, not a result. Time spent checking files precedes the
+15-second calculation budget and can exceed it. An interrupted check alone
+creates no run, revision, approval or closure.
+
+Coverage and Core workers replay each referenced import in their own snapshot.
+They can reuse the screening history from a successful full check in the same
+session, not from a quick check, renderer input or stored verdict. The main
+process passes bounded, in-memory digest keys separately from the request.
+The worker must recompute the same key, including the import, ledger, facility
+code, legacy seal, named predecessors and relevant predecessor membership.
+A missing or different key requires reconstruction of that history. The
+explicit file check still performs full verification. A large cold history
+can exceed the deadline; see [retry steps](../apps/desktop/README.md#large-screening-histories).
 
 The existing portable typed-JSON hash encoding covers the full result and input
 manifest, excluding execution UUID/time. Unchanged snapshots have equal output

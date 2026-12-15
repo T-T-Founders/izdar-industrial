@@ -1,9 +1,11 @@
+import { evidenceReceipt } from "./api-fixtures";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { liveApi } from "../api";
+import { kilograms, setFormatLocale } from "../format";
 import { ApiError, describeError } from "../errors";
 import { I18nProvider, translate } from "../i18n";
 import { mockApi, mockFacilities, mockTesting } from "../mock";
@@ -11,7 +13,7 @@ import type { ImportReport } from "../types";
 
 const HEADER = "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status";
 const csvFile = (name: string, body: string) => new File([body], name, { type: "text/csv" });
-const NINE = ["audit_binding", "canonical_source", "facility_binding", "findings", "history_binding", "measurements", "original_sha256", "remediation_chain", "summary", "timeline", "totals"]; // eleven since history_binding and audit_binding
+const ELEVEN = ["audit_binding", "canonical_source", "facility_binding", "findings", "history_binding", "measurements", "original_sha256", "remediation_chain", "summary", "timeline", "totals"]; // eleven since history_binding and audit_binding
 const facility = mockFacilities[1];
 let n = 0;
 async function upload(token: string, tag: string, value = "-5"): Promise<ImportReport> {
@@ -22,18 +24,55 @@ async function upload(token: string, tag: string, value = "-5"): Promise<ImportR
 (globalThis as { React?: typeof React }).React = React;
 async function render(report: ImportReport, extra: Record<string, unknown> = {}) {
   const { ReportView } = await import("../../components/ReportView");
-  return renderToStaticMarkup(createElement(I18nProvider, null, createElement(ReportView, { report, initialTab: "records", canRemediate: true, onRemediate: async () => {}, onExport: async () => {}, ...extra })));
+  return renderToStaticMarkup(createElement(I18nProvider, null, createElement(ReportView, { report, initialTab: "records", editor: { row: null, select: () => {}, save: async () => {} }, onExport: async () => {}, ...extra })));
 }
 
-test("import reports carry integrity with all nine checks, including facility_binding", async () => {
+test("import reports carry integrity with all eleven checks, including facility_binding", async () => {
   const { access_token: token } = await mockApi.login("engineer-ic@example.invalid", "password123");
   const report = await upload(token, "shape", "5");
   assert.equal(report.integrity?.status, "verified");
-  assert.deepEqual(Object.keys(report.integrity!.checks).sort(), NINE);
+  assert.deepEqual(Object.keys(report.integrity!.checks).sort(), ELEVEN);
   assert.ok(Object.values(report.integrity!.checks).every(Boolean));
   assert.ok(report.confirmable_codes!.length > 0);
   const listed = await mockApi.getImport(token, report.id);
   assert.equal(listed.integrity?.status, "verified");
+});
+
+test("kilograms retain the stored precision across supported locales", t => {
+  t.after(() => setFormatLocale("ru-RU"));
+  for (const locale of ["ru-RU", "kk-KZ", "en-GB"]) {
+    setFormatLocale(locale);
+    const decimal = locale === "en-GB" ? "." : ",";
+    assert.equal(kilograms(0.001), "0" + decimal + "001");
+    assert.equal(kilograms(-0.001), "-0" + decimal + "001");
+    assert.equal(kilograms(0.00002), "0" + decimal + "00002");
+    assert.notEqual(kilograms(1e-12), "0");
+    assert.equal(kilograms(-0), "0");
+    assert.equal(kilograms(undefined), "—");
+    assert.equal(kilograms(null), "—");
+  }
+});
+
+test("the report distinguishes one gram, measured zero and no accepted mass for the actual indicator", async () => {
+  const { access_token: token } = await mockApi.login("engineer-ic@example.invalid", "password123");
+  const body = [
+    HEADER,
+    `gram-1,${facility.code},tiny,2026-10-01T08:00:00Z,SO2,1,g,raw`,
+    `gram-2,${facility.code},tiny,2026-10-02T08:00:00Z,SO2,0,g,raw`,
+  ].join("\n") + "\n";
+  const source = await mockApi.createImport(token, facility.id, csvFile("two-days.csv", body));
+  assert.deepEqual(source.timeline.map(p => p.total_kg), [0.001, 0]);
+  const html = await render(source, { initialTab: "overview" });
+  assert.match(html, /chart-summary"><strong>0,001 /);
+  assert.match(html, /title="2026-10-01: 0,001 кг"/);
+  assert.match(html, /class="bar" style="height:100%"/);
+  assert.match(html, /class="bar" style="height:0%"/);
+
+  const missing = await upload(token, "below", "<0.001");
+  assert.deepEqual(missing.totals, []);
+  const unavailable = await render(missing, { initialTab: "overview" });
+  assert.match(unavailable, /chart-summary"><strong>— <small>кг<\/small><\/strong><span>SO2<\/span>/);
+  assert.doesNotMatch(unavailable, /class="bar"/);
 });
 
 test("a mismatch shows the blocking banner and offers no fix, confirm or export", async () => {
@@ -71,7 +110,7 @@ test("the API's 409 for blocked actions is mirrored and explained to the user", 
   await assert.rejects(mockApi.getEvidence(token, report.id), conflict);
   const verdict = await mockApi.getIntegrity(token, report.id);
   assert.equal(verdict.status, "mismatch");
-  assert.deepEqual(Object.keys(verdict.checks).sort(), NINE);
+  assert.deepEqual(Object.keys(verdict.checks).sort(), ELEVEN);
   assert.equal(verdict.checks.totals, false);
   const error = await mockApi.remediateImport(token, report.id, { row_number: 2, action: "replace", new_value: "5", reason: "Сверено" }).catch((e: unknown) => e);
   assert.equal(describeError(error), translate("ru", "err.integrity"));
@@ -170,8 +209,8 @@ test("live client reads the new endpoint and the v2 evidence / analytics shapes"
     const url = new URL(String(input));
     paths.push(url.pathname);
     const body = url.pathname.endsWith("/audit/integrity")
-      ? { tenant_id: "t", status: "verified", events: 3, head_sequence: 3, head_hash: "h", failure: null, method: "audit-chain-v1", disclaimer: "" }
-      : { manifest: { format: "izdar-evidence-manifest-v2", facility: { id: "f", code: "KZ", tenant_id: "t" } }, manifest_sha256: "x", signed: false };
+      ? { tenant_id: "t", status: "verified", events: 3, head_sequence: 3, head_hash: "a".repeat(64), failure: null, method: "audit-chain-v1", disclaimer: "" }
+      : evidenceReceipt("imp");
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   try {

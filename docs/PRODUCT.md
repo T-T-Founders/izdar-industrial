@@ -2,7 +2,8 @@
 
 **Website:** https://izdar.org  
 **Focus:** industrial environmental data integrity, traceable calculations and internal reporting workflows.  
-**Primary edition:** Desktop 1.0.x engineering preview (current: see `apps/desktop/package.json`) (offline-first, Windows-first; macOS build).  
+**Primary edition:** [Desktop](../apps/desktop/package.json), offline-first engineering preview for Windows and macOS.
+
 **Other editions:** Web 0.5.0-alpha, API 0.4.1-alpha — separate development products.
 
 ## The problem
@@ -40,8 +41,9 @@ and does not synchronize data with Desktop. The API includes tenant-aware
 sessions and role checks, optional TOTP two-factor authentication with
 authenticator-app codes, recovery codes and challenge/session revocation.
 
-**Limit:** the current Web UI does not yet provide the second-factor login
-screen, and offline Desktop has no API-backed MFA or employee identity system.
+For enrolled accounts, Web asks for an authenticator or recovery code after
+the password. Enrollment and management require the API. Offline Desktop
+has no API-backed MFA or employee identity system.
 TOTP is not Google/Microsoft social authorization or enterprise SSO.
 See [API MFA](API_MFA.md).
 
@@ -71,7 +73,7 @@ until site security and legal gates are completed.
 ## Documentation and commercial enquiries
 
 [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) ·
-[Technical acceptance](IZDAR_1_0_PROGRESS.md) · [Release notes](releases/1.0.0.md) ·
+[Technical acceptance](IZDAR_1_0_PROGRESS.md) · [Source release notes](releases/1.1.0.md) ·
 [Security](SECURITY.md).
 
 IZDAR Industrial is dual-licensed: open source under the

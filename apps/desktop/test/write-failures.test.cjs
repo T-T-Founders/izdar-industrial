@@ -129,7 +129,8 @@ test("backup faults: a manual backup is absent, the previous one, or complete; t
   } finally { await store.close(); await fs.rm(folder, { recursive: true, force: true }); await fs.rm(out, { recursive: true, force: true }); }
 });
 
-test("daily backup faults: an import whose backup fails is not stored; a failed rotation does not block imports", async () => {
+test("daily backup faults warn without preventing a verified import", async t => {
+  const warn = t.mock.method(console, "warn", () => {});
   for (const step of SNAPSHOT_STEPS) for (const code of CODES) {
     const folder = await copy(), label = "daily " + step + " " + code;
     await fs.rm(path.join(folder, "backups"), { recursive: true, force: true });
@@ -137,11 +138,12 @@ test("daily backup faults: an import whose backup fails is not stored; a failed 
     const store = await LocalStore.open(folder), c = await context(folder);
     const restore = step === "snapshot" ? snapshotFault(store, code) : fileFault(step, code);
     try {
-      let error = null;
-      try { await OPS.importCsv.run(store, c); } catch (e) { error = e; } finally { restore(); }
-      assert.equal(error?.code, code, label + ": the import reports the backup failure");
+      const warnings = warn.mock.calls.length;
+      try { assert.equal((await OPS.importCsv.run(store, c)).integrity.status, "verified"); }
+      finally { restore(); }
+      assert.ok(warn.mock.calls.slice(warnings).some(call => call.arguments[0].includes("daily_backup_failed")), label + ": backup fault warned");
       await store.close();
-      assert.equal(await outcome(folder, "importCsv", before, label), "none", label + ": nothing stored");
+      assert.equal(await outcome(folder, "importCsv", before, label), "full", label + ": import survived");
     } finally { await store.close(); await fs.rm(folder, { recursive: true, force: true }); }
   }
   // Rotation: eight old daily backups exist and none can be removed (antivirus holds them).

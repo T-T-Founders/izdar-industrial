@@ -47,7 +47,7 @@ test("an interrupted first demo start is seeded again, a finished demo is kept a
   assert.equal(demoSeedPending(folder), true, "first start");
   // A first start that was closed while seeding: a partial database and no marker.
   const partial = await LocalStore.open(folder);
-  await partial.addOrganization("ТОО «Демо Металл» — синтетические данные");
+  const oldCompany = await partial.addOrganization("ТОО «Демо Металл» — синтетические данные");
   await partial.close();
   assert.equal(demoSeedPending(folder), true, "partial seed");
   const steps = [];
@@ -55,6 +55,10 @@ test("an interrupted first demo start is seeded again, a finished demo is kept a
   const [organization] = store.organizations(), facility = store.facilities(organization.id).find(f => f.code === "DEMO-01");
   const october = store.accounting.listReportingPeriods(facility.id).find(p => p.name.startsWith("Октябрь"));
   assert.equal(store.organizations().length, 1, "the partial company is gone");
+  const preserved = (await fs.readdir(folder)).filter(name => name.startsWith("demo-recovery-"));
+  assert.equal(preserved.length, 1, "the interrupted database remains recoverable outside automatic rotation");
+  const prior = await LocalStore.open(path.join(folder, preserved[0]));
+  try { assert.equal(prior.organizations()[0].id, oldCompany.id); } finally { await prior.close(); }
   assert.equal(store.imports(facility.id).length, 4);
   assert.equal((await store.forecasts.listForecastRuns(october.id)).length, 1, "the seed ran to the end");
   assert.deepEqual(steps.at(-1), [9, 9]);
@@ -112,4 +116,68 @@ test("a superseded catalog version is refused for new work and makes runs that u
     payload: { ...old.payload, units: ["kg", "t"], reference: "Демо-справочник, ред. 2" } });
   assert.equal(store.core.isCurrentRun(so2), false);
   await assert.rejects(store.core.calculateCore({ source_id: so2.source_id, period_id: quarter.id, catalog_revision_id: old.id }), /core\.supersededRevision/);
+});
+
+test("a missing marker after a completed seed must not invalidate later work", async t => {
+  const { openDemoProfile, DEMO_PROFILE, SEED_MARKER } = require("../src/demo-seed.cjs");
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-demo-marker-"));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const folder = path.join(parent, DEMO_PROFILE);
+  const store = await openDemoProfile(folder, LocalStore);
+  const id = store.organizations()[0].id;
+  const added = await store.addFacility(id, "EXTRA", "Additional synthetic site");
+  const hashes = store.imports(null).map(file => file.dataset.sha256);
+  assert.ok(hashes.length && hashes.every(sha => /^[0-9a-f]{64}$/.test(sha)));
+  await store.close();
+  await fs.unlink(path.join(folder, SEED_MARKER));
+  const recovered = await openDemoProfile(folder, LocalStore);
+  try {
+    assert.equal(recovered.organizations()[0].id, id);
+    assert.ok(recovered.facilities(id).some(site => site.id === added.id));
+    assert.deepEqual(recovered.imports(null).map(file => file.dataset.sha256), hashes);
+    const marker = JSON.parse(await fs.readFile(path.join(folder, SEED_MARKER), "utf8"));
+    assert.ok(marker.recovered_at && !marker.seeded_at);
+  } finally { await recovered.close(); }
+});
+
+test("a leftover completion marker cannot turn an unrelated database into a demo", async t => {
+  const { openDemoProfile, DEMO_PROFILE, SEED_MARKER } = require("../src/demo-seed.cjs");
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-demo-origin-"));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const folder = path.join(parent, DEMO_PROFILE);
+  const store = await LocalStore.open(folder);
+  const other = await store.addOrganization("Unrelated synthetic organization");
+  await store.close();
+  await fs.writeFile(path.join(folder, SEED_MARKER), "{}");
+  const unexpected = { open: () => assert.fail("must not open or migrate an unrelated database") };
+  await assert.rejects(openDemoProfile(folder, unexpected), /не демо-данные/);
+  const again = await LocalStore.open(folder);
+  try { assert.equal(again.organizations()[0].id, other.id); } finally { await again.close(); }
+});
+
+test("a linked demo directory cannot point readers or sample writes at another profile", async t => {
+  const { openDemoProfile, demoSeedPending, DEMO_PROFILE } = require("../src/demo-seed.cjs");
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-demo-link-"));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const other = path.join(parent, "unrelated"), folder = path.join(parent, DEMO_PROFILE);
+  await fs.mkdir(other);
+  await fs.symlink(other, folder, process.platform === "win32" ? "junction" : "dir");
+  assert.throws(() => demoSeedPending(folder), /Демо-база/);
+  await assert.rejects(openDemoProfile(folder, LocalStore), /Демо-база/);
+  assert.deepEqual(await fs.readdir(other), []);
+});
+
+test("an active partial demo is not moved away from its WAL", async t => {
+  const { openDemoProfile, DEMO_PROFILE } = require("../src/demo-seed.cjs");
+  const parent = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-demo-busy-"));
+  t.after(() => fs.rm(parent, { recursive: true, force: true }));
+  const folder = path.join(parent, DEMO_PROFILE);
+  const active = await LocalStore.open(folder);
+  try {
+    const company = await active.addOrganization("ТОО «Демо Металл» — синтетические данные");
+    await fs.access(path.join(folder, "izdar-data.sqlite-wal"));
+    await assert.rejects(openDemoProfile(folder, LocalStore), /ещё открыта/);
+    assert.equal(active.organizations()[0].id, company.id);
+    assert.equal((await fs.readdir(folder)).some(name => name.startsWith("demo-recovery-")), false);
+  } finally { await active.close(); }
 });

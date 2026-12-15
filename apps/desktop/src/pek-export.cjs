@@ -21,13 +21,22 @@ function plainDecimal(value){
   return sign+digits.slice(0,point)+"."+digits.slice(point);
 }
 const SUMMARY_HEADERS=["facility","source","pollutant/parameter","unit","measurement_count","total_mass_kg","mean_value","max_value","remediation_count","quality_limit_status"];
-function exportSheets(detail,contract){
+function appendToGroup(groups, key, value) {
+  const group = groups.get(key);
+  if (group) group.push(value);
+  else groups.set(key, [value]);
+}
+function exportSheets(detail,contract,{summaryOnly=false}={}){
   const events=detail.remediations||[],profile=detail.limit_profile_snapshot,issues=new Map(),groups=new Map();
-  for(const i of detail.issues)issues.set(i.row,[...(issues.get(i.row)||[]),i.code]);
+  // Keep each decision, not just one flag per row. Use canonical row numbers
+  // throughout; map to the original file only when rendering the workbook.
+  const decisions = new Map();
+  for (const {row_number} of events) decisions.set(row_number, (decisions.get(row_number) || 0) + 1);
+  for (const i of detail.issues) appendToGroup(issues, i.row, i.code);
   for(const row of detail.records){
     if(row.quality==="error"||row.status==="rejected"||row.value_kg===null)continue;
     const key=[row.facility_id,row.source_id,row.indicator,row.unit].join("\x00");
-    groups.set(key,[...(groups.get(key)||[]),row]);
+    appendToGroup(groups, key, row);
   }
   const summary=[[DISCLAIMER],[QUALIFICATION],SUMMARY_HEADERS];
   for(const key of [...groups.keys()].sort()){
@@ -36,13 +45,17 @@ function exportSheets(detail,contract){
     const configured=profile?.facility_id===group[0]&&profile.limits.some(l=>l.indicator===group[2]&&(l.source_id==null||l.source_id===group[1]));
     const status=codes.has("limit_exceeded")?"limit_exceeded":codes.has("approaching_limit")?"approaching_limit":configured?"within_profile":"not_configured";
     const values=rows.map(r=>r.value_kg/contract.units_kg[r.unit]);
-    summary.push([...group,rows.length,tidy(rows.reduce((sum,r)=>sum+r.value_kg,0)),tidy(values.reduce((a,b)=>a+b,0)/values.length),tidy(Math.max(...values)),events.filter(e=>numbers.has(e.row_number)).length,status]);
+    let count = 0;
+    for (const row of numbers) count += decisions.get(row) || 0;
+    summary.push([...group,rows.length,tidy(rows.reduce((sum,r)=>sum+r.value_kg,0)),tidy(values.reduce((a,b)=>a+b,0)/values.length),tidy(Math.max(...values)),count,status]);
   }
+  if (summaryOnly) return [["Свод ПЭК", summary]];
+
   // Row numbers as the plant file shows them (intake-v3 keeps the file row of every canonical row).
   const fileRow=row=>Array.isArray(detail.source_rows)?detail.source_rows[row-2]??row:row;
   const columns=["row","observation_id","facility_id","source_id","observed_at_utc","indicator","value","unit","status","value_kg","quality"];
   const observations=[[DISCLAIMER],[QUALIFICATION],[...columns,"remediation","quality_findings"]];
-  for(const row of detail.records)observations.push([...columns.map(c=>c==="value_kg"?tidy(row[c]):c==="row"?fileRow(row.row):row[c]),events.some(e=>e.row_number===row.row)?"Remediated / Исправлено":"",(issues.get(row.row)||[]).sort().join("; ")]);
+  for(const row of detail.records)observations.push([...columns.map(c=>c==="value_kg"?tidy(row[c]):c==="row"?fileRow(row.row):row[c]),decisions.has(row.row)?"Remediated / Исправлено":"",(issues.get(row.row)||[]).sort().join("; ")]);
   const audit=[[DISCLAIMER],[QUALIFICATION],["import_id",detail.id],["contract_version",detail.validation_ruleset||"legacy-v0.1"],
     ["source_sha256",detail.dataset.sha256],["remediation_chain_sha256",detail.remediation_head||"0".repeat(64)],
     ["canonical_sha256",detail.dataset.canonical_sha256||""],["limit_profile_snapshot",JSON.stringify(profile??null)],
@@ -52,8 +65,8 @@ function exportSheets(detail,contract){
 }
 function exportPek(detail,contract,format){
   if(!["xlsx","csv"].includes(format))throw Error("Допустимы форматы xlsx и csv");
-  const sheets=exportSheets(detail,contract),written=format==="xlsx"?sheets:sheets.slice(0,1);
-  if(written.some(([,rows])=>rows.some(row=>row.some(value=>String(value??"").length>MAX_CELL))))throw Error("intake.tooMuchData");
+  const sheets=exportSheets(detail,contract,{summaryOnly:format==="csv"});
+  if(sheets.some(([,rows])=>rows.some(row=>row.some(value=>String(value??"").length>MAX_CELL))))throw Error("intake.tooMuchData");
   if(format==="xlsx")return writeWorkbook(sheets.map(([name,rows])=>[name,rows.map(row=>row.map(xmlText))]));
   // The CSV uses ";" for Russian-locale Excel, so numbers carry a decimal comma
   // (15.04 would otherwise open as a date). Text cells are written unchanged.

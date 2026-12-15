@@ -19,7 +19,22 @@
     people: new Map(), rowTab: new Map(), params: null, runDate: localDay(), group: "person", filter: { severity: "all", rule: "", query: "" }, shown: PAGE,
     fix: null, fixed: new Set(), review: null, busy: false, lastView: "hseHome", over: "",
   };
-  let loadSequence = 0;
+  let loadSequence = 0, openSequence = 0;
+
+  // A write already sent to the worker still belongs to its original facility.
+  // A late acknowledgement may invalidate that cache, never navigate another screen.
+  function writeScope() {
+    const here = contextGuard(), facility = state.facilityId;
+    ++openSequence;
+    return {
+      here,
+      detached() {
+        if (here()) return false;
+        if (facility === hse.facilityId) hse.loadedFor = "";
+        return true;
+      },
+    };
+  }
 
   const dmy = iso => /^\d{4}-\d{2}-\d{2}$/.test(String(iso)) ? iso.slice(8, 10) + "." + iso.slice(5, 7) + "." + iso.slice(0, 4) : String(iso ?? "");
   const dayOf = iso => { const d = new Date(iso); return Number.isFinite(d.getTime()) ? d.toLocaleDateString("ru-RU") : ""; };
@@ -41,6 +56,25 @@
     return "";
   };
   const isStale = () => Boolean(staleReason());
+  // A successful reply about another run (or digest) cannot authorize this one.
+  function bindReplay(run, receipt) {
+    if (!run) return null;
+    const unavailable = { status: "unavailable", ok: false };
+    if (receipt?.run_id !== run.id || receipt.stored_digest !== run.result_digest) return unavailable;
+    if (receipt.status !== "verified") return { ...receipt, ok: false };
+    if (receipt.ok !== true || receipt.engine_version !== run.engine_version ||
+        !/^[a-f0-9]{64}$/.test(run.result_digest) || receipt.recomputed_digest !== run.result_digest) return unavailable;
+    return receipt;
+  }
+  const verified = () => hse.replay?.ok === true;
+  const replayWarning = () => t(!hse.replay || ["unavailable", "engine_version_unsupported"].includes(hse.replay.status)
+    ? "hse.replay.unavailable" : "hse.replay.failed");
+  const retryButton = () => '<button type="button" class="btn secondary" data-hse-reload>' + html(t("hse.retry")) + "</button>";
+  function coverageWarning(run) {
+    const status = run.summary.coverage?.status;
+    if (status === "complete") return "";
+    return t(status === "no_data" ? "hse.noData" : "hse.partialCheck.title");
+  }
   const uploaded = () => hse.pack ? hse.pack.datasets.filter(d => hse.datasets[d.id]) : [];
   const allUploaded = () => Boolean(hse.pack) && uploaded().length === hse.pack.datasets.length;
   const optionList = (items, selected) => items.map(([value, label]) => '<option value="' + html(value) + '"' + (String(value) === String(selected) ? " selected" : "") + ">" + html(label) + "</option>").join("");
@@ -56,10 +90,17 @@
   }
 
   // ---- loading -----------------------------------------------------------------------------------------------------------------
+  // The same register can have different names at two checks. Never reuse its
+  // current rows, even when the immutable dataset ID is unchanged.
+  function reviewedRoster(run, current) {
+    const id = run ? run.inputs?.employees?.dataset_record_id : current?.id;
+    return id ? api.rulesGetDatasetRows(id, run ? { runId: run.id } : null) : null;
+  }
   /** Pack (installed on first use), uploaded registers, runs and the newest run of the chosen site. */
-  async function load() {
+  async function load(requestedRun = null) {
+    ++openSequence;
     const facility = state.facilityId, sequence = ++loadSequence;
-    if (!facility) { Object.assign(hse, { facilityId: "", loadedFor: "", loading: false, datasets: {}, runs: [], run: null, replay: null, people: new Map(), rowTab: new Map(), peopleFrom: "" }); return; }
+    if (!facility) { Object.assign(hse, { facilityId: "", loadedFor: "", loading: false, datasets: {}, runs: [], run: null, replay: null, people: new Map(), rowTab: new Map() }); return; }
     hse.loading = true; hse.facilityId = facility;
     try {
       const installed = await api.rulesEnsureBuiltinPack(PACK_ID);
@@ -75,18 +116,18 @@
       const carry = pack.datasets.filter(d => !latest[d.id] && earlier[d.id]).map(d => earlier[d.id]);
       const mine = runs.filter(r => hsePacks.has(r.pack_hash)).map(r => ({ ...r, packLabel: r.pack_hash === installed.hash ? "" : hsePacks.get(r.pack_hash).version }));
       const current = mine.filter(r => r.pack_hash === installed.hash);
-      const keep = hse.run && mine.some(r => r.id === hse.run.id) && hse.keepRun ? hse.run.id : current[0]?.id;
+      const keep = requestedRun && mine.some(r => r.id === requestedRun) ? requestedRun : current[0]?.id;
       const run = keep ? await api.rulesGetRun(keep) : null;
-      // The names of a check come from the employee list it was made with, not from a list uploaded later.
-      const peopleFrom = run?.inputs.employees?.dataset_record_id || latest.employees?.id || "";
-      const [rows, runPack, replay] = await Promise.all([peopleFrom ? api.rulesGetDatasetRows(peopleFrom, null) : null, run && run.pack_hash !== installed.hash ? api.rulesGetPack(run.pack_hash) : null,
+      if (sequence !== loadSequence || facility !== state.facilityId) return;
+      if (run && (run.id !== keep || run.facility_id !== facility)) throw Error("rules.mixedFacilities");
+      const [rows, runPack, replay] = await Promise.all([reviewedRoster(run, latest.employees), run && run.pack_hash !== installed.hash ? api.rulesGetPack(run.pack_hash) : null,
         run ? api.rulesReplayRun(run.id).catch(() => ({ status: "unavailable", ok: false })) : null]);
       if (sequence !== loadSequence || facility !== state.facilityId) return;
-      Object.assign(hse, { pack, hash: installed.hash, datasets: latest, runs: mine, run, runPack, carry, replay, ...roster(rows), peopleFrom, error: "" });
+      Object.assign(hse, { pack, hash: installed.hash, datasets: latest, runs: mine, run, runPack, carry, replay: bindReplay(run, replay), ...roster(rows), error: "" });
       if (!hse.params || hse.paramsFor !== facility) { hse.params = { ...Object.fromEntries(Object.entries(pack.parameters).map(([k, v]) => [k, v.default])), ...(run ? run.parameters : {}) }; hse.paramsFor = facility; }
     } catch (error) { if (sequence === loadSequence) hse.error = errorText(error, t("hse.loadFailed")); }
     // A load for a site that is no longer chosen marks nothing as loaded: the chosen site loads on the next render.
-    finally { if (sequence === loadSequence) { hse.loading = false; if (facility === state.facilityId) hse.loadedFor = facility; hse.keepRun = false; render(); } }
+    finally { if (sequence === loadSequence) { hse.loading = false; if (facility === state.facilityId) hse.loadedFor = facility; render(); } }
   }
   /** Called by render() of app.js before a screen is drawn. */
   function beforeRender() {
@@ -94,17 +135,33 @@
     document.documentElement.dataset.activeModule = on ? "hse" : "ecology";
     $("#nav-ecology").hidden = on; $("#nav-hse").hidden = !on;
     for (const button of document.querySelectorAll("[data-module]")) button.setAttribute("aria-pressed", String(button.dataset.module === (on ? "hse" : "ecology")));
+    const changedSite = hse.facilityId !== state.facilityId;
+    if (hse.review && (!on || changedSite || state.view !== "hseRegisters")) {
+      api.rulesCancelDataset(hse.review.token).catch(() => {});
+      hse.review = null;
+    }
+    if (changedSite) {
+      ++loadSequence;
+      ++openSequence;
+      Object.assign(hse, {
+        facilityId: state.facilityId, loadedFor: "", loading: false, error: "", datasets: {},
+        runs: [], run: null, runPack: null, carry: [], replay: null, people: new Map(), rowTab: new Map(),
+        fix: null, fixed: new Set(), params: null, filter: { severity: "all", rule: "", query: "" }, shown: PAGE,
+      });
+    }
     if (!on) return;
     hse.lastView = VIEWS.includes(state.view) ? state.view : hse.lastView;
-    if (state.view !== "hseRegisters" && hse.review) { api.rulesCancelDataset(hse.review.token).catch(() => {}); hse.review = null; }
-    // Another site (or none, while the company changes): what was loaded no longer applies, even if the same site comes back.
-    if (hse.facilityId !== state.facilityId) Object.assign(hse, { facilityId: state.facilityId, loadedFor: "", error: "", datasets: {}, runs: [], run: null, runPack: null, carry: [], replay: null, people: new Map(), rowTab: new Map(), peopleFrom: "", fix: null, fixed: new Set(), params: null, review: null });
     if (!hse.loading && hse.loadedFor !== state.facilityId && !state.scopeLoading) load();
   }
   function switchModule(module) {
-    if (module === state.module) return;
-    if (module === "hse") { state.lastEcologyView = state.view; state.module = "hse"; setPage(hse.lastView); }
-    else { state.module = "ecology"; setPage(state.lastEcologyView || "overview"); }
+    if (module === state.module || !mayLeaveFile()) return;
+    if (module === "hse") {
+      // setPage releases the current file and cancels a mapping token.
+      // Neither transient route can be restored by its name alone.
+      state.lastEcologyView = ["details", "intake"].includes(state.view) ? "imports" : state.view;
+      state.module = "hse";
+      setPage(hse.lastView);
+    } else { state.module = "ecology"; setPage(state.lastEcologyView || "overview"); }
   }
 
   // ---- findings ----------------------------------------------------------------------------------------------------------------
@@ -169,6 +226,7 @@
 
   /** Where a finding can be corrected: the row of its own dataset, and the register row it refers to (when it names one). */
   function fixTargets(f) {
+    if (!verified()) return [];
     // A position without norms is added to the norms table; a missing wear-period column is chosen at upload: no row to correct.
     if (NO_FIX.includes(f.ruleId) || f.observed?.kind === "wear_life_not_checked") return [];
     const targets = [];
@@ -193,20 +251,24 @@
     return columns.includes(wanted) ? wanted : columns[0] || "";
   }
   async function openFix(index) {
+    if (hse.busy || !hse.run) return;
     const f = hse.run.findings[index];
     if (hse.fix?.index === index) { hse.fix = null; render(); return; }
     const targets = fixTargets(f);
     if (!targets.length) return;
     hse.fix = { index, targets, target: (f.block === "latest_due" || f.block === "entitlement_coverage" || OTHER_HINT[f.ruleId]) && targets.length > 1 ? 1 : 0, loading: true, cells: null, column: "", value: "", reason: "", error: "" };
+    const fix = hse.fix;
     render();
     try {
-      const fix = hse.fix;
       const reads = await Promise.all(targets.map(tg => api.rulesGetDatasetRows(hse.datasets[tg.dataset].id, [tg.row])));
       if (hse.fix !== fix) return;
       fix.cells = reads.map(r => r.rows[0]?.cells || {}); fix.columns = reads.map(r => r.columns);
       fix.column = hintColumn(f, targets[fix.target], fix.columns[fix.target]); fix.value = fix.cells[fix.target][fix.column] ?? "";
       fix.loading = false;
-    } catch (error) { if (hse.fix) { hse.fix.loading = false; hse.fix.error = errorText(error, t("hse.fixFailed")); } }
+    } catch (error) {
+      if (hse.fix !== fix) return;
+      fix.loading = false; fix.error = errorText(error, t("hse.fixFailed"));
+    }
     render();
     $("#hse-fix-value")?.focus({ preventScroll: true });
     $("#hse-f-" + index)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -217,76 +279,101 @@
     const target = fix.targets[fix.target], current = fix.cells[fix.target][fix.column] ?? "";
     if (!fix.reason.trim()) { fix.error = t("hse.reasonRequired"); render(); $("#hse-fix-reason")?.focus(); return; }
     if (fix.value === current) { fix.error = t("hse.unchanged"); render(); return; }
+    const scope = writeScope();
     hse.busy = true;
     try {
       await api.rulesAddCorrections({ datasetId: hse.datasets[target.dataset].id, runId: hse.run.id, corrections: [{ row: target.row, column: fix.column, newRaw: fix.value, oldRaw: current, reason: fix.reason.trim() }] });
-      hse.fixed.add(fix.index); hse.fix = null; hse.keepRun = true;
-      await load();
-      notify(t("hse.fixSaved"));
+      if (hse.fix === fix) hse.fix = null;
+      if (scope.detached()) return;
+      hse.fixed.add(fix.index);
+      await load(hse.run.id);
+      if (scope.here()) notify(t("hse.fixSaved"));
     } catch (error) { fix.error = errorText(error, t("hse.fixFailed")); }
     finally { hse.busy = false; render(); }
   }
   async function runCheck(goTo = "hseCheck") {
     if (hse.busy) return;
     if (!allUploaded()) { setPage("hseRegisters"); notify(t("hse.needAll"), true); return; }
+    const scope = writeScope();
     hse.busy = true; clearNotice(); render();
     try {
       const datasets = Object.fromEntries(hse.pack.datasets.map(d => [d.id, hse.datasets[d.id].id]));
       const result = await api.rulesRun({ facilityId: state.facilityId, packHash: hse.hash, datasets, runDate: hse.runDate, parameters: { ...hse.params } });
+      if (scope.detached()) return;
       hse.fixed = new Set(); hse.fix = null; hse.shown = PAGE;
-      await load();
+      await load(result.id);
+      if (!scope.here() || hse.error || hse.run?.id !== result.id) return;
       if (goTo && state.view !== goTo) setPage(goTo);
-      if (!result.summary.total) notify(t("hse.checkedClean"));
-    } catch (error) { notify(errorText(error, t("hse.checkFailed")), true); }
+      if (!verified()) notify(replayWarning(), true);
+      else if (!hse.run.summary.total && !coverageWarning(hse.run) && !isStale()) notify(t("hse.checkedClean"));
+    } catch (error) { if (scope.here()) notify(errorText(error, t("hse.checkFailed")), true); }
     finally { hse.busy = false; render(); }
   }
   async function openRun(id) {
+    if (hse.busy || hse.loading || state.scopeLoading || !hse.runs.some(r => r.id === id)) return;
+    const here = contextGuard(), sequence = ++openSequence;
+    const current = () => sequence === openSequence && here();
     try {
       const [run, replay] = await Promise.all([api.rulesGetRun(id), api.rulesReplayRun(id).catch(() => ({ status: "unavailable", ok: false }))]);
-      const peopleFrom = run.inputs.employees?.dataset_record_id || hse.peopleFrom;
-      const [runPack, rows] = await Promise.all([run.pack_hash !== hse.hash ? api.rulesGetPack(run.pack_hash) : null, peopleFrom !== hse.peopleFrom ? api.rulesGetDatasetRows(peopleFrom, null) : null]);
-      Object.assign(hse, { run, runPack, replay, fix: null, fixed: new Set(), shown: PAGE, ...(rows ? { ...roster(rows), peopleFrom } : {}) }); hse.keepRun = true;
+      if (!current()) return;
+      if (run.id !== id || run.facility_id !== state.facilityId) throw Error("rules.mixedFacilities");
+      const [runPack, rows] = await Promise.all([run.pack_hash !== hse.hash ? api.rulesGetPack(run.pack_hash) : null, reviewedRoster(run)]);
+      if (!current()) return;
+      Object.assign(hse, { run, runPack, replay: bindReplay(run, replay), fix: null, fixed: new Set(), shown: PAGE, ...roster(rows) });
       setPage("hseCheck");
-    } catch (error) { notify(errorText(error, t("hse.loadFailed")), true); }
+    } catch (error) { if (current()) notify(errorText(error, t("hse.loadFailed")), true); }
   }
 
   /** Carries the registers of an earlier rules version to the current one (original files and every correction with its reason). */
   async function carryRegisters() {
     if (hse.busy || !hse.carry?.length) return;
+    const scope = writeScope(), carry = hse.carry, hash = hse.hash;
     hse.busy = true; render();
     try {
-      for (const row of hse.carry) await api.rulesCarryDataset(row.id, hse.hash);
-      hse.keepRun = true;
-      await load();
-      notify(t("hse.carried", { n: fmt(uploaded().length) }));
-    } catch (error) { notify(errorText(error, t("hse.loadFailed")), true); }
+      for (const row of carry) await api.rulesCarryDataset(row.id, hash);
+      if (scope.detached()) return;
+      await load(hse.run?.id);
+      if (scope.here()) notify(t("hse.carried", { n: fmt(carry.length) }));
+    } catch (error) {
+      if (scope.detached()) return;
+      await load(hse.run?.id);
+      if (scope.here()) notify(errorText(error, t("hse.loadFailed")), true);
+    }
     finally { hse.busy = false; render(); }
   }
 
   // ---- registers ---------------------------------------------------------------------------------------------------------------
   async function startUpload(datasetId, dropped = null) {
     if (hse.busy || !hse.hash) return;
+    const here = contextGuard();
     hse.busy = true; clearNotice();
     try {
       if (hse.review) { api.rulesCancelDataset(hse.review.token).catch(() => {}); hse.review = null; }
       const review = dropped ? await api.rulesDropDataset(state.facilityId, hse.hash, datasetId, dropped) : await api.rulesPickDataset(state.facilityId, hse.hash, datasetId);
+      if (review && !here()) {
+        await api.rulesCancelDataset(review.token).catch(() => {});
+        return;
+      }
       if (review) {
         hse.review = { ...review, datasetId, mapping: { ...review.preview.suggestedMapping } };
         wizards.delete("hse-upload");
       }
-    } catch (error) { notify(errorText(error, t("msg.openFailed")), true); }
+    } catch (error) { if (here()) notify(errorText(error, t("msg.openFailed")), true); }
     finally { hse.busy = false; render(); }
   }
   async function commitUpload() {
     const review = hse.review;
     if (!review || hse.busy) return;
+    const scope = writeScope();
     hse.busy = true; render();
     try {
       const stored = await api.rulesCommitDataset(review.token, review.mapping);
-      hse.review = null; hse.keepRun = true;
-      await load();
-      notify(t("hse.uploaded", { file: stored.filename }));
+      if (hse.review === review) hse.review = null;
+      if (scope.detached()) return;
+      await load(hse.run?.id);
+      if (scope.here()) notify(t("hse.uploaded", { file: stored.filename }));
     } catch (error) {
+      if (!scope.here()) return;
       const expired = /rules\.expired/.test(String(error?.message));
       if (expired) hse.review = null;
       notify(errorText(error, t("msg.openFailed")), true);
@@ -323,7 +410,7 @@
   const needFacility = () => '<section class="panel">' + empty(t("empty.setup.title"), '<button type="button" class="btn primary" data-nav="organizations">' + html(t("empty.setup.action")) + "</button>", { icon: "factory", text: t("empty.setup.text") }) + "</section>";
   function gate() {
     if (!state.facilityId) return needFacility();
-    if (hse.error) return '<section class="panel" role="alert">' + empty(hse.error, '<button type="button" class="btn secondary" data-hse-reload>' + html(t("hse.retry")) + "</button>", { icon: "triangle-alert" }) + "</section>";
+    if (hse.error) return '<section class="panel" role="alert">' + empty(hse.error, retryButton(), { icon: "triangle-alert" }) + "</section>";
     // Until the chosen site's pack, registers and settings are in, a screen has nothing of its own to show.
     if (hse.loadedFor !== state.facilityId || !hse.pack || !hse.params) return skeletonScreen();
     return null;
@@ -347,6 +434,7 @@
     if (done < total) return card("warn", "folder-open", t("hse.partial.title", { n: done, total }), hse.pack.datasets.filter(d => !hse.datasets[d.id]).map(d => "«" + title(d.title) + "»").join(", "), "", nav("hseRegisters", "upload", t("hse.uploadRegisters")));
     if (!hse.run) return card("ok", "circle-check", t("hse.ready.title"), t("hse.ready.object", { people: tn("plural.people", hse.people.size) }), "", runButton(t("hse.check")));
     const { errors, warnings } = runSummary(hse.run), stamp = t("hse.checkOf", { date: dmy(hse.run.run_date) });
+    if (!verified()) return card("warn", "triangle-alert", replayWarning(), stamp, "", retryButton());
     if (isStale()) return card("warn", "clock", t(staleReason() === "settings" ? "hse.stale.settingsTitle" : "hse.stale.title"), stamp, "", runButton(t("hse.checkAgain")));
     if (errors) {
       // Unreadable dates are one line of their own (one per date), not counted under the rules that met them.
@@ -368,12 +456,13 @@
         open.length && !unchecked.length ? '<button type="button" class="btn primary btn-lg" data-hse-warnings>' + icon("chevron-right") + "<span>" + html(t("hse.notConcluded.action")) + "</span></button>" :
         '<button type="button" class="btn primary btn-lg" data-hse-rule="' + (unchecked.length ? "R4N" : "R4") + '">' + icon("chevron-right") + "<span>" + html(t(unchecked.length ? "hse.partialCheck.action" : "hse.partialCheck.show")) + "</span></button>");
     }
+    if (coverageWarning(hse.run)) return card("warn", "info", coverageWarning(hse.run), stamp, "", nav("hseRegisters", "folder-open", t("hse.uploadRegisters")));
     return card("ok", "circle-check", t("hse.ok.title"), [stamp, tn("plural.people", hse.people.size)].join(" · "),
       warnings ? lines(['<li><button type="button" class="link" data-hse-warnings>' + html(t("hse.warnings.count", { n: fmt(warnings) })) + "</button></li>"]) : "", nav("hseReport", "file-text", t("hse.report")));
   }
   function deadlineCard() {
     const next = expiries()[0];
-    if (!next || isStale()) return "";
+    if (!verified() || !next || isStale()) return "";
     const left = next.left, window = hse.run.parameters.warn_days || hse.params?.warn_days || 30, tone = left > 7 ? "ok" : left >= 3 ? "warn" : "danger";
     const warning = tone === "ok" ? "" : '<p class="deadline-warning">' + icon(tone === "warn" ? "clock" : "triangle-alert", 16) + "<span>" + html(t(tone === "warn" ? "home.deadline.soon" : "home.deadline.urgent")) + "</span></p>";
     const who = next.tab ? personOf(next.tab)?.name || next.tab : "";
@@ -382,8 +471,10 @@
       '<span class="dl-bar" role="img" tabindex="0" aria-label="' + html(tip) + '" data-tip="' + html(tip) + '"><i data-scale="' + Math.min(1, Math.max(0, (window - left) / window)) + '"></i></span><p class="deadline-due">' + html(t("hse.deadline.due", { date: dmy(next.due) })) + "</p></section>";
   }
   function steps() {
-    const done = allUploaded(), checked = Boolean(hse.run) && !isStale(), errors = runSummary(hse.run).errors;
-    const current = !done ? 0 : !checked ? 1 : errors ? 2 : 3;
+    const checked = verified() && !isStale();
+    const empty = checked && hse.run.summary.coverage?.status === "no_data";
+    const needsReview = checked && (runSummary(hse.run).errors || coverageWarning(hse.run));
+    const current = !allUploaded() || empty ? 0 : !checked ? 1 : needsReview ? 2 : 3;
     const names = ["hse.step.upload", "hse.step.check", "hse.step.fix", "hse.step.report"];
     return '<section class="home-steps"><nav aria-label="' + html(t("home.steps.label")) + '"><ol class="steps">' + names.map((key, i) => {
       const kind = i < current ? "done" : i === current ? "current" : "next";
@@ -393,7 +484,7 @@
   }
   function upcoming() {
     const list = expiries();
-    if (!list.length || isStale()) return "";
+    if (!verified() || !list.length || isStale()) return "";
     const start = hse.run.run_date, window = hse.run.parameters.warn_days ?? 30, [y, m, d] = start.split("-").map(Number);
     const byDay = new Map();
     for (const e of list) byDay.set(e.left, (byDay.get(e.left) || 0) + 1);
@@ -416,10 +507,15 @@
   }
   /** One status for a check wherever it is listed: errors, else «not fully checked» (positions without PPE norms, no wear period), else OK. */
   function runStatus(r) {
+    const selected = r.id === hse.run?.id;
+    if (selected && !verified()) return statusPill("danger", "triangle-alert", replayWarning());
     // R4 is an error rule: R4 findings in a run without errors are its «wear period not checked» notice.
-    const errors = r.summary.bySeverity.error || 0, unchecked = r.summary.byRule?.R4N || r.summary.byRule?.R4 || (r.summary.coverage && r.summary.coverage.status !== "complete") || 0;
+    const errors = r.summary.bySeverity.error || 0;
+    const unchecked = r.summary.byRule?.R4N || r.summary.byRule?.R4 || coverageWarning(r);
     if (errors) return statusPill("warn", "triangle-alert", t("status.fixCount", { n: fmt(errors) }));
     if (unchecked) return statusPill("neutral", "info", t("hse.partialCheck.title"));
+    // Unopened history rows are stored counts, not fresh replay verdicts.
+    if (!selected) return statusPill("neutral", "info", t("status.fixCount", { n: fmt(0) }));
     return statusPill("ok", "circle-check", t("status.ok"));
   }
   const runName = r => t("hse.checkOf", { date: dmy(r.run_date) }) + (r.packLabel ? " · " + t("hse.oldRules", { version: r.packLabel }) : "");
@@ -533,7 +629,7 @@
   function details() {
     // The rules the shown check was made with: an earlier version for an earlier check.
     const run = hse.run, replay = hse.replay, pack = hse.runPack || hse.pack;
-    const status = !replay ? "" : replay.ok ? t("hse.replay.ok") : t("hse.replay.bad", { status: replay.status });
+    const status = verified() ? t("hse.replay.ok") : replay?.status === "unavailable" ? replayWarning() : t("hse.replay.bad", { status: replay?.status });
     const files = pack.datasets.map(d => { const u = run.inputs[d.id]; return [title(d.title), u ? u.filename + " · " + u.sha256 + (u.corrections ? " · " + tn("hse.corrections", u.corrections) : "") : "—"]; });
     return techDetails([[t("hse.d.pack"), title(pack.title) + " " + pack.version], [t("hse.d.packHash"), run.pack_hash], [t("hse.d.engine"), run.engine_version], [t("hse.d.date"), dmy(run.run_date)],
       [t("hse.d.replay"), status], [t("hse.d.digest"), run.result_digest], [t("hse.d.params"), Object.entries(run.parameters).map(([k, v]) => (title(pack.parameters[k]?.title) || k) + ": " + v).join("; ")], ...files]);
@@ -545,8 +641,8 @@
       return '<section class="panel">' + empty(allUploaded() ? t("hse.noRuns") : t("hse.empty.title"), allUploaded() ? runButton(t("hse.check")) : '<button type="button" class="btn primary" data-nav="hseRegisters">' + html(t("hse.uploadRegisters")) + "</button>", { icon: "shield-check" }) + "</section>";
     }
     const run = hse.run, { errors, warnings } = runSummary(run), stale = isStale();
-    const replayPill = hse.replay ? (hse.replay.ok ? statusPill("ok", "circle-check", t("hse.replay.short")) : statusPill("danger", "triangle-alert", t("hse.replay.failed"))) : "";
-    const head = '<section class="panel"><div class="panel-head"><h2>' + html(t("hse.checkOf", { date: dmy(run.run_date) })) + "</h2>" + (hse.replay && !hse.replay.ok ? replayPill : "") + runButtonSmall() + '</div><dl class="facts"><div><dt>' + html(t("status.fix")) + '</dt><dd id="hse-count-errors">' + fmt(errors) +
+    const replayPill = verified() ? "" : statusPill("danger", "triangle-alert", replayWarning());
+    const head = '<section class="panel"><div class="panel-head"><h2>' + html(t("hse.checkOf", { date: dmy(run.run_date) })) + "</h2>" + replayPill + runButtonSmall() + '</div><dl class="facts"><div><dt>' + html(t("status.fix")) + '</dt><dd id="hse-count-errors">' + fmt(errors) +
       '</dd></div><div><dt>' + html(t("status.check")) + '</dt><dd id="hse-count-warnings">' + fmt(warnings) + "</dd></div></dl>" +
       (stale ? '<p class="hse-stale" role="status">' + icon("clock", 20) + "<span>" + html(t(staleReason() === "settings" ? "hse.stale.settingsText" : "hse.stale.text")) + "</span></p>" : "") + details() + "</section>";
     const list = findings(), rules = [...new Set(run.findings.map(f => f.ruleId))];
@@ -555,7 +651,10 @@
       '<label class="input-field"><span>' + html(t("hse.filter.severity")) + '</span><select class="form-input" id="hse-filter-severity">' + optionList([["all", t("hse.filter.all")], ["error", t("status.fix")], ["warning", t("status.check")]], hse.filter.severity) + "</select></label>" +
       '<label class="input-field"><span>' + html(t("hse.filter.rule")) + '</span><select class="form-input" id="hse-filter-rule">' + optionList([["", t("hse.filter.all")], ...rules.map(id => [id, ruleHeading(ruleOf(id))])], hse.filter.rule) + "</select></label>" +
       '<label class="input-field"><span>' + html(t("hse.filter.person")) + '</span><input class="form-input" id="hse-filter-query" type="search" autocomplete="off" value="' + html(hse.filter.query) + '" /></label></div></details>';
-    const body = list.length ? groupsHtml(list) : '<section class="panel">' + empty(run.findings.length ? t("hse.nothingFound") : t("hse.ok.title"), "", { icon: "circle-check" }) + "</section>";
+    const warning = !verified() ? replayWarning() : coverageWarning(run);
+    const blank = run.findings.length ? t("hse.nothingFound") : warning || (stale ? t("hse.stale.title") : t("hse.ok.title"));
+    const body = list.length ? groupsHtml(list) : '<section class="panel">' +
+      empty(blank, verified() ? "" : retryButton(), { icon: warning || stale || run.findings.length ? "info" : "circle-check" }) + "</section>";
     const more = list.length > hse.shown ? '<div class="actions"><button type="button" class="btn secondary" id="hse-more">' + html(t("hse.showMore", { n: fmt(list.length - hse.shown) })) + "</button></div>" : "";
     return head + (run.findings.length ? toolbar : "") + body + more;
   }
@@ -583,7 +682,7 @@
     if (!hse.runs.length) return '<section class="panel">' + empty(t("hse.noRuns"), allUploaded() ? runButton(t("hse.check")) : '<button type="button" class="btn primary" data-nav="hseRegisters">' + html(t("hse.uploadRegisters")) + "</button>", { icon: "file-text" }) + "</section>";
     const rows = hse.runs.map((r, k) => {
       return '<li><div class="hse-run"><span class="hse-run-name"><b>' + html(runName(r)) + "</b><small>" + html(dayOf(r.created_at)) + "</small></span>" + runStatus(r) +
-        '<button type="button" class="btn ' + (k === 0 ? "primary" : "secondary") + '" data-hse-export="' + html(r.id) + '"' + (hse.busy ? " disabled" : "") + ">" + icon("file-spreadsheet", 16) + "<span>" + html(t("hse.excel")) + "</span></button></div></li>";
+        '<button type="button" class="btn ' + (k === 0 ? "primary" : "secondary") + '" data-hse-export="' + html(r.id) + '"' + (hse.busy || (r.id === hse.run?.id && !verified()) ? " disabled" : "") + ">" + icon("file-spreadsheet", 16) + "<span>" + html(t("hse.excel")) + "</span></button></div></li>";
     }).join("");
     return '<section class="panel" id="hse-report"><div class="panel-head"><h2>' + html(t("hse.report")) + '</h2></div><ul class="hse-runs">' + rows + "</ul></section>";
   }
@@ -606,7 +705,7 @@
     const pick = target.closest("[data-hse-pick]");
     if (pick) { startUpload(pick.dataset.hsePick); return; }
     if (target.closest("[data-hse-run]")) { runCheck(); return; }
-    if (target.closest("[data-hse-reload]")) { hse.loadedFor = ""; hse.error = ""; render(); return; }
+    if (target.closest("[data-hse-reload]")) { hse.error = ""; load(hse.run?.id); render(); return; }
     if (target.closest("[data-hse-warnings]")) { Object.assign(hse.filter, { severity: "warning", rule: "" }); setPage("hseCheck"); return; }
     if (target.closest("[data-hse-carry]")) { carryRegisters(); return; }
     const byRule = target.closest("[data-hse-rule]");

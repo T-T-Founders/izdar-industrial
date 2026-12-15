@@ -125,10 +125,12 @@ class CoreStore {
   getCoreBinding(input) {
     d.object(input,["facility_id","import_id","row_number"]);d.id(input.import_id);d.id(input.facility_id);
     if(!Number.isInteger(input.row_number) || input.row_number<2 || input.row_number>5001)d.fail();
-    if(this.store.getImport(input.import_id).facility_id!==input.facility_id)d.fail("facilityMismatch");
-    const row=one(this.db,`SELECT f.* FROM core_facts f WHERE import_id=? AND row_number=?
-      AND NOT EXISTS(SELECT 1 FROM core_facts n WHERE n.supersedes_id=f.id)`,[input.import_id,input.row_number]);
-    return row?factRow(row):null;
+    return this.store._readSnapshot(() => {
+      if(this.store.getImport(input.import_id).facility_id!==input.facility_id)d.fail("facilityMismatch");
+      const row=one(this.db,`SELECT f.* FROM core_facts f WHERE import_id=? AND row_number=?
+        AND NOT EXISTS(SELECT 1 FROM core_facts n WHERE n.supersedes_id=f.id)`,[input.import_id,input.row_number]);
+      return row?factRow(row):null;
+    });
   }
   createCoreFact(input) {
     const v=d.fact(input);
@@ -228,14 +230,14 @@ class CoreStore {
   }
   async calculateCore(input) {
     const v=d.scope(input);this.head(v.catalog_revision_id,"catalog",this.accounting.context(v).source.facility_id);
-    const result=await require("./core-worker.cjs").runCore(this.store.path,v);
+    const result=await this.store._runCore(v);
     const {source,period}=result.input_manifest;
     const entry={...stamp(),facility_id:source.facility_id,source_id:source.id,period_id:period.id,catalog_revision_id:v.catalog_revision_id,
       algorithm_version:engine.VERSION,parameter_sha256:result.parameter_sha256,input_sha256:result.input_sha256,output_sha256:a.recordHash(result),result_json:JSON.stringify(result)};
     await this.store._mutate(()=>insert(this.db,"core_runs",entry));
     return {...entry,result_json:undefined,result};
   }
-  getCoreRun(runId) { return require("./core-worker.cjs").runCore(this.store.path,d.id(runId),"replay"); }
+  getCoreRun(runId) { return this.store._runCore(d.id(runId),"replay"); }
   readRun(runId) {
     const row=one(this.db,"SELECT * FROM core_runs WHERE id=?",[d.id(runId)]);if(!row)d.fail("notFound");
     const result=JSON.parse(row.result_json);
@@ -266,14 +268,14 @@ class CoreStore {
     // writing while a bounded read-only worker verifies a consistent snapshot.
     // Regular UI reads continue; no heavy source replay runs on the main thread.
     const run=async()=>{
-      await this.store._dailyBackup();this.db.run("BEGIN IMMEDIATE");
+      await this.store._backupBeforeWrite();this.db.run("BEGIN IMMEDIATE");
       try {
-        const manifest=await require("./core-worker.cjs").runCore(this.store.path,input,"closure");
+        const manifest=await this.store._runCore(input,"closure");
         const entry={...stamp(),facility_id:manifest.period.facility_id,period_id:manifest.period.id,manifest_json:JSON.stringify(manifest),output_sha256:a.recordHash(manifest),reason};
         insert(this.db,"period_closures",entry);this.db.run("COMMIT");return entry;
       }catch(error){this.db.run("ROLLBACK");throw error;}
     };
-    const pending=this.store.tail.then(run);this.store.tail=pending.catch(()=>{});return pending;
+    return this.store._queueCoreWrite({ runs: input.run_ids }, run);
   }
   getCorePeriodState(periodId) {
     this.accounting.period(periodId);
@@ -283,7 +285,7 @@ class CoreStore {
     if(a.recordHash(manifest)!==row.output_sha256 || manifest.period.id!==periodId || manifest.period.facility_id!==row.facility_id)d.fail("integrityMismatch");
     return {...row,manifest_json:undefined,manifest,status:"closed_snapshot"};
   }
-  verifyCoreClosure(periodId) {return require("./core-worker.cjs").runCore(this.store.path,d.id(periodId),"verifyClosure");}
+  verifyCoreClosure(periodId) {return this.store._runCore(d.id(periodId),"verifyClosure",{ closure: periodId });}
   closureStatus(periodId) {
     const state=this.getCorePeriodState(periodId);
     if(state.status==="open")return state;
@@ -297,8 +299,10 @@ class CoreStore {
   }
   listCoreRuns(periodId) {
     this.accounting.period(periodId);
-    const rows=all(this.db,"SELECT id,source_id,period_id,catalog_revision_id,algorithm_version,output_sha256,actor,created_at FROM core_runs WHERE period_id=? ORDER BY created_at DESC,id LIMIT 101",[periodId]);
-    return rows.slice(0,100);
+    // The UI selects the first calculation by default. Order these append-only
+    // records by insertion; workstation time is evidence, not a sequence number.
+    return all(this.db, "SELECT id,source_id,period_id,catalog_revision_id,algorithm_version,output_sha256,actor,created_at " +
+      "FROM core_runs WHERE period_id=? ORDER BY rowid DESC LIMIT 100", [periodId]);
   }
 }
 module.exports={CoreStore,SNAPSHOT_VERSION};

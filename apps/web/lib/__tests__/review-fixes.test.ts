@@ -16,7 +16,7 @@ import { ru } from "../locales/ru";
 import { mockApi, mockFacilities } from "../mock";
 import { retargetSample } from "../sample";
 import { integrityGate, runVerification, type Verdict } from "../verdict";
-import { facilityListScope } from "../scope";
+import { canCompareImports, facilityListScope } from "../scope";
 import type { AuditEvent, ImportReport, IntegrityReport } from "../types";
 
 // tsx compiles the project's `jsx: preserve` components with the classic runtime, which needs React in scope.
@@ -91,8 +91,20 @@ async function importWithScaleTypo(token: string, tag: string): Promise<ImportRe
 }
 async function renderReport(report: ImportReport, props: Record<string, unknown> = {}) {
   const { ReportView } = await import("../../components/ReportView");
-  return withI18n(createElement(ReportView, { report, initialTab: "records", canRemediate: true, onRemediate: async () => {}, onExport: async () => {}, ...props }));
+  return withI18n(createElement(ReportView, { report, initialTab: "records", editor: { row: null, select: () => {}, save: async () => {} }, onExport: async () => {}, ...props }));
 }
+
+test("an unfinished correction or export cannot produce a second result from the prior revision", async () => {
+  const { access_token: token } = await mockApi.login("engineer-rf@example.invalid", "password123");
+  const report = await importWithScaleTypo(token, "RF-IN-PROGRESS");
+  const editing = await renderReport(report, { editor: { row: 7, select: () => {}, save: async () => {} } });
+  assert.match(editing, /class="panel remediation"/);
+  assert.doesNotMatch(editing, /report-exports/);
+  const reading = await renderReport(report, { outputBusy: true });
+  assert.match(reading, /report-exports/);
+  assert.match(reading, /<button[^>]*disabled[^>]*>Ведомость ПЭК · Excel/);
+  assert.match(reading, /<button[^>]*disabled[^>]*>Исправить/);
+});
 
 test("ReportView hides fixing and PEK export after a red manual verdict or a failed re-check", async () => {
   const { access_token: token } = await mockApi.login("engineer-rf@example.invalid", "password123");
@@ -289,7 +301,33 @@ test("finding 12: the reporting offset comes from the report, defaulting to UTC+
 });
 
 // ---- Audit e13aa27 R05: the confirmed unit conversion is the saved one ----
-import { readUnitValue, convertedShown, convertedSaved } from "../../components/fix/fix-model";
+import { correctionState, fixRows, firstStructuralRow, readUnitValue, convertedShown, convertedSaved } from "../../components/fix/fix-model";
+
+test("a column-count error is a file-level blocker even if it has no parsed record", () => {
+  const issue = { field: "row", row: 5, code: "column_count", severity: "error" as const, message: "width" };
+  assert.equal(firstStructuralRow({ issues: [] }), null);
+  assert.equal(firstStructuralRow({ issues: [{ ...issue, code: "invalid_number", field: "value" }] }), null);
+  assert.equal(firstStructuralRow({ issues: [{ ...issue, code: "scale_suspect" }, issue] }), 5);
+});
+
+test("a typed correction on a valid row stays reviewable beside an already staged change", async () => {
+  const { access_token: token } = await mockApi.login("engineer-rf@example.invalid", "password123");
+  const report = await importWithScaleTypo(token, "RF-DRAFT");
+  const [first, second] = fixRows(report, true, []);
+  const row = second.rec.row;
+  const pending = new Map<number, Pending>([[first.rec.row, { action: "replace", value: "3.25" }]]);
+  const drafts = new Map([[row, "2500 g"]]);
+  const typing = correctionState(pending, drafts, new Map(), new Set([row]));
+  assert.equal(typing.open(second), false, "an unsaved edit is not a problem in the source");
+  assert.equal(typing.needsReview(first), false);
+  assert.equal(typing.needsReview(second), true);
+  const conversion = correctionState(pending, drafts, new Map(drafts), new Set());
+  assert.equal(conversion.showPanel(second), true);
+  assert.equal(conversion.needsReview(second), true);
+  const idle = correctionState(new Map(), new Map(), new Map(), new Set([row]));
+  assert.equal(idle.needsReview(second), false);
+  assert.equal(idle.unsaved, false, "opening the field is not an edit");
+});
 
 test("R05: 1.234567 g in a kg column is confirmed and saved as exactly 0.001234567 kg", () => {
   const read = readUnitValue("1.234567 g", "kg");
@@ -301,4 +339,13 @@ test("R05: 1.234567 g in a kg column is confirmed and saved as exactly 0.0012345
   const rate = readUnitValue("1 кг/ч", "g/s");
   assert.ok(rate);
   assert.equal(convertedSaved(rate), convertedShown(rate, "ru"), "a non-decimal factor is rounded once, the same digits shown and saved");
+});
+
+test("analytics never submits a self-comparison or two keys left over from another site", () => {
+  const current = [{ import_id: "A" }, { import_id: "B" }];
+  assert.equal(canCompareImports(current, "A", "B"), true);
+  for (const [base, against] of [["A", "A"], ["", "A"], ["A", ""], ["old", "A"], ["B", "old"]]) {
+    assert.equal(canCompareImports(current, base, against), false);
+  }
+  assert.equal(canCompareImports([], "A", "B"), false, "the new facility is still loading");
 });

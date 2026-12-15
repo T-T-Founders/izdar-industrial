@@ -70,7 +70,7 @@ const MUTATIONS = [
   ["verifyChain: an entry of another import is accepted", "src/remediation.cjs",
     " || e.import_id!==importId", "", [T("corruption-matrix"), T("hardening"), T("integrity-seal")]],
   ["history: a prior whose snapshot does not rebuild still feeds the baseline", "src/storage.cjs",
-    "usable.set(prior.id, local?.inputsOk && !this._historyFailed(prior.id) ? local : null);", "usable.set(prior.id, local?.inputsOk ? local : null);", [T("corruption-matrix")]],
+    "if (local?.inputsOk && !this._historyFailed(prior.id, local, dependencies))", "if (local?.inputsOk)", [T("corruption-matrix")]],
   ["history: a damaged prior silently drops out of the baseline", "src/storage.cjs",
     'if (!local) { damaged.push(String(prior.filename).replace(/[^\\p{L}\\p{N} ._()-]/gu, "?").slice(0, 60)); continue; }', "if (!local) continue;", [T("integrity-history"), T("corruption-matrix")]],
   ["history: an import moved to another site is not noticed", "src/storage.cjs",
@@ -138,7 +138,7 @@ const MUTATIONS = [
   ["history: rejected rows feed the baseline", "src/import-history.cjs",
     ' || r.status === "rejected"', "", [T("history-reference-property")]],
   ["history: a later import's measurement overrides the first one", "src/import-history.cjs",
-    "if (wanted.has(key) && !measurements.has(key))", "if (wanted.has(key))", [T("history-reference-property")]],
+    "if (wanted.has(key) && (!previous || order < previous.order))", "if (wanted.has(key))", [T("history-reference-property")]],
 ];
 
 function copyTree(from, to) {

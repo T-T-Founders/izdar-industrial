@@ -30,6 +30,9 @@ if (!process.versions.electron) {
     const store = await LocalStore.open(directory);
     const org = await store.addOrganization("Synthetic UI"), site = await store.addFacility(org.id, "PLANTA", "Test site");
     const bytes = Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\nobs,PLANTA,S1,2026-10-01T02:00:00Z,CO2,5,kg,raw\n");
+    // The first measurement in a file with a title is not always row 2.
+    const journal = Buffer.from("Журнал ПЭК\nПериод: октябрь 2026\n\nИсточник;Дата и время;Вещество;Значение;Ед. изм.\nS1;2026-10-01T02:00:00Z;SO2;12;кг\n\nS1;2026-10-01T03:00:00Z;SO2;13;кг\n");
+    const mapped = await store.importMapped(site.id, "journal.csv", journal, store.previewIntake(site.id, "journal.csv", journal).mapping);
     const imported = await store.importCsv(site.id, "synthetic.csv", bytes);
     await store.close();
     app.once("browser-window-created", (_event, window) => {
@@ -48,27 +51,90 @@ if (!process.versions.electron) {
             await wait(() => document.querySelector('#facility-picker')?.value === siteId);
             document.querySelector('.nav [data-nav="core"]').click();document.querySelector('[data-nav="accounting"]').click();
             assert(document.getElementById('source-form'), "Accounting screen unavailable");
+            field('period-name','Period in progress');
             field('source-code','S1'); field('source-name','Қазандық <img src=x>'); submit('source-form');
+            const periodSubmit = () => document.querySelector("#period-form button[type=submit]");
+            assert(periodSubmit().disabled && !document.getElementById("period-name").disabled,
+              "A pending source must hold the next write, not the independent draft");
             await wait(async () => (await window.izdar.listEmissionSources(siteId)).length === 1 && document.querySelector('#accounting-source')?.value);
             assert(!document.querySelector('#content img'), "Source text became HTML");
+            assert(document.getElementById("period-name").value==="Period in progress", "Saving a source erased a draft period");
+            assert(!periodSubmit().disabled, "Period save still locked after the source receipt");
+            field('source-name','Equipment in progress');
             field('period-name','Four hours'); field('period-start','2026-10-01T00:00:00'); field('period-end','2026-10-01T04:00:00Z');
             submit('period-form');
             await wait(() => document.querySelector('#period-form [role="alert"]'));
             assert(document.querySelector('#period-form [role="alert"]').textContent.includes('+05:00'), "Time error not localized");
+            assert(!document.querySelector("#source-form button[type=submit]").disabled,
+              "A failed period must not leave the source locked");
             field('period-start','2026-10-01T00:00:00Z'); submit('period-form');
             await wait(() => document.getElementById('measurement-form'));
+            assert(document.getElementById("source-name").value==="Equipment in progress" &&
+              !document.getElementById("period-name").value, "Only the submitted period should clear");
             const sources = await window.izdar.listEmissionSources(siteId), periods = await window.izdar.listReportingPeriods(siteId);
             const request = {source_id:sources[0].id,period_id:periods[0].id,indicator:'CO2'};
+            field('source-code','S2'); submit('source-form');
+            await wait(async () => (await window.izdar.listEmissionSources(siteId)).length === 2 &&
+              document.getElementById('accounting-source').value !== request.source_id && !periodSubmit().disabled);
+            field('period-name','Independent draft');
+            field('measurement-reason','Specific to S2');
+            field('accounting-source',request.source_id);
+            document.getElementById('accounting-source').dispatchEvent(new Event('change',{bubbles:true}));
+            assert(document.getElementById('period-name').value === 'Independent draft' &&
+              !document.getElementById('measurement-reason').value, 'Only independent text follows a source choice');
             const bind = () => {
+              chooseFile(importId);
+              field("measurement-row", "2");
               field('measurement-type','interval_mass'); document.getElementById('measurement-type').dispatchEvent(new Event('change',{bubbles:true}));
               assert(!document.getElementById('measurement-start').disabled, "Interval fields disabled");
               field('measurement-start','2026-10-01T00:00:00Z'); field('measurement-end','2026-10-01T02:00:00Z');
               field('measurement-reason','Synthetic approved interval'); submit('measurement-form');
             };
+            document.querySelector('[data-wizard-go="setup:2"]')?.click();
+            const chooseFile = value => {
+              field("measurement-import", value);
+              document.getElementById("measurement-import").dispatchEvent(new Event("change", { bubbles: true }));
+            };
+            const backToBinding = () => {
+              document.querySelector('[data-wizard-go="setup:3"]').click();
+              document.querySelector('[data-wizard-go="setup:2"]').click();
+            };
+            const row = () => document.getElementById("measurement-row").value;
+            const journalId = ${JSON.stringify(mapped.id)};
+            chooseFile(importId); chooseFile(journalId);
+            assert(row() === "5", "First row of journal not selected");
+            backToBinding();
+            chooseFile(importId);
+            assert(row() === "2", "Automatic row from journal leaked into plain CSV");
+            chooseFile(journalId); field("measurement-row", "7");
+            backToBinding();
+            chooseFile(importId);
+            assert(row() === "7", "Manual row was not kept");
+            field("measurement-row", "2");
+            field('measurement-type','interval_mass');
+            document.getElementById('measurement-type').dispatchEvent(new Event('change',{bubbles:true}));
+            field('measurement-start','2026-10-01T00:00:00Z');
+            document.querySelector('[data-wizard-go="setup:3"]').click();
+            document.querySelector('[data-wizard-go="setup:2"]').click();
+            assert(document.getElementById('measurement-start').value === '2026-10-01T00:00:00Z' &&
+              !document.getElementById('measurement-start').disabled && !document.getElementById('measurement-end').disabled,
+              'Restored interval must still be editable');
             bind();
+            backToBinding();
+            const bindButton = () => document.querySelector('#measurement-form button[type=submit]');
+            assert(bindButton().disabled, "A wizard redraw re-enabled an unacknowledged save");
+            submit('measurement-form'); // Even a repeated submit event cannot duplicate the decision.
             await wait(async () => (await window.izdar.listPeriodMeasurements(request)).length === 1 && !document.querySelector('#measurement-reason')?.value);
+            assert(!bindButton().disabled && !(await window.izdar.listPeriodMeasurements(request))[0].supersedes_id,
+              "The first binding must not supersede itself or leave the next step blocked");
+            field('period-name','Next period');
+            field('period-start','2026-10-01T04:00:00Z');
             document.querySelector('[data-action="coverage"]').click();
+            assert(document.getElementById('period-name').value === 'Next period', 'Check erased an unsaved period');
+            field('period-name','Typed while checking');
             await wait(() => document.querySelector('section[aria-live="polite"]'));
+            assert(document.getElementById('period-name').value === 'Typed while checking' &&
+              document.getElementById('period-start').value === '2026-10-01T04:00:00Z', 'Result erased an unsaved period');
             assert(document.querySelector('section[aria-live="polite"] dl').textContent.includes('2'), "Coverage hours absent");
             assert(document.querySelector('section[aria-live="polite"] time[datetime="2026-10-01T02:00:00.000Z"]'), "Gap start not shown");
             assert(document.querySelector('[data-open="'+importId+'"]'), "Source trace unavailable");

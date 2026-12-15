@@ -1,6 +1,6 @@
 # IZDAR Industrial — security and trust boundaries
 
-**Current editions:** Desktop **1.0.x engineering preview** (current: see `apps/desktop/package.json`);
+**Current editions:** [Desktop source version](../apps/desktop/package.json) (engineering preview);
 Web **0.5.0-alpha** and API **0.4.1-alpha** are separate.
 **Website:** https://izdar.org
 
@@ -14,7 +14,7 @@ plant datasets or connect to industrial-control networks.
 | Account identity | Local operating-system attribution; **not** strong employee authentication | Tenant-scoped accounts, password login and expiring opaque sessions |
 | Authorization | Sandboxed Electron renderer, trusted IPC sender and bounded operations | Role checks, tenant scoping and account/session revocation |
 | MFA / 2FA | **Not implemented** | Optional **TOTP authenticator-app MFA in the API**; recovery codes and short-lived challenges |
-| MFA sign-in UI | Not applicable | **Web challenge screen not yet implemented** |
+| MFA sign-in UI | Not applicable | Web prompts enrolled users for an authenticator or recovery code; enrollment is API-only |
 | Data at rest | Local SQLite and backups, **not encrypted by IZDAR** | PostgreSQL; deployment encryption and access restrictions are operator responsibilities |
 | Evidence | Source SHA-256, versioned replay and audit-chain checks | Import integrity validation and tenant-scoped audit |
 | Network | Core Desktop workflows work offline; optional separate read-only gateway | HTTPS, reverse-proxy and trusted-proxy configuration required |
@@ -29,9 +29,9 @@ revocation. Anti-replay/transaction race tests and scoped login throttling
 are included.
 
 MFA is **optional per account**, not universally enforced: users without
-enrollment retain password-only login. **The Web interface does not have
-a complete second-factor prompt**, so API capability must not be marketed
-as completed Web MFA. This is not social login, Google/Microsoft OAuth
+enrollment retain password-only login. The [Web sign-in screen](../apps/web/app/login/page.tsx)
+accepts a TOTP or recovery code after a password challenge. It does not
+enroll users or manage authenticators. This is not social login, Google/Microsoft OAuth
 or an enterprise SSO integration. Offline Desktop does not use API MFA.
 
 See [API MFA security design](API_MFA.md) for key custody, proxy/header

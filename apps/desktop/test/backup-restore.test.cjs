@@ -131,7 +131,16 @@ test("a truncated or corrupted backup is refused at open, or its damaged import 
     const target = await folder(t, "izdar-restore-bad-");
     const file = path.join(target, "izdar-data.sqlite");
     await fs.writeFile(file, bytes);
-    await assert.rejects(LocalStore.open(target), label + " must be refused");
+    if (bytes.length < 100 || label === "header zeroed") {
+      // The operator must be told this is damaged, not a new or an
+      // unrelated workspace. Even an empty file may have recovery data.
+      const journal = file + "-journal", recovery = Buffer.alloc(4096, 0x21);
+      await fs.writeFile(journal, recovery);
+      await assert.rejects(LocalStore.open(target), /Локальная база повреждена/, label);
+      assert.deepEqual(await fs.readFile(journal), recovery, label + ": the journal is untouched");
+    } else {
+      await assert.rejects(LocalStore.open(target), label + " must be refused");
+    }
     assert.deepEqual(await fs.readFile(file), bytes, label + ": the refused file is left as it was");
   }
   // A flipped byte inside stored source bytes passes SQLite's checks: the import itself reports it.
@@ -173,4 +182,95 @@ test("a first start that is interrupted leaves no empty database, and the next s
   } finally { await store.close(); }
   const upgrades = (await fs.readdir(path.join(directory, "backups"))).filter(name => name.startsWith("before-upgrade-"));
   assert.deepEqual(upgrades, [], "a new database is not an upgrade");
+});
+
+test("a clock rollback cannot rotate away the snapshot just promised to the updater or today's daily copy", async t => {
+  const dir = await folder(t, "izdar-backup-clock-"), store = await LocalStore.open(dir);
+  try {
+    await store.addOrganization("Synthetic rollback");
+    const seed = path.join(dir, "seed.sqlite");
+    await store.backupTo(seed);
+    const expected = fileState(seed);
+    const operatorFile = path.join(store.backups, "pre-update-0000-operator.sqlite");
+    await fs.writeFile(operatorFile, "Synthetic operator file");
+    for (let n = 1; n <= 7; n++) {
+      await fs.copyFile(seed, path.join(store.backups, "backup-9998-01-0" + n + ".sqlite"));
+      if (n <= 5) await fs.copyFile(seed, path.join(store.backups,
+        "pre-update-9998-01-0" + n + "T01-02-03-004Z-1.1.0-00000000-0000-4000-8000-000000000001.sqlite"));
+    }
+    const update = await store.prepareUpdateBackup("1.2.3");
+    assert.equal(update.persisted, true);
+    assert.deepEqual(fileState(update.destination), expected);
+    assert.equal(await fs.readFile(operatorFile, "utf8"), "Synthetic operator file");
+    const today = new Date().toISOString().slice(0, 10);
+    await store._dailyBackup(true);
+    assert.deepEqual(fileState(path.join(store.backups, "backup-" + today + ".sqlite")), expected);
+    const kept = await fs.readdir(store.backups);
+    assert.equal(kept.filter(name => name.startsWith("backup-")).length, 7);
+    assert.equal(kept.filter(name => name.startsWith("pre-update-") && name !== path.basename(operatorFile)).length, 5);
+  } finally { await store.close(); }
+});
+
+test("an interrupted restore with only SQLite sidecars is not a first start", async t => {
+  for (const suffix of ["-wal", "-shm", "-journal"]) {
+    const directory = await folder(t, "izdar-recovery-");
+    const live = path.join(directory, "izdar-data.sqlite");
+    const original = Buffer.from("Synthetic interrupted restore: " + suffix);
+    await fs.writeFile(live + suffix, original);
+    await assert.rejects(async () => { const s = await LocalStore.open(directory); await s.close(); }, /восстанов/);
+    await assert.rejects(fs.stat(live), { code: "ENOENT" });
+    assert.deepEqual(await fs.readFile(live + suffix), original);
+  }
+});
+
+test("a valid SQLite file from another application is not initialized or upgraded as an IZDAR workspace", async t => {
+  for (const schema of [0, 1, 18]) {
+    const directory = await folder(t, "izdar-wrong-restore-"), file = path.join(directory, "izdar-data.sqlite");
+    const db = new DatabaseSync(file);
+    try { db.exec("CREATE TABLE synthetic(id INTEGER); INSERT INTO synthetic VALUES(42); PRAGMA user_version=" + schema); }
+    finally { db.close(); }
+    const bytes = await fs.readFile(file);
+    await assert.rejects(async () => { const s = await LocalStore.open(directory); await s.close(); }, /восстанов/);
+    assert.deepEqual(await fs.readFile(file), bytes);
+  }
+});
+
+test("a backup destination with SQLite sidecars is not overwritten or mixed with a new snapshot", async t => {
+  const directory = await folder(t, "izdar-busy-copy-"), store = await LocalStore.open(directory);
+  try {
+    for (const suffix of ["-wal", "-shm", "-journal"]) {
+      const file = path.join(directory, "earlier" + suffix + ".sqlite");
+      await store.backupTo(file);
+      const bytes = await fs.readFile(file);
+      await store.addOrganization("Synthetic " + suffix);
+      await fs.writeFile(file + suffix, "Synthetic sidecar");
+      await assert.rejects(store.backupTo(file), /копи/);
+      assert.deepEqual(await fs.readFile(file), bytes);
+      assert.equal(await fs.readFile(file + suffix, "utf8"), "Synthetic sidecar");
+    }
+  } finally { await store.close(); }
+});
+
+test("a truncated daily copy warns without vetoing a live write or overwriting evidence", async t => {
+  const directory = await folder(t, "izdar-short-daily-"), store = await LocalStore.open(directory);
+  try {
+    await fs.mkdir(store.backups, { recursive: true });
+    const file = path.join(store.backups, "backup-" + new Date().toISOString().slice(0, 10) + ".sqlite");
+    const seed = path.join(directory, "seed.sqlite");
+    await store.backupTo(seed);
+    const bytes = await fs.readFile(seed);
+    const pageSize = bytes.readUInt16BE(16) === 1 ? 65536 : bytes.readUInt16BE(16);
+    assert.ok(bytes.length >= 2 * pageSize);
+    // Cut in the header, in a page, or exactly on a page boundary.
+    const warn = t.mock.method(console, "warn", () => {});
+    for (const partial of [bytes.subarray(0, 16), bytes.subarray(0, -1), bytes.subarray(0, -pageSize)]) {
+      await fs.writeFile(file, partial);
+      const before = store.organizations().length;
+      const added = await store.addOrganization("Synthetic " + partial.length);
+      assert.ok(added.id);
+      assert.equal(store.organizations().length, before + 1);
+      assert.deepEqual(await fs.readFile(file), partial, "Do not overwrite the operator's only copy");
+    }
+    assert.equal(warn.mock.calls.filter(call => call.arguments[0].includes("daily_backup_failed")).length, 3);
+  } finally { await store.close(); }
 });

@@ -222,11 +222,10 @@ class ApprovalStore {
   }
   async write(operation, input, persist) {
     const commit = async () => {
-      await this.store._dailyBackup();
+      await this.store._backupBeforeWrite();
       this.db.run("BEGIN IMMEDIATE");
       try {
-        const built = await require("./core-worker.cjs").runCore(
-          this.store.path,
+        const built = await this.store._runCore(
           { input, attribution: attribution() },
           operation,
         );
@@ -238,9 +237,10 @@ class ApprovalStore {
         throw error;
       }
     };
-    const pending = this.store.tail.then(commit);
-    this.store.tail = pending.catch(() => {});
-    return pending;
+    const scope = operation === "approvalCreate"
+      ? { report: input.report_revision_id }
+      : { packet: input.packet_id };
+    return this.store._queueCoreWrite(scope, commit);
   }
   async createApprovalPacket(input) {
     const v = createInput(input);
@@ -288,17 +288,17 @@ class ApprovalStore {
     };
   }
   getApprovalPacket(id) {
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       core.id(id),
       "approvalReplay",
+      { packet: id },
     );
   }
   buildApprovalExport(id) {
-    return require("./core-worker.cjs").runCore(
-      this.store.path,
+    return this.store._runCore(
       core.id(id),
       "approvalExport",
+      { packet: id },
     );
   }
 }

@@ -1,6 +1,7 @@
 """Synthetic format-boundary, remediation, export and telemetry regressions."""
 
 import copy
+import csv
 import hashlib
 import io
 import json
@@ -14,7 +15,7 @@ from app.models import AuditEvent, ImportBatch, Facility
 from app.openxml import read_workbook, excel_date
 from app.validation import CSVValidationError, validate_csv_bytes
 from app.pek_export import export_pek
-from test_persistence import auth
+from test_persistence import HEADER, auth
 from guards import lift_guards
 
 PARTS = json.loads(
@@ -356,3 +357,59 @@ def test_pek_excludes_bad_rejected_rows_and_separates_units_with_inert_text():
     # ";" CSV for Russian-locale Excel: decimal comma, never "0.5" (opens as a date or text).
     assert ";0,5;" in csv and ";0.5;" not in csv
     assert all(row[0] == "=SUM(1)" for row in rows[3:])  # inert XLSX strings
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["Q\r2", "Q\r\n2", "Q\n2", "Q&#13;2", "Q\ufffe2\uffff"],
+    ids=["cr", "crlf", "lf", "literal", "non-xml"],
+)
+def test_pek_label_round_trips_without_splitting_rows_or_changing_the_input(workspace, source):
+    client, factory, site, _ = workspace
+    header = auth(client, "engineer-a@test.invalid")
+    raw = (
+        HEADER
+        + f'obs,PLANTA,"{source}",2026-10-01T00:00:00Z,CO2,1.25,kg,raw\n'
+        + "next,PLANTA,S1,2026-10-01T01:00:00Z,CO2,2.00,kg,raw\n"
+    ).encode()
+    created = client.post(
+        "/api/v1/imports",
+        headers=header,
+        data={"facility_id": site},
+        files={"file": ("labels.csv", raw, "text/csv")},
+    )
+    assert created.status_code == 201, created.text
+    report = created.json()
+    path = "/api/v1/imports/" + report["id"]
+    # An invalid identifier must remain visible on the observations sheet,
+    # but never count in the summary. A valid row has a multiline decision.
+    assert report["summary"]["accepted_rows"] == 1
+    assert report["records"][0]["quality"] == "error"
+    assert report["records"][0]["source_id"] == source
+    corrected = client.post(
+        path + "/remediations",
+        headers=header,
+        json={"row_number": 3, "new_value": "2.5", "reason": "Review " + source},
+    )
+    assert corrected.status_code == 200, corrected.text
+    result = client.get(path + "/export?format=csv", headers=header)
+    assert result.status_code == 200
+    table = list(
+        csv.reader(io.StringIO(result.content.decode("utf-8-sig"), newline=""), delimiter=";")
+    )
+    assert len(table) == 4 and len(table[3]) == len(table[2]) == 10
+    assert table[3][1] == "S1"
+    xlsx = client.get(path + "/export?format=xlsx", headers=header)
+    assert xlsx.status_code == 200
+    sheets = dict(read_workbook(xlsx.content))
+    label = source.replace("\ufffe", "\ufffd").replace("\uffff", "\ufffd")
+    assert sheets["Свод ПЭК"][3][1] == "S1"
+    assert sheets["Записи наблюдений"][3][3] == label
+    assert sheets["Журнал аудита (Audit Trail)"][9][3] == "Review " + label
+    assert sheets["Журнал аудита (Audit Trail)"][4][1] == hashlib.sha256(raw).hexdigest()
+    checked = client.get(path, headers=header).json()
+    assert checked["integrity"]["status"] == "verified"
+    assert checked["records"][0]["source_id"] == source
+    assert checked["remediations"][0]["reason"] == "Review " + source
+    with factory() as session:
+        assert session.get(ImportBatch, report["id"]).original_bytes == raw

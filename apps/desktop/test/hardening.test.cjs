@@ -205,3 +205,15 @@ test("mapping preview hides internal exception text",async()=>{
     assert.doesNotMatch(result.error,/Cannot|undefined|TypeError/);
   } finally { await store?.close(); await fs.rm(folder,{recursive:true,force:true}); }
 });
+
+test("data folder containment distinguishes a parent segment from a dot-prefixed filename", async t => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), "izdar-boundary-"));
+  const store = await LocalStore.open(folder);
+  t.after(async () => { await store.close(); await fs.rm(folder, { recursive: true, force: true }); });
+  assert.equal(store.isInsideDataFolder(folder), true);
+  assert.equal(store.isInsideDataFolder(path.join(folder, "..monthly.csv")), true);
+  assert.equal(store.isInsideDataFolder(path.join(folder, "..quarter", "report.xlsx")), true);
+  assert.equal(store.isInsideDataFolder(path.join(folder, "..", "report.xlsx")), false);
+  await assert.rejects(store.backupTo(store.backups), /автоматических/);
+  await assert.rejects(store.backupTo(path.join(store.backups, "..manual.sqlite")), /автоматических/);
+});

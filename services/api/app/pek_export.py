@@ -6,7 +6,7 @@ import io
 from typing import Any
 import json
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import ROUND_HALF_UP, Context, Decimal
 from .openxml import write_workbook
 from .remediation import GENESIS
@@ -63,9 +63,12 @@ SUMMARY_HEADERS = [
 
 
 def export_sheets(
-    detail: dict, ruleset: str | None, profile: dict | None
+    detail: dict, ruleset: str | None, profile: dict | None, *, summary_only: bool = False
 ) -> list[tuple[str, list[list]]]:
     events = detail.get("remediations", [])
+    # Count every decision, not just the number of rows that were edited.
+    # Only the audit sheet needs the full chronological history.
+    decisions = Counter(e["row_number"] for e in events)
     issues = defaultdict(list)
     for issue in detail["issues"]:
         issues[issue["row"]].append(issue["code"])
@@ -82,7 +85,7 @@ def export_sheets(
     summary: list[list[Any]] = [[DISCLAIMER], [QUALIFICATION], SUMMARY_HEADERS]
     for key, rows in sorted(groups.items()):
         row_numbers = {r["row"] for r in rows}
-        codes = {code for n in row_numbers for code in issues[n]}
+        codes = {code for n in row_numbers for code in issues.get(n, [])}
         configured = bool(
             profile
             and profile.get("facility_id") == key[0]
@@ -114,10 +117,13 @@ def export_sheets(
                 tidy(_total([r["value_kg"] for r in rows])),
                 tidy(_total(values) / len(values)),
                 tidy(max(values)),
-                sum(e["row_number"] in row_numbers for e in events),
+                sum(decisions[n] for n in row_numbers),
                 status,
             ]
         )
+    if summary_only:
+        return [("Свод ПЭК", summary)]
+
     columns = [
         "row",
         "observation_id",
@@ -136,9 +142,7 @@ def export_sheets(
         observations.append(
             [
                 *[tidy(row[c]) if c == "value_kg" else row[c] for c in columns],
-                "Remediated / Исправлено"
-                if any(e["row_number"] == row["row"] for e in events)
-                else "",
+                "Remediated / Исправлено" if row["row"] in decisions else "",
                 "; ".join(sorted(issues[row["row"]])),
             ]
         )
@@ -185,7 +189,7 @@ def _csv_number(value: Any) -> Any:
 
 
 def export_pek(detail: dict, ruleset: str | None, profile: dict | None, format: str) -> bytes:
-    sheets = export_sheets(detail, ruleset, profile)
+    sheets = export_sheets(detail, ruleset, profile, summary_only=format == "csv")
     if format == "xlsx":
         return write_workbook(sheets)
     buffer = io.StringIO(newline="")

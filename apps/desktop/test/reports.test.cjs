@@ -30,6 +30,7 @@ test("three synthetic draft workflows have exact traceable quantities and truthf
       draft = await s.reports.createReportRevision(x.input(type)),
       r = draft.manifest.result;
     assert.equal(r.technical_ready_for_specialist_review, true);
+    assert.equal(draft.source_state, "unchanged");
     assert.equal(r.regulator_aligned, false);
     assert.equal(r.machine_submittable, false);
     assert.deepEqual(r.totals[0].value_kg, {
@@ -173,6 +174,12 @@ test("source correction creates a new draft snapshot; old canonical/XLSX bytes a
     supersedes_id: draft.manifest.id,
   });
   assert.equal(stale.manifest.result.totals[0].value_kg, null);
+  const reopened = await s.reports.getReportRevision(stale.manifest.id);
+  assert.equal(stale.source_state, "changed_since_snapshot");
+  assert.equal(stale.source_state, reopened.source_state);
+  assert.equal(stale.source_scope_state, "unchanged");
+  assert.equal(stale.output_sha256, reopened.output_sha256);
+  assert.deepEqual(exportRevision(stale, "json"), exportRevision(reopened, "json"));
   assert.ok(
     stale.manifest.result.validation_issues.some(
       (i) => i.code === "stale_accounting_run",
@@ -194,6 +201,7 @@ test("source correction creates a new draft snapshot; old canonical/XLSX bytes a
     numerator: "7",
     denominator: "1",
   });
+  assert.equal(next.source_state, "unchanged");
   assert.notEqual(next.output_sha256, draft.output_sha256);
   assert.equal(
     (await s.reports.getReportRevision(draft.manifest.id)).output_sha256,

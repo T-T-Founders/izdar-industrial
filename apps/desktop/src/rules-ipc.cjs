@@ -45,9 +45,13 @@ function bindRulesIpc(ipcMain, guarded, service, { pick, droppedPath, read = req
   // A stored table carried to a newer pack with the same dataset definition (original bytes and every correction kept).
   handle("rulesCarryDataset", 2, (datasetRecordId, packHash) => { need(uuid(datasetRecordId) && hash(packHash)); return service.carryDataset(datasetRecordId, packHash); });
   handle("rulesGetDataset", 1, datasetRecordId => { need(uuid(datasetRecordId)); return service.getDataset(datasetRecordId); });
-  // Cells of a stored table as they are now (original file plus corrections): `rows` = original row numbers, or null for every row.
+  // Current cells by original row numbers (null for all), or all cells pinned to a check.
   handle("rulesGetDatasetRows", 2, (datasetRecordId, rows) => {
     need(uuid(datasetRecordId));
+    if (shaped(rows, ["runId"])) {
+      need(uuid(rows.runId));
+      return service.getDatasetRows(datasetRecordId, { runId: rows.runId });
+    }
     need(rows === null || (Array.isArray(rows) && rows.length >= 1 && rows.length <= 1000 && rows.every(n => Number.isSafeInteger(n) && n >= 1)));
     return service.getDatasetRows(datasetRecordId, rows === null ? null : [...rows]);
   });
@@ -79,9 +83,12 @@ function bindRulesIpc(ipcMain, guarded, service, { pick, droppedPath, read = req
     need(typeof dropped === "string");
     target(facilityId, packHash, datasetId);
     if (picking) return null;
-    const file = await droppedPath(dropped);
-    pending = null;
-    return review(facilityId, packHash, datasetId, file);
+    picking = true;
+    try {
+      const file = await droppedPath(dropped);
+      pending = null;
+      return await review(facilityId, packHash, datasetId, file);
+    } finally { picking = false; }
   });
   handle("rulesCommitDataset", 2, async (token, mapping) => {
     need(typeof token === "string" && UUID.test(token));

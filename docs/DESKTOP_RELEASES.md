@@ -1,19 +1,19 @@
 # IZDAR Desktop downloads and release infrastructure
 
-GitHub Releases: **https://github.com/kandykbayevtagir-wq/izdar-industrial/releases**.
+GitHub Releases: **https://github.com/T-T-Founders/izdar-industrial/releases**.
 
-**Current access note:** this repository is private. Viewing Releases or
-downloading these artifacts requires GitHub authorization; it is not an
-anonymous public download channel. Product website: https://izdar.org.
-A future public distribution route requires a separate security, licensing
-and visibility decision.
-The old `izdar-desktop-releases` repository did not exist. Creating a separate repository is unavailable to the current GitHub integration (403), so distribution uses the existing source repository. That repository is currently **private** (see the access note above). Both release workflows deliberately fail closed unless the repository is **public** at dispatch time, so no release can be created until the separate visibility decision is made. Electron's publishing target and both release workflows point here. No cross-repository PAT is required: only the publishing job receives `contents: write` on its own `GITHUB_TOKEN`.
+Downloads follow the source repository’s visibility; drafts are not public downloads.
+The signed workflow also checks for public visibility. Both workflows stage drafts
+in the source repository, with write permission limited to the publishing job.
+The packaged updater points to the canonical repository. The release manifest
+records the actual Actions repository and run, or the configured target and
+a null run URL when generated locally. It is not a signed attestation.
 
 ## Preview releases
 
-Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, for example `v1.0.0-preview.1`. The workflow rejects invalid/mismatched tags and existing releases, audits the locked Python and npm dependencies and builds the Windows x64 NSIS installer with Wine on Linux (the merged pull requests already passed CI). Inputs add the rest when a release needs it: `full_tests` re-runs the whole integrity suite (PostgreSQL, differential, mutation checks, Windows tests), `windows_runner` builds on Windows with the real installed 0.7 upgrade drill, and `macos` adds the universal macOS DMG/ZIP (macOS runners cost 10x). It then stages a GitHub **draft prerelease** that a person verifies and publishes manually (next section). It is never auto-published. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
+Run **Desktop Preview Release** (`desktop-preview-release.yml`) from Actions on **main**, with a new tag matching the desktop package version, using the pattern `v<version>-preview.<number>`. The workflow rejects invalid/mismatched tags and existing releases, audits the locked Python and npm dependencies and builds the Windows x64 NSIS installer with Wine on Linux (the merged pull requests already passed CI). Inputs add the rest when a release needs it: `full_tests` re-runs the whole integrity suite (PostgreSQL, differential, mutation checks, Windows tests), `windows_runner` builds on Windows with the real installed 0.7 upgrade drill, and `macos` adds the universal macOS DMG/ZIP (macOS runners cost 10x). It then stages a GitHub **draft prerelease** that a person verifies and publishes manually (next section). It is never auto-published. Automatic updates are disabled inside these installers. Preview publication never updates the stable update feed; the updater does not accept prereleases.
 
-From Desktop 1.0.0, each release includes three installers, standalone `IZDAR-Gateway-1.0.0.pyz` (Python 3.11+ required), `desktop-sbom.cdx.json`, `SHA256SUMS.txt`, and `release-manifest.json`, an unsigned build manifest with source commit, build URL, version, filenames, sizes and SHA-256 (not a signed attestation). `desktop-sbom.cdx.json` is an npm dependency SBOM (CycloneDX) that excludes Electron/Chromium binaries. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. A release is staged as a draft and becomes visible only after both builds and manifest validation pass. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Access follows the current repository visibility and the viewer's GitHub permissions.
+Desktop 1.x previews include the Windows installer, optional macOS DMG and ZIP, standalone `IZDAR-Gateway-<version>.pyz` (Python 3.11+ required), `desktop-sbom.cdx.json`, `SHA256SUMS.txt`, and `release-manifest.json`, an unsigned build manifest with source commit, build URL, version, filenames, sizes and SHA-256 (not a signed attestation). `desktop-sbom.cdx.json` is an npm dependency SBOM (CycloneDX) that excludes Electron/Chromium binaries. Only expected assets are allowed; customer SQLite/CSV files, arbitrary directories and symlinks are rejected. The workflow validates the selected builds and manifest, then stages a draft for manual publication. Downloads are persistent GitHub Release assets, not expiring Actions artifacts. Access follows the current repository visibility and the viewer's GitHub permissions.
 
 Preview files have **no Windows Authenticode signature / Apple notarization**. Checksums prove consistency with the published manifest, not publisher identity. Windows/macOS may warn or block opening an unknown publisher. Do not describe these as signed production releases or certified environmental software. `/releases/latest` intentionally does not select prereleases; use the Releases list or exact preview tag.
 
@@ -65,10 +65,39 @@ The database/backups are not encrypted by IZDAR; use OS encryption and user ACLs
 
 ## Backup and restore with native SQLite
 
-Desktop 0.5.1 opens existing sql.js databases using built-in disk SQLite and schema v5. Original uploads, legacy rulesets and ledger hashes remain in place; a separate pre-upgrade backup is made before schema changes. Native WAL commits can reside in `izdar-data.sqlite-wal` while the app is open. Use the app's Backup action, which creates a consistent standalone snapshot including committed WAL data. Do not copy only the open main file.
+Use **Settings → Backup** to create a standalone SQLite copy in a protected
+location outside the application profile. Do not copy only the open main
+file: recent commits may still be in the [SQLite write-ahead log](https://www.sqlite.org/wal.html).
+If the chosen destination has a WAL, SHM or rollback journal next to it,
+choose a new name. Keep each set of companion files together.
 
-For recovery, stop every IZDAR process. Preserve the main file and any matching WAL/SHM sidecars together in a separate protected folder, then move the entire old set away from userData. Copy a trusted app-created backup to `izdar-data.sqlite` and restart; never restore next to old WAL/SHM files. Verify integrity before discarding preserved originals. A copy that is not a complete SQLite file (empty, cut inside its 100-byte header, truncated or with damaged pages) is refused at start and left untouched; it is never opened as a new, empty workspace. A new database is built in a temporary file and moved into place complete, so an interrupted first start leaves no empty `izdar-data.sqlite`. Backups and source files remain private operator data and are never release assets.
+Desktop snapshots the database before the first write of a UTC day, before
+an update, and before upgrading a supported older schema. Automatic rotation
+reserves a slot for the current daily and pre-update copies even after a
+clock rollback. The targets are seven daily and five pre-update snapshots;
+manual copies and pre-migration snapshots are separate. Files with active
+companions are not rotated. A truncated daily snapshot can block a write:
+preserve the damaged copy separately and retry. The header and
+[page count](https://www.sqlite.org/fileformat.html#in_header_database_size)
+check is not a full restore test.
 
+**Recover from a trusted snapshot:**
+
+1. Stop every IZDAR process. Preserve `izdar-data.sqlite` and any
+   `-wal`, `-shm` and `-journal` companions together in a separate protected
+   folder. Move the entire old set away from the profile, never just the
+   main file. An orphaned companion is not treated as a fresh install.
+2. Check the [supported schema version](../apps/desktop/src/storage.cjs).
+   Copy a trusted standalone backup into the profile as `izdar-data.sqlite`.
+   Never restore next to stale companion files. Do not use a newer database
+   with an older app. An unrelated SQLite file is not a blank workspace.
+3. Start IZDAR. Confirm the expected site, files and latest corrections;
+   run the file checks and compare source digests with retained originals.
+   Keep the preserved set until the restored data has been checked.
+
+Backups include private operator data, are not encrypted by IZDAR and must
+never be bundled with a release. See the [restore tests](../apps/desktop/test/backup-restore.test.cjs)
+for synthetic examples, including a WAL-only commit and an interrupted restore.
 
 ## 1.0 stabilization and signing preflight
 
@@ -76,6 +105,14 @@ The v2 manifest binds the locked npm runtime/build SBOM (including Electron) to
 this package version. It is not an exhaustive OS/native binary SBOM. Desktop
 requires no Python; the separately downloadable gateway does. Release staging
 runs on Ubuntu with Node/npm and Python 3.11+.
+
+Use a fresh staging directory on a local filesystem with hard-link support.
+The generators prepare the SBOM/gateway and manifest/checksum pairs privately
+before linking complete files into place. They refuse to overwrite existing
+outputs and roll back their own links on a handled error. The pair is **not**
+a single atomic filesystem transaction: after a runner crash or a reported
+cleanup error, start in a fresh directory and repeat verification. Never publish
+a partial directory or mix assets from different builds.
 
 Dispatch the signed workflow on main with matching tag input and
 `preflight_only=true` to check credential availability without creating a tag,

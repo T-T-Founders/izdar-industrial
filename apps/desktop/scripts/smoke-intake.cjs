@@ -26,18 +26,65 @@ if(!process.versions.electron){
      await wait(()=>document.querySelector('#facility-picker')?.value===${JSON.stringify(site.id)});
      document.querySelector('#import-button').click();await wait(()=>document.getElementById('intake-form'));
      assert(document.querySelector('label[for="map-zone"]').textContent.length>0,'Zone label missing');
-     const zone=document.getElementById('map-zone');zone.value='300';zone.dispatchEvent(new Event('change',{bubbles:true}));
+     const next=()=>document.querySelector('#intake-form .wizard-actions .primary');
+     next().click();next().click();
+     const zone=offset=>{const el=document.getElementById('map-zone');el.value=offset;el.dispatchEvent(new Event('change',{bubbles:true}));};
+     zone('0');
+     await wait(()=>document.querySelector('#intake-form tbody')?.textContent.includes('2026-10-01T08:00:00Z'));
+     // Neither implicit submit before review nor a click before the IPC reply may commit.
+     document.getElementById('intake-form').requestSubmit();
+     zone('300');
+     next().click();
+     assert(next().disabled && next().type==='button','Advanced with the previous preview');
      await wait(()=>document.querySelector('#intake-form tbody')?.textContent.includes('2026-10-01T03:00:00Z'));
-     document.getElementById('intake-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+     next().click();
+     assert(next().type==='submit' && !next().disabled,'No confirmation after review');
+     next().click();
      await wait(async()=> (await window.izdar.imports(${JSON.stringify(site.id)})).length===1 && document.querySelector('[data-fix="2"]'));
      const imported=(await window.izdar.imports(${JSON.stringify(site.id)}))[0];
      assert((await window.izdar.verifyImport(imported.id)).status==='verified','Import replay failed');
+     const saved=await window.izdar.importDetails(imported.id);
+     assert(saved.records[0].observed_at_utc==='2026-10-01T03:00:00Z','Stored a different zone than the preview');
      for(const language of ['kk','en','ru']){
       document.querySelector('[data-lang="'+language+'"]').click();
       await wait(async()=>document.documentElement.lang===language && (await window.izdar.getPreferences()).language===language);
      }
     })()`);
-    console.log("Real intake UI: localized mapping, explicit timezone, preview, canonical commit and replay passed");clearTimeout(timer);app.exit(0);
+    // The canonical file commits without the mapping screen. Fail the *next list read*
+    // only; the retry must refresh the summary, not submit the file again.
+    fs.writeFileSync(file, "observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\n" +
+      "SYN-2,A,S1,2026-10-02T03:00:00Z,SO2,2,kg,raw\n");
+    const list = LocalStore.prototype.imports;
+    let failed = false;
+    LocalStore.prototype.imports = function (id, ...rest) {
+      const result = list.call(this, id, ...rest);
+      if (!failed && id === site.id && result.length === 2) {
+        failed = true;
+        throw Error("Synthetic list refresh unavailable");
+      }
+      return result;
+    };
+    try {
+      await win.webContents.executeJavaScript(`(async () => {
+        const wait = async fn => {
+          for (let i = 0; i < 400; i++) { if (await fn()) return; await new Promise(r => setTimeout(r, 25)); }
+          throw Error("Post-import refresh timed out");
+        };
+        document.querySelector('.nav [data-nav="overview"]').click();
+        document.getElementById("import-button").click();
+        await wait(() => document.querySelector('[data-action="retry-home"]') &&
+          document.getElementById("notice-text").textContent === window.I18N.t("msg.importedNoRefresh"));
+        document.querySelector('[data-action="retry-home"]').click();
+        await wait(() => !document.querySelector('[data-action="retry-home"]'));
+        const files = await window.izdar.imports(document.getElementById("facility-picker").value);
+        if (files.length !== 2) throw Error("Wrong file count after retry");
+        for (const item of files) {
+          if ((await window.izdar.verifyImport(item.id)).status !== "verified") throw Error("Retry changed evidence");
+        }
+      })()`);
+      if (!failed) throw Error("Post-commit fault did not run");
+    } finally { LocalStore.prototype.imports = list; }
+    console.log("Real intake UI: localized mapping, explicit timezone, preview, canonical commit, refresh recovery and replay passed");clearTimeout(timer);app.exit(0);
    }catch(error){fail(error);}
   }));
   require("../src/main.cjs");

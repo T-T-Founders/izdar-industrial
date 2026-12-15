@@ -3,13 +3,13 @@ const { Worker, isMainThread, parentPort, workerData } = require("node:worker_th
 const path = require("node:path");
 let active = 0;
 
-function runCoverage(filename, input) {
+function runCoverage(filename, input, historyKeys = null) {
   if (active >= 2) return Promise.reject(new Error("accounting.busy"));
   active++;
   return new Promise((resolve, reject) => {
     let worker;
     try {
-      worker = new Worker(__filename, { workerData: { filename, input },
+      worker = new Worker(__filename, { workerData: { filename, historyKeys, input },
         resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 16 } });
     } catch { active--; reject(new Error("accounting.calculationFailed")); return; }
     let reply = null, timedOut = false;
@@ -36,7 +36,7 @@ if (!isMainThread) {
     const { LocalStore } = require("./storage.cjs");
     db = new DiskDatabase(workerData.filename, { readOnly: true });
     db.run("PRAGMA query_only=ON; BEGIN");
-    const store = new LocalStore(db, path.dirname(workerData.filename));
+    const store = new LocalStore(db, path.dirname(workerData.filename), workerData.historyKeys);
     const result = store.accounting.coverageSnapshot(workerData.input);
     db.run("COMMIT");
     parentPort.postMessage({ ok: true, result });

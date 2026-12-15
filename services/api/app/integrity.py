@@ -79,9 +79,15 @@ def history_bound(batch: ImportBatch, found: dict[str, str]) -> bool:
     if not isinstance(options, dict) or "history_imports" not in options:
         return False
     refs = options["history_imports"]
-    return isinstance(refs, list) and all(
+    # The query returns one digest per distinct, requested, in-scope import.
+    # A missing row plus a missing digest must not pass as None == None.
+    if not isinstance(refs, list) or len(refs) != len(found):
+        return False
+    return all(
         isinstance(ref, dict)
         and isinstance(ref.get("import_id"), str)
+        and ref["import_id"] != batch.id
+        and isinstance(ref.get("sha256"), str)
         and found.get(ref["import_id"]) == ref.get("sha256")
         for ref in refs
     )

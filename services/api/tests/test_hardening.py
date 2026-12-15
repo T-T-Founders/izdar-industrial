@@ -138,6 +138,40 @@ def test_admin_lifecycle_and_tenant_scope(workspace):
     assert all(PASSWORD not in str(e["metadata"]) for e in audit)
 
 
+def test_invalid_admin_edits_leave_the_workspace_unchanged(workspace):
+    client, _, _, _ = workspace
+    admin = auth(client, "admin-a@test.invalid")
+    other = auth(client, "admin-b@test.invalid")
+    sites = "/api/v1/admin/facilities"
+    users = "/api/v1/admin/users"
+    me = client.get("/api/v1/auth/me", headers=admin).json()
+    before = client.get(users, headers=admin).json()
+    original = client.get("/api/v1/facilities", headers=admin).json()
+    result = client.put(f"{users}/{me['id']}/active", headers=admin, json={"active": False})
+    assert result.status_code == 422
+    rejected = client.post(
+        users,
+        headers=admin,
+        json={"email": "missing-domain", "role": "engineer", "password": PASSWORD},
+    )
+    assert rejected.status_code == 422
+    assert client.get(users, headers=admin).json() == before
+    for name in ("  ", "Synthetic\x00Site"):
+        result = client.post(sites, headers=admin, json={"code": "PLANTA2", "name": name})
+        assert result.status_code == 422
+    # Facility codes must be unique within the organization, not across organizations.
+    site = {"code": "PLANTA", "name": "  Synthetic site B  "}
+    assert client.post(sites, headers=admin, json=site).status_code == 409
+    created = client.post(sites, headers=other, json=site)
+    assert created.status_code == 201
+    assert created.json()["name"] == site["name"].strip()
+    assert client.get("/api/v1/facilities", headers=admin).json() == original
+    audit = client.get("/api/v1/audit", headers=admin).json()["items"]
+    assert not {"user.created", "user.active_changed", "facility.created"} & {
+        e["action"] for e in audit
+    }
+
+
 def test_logout_is_device_scoped_unless_explicit(workspace):
     client, _, _, _ = workspace
     first = auth(client, "admin-a@test.invalid")

@@ -1,11 +1,11 @@
 # IZDAR Industrial architecture
 
-## Current architecture — 1.0 engineering preview
+## Current architecture — engineering preview
 
 **Website:** https://izdar.org
 
-- **Desktop 1.0.x** (current: `apps/desktop/package.json`) is the primary Windows-first offline Electron product,
-  with an available macOS engineering build and local SQLite schema 16.
+- **[Desktop 1.1.0](../apps/desktop/package.json)** is the primary Windows-first offline Electron product,
+  with an available macOS engineering build and local SQLite schema 18.
   It includes reviewed CSV/XLSX intake, versioned Core accounting,
   internal reporting drafts, inactive financial scenarios, approval
   evidence packages, forecasts and backups/recovery.

@@ -18,7 +18,8 @@ implementation/schema does not offer a native MSIX target. AppX is a supported
 Store submission format for packaged desktop apps; renaming an installer to MSIX
 is not packaging. Build the separate `electron-builder.store.cjs` configuration
 on Windows. No builder upgrade or ARM64 target is needed. The package version follows
-`apps/desktop/package.json`: application **1.0.2**, submission package version **1.0.2.0**.
+[the Desktop manifest](../apps/desktop/package.json): for application `X.Y.Z`,
+the submission package identity is `X.Y.Z.0`.
 Minimum declared OS is Windows 10 2004 (`10.0.19041.0`); x64 only.
 
 ```powershell
@@ -27,10 +28,11 @@ npm ci
 node scripts/configure.cjs
 npm run build:store
 # On an EPHEMERAL GitHub Windows runner only (installs a temporary test certificate):
-./scripts/test-store-package.ps1 -Package store-release/IZDAR-Industrial-1.0.2-Microsoft-Store-x64.appx
+$version = (Get-Content -Raw ./package.json | ConvertFrom-Json).version
+./scripts/test-store-package.ps1 -Package "store-release/IZDAR-Industrial-$version-Microsoft-Store-x64.appx"
 ```
 
-`store-release/IZDAR-Industrial-1.0.2-Microsoft-Store-x64.appx` is the **unsigned
+`store-release/IZDAR-Industrial-X.Y.Z-Microsoft-Store-x64.appx` is the **unsigned
 submission candidate**. The Store signs accepted submissions. QA copies are
 signed with an isolated non-exportable development key matching the Publisher;
 they stay under RUNNER_TEMP and are never submission artifacts. Keys/certificate
@@ -62,7 +64,7 @@ See [Microsoft's packaged desktop filesystem behavior](https://learn.microsoft.c
 
 SQLite uses its existing native WAL/SHM handling and schema/migration guards.
 Store updates keep package identity and per-user data; the CI drill applies a
-**test-only** package revision `1.0.2.1` with identical payload, then checks all
+**test-only** package revision `X.Y.Z.1` with identical payload, then checks all
 source/audit/calculation rows against their pre-update SHA-256. It is not a new
 application release or proof of a real Store-delivered update. A newer-than-supported
 SQLite schema is refused without rewriting it. Existing archived algorithms,

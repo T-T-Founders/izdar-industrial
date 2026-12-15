@@ -126,7 +126,13 @@ def test_exhausted_pool_answers_503_with_retry_after(clean_pool_env, tmp_path):
     try:
         with engine.connect() as held, TestClient(app) as client:
             held.execute(text("SELECT 1"))
-            assert_busy(client.post("/api/v1/auth/login", json=LOGIN))
+            response = client.post(
+                "/api/v1/auth/login", json=LOGIN, headers={"Origin": "http://127.0.0.1:3000"}
+            )
+            assert_busy(response)
+            # A raw HTTP header is not enough: the browser must be allowed to read it.
+            exposed = response.headers.get("Access-Control-Expose-Headers", "").split(",")
+            assert "retry-after" in {name.strip().lower() for name in exposed}
         # Once the connection is back, the same request reaches the database again.
         with TestClient(app) as client:
             assert client.post("/api/v1/auth/login", json=LOGIN).status_code == 401

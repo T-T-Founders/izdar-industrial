@@ -8,32 +8,30 @@ import { ReportView } from "@/components/ReportView";
 import { Shell } from "@/components/Shell";
 import { EmptyState, ErrorBanner, Toast } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
-import { describeError } from "@/lib/errors";
+import { describeError, uploadLimit } from "@/lib/errors";
 import { bytes, number } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { precheckProblem, type PrecheckProblem } from "@/lib/precheck";
+import { createFilePicker, oversizedFileSize, type TooBig, type UploadChoice } from "@/lib/precheck";
 import { MAX_ROWS } from "@/lib/validate-csv";
 import { useSession } from "@/lib/session";
 import type { ImportReport } from "@/lib/types";
 
 type Stage = "pick" | "sending" | "done";
-/** «Too big to load at once» (SCREENS.md 17.6): shown instead of a red error; the limits themselves stay in the validators. */
-type TooBig = { kind: "rows" | "size"; name: string; rows?: number; bytes?: number };
-// Header and title rows the converter may skip before data (intake HEADER_SCAN); only clearly larger files are stopped early.
-const HEADER_ROOM = 16;
-const limitOf = (error: unknown): TooBig["kind"] | null => {
-  const text = String((error as { message?: string } | null)?.message ?? error ?? "");
-  return /5[\s,.]?000/.test(text) && /строк|row/i.test(text) ? "rows" : /2 ?(МиБ|MiB)/.test(text) ? "size" : null;
-};
 
 export default function NewImportPage() {
+  // A pending file belongs to the site it was picked for. A site switch
+  // starts a fresh wizard; old progress and callbacks stay on the old one.
+  const { facility } = useSession();
+  return <UploadWizard key={facility?.id} />;
+}
+
+function UploadWizard() {
   const { facility, facilities, facilitiesState, withToken, user } = useSession();
   const { t, lang } = useI18n();
-  const [stage, setStage] = useState<Stage>("pick");
-  const [file, setFile] = useState<File | null>(null);
-  const [fileProblem, setFileProblem] = useState<PrecheckProblem | null>(null);
+  const [stage, renderStage] = useState<Stage>("pick");
+  const [review] = useState(createFilePicker);
+  const [{ file, problem: fileProblem, tooBig }, setChoice] = useState<UploadChoice>({ file: null });
   const [dragging, setDragging] = useState(false);
-  const [tooBig, setTooBig] = useState<TooBig | null>(null);
   const [progress, setProgress] = useState(0);
   const [uploadError, setUploadError] = useState<unknown>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
@@ -41,20 +39,15 @@ export default function NewImportPage() {
   const picker = useRef<HTMLInputElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Stage>("pick");
-  useEffect(() => { stageRef.current = stage; }, [stage]);
+  function setStage(next: Stage) { stageRef.current = next; renderStage(next); }
 
-  const pick = useCallback(async (f: File | undefined) => {
-    if (!f) return;
-    setTooBig(null);
-    const problem = precheckProblem(f);
-    if (problem?.key === "precheck.size") { setFileProblem(null); setFile(null); setTooBig({ kind: "size", name: f.name, bytes: f.size }); return; }
-    if (!problem && /\.csv$/i.test(f.name)) {
-      const lines = (await f.text()).split(/\r\n|\n|\r/).filter(line => line.trim()).length;
-      if (lines > MAX_ROWS + HEADER_ROOM) { setFileProblem(null); setFile(null); setTooBig({ kind: "rows", name: f.name, rows: lines - 1 }); return; }
-    }
-    setFileProblem(problem);
-    setFile(problem ? null : f);
-  }, []);
+  useEffect(() => () => review.cancel(), [review]);
+  const clearChoice = () => { review.cancel(); setChoice({ file: null }); };
+  const pick = useCallback((candidate?: File) => {
+    if (!candidate || stageRef.current !== "pick") return;
+    setUploadError(null);
+    return review.pick(candidate, setChoice);
+  }, [review]);
 
   // Full-window drop zone: only while a file is dragged over the window; hidden on drop, on leaving the window and on Esc.
   useEffect(() => {
@@ -77,14 +70,14 @@ export default function NewImportPage() {
   useEffect(() => { if (bar.current) bar.current.style.transform = `scaleX(${Math.min(1, Math.max(0, progress))})`; }, [progress, stage]);
 
   async function upload() {
-    if (!file || !facility) return;
+    if (!file || !facility || stageRef.current !== "pick") return;
     setStage("sending"); setProgress(0); setUploadError(null);
     try {
       const result = await withToken(tk => dataSource.createImport(tk, facility.id, file, setProgress));
       setReport(result); setStage("done");
     } catch (e) {
-      const kind = limitOf(e);
-      if (kind) setTooBig({ kind, name: file.name }); else setUploadError(e);
+      const kind = uploadLimit(e);
+      if (kind) setChoice({ file: null, tooBig: { kind, name: file.name } }); else setUploadError(e);
       setStage("pick");
     } finally { if (picker.current) picker.current.value = ""; }
   }
@@ -105,9 +98,9 @@ export default function NewImportPage() {
     } catch { setSampleError(true); }
   }
 
-  function reset() { setStage("pick"); setFile(null); setFileProblem(null); setReport(null); setUploadError(null); setProgress(0); setTooBig(null); }
+  function reset() { setStage("pick"); clearChoice(); setReport(null); setUploadError(null); setProgress(0); }
   const tooBigText = (c: TooBig) => c.kind === "size"
-    ? (c.bytes ? t("upload.tooBig.size", { size: (c.bytes / 1048576).toFixed(1).replace(".", lang === "en" ? "." : ",") }) : t("upload.tooBig.size", { size: "> 2" }))
+    ? t("upload.tooBig.size", { size: oversizedFileSize(c.bytes, lang) })
     : t("upload.tooBig.rows", { n: c.rows ? number(c.rows) : "> " + MAX_ROWS });
 
   if (user?.role === "auditor") {
@@ -122,8 +115,8 @@ export default function NewImportPage() {
       {stage === "pick" && facility && (
         <section className="panel">
           {uploadError !== null && <ErrorBanner message={describeError(uploadError, "import", t)} onClose={() => setUploadError(null)} />}
-          {fileProblem && fileProblem.key !== "precheck.type" && <ErrorBanner message={t(fileProblem.key, fileProblem.vars)} onClose={() => setFileProblem(null)} />}
-          {fileProblem?.key === "precheck.type" && <Toast tone="warn" message={t("upload.wrongType")} onClose={() => setFileProblem(null)} />}
+          {fileProblem && fileProblem.key !== "precheck.type" && <ErrorBanner message={t(fileProblem.key, fileProblem.vars)} onClose={clearChoice} />}
+          {fileProblem?.key === "precheck.type" && <Toast tone="warn" message={t("upload.wrongType")} onClose={clearChoice} />}
           {tooBig && (
             <div className="upload-card" role="alert">
               <span className="upload-icon"><Icon name="triangle-alert" size={24} /></span>
@@ -134,7 +127,7 @@ export default function NewImportPage() {
                 <ol><li>{t("upload.split.rows")}</li><li>{t("upload.split.copy")}</li><li>{t("upload.split.save")}</li></ol></details>
               <div className="actions">
                 <button type="button" className="btn primary" onClick={() => picker.current?.click()}>{t("upload.chooseOther")}</button>
-                <button type="button" className="btn" onClick={() => setTooBig(null)}>{t("common.cancel")}</button>
+                <button type="button" className="btn" onClick={clearChoice}>{t("common.cancel")}</button>
               </div>
             </div>
           )}
@@ -143,13 +136,17 @@ export default function NewImportPage() {
             <strong>{t("upload.drop")}</strong>
             <span className="note">{t("upload.limitShort")}</span>
             <span className="btn small">{t("upload.choose")}</span>
-            <input ref={picker} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden-input" onChange={e => void pick(e.target.files?.[0])} />
+            <input ref={picker} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden-input" onChange={e => {
+              const candidate = e.currentTarget.files?.[0];
+              e.currentTarget.value = ""; // selecting the same file again must run a fresh check
+              void pick(candidate);
+            }} />
           </div>
           {file && (
             <div className="file-card">
               <div className="file-icon" aria-hidden="true">{file.name.toLowerCase().endsWith(".xlsx") ? "XLSX" : "CSV"}</div>
               <div><b title={file.name}>{file.name}</b><small>{facility.code} · {bytes(file.size)}</small></div>
-              <button className="link-button" onClick={() => setFile(null)}>{t("upload.remove")}</button>
+              <button className="link-button" onClick={clearChoice}>{t("upload.remove")}</button>
             </div>
           )}
           <div className="wizard-actions"><span /><button className="btn primary" disabled={!file} onClick={() => void upload()}>{t("upload.submit")}</button></div>
@@ -167,6 +164,7 @@ export default function NewImportPage() {
       {stage === "done" && report && (
         <>
           <div className="banner info" role="status"><span className="success-mark"><Icon name="check" size={24} /></span><span>{t("upload.saved")}</span><Link href={`/imports/${report.id}`} className="btn small">{t("upload.openReport")}</Link><button className="btn small" onClick={reset}>{t("upload.another")}</button></div>
+          {report.clock_adjusted === true && <div className="banner info" role="status">{t("upload.clockAdjusted")}</div>}
           <ReportView report={report} facilityCode={facilities.find(f => f.id === report.facility_id)?.code} />
         </>
       )}

@@ -4,11 +4,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CalendarChart, ChartTip, EquipmentChart, LimitsChart, ScaleFill, usePlural } from "@/components/charts/HomeCharts";
-import { dayList, homeCoverage, homeModel, pluralForm, shortDate, tonnes, type HomeModel } from "@/components/charts/home-model";
+import { dayList, homeModel, pluralForm, shortDate, tonnes, type HomeModel } from "@/components/charts/home-model";
 import { Icon, type IconName } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
 import { EmptyState, ErrorBanner, StatsSkeleton, StatusPill, TrustBanner } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
+import { homeListedReports } from "@/lib/import-checks";
 import { number } from "@/lib/format";
 import { useI18n, type Lang } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
@@ -29,6 +30,19 @@ function StepCard({ m, canImport }: { m: HomeModel; canImport: boolean }) {
       {button}
     </section>
   );
+  const blocked = m.files.find(f => f.blocked);
+  if (blocked) {
+    return card("danger", "triangle-alert", t("home.blocked.title"), blocked.name, null,
+      main(fileHref(blocked.id), "file-spreadsheet", t("common.open")));
+  }
+  if (m.scene === "unaccepted") {
+    return card("warn", "triangle-alert", t("home.unaccepted.title"), t("home.unaccepted.detail"), null,
+      main("/imports", "folder-open", t("home.files.all")));
+  }
+  if (m.scene === "partial") {
+    return card("warn", "triangle-alert", t("home.partial.title"), t("home.partial.detail"), null,
+      main("/imports", "folder-open", t("home.files.all")));
+  }
   if (m.scene === "over" && m.over) {
     const o = m.over;
     return card("danger", "triangle-alert", t("home.over.title"), o.substance,
@@ -71,7 +85,7 @@ function DeadlineCard({ m }: { m: HomeModel }) {
 
 function Steps({ m }: { m: HomeModel }) {
   const { t } = useI18n();
-  const current = m.scene === "empty" || m.scene === "gaps" ? 0 : m.scene === "issues" ? 1 : 2;
+  const current = m.scene === "empty" || m.scene === "gaps" ? 0 : m.scene === "issues" || m.scene === "blocked" || m.scene === "partial" || m.scene === "unaccepted" ? 1 : 2;
   const names = ["home.step.upload", "home.step.check", "home.step.calculate", "home.step.report"] as const;
   return (
     <nav className="home-steps" aria-label={t("home.steps.label")}>
@@ -106,12 +120,15 @@ function Files({ m, chosen, onClear }: { m: HomeModel; chosen: string | null; on
       </div>
       <div className="card file-list">
         {files.map(f => (
-          <Link key={f.name + f.date} href={fileHref(f.id)} className="file-row">
+          <Link key={f.id ?? f.name + f.date} href={fileHref(f.id)} className="file-row">
             <Icon name="file-spreadsheet" />
             <span className="file-name" title={f.name}>{f.name}</span>
             <span className="file-date">{shortDate(f.date)}</span>
             <span className="file-rows">{plural("home.rows", f.rows)}</span>
-            {f.bad ? <StatusPill tone="warn" icon="triangle-alert">{t("status.fixCount", { n: number(f.bad) })}</StatusPill> : <StatusPill tone="ok" icon="circle-check">{t("status.ok")}</StatusPill>}
+            {f.blocked ? <StatusPill tone="warn" icon="triangle-alert">{t("status.check")}</StatusPill>
+              : f.bad ? <StatusPill tone="warn" icon="triangle-alert">{t("status.fixCount", { n: number(f.bad) })}</StatusPill>
+              : f.warnings ? <StatusPill tone="neutral" icon="info">{t("status.check")}</StatusPill>
+              : <StatusPill tone="ok" icon="circle-check">{t("status.ok")}</StatusPill>}
             <Icon name="chevron-right" size={16} />
           </Link>
         ))}
@@ -137,14 +154,15 @@ export default function WorkspacePage() {
     return withToken(tk => dataSource.listImports(tk, HOME_FILES, 0, facilityId));
   }, [facilityId]);
   // The stored reports of the newest files: rows per day and per equipment for the calendar and «Где проблемы?».
-  const ids = list.status === "ready" && list.data ? list.data.items.map(item => item.id).join(",") : "";
-  const latest = useRequest(async () => (ids ? withToken(tk => Promise.all(ids.split(",").map(id => dataSource.getImport(tk, id)))) : null), [ids]);
-  const reports = latest.status === "ready" ? latest.data : null;
+  const items = list.status === "ready" ? list.data?.items : null;
+  const latest = useRequest(async () => (items?.length
+    ? withToken(tk => homeListedReports(items, id => dataSource.getImport(tk, id))) : null), [items]);
+  const reports = latest.status === "ready" ? latest.data?.reports : null;
+  const skipped = latest.status === "ready" ? latest.data?.skipped ?? 0 : 0;
 
-  const ready = list.status === "ready" && latest.status !== "loading";
-  const coverage = reports && list.status === "ready" && list.data ? homeCoverage(reports, list.data.total) : null;
+  const ready = list.status === "ready" && latest.status === "ready";
   const m: HomeModel | null = demo ? demo(lang) : facilityId && ready && list.data
-    ? homeModel(list.data.items, reports?.find(r => (r.summary.invalid_rows ?? r.summary.errors) > 0) || null, (row, code, message) => t("home.issues.line", { row: number(row), text: issueText(code, message) }), { coverage, lang }) : null;
+    ? homeModel(reports ?? [], list.data.total, (row, code, message) => t("home.issues.line", { row: number(row), text: issueText(code, message) }), { lang, incomplete: skipped > 0 }) : null;
   useEffect(() => { if (chosen && !m?.equipment?.some(e => e.id === chosen)) setChosen(null); }, [chosen, m]);
   const choose = (id: string | null) => {
     setChosen(id);
@@ -167,8 +185,10 @@ export default function WorkspacePage() {
       {facilitiesState === "ready" && facilities.length === 0 && !demo && <EmptyState icon="factory" title={t("nav.noFacilities")} text={t("workspace.askAdmin")} />}
       {facilitiesState === "error" && <ErrorBanner message={t("workspace.facilitiesFailed")} />}
       {list.status === "error" && !demo && <ErrorBanner message={list.message} onRetry={list.reload} />}
-      {latest.status === "error" && !demo && <ErrorBanner message={latest.message} onRetry={latest.reload} />}
-      {facilityId && !m && list.status === "loading" && <StatsSkeleton />}
+      {/* Re-read both halves: the cached listing itself may be stale. */}
+      {skipped > 0 && !demo && <ErrorBanner message={t("home.filesUnavailable")} onRetry={list.reload} />}
+      {latest.status === "error" && !demo && <ErrorBanner message={latest.message} onRetry={list.reload} />}
+      {facilityId && !m && (list.status === "loading" || (list.status === "ready" && latest.status === "loading")) && <StatsSkeleton />}
       {m && (
         <>
           <div className={"now-row" + (m.deadline ? "" : " single")}><StepCard m={m} canImport={canImport} /><DeadlineCard m={m} /></div>

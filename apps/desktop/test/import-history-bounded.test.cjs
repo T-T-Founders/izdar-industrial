@@ -4,7 +4,7 @@
 // here as the reference. Seeded generator with many equal times, unreadable times and long histories.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { computeHistory, median } = require("../src/import-history.cjs");
+const { computeHistory, historyAccumulator, median } = require("../src/import-history.cjs");
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -51,7 +51,33 @@ test("bounded history selection equals sorting the whole history (seeded)", () =
     const records = Array.from({ length: 1 + Math.floor(next() * 20) }, () => ({ source_id: sources[Math.floor(next() * 3)], indicator: indicators[Math.floor(next() * 2)], observed_at_utc: time() }));
     const actual = computeHistory(priors, records, historyMax), expected = reference(priors, records, historyMax);
     assert.equal(JSON.stringify(actual), JSON.stringify(expected), "round " + round + " historyMax " + historyMax);
+    // Cached and cold replays may arrive in any order. Object property order
+    // is part of the serialized history, not just the set of keys.
+    const streaming = historyAccumulator(records, historyMax);
+    for (let p = priors.length - 1; p >= 0; --p) streaming.add(p, priors[p].filename, priors[p].rows);
+    assert.equal(JSON.stringify(streaming.finish()), JSON.stringify(expected), "reverse replay round " + round);
     compared++;
   }
   assert.equal(compared, 60);
+});
+
+test("duplicate evidence survives pruning even if its row is outside the recent baseline", () => {
+  const time = day => "2026-09-0" + day + "T00:00:00Z";
+  const row = (day, value) => ["Source", "CO2", time(day), value];
+  const priors = [
+    { filename: "first.csv", rows: [row(1, 5), row(1, 6), row(2, 20), row(3, 30)] },
+    { filename: "latest.csv", rows: [row(1, 50), row(3, 35), row(4, 40)] },
+  ];
+  const record = day => ({ source_id: "Source", indicator: "CO2", observed_at_utc: time(day) });
+  // The first pass has no overlapping dates. Reusing a summary must not
+  // forget older matches when a later check asks about those dates.
+  const disjoint = computeHistory(priors, [record(6)], 2);
+  assert.deepEqual(disjoint.measurements, {});
+  const stream = historyAccumulator([record(1)], 2);
+  stream.add(1, priors[1].filename, priors[1].rows);
+  stream.add(0, priors[0].filename, priors[0].rows);
+  const result = stream.finish();
+  assert.deepEqual(result.measurements["Source|CO2|" + time(1)], { value_kg: 5, filename: "first.csv" });
+  assert.deepEqual(result.baselines["Source|CO2"], { n: 2, median: 35, mad: 5 });
+  assert.equal(JSON.stringify(result), JSON.stringify(reference(priors, [record(1)], 2)));
 });

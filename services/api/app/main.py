@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field, ConfigDict, ValidationError, field_valida
 from sqlalchemy import Select, delete, func, select, true
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
-from sqlalchemy.orm import Session, load_only
+from sqlalchemy.orm import Session
 
 from .administration import router as administration_router
 from .database import RETRY_AFTER_SECONDS, get_db, is_contention, validate_pool_config
@@ -64,7 +64,7 @@ from .audit_chain import verify_chain as verify_audit_chain
 from .audit_chain import verify_import_binding
 from .immutability import delete_findings
 from .import_binding import snapshot_digest
-from .integrity import build_evidence_manifest, verified_integrity
+from .integrity import build_evidence_manifest, history_bound, verified_integrity
 from .remediation import RULESET, GENESIS, new_event, revalidate
 from .screening import (
     HistoryIntegrityError,
@@ -83,12 +83,12 @@ from .ingestion import (
     CONVERSION_TELEMETRY,
 )
 from .openxml_v3 import lossless
-from .value_literals import correction_problem, upload_problem
+from .value_literals import correction_problem, range_mismatch, upload_problem
 from .input_profile import canonical_refusal, correction_value_problem, upload_refusal
 from .demo_validation import demo_report
 from .xlsx_import import convert_xlsx, xlsx_report
 from .pek_export import export_pek
-from .history import compare_imports, facility_history
+from .history import compare_imports, facility_history, history_time, import_page
 from .models import (
     AuditChainHead,
     AuditEvent,
@@ -198,9 +198,18 @@ app.add_middleware(
     allow_origins=origins,
     allow_methods=["GET", "POST", "PUT"],
     allow_headers=["Content-Type", "Authorization"],
+    # The browser needs the wait time and the conditional PEK receipt.
+    expose_headers=[
+        "Retry-After",
+        "X-IZDAR-Import-Id",
+        "X-IZDAR-Remediation-Head",
+        "X-IZDAR-Artifact-SHA256",
+    ],
 )
 
 
+# PostgreSQL OFFSET and SQLite integer parameters are signed 64-bit integers.
+MAX_PAGE_OFFSET = 2**63 - 1
 TENANT_SLUG = re.compile(r"[a-z0-9-]{3,64}")
 
 
@@ -339,6 +348,8 @@ def batch_overview(batch: ImportBatch) -> dict:
         "id": batch.id,
         "tenant_id": batch.tenant_id,
         "facility_id": batch.facility_id,
+        # This overview also feeds the byte-pinned internal replay detail.
+        # Normalize the database timestamp only at the HTTP boundary.
         "created_at": batch.created_at.isoformat(),
         "dataset": {
             "filename": batch.filename,
@@ -420,6 +431,8 @@ def with_confirmable(batch: ImportBatch, detail: dict, integrity: dict) -> dict:
             codes, screening = [], None
     return {
         **detail,
+        "created_at": history_time(batch.created_at),
+        "supports_remediation_precondition": True,
         "confirmable_codes": codes,
         "reporting_utc_offset_minutes": (screening or {}).get("reporting_utc_offset_minutes"),
         "integrity": {
@@ -1091,7 +1104,7 @@ def create_import(
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     if upload_error is not None:
         raise HTTPException(status_code=422, detail=str(upload_error)) from upload_error
-    created_at = import_moment()
+    created_at, clock_adjusted = import_reference(db, facility)
     validate, screening = import_validator(db, facility)
     try:
         reference = reference_time(created_at)
@@ -1148,6 +1161,7 @@ def create_import(
         conversion_version,
         created_at=created_at,
         screening=screening.get("snapshot"),
+        clock_adjusted=clock_adjusted,
     )
 
 
@@ -1185,6 +1199,25 @@ def import_moment() -> datetime:
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
+def import_reference(db: Session, facility: Facility) -> tuple[datetime, bool]:
+    """Choose a replayable validation instant under the existing facility write lock."""
+    wall_time = import_moment()
+    latest = db.scalar(
+        select(func.max(ImportBatch.created_at)).where(
+            ImportBatch.tenant_id == facility.tenant_id, ImportBatch.facility_id == facility.id
+        )
+    )
+    if latest is None:
+        return wall_time, False
+    latest = latest.replace(tzinfo=timezone.utc) if latest.tzinfo is None else latest
+    # Round up only an older-format sub-millisecond predecessor. New imports
+    # use millisecond precision for identical validation and replay.
+    remainder = latest.microsecond % 1000
+    if remainder:
+        latest += timedelta(microseconds=1000 - remainder)
+    return (latest, True) if latest > wall_time else (wall_time, False)
+
+
 def persist_import(
     db: Session,
     user: User,
@@ -1200,6 +1233,7 @@ def persist_import(
     *,
     created_at: datetime,
     screening: dict | None = None,
+    clock_adjusted: bool = False,
 ) -> dict:
     # PostgreSQL varchar bounds also apply to recoverable invalid observations.
     # Reject an unpersistable payload explicitly instead of returning a DB 500.
@@ -1250,6 +1284,12 @@ def persist_import(
         screening_options=screening,
         created_at=created_at,
     )
+    # Clock rollback is handled before validation. A genuine identity or
+    # digest mismatch is still an integrity failure, not a clock warning.
+    if not history_bound(batch, history_found(db, batch)):
+        raise HTTPException(
+            status_code=409, detail="Import history does not match the new snapshot."
+        )
     try:
         db.add(batch)
         db.flush()
@@ -1309,7 +1349,10 @@ def persist_import(
         raise HTTPException(
             status_code=409, detail="Import already exists or violates storage constraints"
         ) from exc
-    return import_report(db, batch)
+    saved = import_report(db, batch)
+    if clock_adjusted:
+        saved["clock_adjusted"] = True
+    return saved
 
 
 class TelemetryInput(BaseModel):
@@ -1339,6 +1382,11 @@ async def bounded_telemetry(request: Request) -> TelemetryInput:
             # A JSON number such as 1e-400 would silently become 0.0 in the stored package.
             if lossless(literal) != literal:
                 raise ValueError("A JSON number cannot be represented as a number: " + literal[:40])
+            # Only observation values may be JSON numbers. After float conversion
+            # neither the canonical digest nor CSV validation can distinguish a
+            # just-outside value from the limit itself, even on an idempotent retry.
+            if range_mismatch(literal) is not None:
+                raise ValueError("A JSON number is too close to a range bound: " + literal[:40])
             return float(literal)
 
         def unique_object(pairs):
@@ -1398,18 +1446,10 @@ def create_telemetry_import(
         raw = canonical_json(package)
         if len(raw) > MAX_BYTES:
             raise ValueError("Canonical JSON exceeds 2 MiB")
-        canonical = telemetry_csv(package, facility.code)
-        if problem := canonical_refusal(canonical, CONTRACT) or upload_problem(canonical):
-            raise ValueError(problem)
-        created_at = import_moment()
-        validate, screening = import_validator(db, facility)
-        report = validate(
-            canonical, "canonical.csv", facility.limit_profile_json, reference_time(created_at)
-        )
-    except HistoryIntegrityError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except (ValueError, CSVValidationError) as exc:
+    except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # A retry reads an existing import under its frozen ruleset and verified history.
+    # Only a new submission should be screened against today's facility state.
     digest = hashlib.sha256(raw).hexdigest()
     if request.external_batch_id is not None:
         existing = db.scalar(
@@ -1434,6 +1474,19 @@ def create_telemetry_import(
                 raise HTTPException(status_code=409, detail="Stored telemetry integrity mismatch")
             response.status_code = 200
             return with_confirmable(existing, detail, checked)
+    try:
+        canonical = telemetry_csv(package, facility.code)
+        if problem := canonical_refusal(canonical, CONTRACT) or upload_problem(canonical):
+            raise ValueError(problem)
+        created_at, clock_adjusted = import_reference(db, facility)
+        validate, screening = import_validator(db, facility)
+        report = validate(
+            canonical, "canonical.csv", facility.limit_profile_json, reference_time(created_at)
+        )
+    except HistoryIntegrityError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except (ValueError, CSVValidationError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     duplicate = db.scalar(
         select(ImportBatch.id).where(
             ImportBatch.tenant_id == user.tenant_id,
@@ -1458,6 +1511,7 @@ def create_telemetry_import(
         request.external_batch_id,
         created_at=created_at,
         screening=screening.get("snapshot"),
+        clock_adjusted=clock_adjusted,
     )
 
 
@@ -1467,6 +1521,7 @@ class RemediationInput(BaseModel):
     action: str = Field(default="replace", pattern="^(replace|confirm)$")
     new_value: str | None = Field(default=None, max_length=128)
     reason: str = Field(min_length=1, max_length=1000)
+    expected_remediation_head: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
 
 
 @app.post("/api/v1/imports/{import_id}/remediations", tags=["imports"])
@@ -1518,6 +1573,16 @@ def remediate_import_row(
     if import_integrity(db, batch, stored)["status"] != "verified":
         raise HTTPException(
             status_code=409, detail="Import integrity mismatch; remediation blocked"
+        )
+    # A reviewer may have opened the report before another decision was made.
+    # Compare under the existing facility + batch locks, after integrity checks;
+    # a stale edit must add neither a remediation nor its audit event.
+    if (
+        request.expected_remediation_head is not None
+        and request.expected_remediation_head != stored["remediation_head"]
+    ):
+        raise HTTPException(
+            status_code=409, detail="Correction history changed; reload the import before saving"
         )
     current = next((r for r in stored["records"] if r["row"] == request.row_number), None)
     if current is None:
@@ -1668,12 +1733,11 @@ def remediate_import_row(
 @app.get("/api/v1/imports", tags=["imports"])
 def list_imports(
     limit: int = Query(default=20, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=MAX_PAGE_OFFSET),
     facility_id: str | None = Query(default=None, min_length=1, max_length=36),
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    filters = [ImportBatch.tenant_id == user.tenant_id]
     if facility_id is not None:
         allowed = db.scalar(
             select(Facility.id).where(
@@ -1683,37 +1747,12 @@ def list_imports(
         )
         if allowed is None:
             raise HTTPException(status_code=404, detail="Facility not found")
-        filters.append(ImportBatch.facility_id == allowed)
-    base = (
-        select(ImportBatch)
-        .options(
-            load_only(
-                ImportBatch.id,
-                ImportBatch.tenant_id,
-                ImportBatch.facility_id,
-                ImportBatch.filename,
-                ImportBatch.sha256,
-                ImportBatch.summary,
-                ImportBatch.created_at,
-                ImportBatch.canonical_sha256,
-                ImportBatch.source_format,
-                ImportBatch.conversion_version,
-                ImportBatch.source_system,
-                ImportBatch.external_batch_id,
-                raiseload=True,
-            )
-        )
-        .where(*filters)
-    )
-    total = db.scalar(select(func.count(ImportBatch.id)).where(*filters))
-    items = db.scalars(
-        base.order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc())
-        .limit(limit)
-        .offset(offset)
-    ).all()
+    total, items = import_page(db, user.tenant_id, facility_id, limit, offset)
     return {
-        "items": [batch_overview(item) for item in items],
-        "total": total or 0,
+        "items": [
+            {**batch_overview(item), "created_at": history_time(item.created_at)} for item in items
+        ],
+        "total": total,
         "limit": limit,
         "offset": offset,
     }
@@ -1739,7 +1778,7 @@ def get_import(
 @app.get("/api/v1/audit", tags=["audit"])
 def list_audit(
     limit: int = Query(default=30, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=MAX_PAGE_OFFSET),
     user: User = Depends(permitted_roles("admin", "auditor")),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -1767,7 +1806,7 @@ def list_audit(
                 "subject_type": event.subject_type,
                 "subject_id": event.subject_id,
                 "metadata": event.metadata_json,
-                "happened_at": event.happened_at.isoformat(),
+                "happened_at": history_time(event.happened_at),
                 "sequence": event.sequence,
                 "previous_hash": event.previous_hash,
                 "event_hash": event.event_hash,
@@ -1779,7 +1818,22 @@ def list_audit(
     }
 
 
-@app.get("/api/v1/audit/integrity", tags=["audit"])
+def _audit_snapshot(db: Session = Depends(get_db)) -> None:
+    """Start one read-only view before auth and the paged audit queries share this session."""
+    if db.get_bind().dialect.name == "postgresql":
+        # Applies to this transaction only. Do not lock the tenant's chain
+        # head: a long verification must not block appends by other sessions.
+        db.connection().exec_driver_sql(
+            "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+        )
+    elif db.get_bind().dialect.name == "sqlite":
+        # Test-only SQLite: its legacy transaction mode does not BEGIN on SELECT.
+        connection = db.connection()
+        if not getattr(connection.connection.driver_connection, "in_transaction", False):
+            connection.exec_driver_sql("BEGIN")
+
+
+@app.get("/api/v1/audit/integrity", tags=["audit"], dependencies=[Depends(_audit_snapshot)])
 def get_audit_integrity(
     user: User = Depends(permitted_roles("admin", "auditor")),
     db: Session = Depends(get_db),
@@ -1815,16 +1869,32 @@ def _owned_import(db: Session, user: User, import_id: str) -> ImportBatch:
     return batch
 
 
+def _require_reviewed_snapshot(batch: ImportBatch, expected: str | None) -> None:
+    """Compare under the tenant-scoped read/write lock, before producing output or auditing."""
+    if expected is not None and expected != (batch.remediation_head or GENESIS):
+        raise HTTPException(
+            status_code=409,
+            detail="The reviewed snapshot changed; reload the import before verification or export",
+        )
+
+
 @app.get("/api/v1/imports/{import_id}/integrity", tags=["imports"])
 def get_import_integrity(
     import_id: str,
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
+    expected_remediation_head: str | None = Query(default=None, pattern="^[a-f0-9]{64}$"),
 ) -> dict:
     """Recalculate persisted import consistency; strictly tenant-scoped."""
     batch = _owned_import(db, user, import_id)
+    _require_reviewed_snapshot(batch, expected_remediation_head)
     detail = batch_detail(db, batch)
-    return import_integrity(db, batch, detail)
+    result = import_integrity(db, batch, detail)
+    if expected_remediation_head is None:
+        return result
+    # An import ID survives every correction. Identify the checked revision
+    # without changing the unconditional response or the evidence digest.
+    return {**result, "remediation_head": detail["remediation_head"]}
 
 
 @app.get("/api/v1/imports/{import_id}/evidence", tags=["imports"])
@@ -1832,9 +1902,11 @@ def export_import_evidence(
     import_id: str,
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
+    expected_remediation_head: str | None = Query(default=None, pattern="^[a-f0-9]{64}$"),
 ) -> dict:
     """Unsigned deterministic evidence manifest; never returns original CSV bytes."""
     batch = _owned_import(db, user, import_id)
+    _require_reviewed_snapshot(batch, expected_remediation_head)
     detail = batch_detail(db, batch)
     checked = import_integrity(db, batch, detail)
     if checked["status"] != "verified":
@@ -1870,6 +1942,7 @@ def export_import_pek(
     format: str = Query(default="xlsx", pattern="^(xlsx|csv)$"),
     user: User = Depends(auth_user),
     db: Session = Depends(get_db),
+    expected_remediation_head: str | None = Query(default=None, pattern="^[a-f0-9]{64}$"),
 ) -> Response:
     batch = db.scalar(
         select(ImportBatch)
@@ -1881,10 +1954,13 @@ def export_import_pek(
     )
     if batch is None:
         raise HTTPException(status_code=404, detail="Import not found")
+    _require_reviewed_snapshot(batch, expected_remediation_head)
     detail = batch_detail(db, batch)
     if import_integrity(db, batch, detail)["status"] != "verified":
         raise HTTPException(status_code=409, detail="Import integrity mismatch; PEK export blocked")
     artifact = export_pek(detail, batch.validation_ruleset, batch.limit_profile_json, format)
+    artifact_id = batch.id
+    artifact_sha256 = hashlib.sha256(artifact).hexdigest()
     user = locked_auth_user(db, user)  # same as evidence: re-authorize before the audited write
     store_audit(
         db,
@@ -1894,7 +1970,7 @@ def export_import_pek(
         batch.id,
         {
             "format": format,
-            "sha256": hashlib.sha256(artifact).hexdigest(),
+            "sha256": artifact_sha256,
             "source_sha256": batch.sha256,
             "remediation_head": detail["remediation_head"],
             "signed": False,
@@ -1906,15 +1982,22 @@ def export_import_pek(
         if format == "xlsx"
         else "text/csv; charset=utf-8"
     )
-    return Response(
-        artifact,
-        media_type=media,
-        headers={
-            "Content-Disposition": f'attachment; filename="izdar-pek-{batch.id}.{format}"',
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-        },
-    )
+    headers = {
+        "Content-Disposition": f'attachment; filename="izdar-pek-{artifact_id}.{format}"',
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+    }
+    if expected_remediation_head is not None:
+        # The same digest is already in the audit trail. This is a transport
+        # check for the exact bytes, not a signature or a second export.
+        headers.update(
+            {
+                "X-IZDAR-Import-Id": artifact_id,
+                "X-IZDAR-Remediation-Head": detail["remediation_head"],
+                "X-IZDAR-Artifact-SHA256": artifact_sha256,
+            }
+        )
+    return Response(artifact, media_type=media, headers=headers)
 
 
 def _verdict(db: Session, tenant_id: str, import_id: str) -> dict:

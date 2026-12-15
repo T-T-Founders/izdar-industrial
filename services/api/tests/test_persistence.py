@@ -430,6 +430,10 @@ def test_import_history_server_side_facility_filter(workspace):
     assert another.status_code == 201
     all_a = client.get("/api/v1/imports", headers=admin_a).json()
     assert all_a["total"] == 2
+    for offset in (0, 1, 2, 2**63 - 1):
+        page = client.get(f"/api/v1/imports?limit=1&offset={offset}", headers=admin_a).json()
+        assert page["total"] == 2
+        assert page["items"] == all_a["items"][offset : offset + 1]
     scoped = client.get(f"/api/v1/imports?facility_id={facility_a}&limit=1", headers=admin_a)
     assert scoped.status_code == 200
     assert scoped.json()["total"] == 1
@@ -643,6 +647,56 @@ def test_inline_remediation_recalculates_report_and_verifies_chain(workspace):
     assert recorded["metadata"]["old_value"] == "-4"
 
 
+def test_malformed_csv_cannot_be_fixed_by_editing_a_different_record(workspace):
+    client, factory, facility_id, _ = workspace
+    engineer = auth(client, "engineer-a@test.invalid")
+    raw = (
+        HEADER
+        + "A1,PLANTA,K1,2026-10-01T05:00:00Z,CO2,1,kg,raw\n"
+        + "A2,PLANTA,K1,2026-10-01T06:00:00Z,CO2,2,kg,raw,extra\n"
+    ).encode()
+    upload_result = client.post(
+        "/api/v1/imports",
+        headers=engineer,
+        data={"facility_id": facility_id},
+        files={"file": ("synthetic.csv", raw, "text/csv")},
+    )
+    assert upload_result.status_code == 201, upload_result.text
+    report = upload_result.json()
+    # A structural error has no corresponding record; invalid_rows by itself is misleading.
+    assert report["summary"]["invalid_rows"] == 0
+    assert report["summary"]["errors"] == 1
+    assert [r["row"] for r in report["records"]] == [2]
+    assert [(i["row"], i["code"]) for i in report["issues"]] == [(3, "column_count")]
+    path = f"/api/v1/imports/{report['id']}"
+    for row, status, detail in (
+        (2, 422, "Cannot remediate"),
+        (3, 404, "Observation row not found"),
+    ):
+        response = client.post(
+            path + "/remediations",
+            headers=engineer,
+            json={
+                "row_number": row,
+                "new_value": "5",
+                "action": "replace",
+                "reason": "Checked against synthetic log",
+            },
+        )
+        assert response.status_code == status
+        assert detail in response.json()["detail"]
+    fetched = client.get(path, headers=engineer).json()
+    for key in ("summary", "records", "issues", "totals", "remediations", "remediation_head"):
+        assert fetched[key] == report[key]
+    assert client.get(path + "/integrity", headers=engineer).json()["status"] == "verified"
+    with factory() as db:
+        assert db.get(ImportBatch, report["id"]).original_bytes == raw
+        assert (
+            db.scalar(select(AuditEvent).where(AuditEvent.action == "import.row_remediated"))
+            is None
+        )
+
+
 def test_remediation_detects_tampered_chain_and_blocks_further_fixes(workspace):
     from app.models import RowRemediation
 
@@ -694,3 +748,15 @@ def test_remediation_detects_tampered_chain_and_blocks_further_fixes(workspace):
         ).status_code
         == 409
     )
+
+
+@pytest.mark.parametrize("endpoint", ["/api/v1/imports", "/api/v1/audit"])
+def test_pagination_respects_database_offset_range(workspace, endpoint):
+    client, _, _, _ = workspace
+    headers = auth(client, "admin-a@test.invalid")
+    for offset in (-1, 2**63, 10**20):
+        response = client.get(endpoint, params={"offset": str(offset)}, headers=headers)
+        assert response.status_code == 422
+    last = client.get(endpoint, params={"offset": str(2**63 - 1)}, headers=headers)
+    assert last.status_code == 200
+    assert last.json()["items"] == []

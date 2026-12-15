@@ -532,6 +532,39 @@ def test_facility_handed_to_another_tenant_unbinds_its_imports(history):
     assert next_import(x, "PLANTA").status_code == 404
 
 
+def test_legacy_screening_needs_distinct_complete_prior_references(guarded_history):
+    """An older event may lack a snapshot digest; the snapshot still binds its own history."""
+    from app.integrity import check_integrity
+    from app.main import batch_detail, history_found
+
+    x = guarded_history
+    with x.factory() as db:
+        batch = db.get(ImportBatch, x.t)
+        facility = db.get(Facility, x.site)
+        detail = batch_detail(db, batch)
+        metadata = dict(db.scalar(select(AuditEvent.metadata_json).where(created_event(x))))
+        del metadata["snapshot_sha256"]
+        events = [{"subject_type": "import_batch", "metadata": metadata}]
+        db.expunge(batch)  # work on a detached copy, leaving the guarded database intact
+        prior = batch.screening_options["history_imports"]
+        assert len(prior) == 1 and prior[0]["import_id"] == x.h1
+
+        def check(refs):
+            batch.screening_options = {**batch.screening_options, "history_imports": refs}
+            return check_integrity(batch, detail, facility, events, history_found(db, batch))
+
+        assert check(prior)["status"] == "verified"
+        for invalid in (
+            [{"import_id": "missing"}],
+            [{"import_id": "missing", "sha256": None}],
+            prior * 2,
+            [{"import_id": batch.id, "sha256": batch.sha256}],
+        ):
+            verdict = check(invalid)
+            assert verdict["status"] == "mismatch", invalid
+            assert [key for key, ok in verdict["checks"].items() if not ok] == ["history_binding"]
+
+
 def test_legacy_event_without_snapshot_digest_still_binds_the_facility(history):
     """Events recorded before snapshot_sha256 existed keep the digest + facility binding."""
     x = history

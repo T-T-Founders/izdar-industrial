@@ -30,7 +30,7 @@ export function ErrorBanner({ message, onRetry, onClose }: { message: string; on
     <div role="alert" className="banner error">
       <Icon name="triangle-alert" />
       <span>{message}</span>
-      {onRetry && <button onClick={onRetry}>{t("common.retry")}</button>}
+      {onRetry && <button type="button" onClick={onRetry}>{t("common.retry")}</button>}
       {onClose && <button onClick={onClose} aria-label={t("common.close")}><Icon name="x" /></button>}
     </div>
   );

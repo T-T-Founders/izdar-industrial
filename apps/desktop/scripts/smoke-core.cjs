@@ -17,6 +17,7 @@ if(!process.versions.electron){
  (async()=>{
   const store=await LocalStore.open(folder),org=await store.addOrganization("Synthetic core"),site=await store.addFacility(org.id,"A","Synthetic");
   const source=await store.accounting.createEmissionSource({facility_id:site.id,code:"S1",name:"Synthetic"});
+  const other=await store.accounting.createEmissionSource({facility_id:site.id,code:"S2",name:"No measurements"});
   const period=await store.accounting.createReportingPeriod({facility_id:site.id,name:"One hour",time_zone:"UTC",start:"2026-10-01T00:00:00Z",end:"2026-10-01T01:00:00Z"});
   const imported=await store.importCsv(site.id,"synthetic.csv",Buffer.from("observation_id,facility_id,source_id,observed_at_utc,indicator,value,unit,status\no,A,S1,2026-10-01T00:00:00Z,SO2,1,g/s,raw\n"));await store.close();
   app.once("browser-window-created",(_event,win)=>win.webContents.once("did-finish-load",async()=>{
@@ -30,8 +31,30 @@ if(!process.versions.electron){
      await wait(()=>document.querySelector('#facility-picker')?.value===site);
      document.querySelector('[data-lang="ru"]').click();await wait(async()=>document.documentElement.lang==='ru' && (await window.izdar.getPreferences()).language==='ru');
      document.querySelector('[data-nav="core"]').click();document.querySelector('[data-nav="accounting"]').click();
-     const revision=async(kind,code,values)=>{
+     const selectKind=kind=>{
        field('core-kind',kind);document.getElementById('core-kind').dispatchEvent(new Event('change',{bubbles:true}));
+     };
+     const next=n=>document.querySelector('[data-wizard-go="setup:'+n+'"]').click();
+     const read=id=>document.getElementById(id).value;
+     next(2);
+     assert(read("core-kind")==="source" && document.getElementById("core-f-owner"),"Source fields under wrong kind");
+     field("core-f-owner","Synthetic owner draft");
+     field("measurement-reason","Synthetic binding draft");
+     next(3);
+     assert(read("core-kind")==="catalog" && document.getElementById("core-f-name"),"Catalog fields under wrong kind");
+     field("core-code","DRAFT");
+     field("core-f-name","Synthetic catalog draft");
+     next(4);
+     assert(read("core-kind")==="period" && read("core-code")==="","Period inherited the catalog code or kind");
+     next(2);
+     assert(read("core-f-owner")==="Synthetic owner draft","Owner draft was lost");
+     next(3);
+     selectKind("method");
+     assert(read("core-code")==="","Method inherited a draft from the catalog");
+     selectKind("catalog");
+     assert(read("core-f-name")==="Synthetic catalog draft" && read("measurement-reason")==="Synthetic binding draft","Switching references lost work");
+     const revision=async(kind,code,values)=>{
+       selectKind(kind);
        field('core-code',code);
        for(const [key,value]of Object.entries(values))field('core-f-'+key,value);
        if(kind!=='catalog'){field('core-evidence-reference','Synthetic evidence, not certification');field('core-evidence-hash','a'.repeat(64));}
@@ -48,7 +71,7 @@ if(!process.versions.electron){
      const review=target=>revision('review',target.id,{target_id:target.id,decision:'internally_reviewed',reason:'Synthetic internal technical review'});
      for(const r of [sr,pr,method])await review(r);
      const permit=await revision('permit','P1',{source_id:source,authority:'Synthetic authority',reference:'Synthetic permit',...valid});
-     await revision('limit','L1',{permit_revision_id:permit.id,source_id:source,catalog_revision_id:catalog.id,basis:'period_mass',value:'1',unit:'kg',period_id:period,...valid});
+     const limit=await revision('limit','L1',{permit_revision_id:permit.id,source_id:source,catalog_revision_id:catalog.id,basis:'period_mass',value:'1',unit:'kg',period_id:period,...valid});
      field('core-import',importId);field('core-row','2');field('core-fact-type','interval_rate');field('core-start','2026-10-01T00:00:00Z');field('core-end','2026-10-01T01:00:00Z');field('core-method',method.id);field('core-uncertainty','Synthetic; not evaluated');field('core-reason','Explicit synthetic interval');submit('core-fact-form');
      const scope={source_id:source,period_id:period,catalog_revision_id:catalog.id};
      await wait(async()=>(await window.izdar.listCoreFacts(scope)).length===1 && !document.getElementById('core-reason').value);
@@ -60,10 +83,52 @@ if(!process.versions.electron){
       document.querySelector('[data-lang="'+language+'"]').click();await wait(async()=>document.documentElement.lang===language && (await window.izdar.getPreferences()).language===language);
       assert(!document.getElementById('content').textContent.includes('core.'),'Untranslated core key');
      }
-     const runs=await window.izdar.listCoreRuns(period);field('core-close-runs',runs[0].id);field('core-close-reason','Synthetic internal closure');submit('core-close-form');
+     document.querySelector('[data-nav="accounting"]').click();
+     const other=${JSON.stringify(other.id)};
+     field('accounting-source',other);
+     document.getElementById('accounting-source').dispatchEvent(new Event('change',{bubbles:true}));
+     document.querySelector('.nav [data-nav="core"]').click();
+     assert(document.getElementById('core-source').value===other && !document.getElementById('core-result'),
+       'Setup switch displayed the previous source result');
+     const runs=await window.izdar.listCoreRuns(period);
+     document.querySelector('[data-core-run="'+runs[0].id+'"]').click();
+     await wait(()=>document.getElementById('core-source').value===source && document.getElementById('core-result'));
+     field('core-close-runs',runs[0].id);field('core-close-reason','Synthetic internal closure');submit('core-close-form');
      await wait(async()=>(await window.izdar.getCorePeriodState(period)).status==='closed_snapshot' && document.getElementById('core-verify-closure'));
      const closure=await window.izdar.verifyCoreClosure(period);assert(closure.historical_replay==='verified' && closure.source_state==='unchanged','Closure replay failed');
      assert((await window.izdar.verifyImport(importId)).status==='verified','Old validator no longer replays');
+
+     // A historical limit names two specific revisions, not the first items
+     // in today's dropdowns. Retire both pins and reopen it for revision.
+     const supersede=prior=>window.izdar.createCoreRevision({
+       facility_id:site,kind:prior.kind,code:prior.code,supersedes_id:prior.id,
+       payload:{...prior.payload,reference:'New synthetic reference'}
+     });
+     await window.izdar.createCoreRevision({
+       facility_id:site,kind:"catalog",code:"CO2",supersedes_id:null,
+       payload:{name:"Carbon",units:["kg"],aliases:["CO2"],reference:"Other synthetic catalog"}
+     });
+     const newCatalog=await supersede(catalog);
+     const newPermit=await supersede(permit);
+     document.querySelector('[data-core-run="'+runs[0].id+'"]').click();
+     await wait(()=>document.getElementById('content').getAttribute('aria-busy')==='false');
+     assert(read("core-catalog")===newCatalog.id &&
+       document.querySelector("#core-result h2").textContent.includes("SO2 · v1"),
+       "Historical SO2 result must identify its version, with SO2 selected for the next run");
+     document.querySelector('[data-nav="accounting"]').click();
+     document.querySelector('[data-core-edit="'+limit.id+'"]').click();
+     const pins=document.getElementById("core-revision-form");
+     assert(!pins.checkValidity() && !read("core-f-catalog_revision_id") && !read("core-f-permit_revision_id"),
+       "Retired limit references were replaced without the operator's choice");
+     for (const [kind, reference] of [["catalog", newCatalog], ["permit", newPermit]]) {
+       const control=document.getElementById("core-f-"+kind+"_revision_id");
+       control.value=reference.id;
+       control.dispatchEvent(new Event("change",{bubbles:true}));
+     }
+     assert(pins.checkValidity(),"Explicit replacements were not accepted");
+     const old=await window.izdar.verifyCoreClosure(period);
+     assert(old.historical_replay==="verified" && old.source_state==="changed_since_closure",
+       "Changing references rewrote a historical calculation or hid updated inputs");
     })()`);
     const outsider=new BrowserWindow({show:false,webPreferences:require("../src/security.cjs").rendererWebPreferences(path.resolve(__dirname,"../src/preload.cjs"))});
     await outsider.loadFile(path.resolve(__dirname,"../ui/index.html"));

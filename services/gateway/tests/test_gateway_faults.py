@@ -241,13 +241,13 @@ class ExportAndBackupFaultTests(unittest.TestCase):
     def test_export_io_errors_publish_nothing(self):
         for label, (target, error) in IO_FAULTS.items():
             output = self.dir / f"export-{label}.csv"
-            with patch(f"services.gateway.__main__.{target}", side_effect=error):
+            with patch(f"services.gateway.publication.{target}", side_effect=error):
                 code, stderr = self.export(output)
             self.assertEqual((code, stderr.strip()), (3, "local_storage_or_io_failure"), label)
             self.assert_nothing_published(output, label)
         output = self.dir / "export-write-enospc.csv"
         with patch(
-            "services.gateway.__main__.tempfile.NamedTemporaryFile",
+            "services.gateway.publication.tempfile.NamedTemporaryFile",
             side_effect=failing_temp_write(errno.ENOSPC),
         ):
             self.assertEqual(self.export(output)[0], 3)
@@ -320,9 +320,9 @@ class PublishNoReplaceTests(unittest.TestCase):
 
     def posix_branch(self, link_error):
         return (
-            patch("services.gateway.__main__.os.name", "posix"),
-            patch("services.gateway.__main__.os.link", side_effect=link_error),
-            patch("services.gateway.__main__._sync_directory"),
+            patch("services.gateway.publication.os.name", "posix"),
+            patch("services.gateway.publication.os.link", side_effect=link_error),
+            patch("services.gateway.publication._sync_directory"),
         )
 
     def test_this_platform_publishes_and_never_replaces(self):
@@ -342,6 +342,8 @@ class PublishNoReplaceTests(unittest.TestCase):
             with first, second, third:
                 publish_no_replace(self.source, target)
             self.assertEqual(target.read_bytes(), b"evidence" * 1000)
+            if os.name == "posix":
+                self.assertEqual(target.stat().st_mode & 0o177, 0, "No execute or non-owner access")
 
     def test_posix_fallback_never_replaces_and_cleans_a_failed_copy(self):
         target = self.dir / "existing.bin"
@@ -357,7 +359,9 @@ class PublishNoReplaceTests(unittest.TestCase):
             first,
             second,
             third,
-            patch("services.gateway.__main__.os.fsync", side_effect=OSError(errno.ENOSPC, "full")),
+            patch(
+                "services.gateway.publication.os.fsync", side_effect=OSError(errno.ENOSPC, "full")
+            ),
         ):
             with self.assertRaises(OSError):
                 publish_no_replace(self.source, partial)
