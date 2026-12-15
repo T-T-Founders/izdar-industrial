@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { liveApi } from "../api";
 import { ApiError } from "../errors";
-import { listedReports } from "../import-checks";
+import { homeListedReports, listedReports } from "../import-checks";
 import { integrity, reportReceipt } from "./api-fixtures";
 
 const site = "site", id = "qa-import";
@@ -123,4 +123,14 @@ test("listed reports bind immutable file identity without freezing editable data
   const earlier = { ...item, summary: { ...summary, warnings: 2 } };
   assert.deepEqual(await listedReports([earlier], async () => current), [current]);
   assert.deepEqual(await listedReports([], async () => { throw new Error("read on empty page"); }), []);
+});
+
+test("Home keeps valid reports without trusting malformed or mismatched legacy records", async () => {
+  const good = { ...report, disclaimer: "QA" };
+  const legacy = { ...item, id: "legacy" };
+  assert.deepEqual(await homeListedReports([legacy, item], async id => {
+    if (id === legacy.id) throw new Error("invalid report");
+    return good;
+  }), { reports: [good], skipped: 1 });
+  assert.deepEqual(await homeListedReports([legacy, item], async () => good), { reports: [good], skipped: 1 });
 });

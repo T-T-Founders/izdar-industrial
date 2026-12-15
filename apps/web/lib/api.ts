@@ -1,4 +1,4 @@
-import { ApiError, FILE_HASH_UNAVAILABLE, isStaleOutput, STALE_OUTPUT } from "./errors";
+import { ApiError, FILE_HASH_UNAVAILABLE, SECURE_UPLOAD_REQUIRED, isStaleOutput, STALE_OUTPUT } from "./errors";
 import { sha256Hex } from "./sha256";
 import contract from "../../../data/data-contract.json";
 import { validComparison, validHistory } from "./analytics-checks";
@@ -167,6 +167,7 @@ export const liveApi: DataSource = {
   facilities: (token, signal) => request<Facility[]>("/api/v1/facilities", { headers: authHeaders(token), signal }),
   createImport: async (token, facilityId, file, onProgress) => {
     if (file.size > contract.max_bytes) throw new ApiError(413, "File exceeds 2 MiB");
+    if (!globalThis.crypto?.subtle?.digest) throw new ApiError(422, SECURE_UPLOAD_REQUIRED);
     let source: string;
     try { source = await sha256Hex(new Uint8Array(await file.arrayBuffer())); }
     catch { throw new ApiError(422, FILE_HASH_UNAVAILABLE); }

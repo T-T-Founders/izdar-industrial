@@ -268,7 +268,7 @@ class CoreStore {
     // writing while a bounded read-only worker verifies a consistent snapshot.
     // Regular UI reads continue; no heavy source replay runs on the main thread.
     const run=async()=>{
-      await this.store._dailyBackup();this.db.run("BEGIN IMMEDIATE");
+      await this.store._backupBeforeWrite();this.db.run("BEGIN IMMEDIATE");
       try {
         const manifest=await this.store._runCore(input,"closure");
         const entry={...stamp(),facility_id:manifest.period.facility_id,period_id:manifest.period.id,manifest_json:JSON.stringify(manifest),output_sha256:a.recordHash(manifest),reason};

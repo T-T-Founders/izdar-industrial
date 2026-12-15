@@ -164,6 +164,7 @@ function UploadWizard() {
       {stage === "done" && report && (
         <>
           <div className="banner info" role="status"><span className="success-mark"><Icon name="check" size={24} /></span><span>{t("upload.saved")}</span><Link href={`/imports/${report.id}`} className="btn small">{t("upload.openReport")}</Link><button className="btn small" onClick={reset}>{t("upload.another")}</button></div>
+          {report.clock_adjusted === true && <div className="banner info" role="status">{t("upload.clockAdjusted")}</div>}
           <ReportView report={report} facilityCode={facilities.find(f => f.id === report.facility_id)?.code} />
         </>
       )}

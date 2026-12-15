@@ -299,7 +299,7 @@ class ReportStore {
   async createReportRevision(input) {
     const value = d.input(input);
     const commit = async () => {
-      await this.store._dailyBackup();
+      await this.store._backupBeforeWrite();
       this.db.run("BEGIN IMMEDIATE");
       try {
         const attribution = { id: randomUUID(), actor: os.userInfo().username, created_at: new Date().toISOString() };

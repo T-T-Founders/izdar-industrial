@@ -71,12 +71,32 @@ export function completeReport(report: ImportReport) {
 
 // Across independent requests a second operator can legitimately correct a
 // reading. Bind only immutable file identity; keep the latest effective report.
+async function listedReport(item: ImportListItem, read: (id: string) => Promise<ImportReport>) {
+  const report = await read(item.id);
+  if (report.id !== item.id || report.tenant_id !== item.tenant_id || report.facility_id !== item.facility_id
+    || report.dataset.sha256 !== item.dataset.sha256 || report.dataset.filename !== item.dataset.filename
+    || report.created_at !== item.created_at) throw new ApiError(502, "invalid response");
+  return report;
+}
+
 export async function listedReports(items: ImportListItem[], read: (id: string) => Promise<ImportReport>) {
-  return Promise.all(items.map(async item => {
-    const report = await read(item.id);
-    if (report.id !== item.id || report.tenant_id !== item.tenant_id || report.facility_id !== item.facility_id
-      || report.dataset.sha256 !== item.dataset.sha256 || report.dataset.filename !== item.dataset.filename
-      || report.created_at !== item.created_at) throw new ApiError(502, "invalid response");
-    return report;
-  }));
+  return Promise.all(items.map(item => listedReport(item, read)));
+}
+
+/** Home can show good files without trusting an incomplete result for readiness. */
+export async function homeListedReports(items: ImportListItem[], read: (id: string) => Promise<ImportReport>) {
+  const outcomes = await Promise.allSettled(items.map(item => listedReport(item, read)));
+  const reports: ImportReport[] = [];
+  let skipped = 0;
+  for (const outcome of outcomes) {
+    if (outcome.status === "fulfilled") reports.push(outcome.value);
+    else {
+      const error = outcome.reason;
+      // Session and facility authorization errors must not look like missing files.
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) throw error;
+      if (error instanceof ApiError && error.status === 0) throw error;
+      skipped++;
+    }
+  }
+  return { reports, skipped };
 }

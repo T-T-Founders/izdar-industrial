@@ -9,7 +9,7 @@ import { Icon, type IconName } from "@/components/Icon";
 import { Shell } from "@/components/Shell";
 import { EmptyState, ErrorBanner, StatsSkeleton, StatusPill, TrustBanner } from "@/components/ui";
 import { dataSource } from "@/lib/data-source";
-import { listedReports } from "@/lib/import-checks";
+import { homeListedReports } from "@/lib/import-checks";
 import { number } from "@/lib/format";
 import { useI18n, type Lang } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
@@ -156,12 +156,13 @@ export default function WorkspacePage() {
   // The stored reports of the newest files: rows per day and per equipment for the calendar and «Где проблемы?».
   const items = list.status === "ready" ? list.data?.items : null;
   const latest = useRequest(async () => (items?.length
-    ? withToken(tk => listedReports(items, id => dataSource.getImport(tk, id))) : null), [items]);
-  const reports = latest.status === "ready" ? latest.data : null;
+    ? withToken(tk => homeListedReports(items, id => dataSource.getImport(tk, id))) : null), [items]);
+  const reports = latest.status === "ready" ? latest.data?.reports : null;
+  const skipped = latest.status === "ready" ? latest.data?.skipped ?? 0 : 0;
 
   const ready = list.status === "ready" && latest.status === "ready";
   const m: HomeModel | null = demo ? demo(lang) : facilityId && ready && list.data
-    ? homeModel(reports ?? [], list.data.total, (row, code, message) => t("home.issues.line", { row: number(row), text: issueText(code, message) }), { lang }) : null;
+    ? homeModel(reports ?? [], list.data.total, (row, code, message) => t("home.issues.line", { row: number(row), text: issueText(code, message) }), { lang, incomplete: skipped > 0 }) : null;
   useEffect(() => { if (chosen && !m?.equipment?.some(e => e.id === chosen)) setChosen(null); }, [chosen, m]);
   const choose = (id: string | null) => {
     setChosen(id);
@@ -185,6 +186,7 @@ export default function WorkspacePage() {
       {facilitiesState === "error" && <ErrorBanner message={t("workspace.facilitiesFailed")} />}
       {list.status === "error" && !demo && <ErrorBanner message={list.message} onRetry={list.reload} />}
       {/* Re-read both halves: the cached listing itself may be stale. */}
+      {skipped > 0 && !demo && <ErrorBanner message={t("home.filesUnavailable")} onRetry={list.reload} />}
       {latest.status === "error" && !demo && <ErrorBanner message={latest.message} onRetry={list.reload} />}
       {facilityId && !m && (list.status === "loading" || (list.status === "ready" && latest.status === "loading")) && <StatsSkeleton />}
       {m && (

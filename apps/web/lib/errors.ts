@@ -43,6 +43,7 @@ export function uploadLimit(error: unknown): "rows" | "size" | null {
   }
 }
 
+export const SECURE_UPLOAD_REQUIRED = "File verification requires HTTPS or localhost";
 export const FILE_HASH_UNAVAILABLE = "Could not fingerprint the selected file";
 export const STALE_OUTPUT = "The reviewed snapshot changed; reload the import before verification or export";
 export const isStaleOutput = (e: unknown) =>
@@ -130,7 +131,7 @@ export function describeError(e: unknown, context: "login" | "mfa" | "import" | 
       case "conflict": {
         if (isStaleCorrection(e)) return t("err.staleCorrection");
         if (isStaleOutput(e)) return t("err.staleOutput");
-        if (e.message.startsWith("Import history does not match the new snapshot.")) return t("err.historyTime");
+        if (e.message.startsWith("Import history does not match the new snapshot.")) return t("err.integrity");
         // Import refused because the facility history it is screened against is damaged: keep the ids and files.
         const history = /fail their integrity check - ([\s\S]+?)\. Resolve them/.exec(e.message);
         if (history) return t("err.historyDamaged", { detail: history[1] });
@@ -139,6 +140,7 @@ export function describeError(e: unknown, context: "login" | "mfa" | "import" | 
       // Login/MFA 422 is a malformed field (e.g. control characters in the email), not a wrong password.
       case "validation": {
         if (context === "login" || context === "mfa") return t("err.inputInvalid");
+        if (context === "import" && e.message === SECURE_UPLOAD_REQUIRED) return t("upload.secureContext");
         if (context === "import" && e.message === FILE_HASH_UNAVAILABLE) return t("upload.fingerprint");
         const literal = valueLiteralError(e.message, t, context === "import");
         if (literal) return literal;

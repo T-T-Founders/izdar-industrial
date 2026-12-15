@@ -150,6 +150,8 @@ export interface RemediationRequest {
 }
 
 export interface ImportReport extends ImportListItem {
+  /** Set on a successful new import using the last safe UTC reference. */
+  clock_adjusted?: boolean;
   contract_snapshot?: typeof import("../../../data/data-contract.json");
   validation_ruleset?: string | null;
   limit_profile_snapshot?: { facility_id: string; limits: { indicator: string; source_id?: string | null; max_kg_per_observation: number }[] } | null;

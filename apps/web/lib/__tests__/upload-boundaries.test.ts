@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { liveApi } from "../api";
-import { ApiError, describeError, FILE_HASH_UNAVAILABLE, uploadLimit } from "../errors";
+import { ApiError, describeError, FILE_HASH_UNAVAILABLE, SECURE_UPLOAD_REQUIRED, uploadLimit } from "../errors";
 import { createFilePicker, oversizedFileSize, precheckFile, type UploadChoice } from "../precheck";
 import { translate } from "../i18n";
 
@@ -166,8 +166,19 @@ test("a failed upload acknowledgement prompts history review in all three langua
     assert.equal(describeError(new ApiError(503, "temporary", 5), "load", t), t("err.unavailableIn", { s: 5 }));
     assert.equal(describeError(new ApiError(429, "slow down", 8), "login", t), t("err.throttledIn", { s: 8 }));
     const blocked = new ApiError(409, "Import history does not match the new snapshot. Check the server clock and facility history before retrying.");
-    assert.equal(describeError(blocked, "import", t), t("err.historyTime"));
-    assert.notEqual(t("err.historyTime"), t("err.conflict"));
+    assert.equal(describeError(blocked, "import", t), t("err.integrity"));
+    assert.notEqual(t("err.integrity"), t("err.conflict"));
     assert.equal(describeError(new ApiError(409, "duplicate"), "import", t), t("err.conflict"));
+  }
+});
+
+test("plain HTTP without SubtleCrypto reports a secure-context requirement before reading bytes", async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto")!;
+  t.after(() => Object.defineProperty(globalThis, "crypto", descriptor));
+  Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true });
+  await assert.rejects(liveApi.createImport("t", "site", csv()), { status: 422, message: SECURE_UPLOAD_REQUIRED });
+  for (const lang of ["en", "ru", "kk"] as const) {
+    const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars);
+    assert.equal(describeError(new ApiError(422, SECURE_UPLOAD_REQUIRED), "import", t), t("upload.secureContext"));
   }
 });

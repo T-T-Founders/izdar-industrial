@@ -2254,7 +2254,7 @@ async function openDetails(id, afterImport = false, next = {}) {
 
 // Both intake paths have committed the file before reaching this point. A failed
 // follow-up read must never invite another upload or show the old summary as current.
-async function showSavedImport(id) {
+async function showSavedImport(id, clockAdjusted = false) {
   const sequence = reloadSequence + 1, navigation = navigationSequence, facility = state.facilityId;
   const current = () => sequence === reloadSequence && navigation === navigationSequence && facility === state.facilityId;
   state.home = null;
@@ -2270,7 +2270,7 @@ async function showSavedImport(id) {
     return;
   }
   if (!current()) return;
-  notify(t("msg.imported"));
+  notify(t(clockAdjusted ? "intake.clockAdjusted" : "msg.imported"));
   await openDetails(id, true);
 }
 
@@ -2425,7 +2425,7 @@ async function importFile(dropped = null) {
     const picked = await withImportProgress(() => dropped ? api.importDropped(facility, dropped) : api.pickImport(facility));
     if (!picked) return;
     if (!current()) { if (picked.review) await api.cancelImport(picked.review.token); return; }
-    if (picked.imported) { await showSavedImport(picked.imported.id); return; }
+    if (picked.imported) { await showSavedImport(picked.imported.id, picked.imported.clock_adjusted === true); return; }
     state.intake = picked.review; state.view = "intake"; state.detail = null; render();
     window.scrollTo({ top: 0 });
   } catch (error) { if (current() && !showUploadLimit(error, dropped?.name)) notify(errorText(error, t("msg.openFailed")), true); }
@@ -2731,7 +2731,7 @@ document.addEventListener("submit", async event => {
     try {
       const imported = await withImportProgress(() => api.commitImport(r.token, r.mapping));
       if (!current()) return;
-      await showSavedImport(imported.id);
+      await showSavedImport(imported.id, imported.clock_adjusted === true);
     } catch (error) { if (sameContext() && !showUploadLimit(error, r.filename)) { if (form.isConnected) formError(form, errorText(error, t("msg.openFailed"))); else notify(errorText(error, t("msg.openFailed")), true); } }
     finally { r.saving = false; if (state.intake === r) guardIntakeActions(); }
   } else if (event.target.id === "source-form") {

@@ -87,7 +87,7 @@ class ForecastStore {
   async createForecastRun(value) {
     const v = input(value);
     const commit = async () => {
-      await this.store._dailyBackup();
+      await this.store._backupBeforeWrite();
       this.db.run("BEGIN IMMEDIATE");
       try {
         const attribution = {

@@ -222,7 +222,7 @@ class ApprovalStore {
   }
   async write(operation, input, persist) {
     const commit = async () => {
-      await this.store._dailyBackup();
+      await this.store._backupBeforeWrite();
       this.db.run("BEGIN IMMEDIATE");
       try {
         const built = await this.store._runCore(

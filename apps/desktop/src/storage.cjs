@@ -616,6 +616,28 @@ class LocalStore {
       if (!hasSidecars(file)) await fsp.rm(file).catch(() => console.warn("IZDAR: old backup not removed (backup_rotation_failed)"));
     }
   }
+  async _backupBeforeWrite() {
+    try { await this._dailyBackup(); }
+    catch {
+      // An unavailable backup must not make the live database read-only.
+      // Explicit backup operations still report their own failures.
+      console.warn("IZDAR: daily backup unavailable; write is continuing (daily_backup_failed)");
+    }
+  }
+  _importMoment(facilityId) {
+    const wallTime = now();
+    const latest = selectOne(this.db, "SELECT MAX(created_at) AS latest FROM imports WHERE facility_id=?", [facilityId])?.latest;
+    if (!latest || latest <= wallTime) return { createdAt: wallTime, clockAdjusted: false };
+    // Replay uses created_at both for ordering and as its validation reference.
+    // Never backdate a new write or modify a historical record.
+    return { createdAt: latest, clockAdjusted: true };
+  }
+  _savedImport(id, clockAdjusted) {
+    const report = this.getImport(id);
+    if (!clockAdjusted) return report;
+    console.warn("IZDAR: workstation clock behind import history; chronological reference kept (clock_adjusted)");
+    return { ...report, clock_adjusted: true };
+  }
   // A worker and the main store can commit between any two SELECTs on
   // separate WAL connections. Read one report, its ledger and its verdict
   // from the same snapshot. Synchronous reads only; reuse a caller's write
@@ -636,7 +658,7 @@ class LocalStore {
   }
   async _mutate(fn) {
     const run = async () => {
-      await this._dailyBackup();
+      await this._backupBeforeWrite();
       let result, changes = null;
       try { this.db.run(this.beginSql); changes = this._changes(); result = fn(); this.db.run("COMMIT"); }
       catch (error) { this._rollback(changes); throw error; }
@@ -844,7 +866,7 @@ class LocalStore {
    * recent accepted values from earlier imports of this facility, and the earlier
    * measurements that share a source, indicator and time with this file.
    */
-  _screening(facility, report, createdAt) {
+  _screening(facility, report) {
     // The history is what every earlier import of the site sharing a source with this file REPLAYS
     // to from its own stored inputs, never its stored result columns; such an import whose inputs
     // fail verification stops the import instead of silently dropping out of (or poisoning) the
@@ -879,10 +901,6 @@ class LocalStore {
     for (const moved of this._reboundImports(facility.id)) damaged.push(String(moved.filename).replace(/[^\p{L}\p{N} ._()-]/gu, "?").slice(0, 60));
     if (damaged.length) throw new Error("История площадки не прошла проверку целостности: " + damaged.slice(0, 3).join(", ") +
       (damaged.length > 3 ? " и другие" : "") + ". Импорт остановлен, чтобы не использовать искажённые данные. Восстановите базу из резервной копии.");
-    // A backdated insert would become an unlisted *earlier* contributor
-    // when an existing file is replayed (_historyReproducible). Refuse the
-    // insert in this write transaction; never change timestamps or ledgers.
-    if (candidates.some(prior => prior.created_at > createdAt)) throw Error("intake.clockBehind");
     // `sources` pins exactly which stored state fed the baselines, so verifyImport can rebuild them.
     return { reporting_utc_offset_minutes: reportingOffset(facility), history: { ...history.finish(), sources } };
   }
@@ -1224,7 +1242,7 @@ class LocalStore {
     const first = validateCsv(bytes, filename, facility.code, profile, createdAt, { reporting_utc_offset_minutes: reportingOffset(facility) });
     foreignFacilityCheck(first, facility.code);
     this._stage("history", first.records.length);
-    const screening = this._screening(facility, first, createdAt);
+    const screening = this._screening(facility, first);
     this._stage("screening", first.records.length);
     // The engine reads only the offset, confirmed rows, baselines and measurements of the options: with no
     // baseline and no earlier measurement the second pass is the first one, so it is not run again.
@@ -1275,7 +1293,7 @@ class LocalStore {
       const facility = selectOne(this.db, "SELECT id, code, limit_profile_json, reporting_utc_offset_minutes FROM facilities WHERE id=?", [facilityId]);
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
       // The same instant is the stored created_at and the future-timestamp reference.
-      const createdAt = now();
+      const { createdAt, clockAdjusted } = this._importMoment(facilityId);
       // XLSX: the validator sees the canonical CSV produced above (same bytes that are stored and replayed).
       const { report, screening } = this._screenedReport(canonical || originalBytes, canonical ? "canonical.csv" : filename, facility, profile, createdAt);
       if (canonical) {
@@ -1297,7 +1315,7 @@ class LocalStore {
         source_format: canonical ? "xlsx" : null, conversion_version: canonical ? XLSX_CONVERSION : null,
         contract_snapshot_json: JSON.stringify(CONTRACT), contract_sha256: contractHash(CONTRACT), screening_options_json: JSON.stringify(screening) });
       this._stage("verifying");
-      return this.getImport(id);
+      return this._savedImport(id, clockAdjusted);
     });
   }
   _facilityForIntake(facilityId) {
@@ -1353,7 +1371,7 @@ class LocalStore {
       const refused = canonicalProfileError(canonical);
       if (refused) throw new Error(refused);
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
-      const createdAt = now(), sha256 = createHash("sha256").update(bytes).digest("hex");
+      const { createdAt, clockAdjusted } = this._importMoment(facilityId), sha256 = createHash("sha256").update(bytes).digest("hex");
       if (selectOne(this.db, "SELECT id FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256])) throw Error("gateway.duplicate");
       // Read history inside the serialized write: a racing page cannot slip past.
       const chain = this._gatewayAssess(facilityId, source);
@@ -1378,7 +1396,7 @@ class LocalStore {
         source_format: "gateway-json", conversion_version: gateway.VERSION, contract_snapshot_json: JSON.stringify(CONTRACT),
         contract_sha256: contractHash(CONTRACT), intake_mapping_json: JSON.stringify(mapping), screening_options_json: JSON.stringify(screening) });
       this._stage("verifying");
-      return this.getImport(id);
+      return this._savedImport(id, clockAdjusted);
     });
   }
   /**
@@ -1477,7 +1495,7 @@ class LocalStore {
       // Checked inside the serialized write: two files racing cannot both claim a code.
       if (this._sourceConflicts(facility, source, mapping).length) throw new Error("intake.sourceConflict");
       const profile = facility.limit_profile_json ? JSON.parse(facility.limit_profile_json) : null;
-      const createdAt = now();
+      const { createdAt, clockAdjusted } = this._importMoment(facilityId);
       const { report, screening } = this._screenedReport(canonical, "canonical.csv", facility, profile, createdAt);
       const prior = selectOne(this.db, "SELECT intake_mapping_json FROM imports WHERE facility_id=? AND sha256=?", [facilityId, sha256]);
       // One stored copy per file: another sheet of the same workbook is saved as its own file.
@@ -1498,7 +1516,7 @@ class LocalStore {
       const layouts = [layout, ...rememberedLayouts(facility).filter(m => !same(m))].slice(0, 10);
       this.db.run("UPDATE facilities SET intake_mapping_json=? WHERE id=?", [JSON.stringify(layouts), facilityId]);
       this._stage("verifying");
-      return this.getImport(id);
+      return this._savedImport(id, clockAdjusted);
     });
   }
   imports(facilityId = null) {

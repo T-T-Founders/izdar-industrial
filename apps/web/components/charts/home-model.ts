@@ -173,10 +173,10 @@ const monthLabel = (lang: Lang, year: number, month: number) => {
  * «Укладываемся в нормы?» and the over state are not drawn (00-RULES.md 26, items 4 and 6б).
  */
 export function homeModel(reports: ImportReport[], total: number, issueLine: (row: number, code: string, message: string) => string,
-  extra: { now?: number; lang?: Lang } = {}): HomeModel {
+  extra: { now?: number; lang?: Lang; incomplete?: boolean } = {}): HomeModel {
   // Use the same report versions for readiness, row counts and coverage. A list
   // response can be older than a correction committed while details were loading.
-  const coverage = homeCoverage(reports, total, extra.now), lang = extra.lang || "ru";
+  const coverage = extra.incomplete ? null : homeCoverage(reports, total, extra.now), lang = extra.lang || "ru";
   const files: HomeFile[] = reports.map(item => ({ id: item.id, name: item.dataset.filename, date: utcDay(item.created_at), rows: item.summary.rows,
     // Wrong-width rows have a finding but no parsed record in invalid_rows.
     bad: item.summary.invalid_rows || item.summary.errors, warnings: item.summary.warnings,
@@ -187,7 +187,7 @@ export function homeModel(reports: ImportReport[], total: number, issueLine: (ro
     ? latest.issues.filter(i => i.severity === "error").filter((i, n, all) => all.findIndex(o => o.row === i.row) === n).slice(0, 2).map(i => issueLine(i.row, i.code, i.message)) : [];
   const calendar = coverage?.calendar || null, month = calendar ? monthLabel(lang, calendar.year, calendar.month) : "";
   const gaps = coverage?.gaps || null;
-  const partial = total > reports.length && !calendar;
+  const partial = extra.incomplete || (total > reports.length && !calendar);
   const scene: Scene = files.some(f => f.blocked) ? "blocked" : withIssues ? "issues" :
     partial ? "partial" : !files.length ? "empty" : gaps ? "gaps" : coverage?.accepted === 0 ? "unaccepted" : "ok";
   return {

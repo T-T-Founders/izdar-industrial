@@ -251,7 +251,7 @@ test("a backup destination with SQLite sidecars is not overwritten or mixed with
   } finally { await store.close(); }
 });
 
-test("a truncated daily copy cannot silently satisfy backup-before-write", async t => {
+test("a truncated daily copy warns without vetoing a live write or overwriting evidence", async t => {
   const directory = await folder(t, "izdar-short-daily-"), store = await LocalStore.open(directory);
   try {
     await fs.mkdir(store.backups, { recursive: true });
@@ -262,11 +262,15 @@ test("a truncated daily copy cannot silently satisfy backup-before-write", async
     const pageSize = bytes.readUInt16BE(16) === 1 ? 65536 : bytes.readUInt16BE(16);
     assert.ok(bytes.length >= 2 * pageSize);
     // Cut in the header, in a page, or exactly on a page boundary.
+    const warn = t.mock.method(console, "warn", () => {});
     for (const partial of [bytes.subarray(0, 16), bytes.subarray(0, -1), bytes.subarray(0, -pageSize)]) {
       await fs.writeFile(file, partial);
-      await assert.rejects(store.addOrganization("Synthetic"), /резервн/);
-      assert.deepEqual(store.organizations(), []);
+      const before = store.organizations().length;
+      const added = await store.addOrganization("Synthetic " + partial.length);
+      assert.ok(added.id);
+      assert.equal(store.organizations().length, before + 1);
       assert.deepEqual(await fs.readFile(file), partial, "Do not overwrite the operator's only copy");
     }
+    assert.equal(warn.mock.calls.filter(call => call.arguments[0].includes("daily_backup_failed")).length, 3);
   } finally { await store.close(); }
 });

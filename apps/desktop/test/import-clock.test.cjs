@@ -34,22 +34,18 @@ for (const route of ["csv", "mapped", "gateway"]) {
     };
 
     t.mock.timers.setTime(firstTime - 86400000);
-    await assert.rejects(submit(), /^Error: intake\.clockBehind$/);
-    assert.equal(store.imports(site.id).length, 1);
-    assert.equal(store.verifyImport(first.id).status, "verified");
+    const accepted = await submit();
+    assert.equal(accepted.clock_adjusted, true);
+    assert.equal(accepted.created_at, before.created_at);
+    assert.equal(store.imports(site.id).length, 2);
+    for (const { id } of [first, accepted]) assert.equal(store.verifyImport(id).status, "verified");
     await store.close();
     store = await LocalStore.open(folder);
-    assert.equal(store.verifyImport(first.id).status, "verified");
+    for (const { id } of [first, accepted]) assert.equal(store.verifyImport(id).status, "verified");
     const preserved = store.getImport(first.id);
     assert.equal(preserved.dataset.sha256, before.dataset.sha256);
     assert.equal(preserved.created_at, before.created_at);
     assert.equal(preserved.remediation_head, before.remediation_head);
-
-    // The refusal must not burn the file or a Gateway page ID.
-    t.mock.timers.setTime(firstTime + 1);
-    const retried = await submit();
-    assert.equal(store.imports(site.id).length, 2);
-    for (const { id } of [first, retried]) assert.equal(store.verifyImport(id).status, "verified");
   });
 }
 

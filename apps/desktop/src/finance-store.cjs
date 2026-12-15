@@ -248,7 +248,7 @@ class FinanceStore {
   createFinanceScenario(input) {
     const value = d.scenario(input);
     const commit = async () => {
-      await this.store._dailyBackup();
+      await this.store._backupBeforeWrite();
       this.db.run("BEGIN IMMEDIATE");
       try {
         const built = await this.store._runCore(

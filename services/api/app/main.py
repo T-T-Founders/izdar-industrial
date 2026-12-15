@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, ConfigDict, ValidationError, field_validator
-from sqlalchemy import Select, delete, select, true
+from sqlalchemy import Select, delete, func, select, true
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
@@ -1104,7 +1104,7 @@ def create_import(
         raise HTTPException(status_code=400, detail="CSV/XLSX filename is required")
     if upload_error is not None:
         raise HTTPException(status_code=422, detail=str(upload_error)) from upload_error
-    created_at = import_moment()
+    created_at, clock_adjusted = import_reference(db, facility)
     validate, screening = import_validator(db, facility)
     try:
         reference = reference_time(created_at)
@@ -1161,6 +1161,7 @@ def create_import(
         conversion_version,
         created_at=created_at,
         screening=screening.get("snapshot"),
+        clock_adjusted=clock_adjusted,
     )
 
 
@@ -1198,6 +1199,25 @@ def import_moment() -> datetime:
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
+def import_reference(db: Session, facility: Facility) -> tuple[datetime, bool]:
+    """Choose a replayable validation instant under the existing facility write lock."""
+    wall_time = import_moment()
+    latest = db.scalar(
+        select(func.max(ImportBatch.created_at)).where(
+            ImportBatch.tenant_id == facility.tenant_id, ImportBatch.facility_id == facility.id
+        )
+    )
+    if latest is None:
+        return wall_time, False
+    latest = latest.replace(tzinfo=timezone.utc) if latest.tzinfo is None else latest
+    # Round up only an older-format sub-millisecond predecessor. New imports
+    # use millisecond precision for identical validation and replay.
+    remainder = latest.microsecond % 1000
+    if remainder:
+        latest += timedelta(microseconds=1000 - remainder)
+    return (latest, True) if latest > wall_time else (wall_time, False)
+
+
 def persist_import(
     db: Session,
     user: User,
@@ -1213,6 +1233,7 @@ def persist_import(
     *,
     created_at: datetime,
     screening: dict | None = None,
+    clock_adjusted: bool = False,
 ) -> dict:
     # PostgreSQL varchar bounds also apply to recoverable invalid observations.
     # Reject an unpersistable payload explicitly instead of returning a DB 500.
@@ -1263,18 +1284,11 @@ def persist_import(
         screening_options=screening,
         created_at=created_at,
     )
-    # The facility lock prevents concurrent edits, not a clock correction. A
-    # contributor with a later created_at would fail replay immediately after
-    # commit and poison subsequent history. Apply the same binding before any
-    # insert, after duplicate and idempotent-delivery handling. Do not fabricate
-    # a later timestamp or silently drop a contributor from the snapshot.
+    # Clock rollback is handled before validation. A genuine identity or
+    # digest mismatch is still an integrity failure, not a clock warning.
     if not history_bound(batch, history_found(db, batch)):
         raise HTTPException(
-            status_code=409,
-            detail=(
-                "Import history does not match the new snapshot. "
-                "Check the server clock and facility history before retrying."
-            ),
+            status_code=409, detail="Import history does not match the new snapshot."
         )
     try:
         db.add(batch)
@@ -1335,7 +1349,10 @@ def persist_import(
         raise HTTPException(
             status_code=409, detail="Import already exists or violates storage constraints"
         ) from exc
-    return import_report(db, batch)
+    saved = import_report(db, batch)
+    if clock_adjusted:
+        saved["clock_adjusted"] = True
+    return saved
 
 
 class TelemetryInput(BaseModel):
@@ -1461,7 +1478,7 @@ def create_telemetry_import(
         canonical = telemetry_csv(package, facility.code)
         if problem := canonical_refusal(canonical, CONTRACT) or upload_problem(canonical):
             raise ValueError(problem)
-        created_at = import_moment()
+        created_at, clock_adjusted = import_reference(db, facility)
         validate, screening = import_validator(db, facility)
         report = validate(
             canonical, "canonical.csv", facility.limit_profile_json, reference_time(created_at)
@@ -1494,6 +1511,7 @@ def create_telemetry_import(
         request.external_batch_id,
         created_at=created_at,
         screening=screening.get("snapshot"),
+        clock_adjusted=clock_adjusted,
     )
 
 
